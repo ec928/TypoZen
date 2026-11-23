@@ -3691,6 +3691,11 @@
                 if (!editor) return null;
                 const targets = getSelectedBlockIndices();
                 const inTargets = function (i) { return targets.indexOf(i) >= 0; };
+                // A selection that ends at the very start of the next line does not format that
+                // line (indicesFromSelectionAnchorFocus), but its end is still where the selection
+                // goes back to afterwards.
+                const tMax = targets.length ? Math.max.apply(null, targets) : -1;
+                const atNextStart = function (p) { return !!p && p.offset === 0 && p.index === tMax + 1; };
                 // A selection remembered across the mounted window's edge: its true ends.
                 try {
                     if (typeof rememberedFreezeStandsForSelection === 'function' && rememberedFreezeStandsForSelection()
@@ -3715,12 +3720,12 @@
                         return { index: i, offset: pre.toString().length, text: b.textContent || '' };
                     };
                     const a = live(sel.anchorNode, sel.anchorOffset), f = live(sel.focusNode, sel.focusOffset);
-                    if (a && f && inTargets(a.index) && inTargets(f.index)) return { mode: 'wysiwyg', a: a, f: f };
+                    if (a && f && (inTargets(a.index) || atNextStart(a)) && (inTargets(f.index) || atNextStart(f))) return { mode: 'wysiwyg', a: a, f: f };
                 }
                 // A menu took the keyboard: what the page remembered when it still had it.
                 const fz = _mbSelFreeze;
                 if (fz && fz.fromIdx !== fz.toIdx && targets.length > 1
-                    && fz.fromIdx === Math.min.apply(null, targets) && fz.toIdx === Math.max.apply(null, targets)) {
+                    && fz.fromIdx === Math.min.apply(null, targets) && (fz.toIdx === tMax || fz.toIdx === tMax + 1)) {
                     const fe = (fz.anchor && fz.focus) ? { a: fz.anchor, f: fz.focus } : fz.ends;
                     if (fe && fe.a && fe.f) {
                         return { mode: 'wysiwyg',

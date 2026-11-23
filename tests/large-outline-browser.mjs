@@ -112,6 +112,11 @@ try {
             if (!pt || !pt.w) { ok(false, layout + ': outline entry ' + i + ' could not be clicked'); continue; }
             const where = await headingOnScreen(pt.title);
             ok(!where, layout + ': click "' + pt.title + '" (' + name + '): the heading is on screen' + (where ? ' -- ' + where : ''));
+            // The outline marks the heading clicked as the current one -- it marked the one
+            // before (Ed, 2026-11-23). After the stats pass, too.
+            await settleOutline();
+            const active = await page.evaluate(() => { const a = document.querySelector('#outline-list .outline-item.active'); return a ? a.innerText.trim() : null; });
+            ok(active === pt.title, layout + ': and the outline marks it as the current heading (marked ' + JSON.stringify(active) + ')');
         }
 
         // (1b) As a person does it: wheel the outline far down, let the app run a stats pass

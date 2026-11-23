@@ -376,7 +376,42 @@
          * heading the same way clicking it in the outline does, rather than growing a
          * third bespoke way of getting somewhere.
          */
+        // Which heading is "current" (outline mark, status-bar chapter), in a document:
+        //   1. after a jump to a heading, that heading, until the reader scrolls, pages,
+        //      clicks in the text or presses a key;
+        //   2. else the heading of the part of the file the caret is in, if the caret is on screen;
+        //   3. else the top of the view, as before.
+        // Only 3 existed, and after a jump the top of the view is the end of the part above
+        // (a page spread can start two parts back): clicking "Section 85" marked Section 84
+        // (Ed, 2026-11-23).
+        let _jumpedHeadingBi = -1;
+        (function clearJumpedHeadingOnMove() {
+            const clear = function () { _jumpedHeadingBi = -1; };
+            try {
+                const mc = document.getElementById('main-container');
+                if (mc) { mc.addEventListener('wheel', clear, { passive: true, capture: true }); mc.addEventListener('mousedown', clear, true); }
+                document.addEventListener('keydown', function (e) {
+                    if (e.key === 'Shift' || e.key === 'Control' || e.key === 'Alt' || e.key === 'Meta') return;
+                    clear();
+                }, true);
+            } catch (eJh) {}
+        })();
+        function caretHeadingBlock() {
+            try {
+                if (state.mode === 'source' || !editor) return -1;
+                const s = window.getSelection();
+                if (!s || !s.rangeCount || !s.anchorNode || !editor.contains(s.anchorNode)) return -1;
+                const b = getAncestorBlock(s.anchorNode);
+                if (!b || !b.isConnected) return -1;
+                const mc = document.getElementById('main-container');
+                const r = b.getBoundingClientRect(), m = mc ? mc.getBoundingClientRect() : null;
+                if (!m || r.bottom < m.top || r.top > m.bottom || r.right < m.left || r.left > m.right) return -1;
+                return DocumentModel.modelIndexOfEl(b);
+            } catch (e) { return -1; }
+        }
+
         function jumpToModelBlock(idx) {
+                    try { _jumpedHeadingBi = idx | 0; } catch (eJb) {}
                     // Use whatever the current layout already uses to show a block, rather
                     // than a third bespoke path.
                     //
@@ -721,6 +756,17 @@
                 }
             } catch (eBi) { bi = -1; }
             if (!(bi >= 0)) bi = 0;
+            // A document (not a book): the heading jumped to, else the caret's part of the file
+            // (see _jumpedHeadingBi above); the top of the view only when neither applies.
+            try {
+                if (!(DocumentModel && DocumentModel.kind === 'epub')) {
+                    if (_jumpedHeadingBi >= 0) bi = _jumpedHeadingBi;
+                    else {
+                        const cb = caretHeadingBlock();
+                        if (cb >= 0) bi = cb;
+                    }
+                }
+            } catch (eCur) {}
 
             let title = '';
             let chapterBi = -1;
