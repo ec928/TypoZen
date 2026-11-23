@@ -2538,6 +2538,33 @@
                 i0 = i1;
                 i1 = tmp;
             }
+            // A selection that only reaches the very START of a line does not take that line
+            // (Word's rule for paragraph formats). A triple-click selects its line and runs on to
+            // offset 0 of the next one, so "make this sentence a heading" made the NEXT line a
+            // heading too, and ordinary words appeared in the outline (Ed, 2026-11-23).
+            try {
+                if (i1 > i0 && !sel.isCollapsed) {
+                    const r = sel.getRangeAt(0);
+                    let endB = null, atStart = false;
+                    if (r.endContainer === editor) {
+                        endB = editor.childNodes[r.endOffset] || null;
+                        atStart = !!endB;
+                    } else {
+                        endB = getAncestorBlock(r.endContainer);
+                        if (endB) {
+                            const pre = document.createRange();
+                            pre.selectNodeContents(endB);
+                            pre.setEnd(r.endContainer, r.endOffset);
+                            atStart = pre.toString() === '';
+                        }
+                    }
+                    if (atStart && endB && endB.classList && endB.classList.contains('block')) {
+                        let ei = formatBlockIndex(endB);
+                        if (ei < 0) ei = allBlocks.indexOf(endB);
+                        if (ei === i1) i1--;
+                    }
+                }
+            } catch (eEdge) {}
             const indices = [];
             for (let i = i0; i <= i1; i++) indices.push(i);
             return indices;

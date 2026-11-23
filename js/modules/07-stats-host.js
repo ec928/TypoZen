@@ -462,11 +462,19 @@
             return false;
         }
 
+        // The outline follows the reader only when the reader moves into another heading's
+        // part of the file (or the tab is opened). It used to scroll the current entry back
+        // into view after every stats pass -- every caret move, scroll or edit -- so a reader
+        // who scrolled the outline to a distant heading had it pulled back before they could
+        // click it: only nearby headings could be reached (Ed, 2026-11-23, long file).
+        let _outlineFollowedBi = -1;
         window.syncOutlineSelection = function(forceScroll) {
             if (!outlineList || !outlineList.offsetParent) return; // Not visible
             let targetBi = -1;
             if (typeof _currentChapterBi === 'number') targetBi = _currentChapterBi;
             if (targetBi < 0) return;
+            const moved = targetBi !== _outlineFollowedBi;
+            _outlineFollowedBi = targetBi;
 
             const items = outlineList.querySelectorAll('.outline-item[data-bi]');
             let targetEl = null;
@@ -484,7 +492,7 @@
             if (targetEl) {
                 const listRect = outlineList.getBoundingClientRect();
                 const elRect = targetEl.getBoundingClientRect();
-                if (forceScroll || elRect.top < listRect.top || elRect.bottom > listRect.bottom) {
+                if (forceScroll || (moved && (elRect.top < listRect.top || elRect.bottom > listRect.bottom))) {
                     try { targetEl.scrollIntoView({ behavior: 'smooth', block: 'center' }); } catch (e) {}
                 }
             }
@@ -525,8 +533,17 @@
             updateOutline();
         }
 
+        // A rebuild empties the list, which put its scroll back at the top: keep where the reader
+        // had scrolled it (a heading edited while they were looking further down).
         function updateOutline() {
             if (!outlineList) return;
+            const keepTop = outlineList.scrollTop;
+            try { buildOutline(); } finally {
+                try { if (keepTop > 0 && outlineList.scrollTop !== keepTop) outlineList.scrollTop = keepTop; } catch (eKt) {}
+            }
+        }
+
+        function buildOutline() {
             _outlineSig = outlineSignature();
             // A PDF on screen shows its own outline (10-pdf.js).
             if (window.tzPdfActive && typeof window.tzPdfOutline === 'function') {
