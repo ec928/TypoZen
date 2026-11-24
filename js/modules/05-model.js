@@ -3450,6 +3450,11 @@
                 const now = Date.now();
                 if (now - lastPageScrollTime < 90) return;
                 lastPageScrollTime = now;
+                // Preview: the caret turns the page with the view, as in Notepad (Ed, 2026-11-24).
+                if (!readerLike && (e.key === 'PageDown' || e.key === 'PageUp') && typeof extendSelectionByPage === 'function') {
+                    extendSelectionByPage(dir, false);
+                    return;
+                }
                 PageMap.step(dir);
                 try {
                     if (typeof rememberStickyFromPreviewScroll === 'function')
@@ -3478,6 +3483,11 @@
 
                 e.preventDefault();
                 e.stopPropagation();
+                // Preview: the caret moves a screen with the view, as in Notepad (Ed, 2026-11-24).
+                if (!readerLike && (e.key === 'PageDown' || e.key === 'PageUp') && typeof extendSelectionByPage === 'function') {
+                    extendSelectionByPage(delta, false);
+                    return;
+                }
                 const amount = Math.max(120, (main.clientHeight || 400) - 48);
                 main.scrollBy(0, delta * amount);
                 try {

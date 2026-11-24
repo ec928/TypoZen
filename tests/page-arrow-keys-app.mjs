@@ -98,6 +98,14 @@ try {
     info('after PageDown: page ' + pagedDown);
     assert(pagedDown > pageAfter,
         'PageDown advanced the page (' + pageAfter + ' -> ' + pagedDown + ')');
+    // And the caret went with it, onto the page now on screen, as in Notepad (Ed, 2026-11-24).
+    const caretShown = await app.eval(() => {
+        const s = getSelection(); if (!s || !s.rangeCount || !s.anchorNode) return 'no caret';
+        const b = getAncestorBlock(s.anchorNode); if (!b) return 'caret not in a line';
+        const r = b.getBoundingClientRect(), m = document.getElementById('main-container').getBoundingClientRect();
+        return (r.right > m.left && r.left < m.right && r.bottom > m.top && r.top < m.bottom) ? '' : 'caret left behind off screen';
+    });
+    assert(!caretShown, 'and the caret moved with it, onto the page on screen' + (caretShown ? ' (' + caretShown + ')' : ''));
 
     // --- Reader: the arrows are still the page turn ---------------------------------
     console.log('\n=== Reader: arrows still turn the page ===');

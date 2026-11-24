@@ -57,17 +57,17 @@ Implemented in:
 
 | Context | PageUp / PageDown | Arrow Left / Right | Arrow Up / Down | Space / Shift+Space |
 |---------|-------------------|--------------------|-----------------|---------------------|
-| **Preview, Pages** (caret, no search hits) | Turn page (`PageMap.step`) | Move caret | Move caret | Type space / select |
+| **Preview, Pages** (caret, no search hits) | Turn page (`PageMap.step`), **caret moves with it** | Move caret | Move caret | Type space / select |
 | **Preview, Pages + search hits** | Turn page | Turn page | Prev / next hit | Type space |
 | **Reader / book, Pages** (no hits) | Turn page | Turn page | Turn page | Turn page |
 | **Reader / book + search hits** | Turn page | Turn page | Prev / next hit | Turn page |
-| **Preview, Scroll** | Scroll `#main-container` | Caret / default | Caret; with hits → step hits | Space types (Reader-like only pages with Space) |
+| **Preview, Scroll** | Scroll `#main-container` a screen, **caret moves with it** | Caret / default | Caret; with hits → step hits | Space types (Reader-like only pages with Space) |
 | **Source** | Default (CodeMirror's standard keys, which match a textarea's) | Default | Default | Default |
 | **INPUT / TEXTAREA / sidebar / find bar** | Leave alone | Leave alone | Leave alone | Leave alone |
 
 ### Critical implementation rules
 
-1. **Shift+PageUp / Shift+PageDown in Preview select** (0.20.7, Ed): the page handler scrolls a page as PageDown does and `extendSelectionByPage` moves the selection's focus to what is then under the point it was at. PageDown without Shift still only scrolls and leaves the caret.
+1. **PageUp / PageDown move the caret with the page, as in Notepad** (Ed, 2026-11-24; before, they only scrolled and left the caret behind, so the page being read vanished the moment the user typed). The caret goes to what is then under the point on screen it was at; at the top or end of the file, to the start of the first line or the end of the last. **Shift+PageUp / Shift+PageDown select** (0.20.7, Ed): the same move, extending the selection (`extendSelectionByPage`). Reader and books have no caret: the keys only turn the page.
 1. **Never** early-return the page handler solely because `#editor` is `contenteditable`. That made PageUp/PageDown dead in Preview. Bail only for real fields: `INPUT`, `TEXTAREA`, Source's surface (`isSourceNode(t)` -- CodeMirror's editable element is a contenteditable `div`, so a tag check alone lets Preview's page keys fire inside Source), and chrome (`#sidebar`, `#findBar`, `#tableModal`).
 2. **Reader** sets `#editor` `contenteditable="false"`. That is the reliable signal for “no caret to move” (not a mode-name guess alone).
 3. **Wheel** always turns pages when `state.pageAdvance` (outside the sidebar).

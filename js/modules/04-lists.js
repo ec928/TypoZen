@@ -724,12 +724,28 @@
         /**
          * Shift+PageDown / Shift+PageUp in Preview: scroll a page, as PageDown does, and move
          * the selection's focus to whatever is now under the point it was at -- one page on,
-         * as in Notepad and Source. PageDown alone still only scrolls. (0.20.7; Shift was
-         * ignored and the key selected nothing.)
+         * as in Notepad and Source. (0.20.7; Shift was ignored and the key selected nothing.)
+         *
+         * select === false: PageDown / PageUp alone -- the same move, the CARET going to that
+         * point (Ed, 2026-11-24: they only scrolled, so the page being read vanished the moment
+         * the user typed). A press while a move is still settling scrolls on; the settle then
+         * puts the caret under the same point of the page that is finally on screen.
          */
         let _pageSelectBusy = false;
-        function extendSelectionByPage(dir) {
-            if (_pageSelectBusy || !editor) return;
+        function extendSelectionByPage(dir, select) {
+            if (select === undefined) select = true;
+            if (!editor) return;
+            if (_pageSelectBusy) {
+                if (select) return;
+                const mainB = document.getElementById('main-container');
+                try {
+                    const pagedB = typeof isPaginatedLayout === 'function' && isPaginatedLayout()
+                        && typeof PageMap !== 'undefined' && PageMap.step && state.pageAdvance;
+                    if (pagedB) PageMap.step(dir);
+                    else if (mainB) mainB.scrollBy(0, dir * Math.max(120, (mainB.clientHeight || 400) - 48));
+                } catch (eB) {}
+                return;
+            }
             const sel = window.getSelection();
             if (!sel || !sel.rangeCount) return;
             try {
@@ -757,7 +773,21 @@
             y = Math.max(box.top + 4, Math.min(y, box.bottom - 4));
             const paged = typeof isPaginatedLayout === 'function' && isPaginatedLayout()
                 && typeof PageMap !== 'undefined' && PageMap.step && state.pageAdvance;
-            const before = main ? main.scrollTop : 0, beforeL = editor.scrollLeft;
+            // Where the view is: the scroll, and which lines are on screen. A page turn in 2-Col
+            // or two-page Preview can remount the pages without changing the scroll at all, and
+            // judging by the scroll alone left the caret behind on the old page.
+            const viewKey = function () {
+                const m = editor.querySelector('.block[data-model-index]');
+                let first = m ? m.getAttribute('data-model-index') : '';
+                try {
+                    const box2 = (main || editor).getBoundingClientRect();
+                    const hit = document.elementFromPoint(box2.left + 40, box2.top + 40);
+                    const hb = hit && hit.closest ? hit.closest('.block[data-model-index]') : null;
+                    if (hb) first = hb.getAttribute('data-model-index');
+                } catch (eV) {}
+                return (main ? main.scrollTop : 0) + ':' + editor.scrollLeft + ':' + first;
+            };
+            const beforeKey = viewKey();
             _pageSelectBusy = true;
             try {
                 if (paged) PageMap.step(dir);
@@ -768,7 +798,7 @@
             let frames = 0, still = 0, lastKey = '';
             const settle = function () {
                 frames++;
-                const key = (main ? main.scrollTop : 0) + ':' + editor.scrollLeft;
+                const key = viewKey();
                 still = key === lastKey ? still + 1 : 0;
                 lastKey = key;
                 if (still < 3 && frames < 40) { requestAnimationFrame(settle); return; }
@@ -776,10 +806,32 @@
                 try {
                     const s = window.getSelection();
                     let node = null, off = 0;
-                    const moved = (main ? main.scrollTop : 0) !== before || editor.scrollLeft !== beforeL;
+                    const moved = viewKey() !== beforeKey;
                     const cr = moved && document.caretRangeFromPoint ? document.caretRangeFromPoint(x, y) : null;
+                    // Nothing under the point (a page's empty foot, the gap between columns): the
+                    // nearest line on screen -- its end if the point is past it, else its start.
+                    let near = null;
+                    if (moved && !(cr && editor.contains(cr.startContainer) && getAncestorBlock(cr.startContainer))) {
+                        try {
+                            const vb = (main || editor).getBoundingClientRect();
+                            let best = Infinity;
+                            const els = editor.querySelectorAll('.block[data-model-index]');
+                            for (let i = 0; i < els.length; i++) {
+                                const r = els[i].getBoundingClientRect();
+                                if (!r.width || !r.height || r.right < vb.left || r.left > vb.right || r.bottom < vb.top || r.top > vb.bottom) continue;
+                                const dx = x < r.left ? r.left - x : (x > r.right ? x - r.right : 0);
+                                const dy = y < r.top ? r.top - y : (y > r.bottom ? y - r.bottom : 0);
+                                const d = dx * dx + dy * dy * 4;
+                                if (d < best) { best = d; near = { el: els[i], after: (y > r.bottom) || (dy === 0 && x > r.right) }; }
+                            }
+                        } catch (eN) { near = null; }
+                    }
                     if (cr && editor.contains(cr.startContainer) && getAncestorBlock(cr.startContainer)) {
                         node = cr.startContainer; off = cr.startOffset;
+                    } else if (near) {
+                        const p = pointForOffset(near.el, near.after ? -1 : 0);
+                        if (!p) return;
+                        node = p.node; off = p.offset;
                     } else {
                         // At the end (or start) of the document: select to it.
                         const mounted = editor.querySelectorAll('.block[data-model-index]');
@@ -793,8 +845,11 @@
                         if (!p) return;
                         node = p.node; off = p.offset;
                     }
-                    if (s.rangeCount && s.anchorNode) s.extend(node, off);
-                    else { s.removeAllRanges(); const r = document.createRange(); r.setStart(node, off); s.addRange(r); }
+                    if (select && s.rangeCount && s.anchorNode) s.extend(node, off);
+                    else {
+                        s.removeAllRanges(); const r = document.createRange(); r.setStart(node, off); r.collapse(true); s.addRange(r);
+                        try { if (typeof rememberEditorCaret === 'function') rememberEditorCaret(); } catch (eRc) {}
+                    }
                 } catch (eX) {}
             };
             requestAnimationFrame(settle);
