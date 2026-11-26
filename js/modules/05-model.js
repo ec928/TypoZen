@@ -2968,6 +2968,7 @@
                     try { focusEditorNoScroll(); } catch (eFo) {}
                     if (only) setCaretAtOffset(only, 0);
                     insertPastedPlainText(text, fromHtml, { skipBeginEdit: true });
+                    revealCaretAfterPaste();
                     return;
                 }
             } catch (eWhole) {}
@@ -2986,6 +2987,22 @@
                 }
             }
             insertPastedPlainText(text, fromHtml, { skipBeginEdit: true });
+            revealCaretAfterPaste();
+        }
+        // The caret ends after the pasted text; show it, as every editor does. In pages a long
+        // paste left the view on the old page with the caret pages on (2026-11-26). After the
+        // layout has settled: the pages are rebuilt over a frame or two.
+        function revealCaretAfterPaste() {
+            if (state.mode === 'source') return;
+            const show = function () {
+                try {
+                    const s = window.getSelection();
+                    const b = s && s.anchorNode && editor.contains(s.anchorNode) ? getAncestorBlock(s.anchorNode) : null;
+                    if (b) ensureCaretVisible(b);
+                } catch (e) {}
+            };
+            requestAnimationFrame(function () { requestAnimationFrame(show); });
+            setTimeout(show, 250);
         }
         window.pasteLikeCtrlV = pasteLikeCtrlV;
 
@@ -4831,6 +4848,25 @@
 
                 const cRect = container.getBoundingClientRect();
                 const bRect = block.getBoundingClientRect();
+                // Pages (2-Col, two-page): the view does not scroll, it turns. A caret on a page
+                // not on screen -- after a long paste it is pages on -- turns to that page
+                // (Ed, 2026-11-26: the view stayed on the old page).
+                if (typeof isPaginatedLayout === 'function' && isPaginatedLayout()) {
+                    let q = bRect;
+                    try {
+                        const s = window.getSelection();
+                        if (s && s.rangeCount && block.contains(s.anchorNode)) {
+                            const r = s.getRangeAt(0).cloneRange(); r.collapse(true);
+                            q = r.getClientRects()[0] || bRect;
+                        }
+                    } catch (eQ) {}
+                    const off = q.right <= cRect.left || q.left >= cRect.right || q.bottom <= cRect.top || q.top >= cRect.bottom;
+                    if (off && typeof twoColPageOfElement === 'function' && typeof PageMap !== 'undefined' && PageMap.gotoLocal) {
+                        const lp = twoColPageOfElement(block);
+                        if (lp != null) PageMap.gotoLocal(lp);
+                    }
+                    return;
+                }
                 const margin = 28;   // a little breathing room, not flush against the edge
 
                 if (bRect.bottom > cRect.bottom - margin) {
