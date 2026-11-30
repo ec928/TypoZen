@@ -2719,6 +2719,15 @@
             color: var(--tx, #F4F4F5);
         }
 
+        /* Fenced code blocks respect View > Word Wrap (body.nowrap). When wrap is on,
+           wrap inside the box instead of clipping behind a horizontal scrollbar; when
+           wrap is off, stay unwrapped and scroll sideways. Books leave publisher <pre>
+           styling alone (except in page-mode, where pagination forces wrapping). */
+        body:not(.nowrap) #editor:not(.book-mode) pre {
+            white-space: pre-wrap;
+            overflow-wrap: anywhere;
+        }
+
         /* Markdown code blocks only (renderBlockPreview gives them a lang- class): a book's
            own pre/code styling is the publisher's, and is left alone. */
         #editor pre > code[class^="lang-"] {
@@ -2732,7 +2741,7 @@
             font-size: inherit !important;
             color: inherit !important;
             font-weight: normal !important;
-            white-space: pre !important;
+            white-space: inherit !important;
             display: block !important;
         }
 
