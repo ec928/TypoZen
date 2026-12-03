@@ -640,7 +640,7 @@
                     }
                 }
                 if (found === 0) {
-                    outlineList.innerHTML = '<div class="outline-item" style="opacity:0.5;">No headings found...</div>';
+                    outlineList.innerHTML = '<div class="outline-item" style="opacity:0.5;">No headings yet</div>';
                 }
                 return;
             }
@@ -714,7 +714,7 @@
             }
 
             if (found === 0) {
-                outlineList.innerHTML = '<div class="outline-item" style="opacity:0.5;">No headings found...</div>';
+                outlineList.innerHTML = '<div class="outline-item" style="opacity:0.5;">' + ((DocumentModel && DocumentModel.kind === 'epub') ? 'No headings' : 'No headings yet') + '</div>';
             }
             try { postChapterLabel(); } catch (eCh2) {}
         }
