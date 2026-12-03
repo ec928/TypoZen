@@ -315,7 +315,7 @@ if (Test-Path $binTools) {
 # with a stale copy while the fixed one sat in source. That matters beyond tidiness --
 # Build-Msix.ps1 packs bin\, so the Store package and the portable zip can ship
 # different bytes of the same licence. Stage everything that ships.
-$assetFiles = @("TypoZen_Template.html", "TypoZen.xaml", "TypoZen_Themes.json", "TypoZen.ico",
+$assetFiles = @("TypoZen_Template.html", "library.html", "TypoZen.xaml", "TypoZen_Themes.json", "TypoZen.ico",
                 "LICENSE", "WORDNET-LICENSE.txt", "README.md",
                 "dictionary.tsv", "thesaurus.tsv",
                 "WebView2Loader.dll", "Microsoft.Web.WebView2.Core.dll",

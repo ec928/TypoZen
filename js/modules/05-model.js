@@ -3223,7 +3223,7 @@
             // and Fullscreen belong to the host; the Debug HUD is the page's own.
             if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key) {
                 const k = e.key.toLowerCase();
-                const hostKey = !e.shiftKey && (k === 'n' ? 'new' : k === 'o' ? 'open' : k === 'p' ? 'print' : null);
+                const hostKey = !e.shiftKey && (k === 'n' ? 'new' : k === 'o' ? 'open' : k === 'p' ? 'print' : k === 'l' ? 'library' : null);
                 if (hostKey) { e.preventDefault(); e.stopPropagation(); postMsg('shortcut:' + hostKey); return; }
                 if (e.shiftKey && k === 'd') {
                     e.preventDefault(); e.stopPropagation();

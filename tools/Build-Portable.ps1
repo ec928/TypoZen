@@ -16,6 +16,7 @@ $files = @(
     'TypoZen.xaml',
     'TypoZen.ico',
     'TypoZen_Template.html',
+    'library.html',
     'TypoZen_Themes.json',
     'WebView2Loader.dll',
     'Microsoft.Web.WebView2.Core.dll',

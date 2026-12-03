@@ -100,6 +100,8 @@
     </None>
     <Compile Include="EpubReader.cs" />
     <Compile Include="DocxReader.cs" />
+    <Compile Include="LibraryCatalog.cs" />
+    <Compile Include="TypoZen_Library.cs" />
     <Compile Include="PdfPictures.cs" />
     <Compile Include="Extensions.cs" />
     <Compile Include="Lexicon.cs" />

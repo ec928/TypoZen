@@ -45,7 +45,7 @@ namespace TypoZen
         /// with it when the template is prepared for navigation, so a bump here reaches
         /// the file properties and the UI together. Nothing else may hold a copy.
         /// </remarks>
-        internal const string AppVersion = "0.26.4";
+        internal const string AppVersion = "0.27.0";
 
         /// <summary>
         /// Where "Report a problem or suggest a feature" in About goes.
@@ -608,7 +608,7 @@ namespace TypoZen
         }
     }
 
-    public class TypoZenWindow : Window
+    public partial class TypoZenWindow : Window
     {
         private bool _suppressNextAltMenu;
 
@@ -694,7 +694,8 @@ namespace TypoZen
             Engine = 0,  // Markdown / text — Preview / Source / Reader
             Book = 1,    // .epub — engine HTML, Reader locked
             Native = 2,  // image / media / HTML page — Chromium surface, Reader chrome
-            Pdf = 3      // .pdf — PDF.js in the editor page (10-pdf.js), read-only like a book
+            Pdf = 3,     // .pdf — PDF.js in the editor page (10-pdf.js), read-only like a book
+            Library = 4  // the book library (TypoZen_Library.cs) — its own page, no file
         }
 
         private enum NativeRole
@@ -705,7 +706,9 @@ namespace TypoZen
             Video,
             Audio,
             /// <summary>HTML page — rendered by Chromium (default open policy).</summary>
-            Page
+            Page,
+            /// <summary>The Library tab. Native, so it gets the read-only chrome and guards.</summary>
+            Library
         }
 
         /// <summary>In-memory document tab (one buffer per open file / untitled).</summary>
@@ -776,6 +779,7 @@ namespace TypoZen
             {
                 get
                 {
+                    if (Kind == DocKind.Library) return "Library";
                     string name = string.IsNullOrEmpty(FilePath) ? "Untitled.md" : Path.GetFileName(FilePath);
                     if (Kind == DocKind.Book && !string.IsNullOrWhiteSpace(BookTitle)) name = BookTitle;
                     return (IsDirty || PdfEdited) ? name + " *" : name;
@@ -1672,6 +1676,8 @@ namespace TypoZen
             // Bind Menu & Toolbar buttons
             BindClick("mNew", (s, e) => NewTab());
             BindClick("mOpen", (s, e) => OpenFile());
+            BindClick("mLibrary", (s, e) => OpenLibrary());
+            BindClick("mLibraryFolders", (s, e) => ChooseLibraryFolder());
             BindClick("btnNewTab", (s, e) => NewTab());
             _tabStrip = FindElement("tabStrip") as StackPanel;
             _mRecentMenu = FindElement("mRecentMenu") as MenuItem;
@@ -3285,6 +3291,8 @@ namespace TypoZen
             {
                 if (e.Key == Key.N) { NewTab(); e.Handled = true; }
                 else if (e.Key == Key.O) { OpenFile(); e.Handled = true; }
+                else if (e.Key == Key.L && (Keyboard.Modifiers & ModifierKeys.Shift) != ModifierKeys.Shift)
+                { OpenLibrary(); e.Handled = true; }
                 else if (e.Key == Key.S)
                 {
                     SaveFromShortcut((Keyboard.Modifiers & ModifierKeys.Shift) == ModifierKeys.Shift);
@@ -3625,6 +3633,7 @@ namespace TypoZen
                 case NativeRole.Video: return "Video";
                 case NativeRole.Audio: return "Audio";
                 case NativeRole.Page: return "HTML";
+                case NativeRole.Library: return "Library";
                 default: return "File";
             }
         }
@@ -3672,6 +3681,7 @@ namespace TypoZen
         private static string TabDisplayName(DocTab tab)
         {
             if (tab == null) return "Untitled.md";
+            if (tab.Kind == DocKind.Library) return "Library";
             return string.IsNullOrEmpty(tab.FilePath) ? "Untitled.md" : Path.GetFileName(tab.FilePath);
         }
 
@@ -5614,6 +5624,18 @@ namespace TypoZen
                         ViewMode = NormalizeTabViewMode(modeTok),
                         BookTitle = bookTitle
                     };
+                    // The Library tab has no file: it comes back as itself, once.
+                    if (string.Equals(kindTok, "library", StringComparison.OrdinalIgnoreCase))
+                    {
+                        if (restored.Exists(IsLibraryTab)) continue;
+                        tab.FilePath = null;
+                        tab.Kind = DocKind.Library;
+                        tab.NativeRole = NativeRole.Library;
+                        tab.Content = "";
+                        tab.IsDirty = false;
+                        restored.Add(tab);
+                        continue;
+                    }
                     ApplyDocKindFromSession(tab, kindTok);
 
                     // Book / native: path only — never ReadTextFileDetect (binary).
@@ -7349,6 +7371,7 @@ namespace TypoZen
         /// </summary>
         private void ApplyColumnWindowGeometry(int toColumns)
         {
+            Program.PerfMark("window geometry: to " + toColumns + " cols from width " + this.Width + " (" + this.WindowState + ")");
             if (this.WindowState != WindowState.Normal) return; // maximized/fullscreen: leave alone
 
             CaptureColumnRect();
@@ -7465,6 +7488,7 @@ namespace TypoZen
         private WebView2 ActiveSurfaceView()
         {
             if (_pdfSurfaceVisible && _pdfWebView != null) return _pdfWebView;
+            if (_librarySurfaceVisible && _libraryWebView != null) return _libraryWebView;
             if (_nativeSurfaceVisible && _nativeWebView != null) return _nativeWebView;
             return _webView;
         }
@@ -7474,7 +7498,8 @@ namespace TypoZen
             try
             {
                 var active = ActiveSurfaceView();
-                if (active != null) active.ZoomFactor = _zoomFactor;
+                // The Library is laid out at its own size; the document's zoom is not its.
+                if (active != null && active != _libraryWebView) active.ZoomFactor = _zoomFactor;
             }
             catch { }
             // ZoomFactor scales the whole page, chrome included, while the WPF menus never
@@ -7961,6 +7986,14 @@ namespace TypoZen
                     && ReferenceEquals(sender, _pdfWebView.CoreWebView2))
                 || (_pdfCoreDying != null && ReferenceEquals(sender, _pdfCoreDying));
             if (fromPdf && !PdfSurfaceMessageAllowed(msg))
+                return;
+            // The Library page: its own lib_* messages, plus the shared tab and menu keys.
+            if (_libraryWebView != null && _libraryWebView.CoreWebView2 != null
+                && ReferenceEquals(sender, _libraryWebView.CoreWebView2))
+            {
+                if (HandleLibraryMessage(msg) || !LibrarySurfaceMessageAllowed(msg)) return;
+            }
+            else if (msg.StartsWith("lib_", StringComparison.Ordinal))
                 return;
             if (msg.StartsWith("ready_pdf", StringComparison.Ordinal))
             {
@@ -9157,6 +9190,7 @@ namespace TypoZen
                     else if (which == "open") OpenFile();
                     else if (which == "print") ExportPdf();
                     else if (which == "fullscreen") ToggleFullscreen();
+                    else if (which == "library") OpenLibrary();
                 }), DispatcherPriority.Normal);
             }
             else if (msg.StartsWith("alt_cues:", StringComparison.Ordinal))
@@ -9451,6 +9485,10 @@ namespace TypoZen
             public bool EnableOnlineVoices;
             /// <summary>Tools &gt; Read Aloud &gt; Stop at end of chapter.</summary>
             public bool StopAtChapter;
+            /// <summary>The folder the Library shows ("" = not chosen yet).</summary>
+            public string LibraryFolder = "";
+            /// <summary>The Library's own theme, by name ("" = the default, Gruvbox).</summary>
+            public string LibraryTheme = "";
         }
 
         private static string JsonEscape(string s)
@@ -9630,6 +9668,8 @@ namespace TypoZen
                 s = ExtractJsonString(json, "ttsSpeed"); if (s != null && double.TryParse(s, System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, out double speed)) { p.TtsSpeed = speed; }
                 b = ExtractJsonBool(json, "enableOnlineVoices"); if (b.HasValue) p.EnableOnlineVoices = b.Value;
                 b = ExtractJsonBool(json, "stopAtChapter"); if (b.HasValue) p.StopAtChapter = b.Value;
+                s = ExtractJsonString(json, "libraryFolder"); if (s != null) p.LibraryFolder = s;
+                s = ExtractJsonString(json, "libraryTheme"); if (s != null) p.LibraryTheme = s;
             }
             catch { }
             return p;
@@ -9671,6 +9711,8 @@ namespace TypoZen
                 + "\"ttsSpeed\":\"" + p.TtsSpeed.ToString(System.Globalization.CultureInfo.InvariantCulture) + "\","
                 + "\"enableOnlineVoices\":" + (p.EnableOnlineVoices ? "true" : "false") + ","
                 + "\"stopAtChapter\":" + (p.StopAtChapter ? "true" : "false") + ","
+                + "\"libraryFolder\":\"" + JsonEscape(p.LibraryFolder ?? "") + "\","
+                + "\"libraryTheme\":\"" + JsonEscape(p.LibraryTheme ?? "") + "\","
                 + "\"lastContent\":\"\""
                 + "}";
             string prefsPath = PrefsPath();
@@ -9851,8 +9893,13 @@ namespace TypoZen
                         var mi = new MenuItem { Header = themeName, IsCheckable = true };
                         _themeMenuItems.Add(mi);
                         mi.Click += (s, ev) => {
-                            if (_cmbThemes != null) _cmbThemes.SelectedIndex = currentIdx;
-                            else ApplyTheme(currentIdx);
+                            _themePickByUser = true;
+                            try
+                            {
+                                if (_cmbThemes != null) _cmbThemes.SelectedIndex = currentIdx;
+                                else ApplyTheme(currentIdx);
+                            }
+                            finally { _themePickByUser = false; }
                             CloseMenuTree(menu);
                             CloseThemeChipMenu();
                         };
@@ -10461,6 +10508,7 @@ namespace TypoZen
         private void ApplyTheme(int idx)
         {
             if (idx < 0 || idx >= _themesList.Count) return;
+            if (LibraryTakesThemePick(idx)) return;   // the Library's own theme
             _currentThemeIndex = idx;
             SendMsg("set_theme:" + idx);
             var t = _themesList[idx];
@@ -10477,6 +10525,9 @@ namespace TypoZen
                 }
             }
 
+            // The document's theme changed behind the Library: the picker keeps showing the
+            // Library's, and ApplyThemeChrome leaves the window in it.
+            if (LibraryOnScreen()) ShowThemeAsChosen(LibraryThemeIndex());
             ApplyThemeChrome(t);
         }
 
@@ -10488,6 +10539,9 @@ namespace TypoZen
         private void ApplyThemeChrome(ThemeInfo t)
         {
             if (t == null) return;
+            // While the Library is on screen the window wears the Library's theme, whatever
+            // the hidden document applies meanwhile (TypoZen_Library.cs).
+            if (LibraryOnScreen() && !IsLibraryTheme(t)) return;
             _chromeTheme = t;
             try
             {
@@ -11635,6 +11689,7 @@ namespace TypoZen
         private static string DocKindToken(DocTab tab)
         {
             if (tab == null) return "engine";
+            if (tab.Kind == DocKind.Library) return "library";
             if (IsPdfTab(tab)) return "pdf";
             if (IsNativeTab(tab) || tab.Kind == DocKind.Native) return "native";
             if (IsBookTab(tab) || tab.Kind == DocKind.Book) return "book";
@@ -13840,7 +13895,9 @@ namespace TypoZen
             try
             {
                 if (_webView != null) _webView.Visible = false;
-                if (_nativeWebView != null) { _nativeWebView.Visible = true; _nativeWebView.BringToFront(); }
+                if (_librarySurfaceVisible && _libraryWebView != null)
+                { _libraryWebView.Visible = true; _libraryWebView.BringToFront(); }
+                else if (_nativeWebView != null) { _nativeWebView.Visible = true; _nativeWebView.BringToFront(); }
             }
             catch { }
         }
@@ -16486,6 +16543,7 @@ namespace TypoZen
         private static bool IsReusableEmptyUntitled(DocTab tab)
         {
             if (tab == null) return false;
+            if (tab.Kind == DocKind.Library) return false;   // no file, but not empty
             if (!string.IsNullOrEmpty(tab.FilePath)) return false;
             if (tab.IsDirty) return false;
             string c = (tab.Content ?? "").Trim();
@@ -16526,6 +16584,12 @@ namespace TypoZen
         private void ApplyTabToEditor(DocTab tab)
         {
             if (tab == null) return;
+
+            if (tab.Kind == DocKind.Library)
+            {
+                ApplyLibraryTab(tab);
+                return;
+            }
 
             // A book has no text to apply, so applying it would show an empty document.
             // This is the path a restored session and every tab switch goes through, which
@@ -16841,6 +16905,7 @@ namespace TypoZen
         /// </summary>
         private string TabGlyph(DocTab tab)
         {
+            if (tab != null && tab.Kind == DocKind.Library) return "";
             // A Word document opens through the book reader but is not a book: a page, not
             // the open book, and not the PDF's page either (2026-12-03).
             if (IsBookTab(tab) && IsDocxPath(tab.FilePath)) return "";
@@ -16928,7 +16993,8 @@ namespace TypoZen
                     MaxWidth = titleMax,
                     TextTrimming = TextTrimming.CharacterEllipsis
                 };
-                title.ToolTip = string.IsNullOrEmpty(tab.FilePath) ? "Untitled document" : tab.FilePath;
+                title.ToolTip = tab.Kind == DocKind.Library ? "Your books (Ctrl+L)"
+                    : string.IsNullOrEmpty(tab.FilePath) ? "Untitled document" : tab.FilePath;
 
                 // What kind of tab this is, as a symbol before its name (Ed, 2026-10-01).
                 var icon = new TextBlock
@@ -17201,6 +17267,9 @@ namespace TypoZen
             int to = slot > from ? slot - 1 : slot;
             if (to < 0) to = 0;
             if (to >= _tabs.Count) to = _tabs.Count - 1;
+            // The Library stays pinned at the left end: it does not move, nothing goes before it.
+            if (IsLibraryTab(_tabs[from])) { RebuildTabStrip(); return; }
+            if (to == 0 && IsLibraryTab(_tabs[0])) to = 1;
             if (to == from) { RebuildTabStrip(); return; }
             DocTab active = (_activeTabIndex >= 0 && _activeTabIndex < _tabs.Count) ? _tabs[_activeTabIndex] : null;
             DocTab moving = _tabs[from];
@@ -17356,6 +17425,8 @@ namespace TypoZen
             {
                 bool closedActive = (index == _activeTabIndex);
                 _tabs.RemoveAt(index);
+                // Closing the Library gives its renderer and any scan back.
+                if (IsLibraryTab(tab)) DiscardLibrarySurface();
                 if (_tabs.Count == 0)
                 {
                     _tabs.Add(new DocTab { Id = _nextTabId++, FilePath = null, Content = "", IsDirty = false });
@@ -19487,7 +19558,7 @@ namespace TypoZen
         /// </summary>
         private static bool RoleAllowsZoom(NativeRole role)
         {
-            return role != NativeRole.Image && role != NativeRole.Audio;
+            return role != NativeRole.Image && role != NativeRole.Audio && role != NativeRole.Library;
         }
 
         private static readonly string[] ZoomMenuItems = new[]
@@ -19565,6 +19636,7 @@ namespace TypoZen
         private void ShowEditorSurface()
         {
             LeavePdfSurface();
+            HideLibrarySurface();
             _nativeSurfaceVisible = false;
             UpdateSearchModeStatus();
             try
@@ -19617,6 +19689,7 @@ namespace TypoZen
         private void ShowNativeSurface()
         {
             LeavePdfSurface();
+            HideLibrarySurface();
             _nativeSurfaceVisible = true;
             UpdateSearchModeStatus();
             try
@@ -19659,6 +19732,7 @@ namespace TypoZen
 
         private void ShowPdfSurface()
         {
+            HideLibrarySurface();
             _pdfSurfaceVisible = true;
             _nativeSurfaceVisible = false;
             UpdateSearchModeStatus();
@@ -19912,7 +19986,7 @@ namespace TypoZen
                             _menuTipsBeforeNative["btnToggleSidebar"] = sideBtn.ToolTip;
                         SetControlLocked(sideBtn, true);
                         sideBtn.ToolTip = "The outline, search and marks belong to a document. This tab is "
-                            + NativeRoleLabel(role) + ".";
+                            + (role == NativeRole.Library ? "the Library" : NativeRoleLabel(role)) + ".";
                     }
                     catch { }
                 }
@@ -20440,6 +20514,8 @@ namespace TypoZen
 
         private void ExportPdf()
         {
+            if (_activeTabIndex >= 0 && _activeTabIndex < _tabs.Count && IsLibraryTab(_tabs[_activeTabIndex]))
+                return;   // nothing to print: the Library is not a document
             if (_activeTabIndex >= 0 && _activeTabIndex < _tabs.Count && IsPdfTab(_tabs[_activeTabIndex]))
             {
                 PrintOriginalPdf(_currentFilePath);
@@ -20625,6 +20701,13 @@ namespace TypoZen
                     _lblFilePath.ToolTip = _currentFilePath + "\n" + encLine + "\n\nClick to show in File Explorer";
                     _lblFilePath.Cursor = Cursors.Hand;
                     ShowEncodingChip(converts ? enc : null);
+                }
+                else if (_activeTabIndex >= 0 && _activeTabIndex < _tabs.Count && IsLibraryTab(_tabs[_activeTabIndex]))
+                {
+                    _lblFilePath.Text = "Library";
+                    _lblFilePath.ToolTip = null;
+                    _lblFilePath.Cursor = Cursors.Arrow;
+                    ShowEncodingChip(null);
                 }
                 else
                 {
@@ -20880,7 +20963,7 @@ namespace TypoZen
         private const uint SIGDN_FILESYSPATH = 0x80058000;
 
         /// <summary>The folder chosen, or null if cancelled.</summary>
-        public static string Pick(Window owner, string title, string startIn)
+        public static string Pick(Window owner, string title, string startIn, string okLabel = "Save Here")
         {
             IFileDialog dlg = null;
             try
@@ -20890,7 +20973,7 @@ namespace TypoZen
                 dlg.GetOptions(out opts);
                 dlg.SetOptions(opts | FOS_PICKFOLDERS | FOS_FORCEFILESYSTEM | FOS_PATHMUSTEXIST);
                 if (!string.IsNullOrEmpty(title)) dlg.SetTitle(title);
-                dlg.SetOkButtonLabel("Save Here");
+                dlg.SetOkButtonLabel(string.IsNullOrEmpty(okLabel) ? "Save Here" : okLabel);
                 if (!string.IsNullOrEmpty(startIn) && Directory.Exists(startIn))
                 {
                     try

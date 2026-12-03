@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Library</title>
+<link rel="stylesheet" href="css/library.css">
+</head>
+<body>
+<header id="bar">
+  <div class="nav">
+    <button id="back" class="icon" title="Back (Alt+Left)" aria-label="Back" hidden>&#xE72B;</button>
+    <div id="views" class="seg" role="tablist" aria-label="Browse by">
+      <button data-view="authors" role="tab">Authors</button>
+      <button data-view="series" role="tab">Series</button>
+      <button data-view="books" role="tab">Books</button>
+    </div>
+  </div>
+  <div class="tools">
+    <button id="more" class="icon" title="Library folder" aria-label="Library folder" aria-haspopup="menu">&#xE712;</button>
+  </div>
+</header>
+<div id="scan" hidden></div>
+<main id="main" tabindex="-1"></main>
+<div id="menu" class="menu" role="menu" hidden></div>
+<script src="js/library.js"></script>
+</body>
+</html>

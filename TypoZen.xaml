@@ -526,6 +526,10 @@
                                 <MenuItem x:Name="mRecentEnabled" Header="_Keep recent files list" IsCheckable="True" IsChecked="True"
                                           ToolTip="Off: TypoZen stops listing the files you open, and forgets the list. Privacy Mode turns it off too."/>
                             </MenuItem>
+                            <!-- Interim entry point (Ed, 2026-12-03): he will move it. Keep it a
+                                 thin command; everything else is in TypoZen_Library.cs. -->
+                            <MenuItem x:Name="mLibrary" Header="_Library" InputGestureText="Ctrl+L"
+                                      ToolTip="Your ePubs and PDFs, by author and series"/>
                             <Separator/>
                             <MenuItem x:Name="mSave" Header="_Save" InputGestureText="Ctrl+S"/>
                             <MenuItem x:Name="mSaveAs" Header="Save _As..." InputGestureText="Ctrl+Shift+S"/>
@@ -705,6 +709,8 @@
                                  data folder's dictionaries\. Nothing here is hardcoded, and it
                                  is hidden while there is only one to choose from. -->
                             <MenuItem x:Name="mDictionaryMenu" Header="_Dictionary" Visibility="Collapsed"/>
+                            <MenuItem x:Name="mLibraryFolders" Header="_Library Folder..."
+                                      ToolTip="The folder the Library shows your books from"/>
                             <Separator/>
                             <MenuItem x:Name="mExtensions" Header="_Extensions..."
                                       ToolTip="Optional downloads: neural voices, and a much larger dictionary"/>

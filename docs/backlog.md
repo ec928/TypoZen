@@ -3,6 +3,16 @@
 Work agreed but not built, newest decisions first. Defects and product limits live in
 `known-issues.md`; this file is what is still to do.
 
+## Resume Read Aloud when a book is reopened (2026-12-03) — **noted, not built** (deferred from the first Library phase)
+
+Today Read Aloud is purely manual: it does not keep playing and it is not part of any saved
+state (only the voice and speed are remembered). Wanted later: remember, per book, whether
+Read Aloud was playing when you left it, and on reopening continue reading aloud from the
+saved position. To settle when it is built: what counts as "left" (tab closed, app closed),
+which ways of opening a book resume it (the Library's Play, Open Recent, File Explorer), and
+that restoring tabs at startup must not start audio on its own. It follows Privacy Mode and
+Clear Stored Data the way reading positions do.
+
 ## A proper autosave / crash recovery (2026-11-22) — **noted, not built** (Ed: "one day")
 
 "Remember unsaved documents between sessions" (a menu item beside Privacy Mode, off by default) stores unsaved
