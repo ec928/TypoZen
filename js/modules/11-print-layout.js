@@ -33,6 +33,12 @@
             let root = null, pagesEl = null, styleEl = null;
             let builtKey = null;  // what pagesEl currently holds
             let seq = 0;          // bumped to abandon a layout in progress
+            // The seq of the layout being built. It is measured at scale 1, and the scale is not
+            // touched until it is done: every height it compares with the page is read from the
+            // screen, and at another scale those are scaled while the page height is not (PDR in a
+            // narrow window went to 17 pages with text past the bottom of most of them).
+            let layingOut = 0;
+            let sizer = null;     // holds the pages' scaled size, so the scroll ends at the last page
             let active = false;
             let keyBound = false;
 
@@ -51,7 +57,10 @@
                 root.setAttribute('tabindex', '-1');
                 pagesEl = document.createElement('div');
                 pagesEl.className = 'pl-pages';
-                root.appendChild(pagesEl);
+                sizer = document.createElement('div');
+                sizer.className = 'pl-sizer';
+                sizer.appendChild(pagesEl);
+                root.appendChild(sizer);
                 mc.appendChild(root);
                 styleEl = document.createElement('style');
                 styleEl.id = 'tz-print-styles';
@@ -589,14 +598,16 @@
 
             async function build(key, anchor) {
                 const my = ++seq;
+                layingOut = my;
                 builtKey = null;
                 pagesEl.innerHTML = '';
                 delete pagesEl.dataset.done;
                 const tBuild = performance.now();
-                pagesEl.style.zoom = '1';
+                setScale(1);
                 const data = await printDataOf(book, my);
                 if (my !== seq) return;
                 if (!data) {
+                    layingOut = 0;
                     pm = null;
                     const note = document.createElement('div');
                     note.className = 'pl-note';
@@ -721,8 +732,7 @@
                     }
                     if (!scrolled && i >= anchor) {
                         scrolled = true;
-                        fitZoom();
-                        scrollToBlock(anchor);
+                        scrollToBlock(anchor);   // at zoom 1 for now (layingOut)
                     }
                     // Keep the window answering on a long document.
                     if (performance.now() - t0 > 40) {
@@ -733,10 +743,15 @@
                 }
                 finishPages();
                 builtKey = key;
+                layingOut = 0;
+                // Now fit the pages to the window, keeping the place shown (the reader may have
+                // scrolled while it was laid out).
+                let at = scrolled ? firstVisibleBlock() : -1;
+                if (at < 0) at = anchor;
+                fitZoom();
+                scrollToBlock(at);
                 // For tests: laid out, and how long it took.
                 pagesEl.dataset.done = String(Math.round(performance.now() - tBuild));
-                fitZoom();
-                if (!scrolled) scrollToBlock(anchor);
                 try { window.showDebugTelemetry('print layout: ' + pagesEl.childElementCount + ' pages'); } catch (eT) {}
             }
 
@@ -775,12 +790,35 @@
 
             /** Shrink the pages to the window when it is narrower than a page; never enlarge. */
             function fitZoom() {
-                if (!root || !pm) return;
+                if (!root || !pm || (layingOut && layingOut === seq)) return;
                 const avail = root.clientWidth - 32;
                 let w = pm.w * PX;
                 if (pm.secs) for (let i = 0; i < pm.secs.length; i++) w = Math.max(w, pm.secs[i].w * PX);
-                const z =(avail > 100 && avail < w) ? Math.max(0.3, avail / w) : 1;
-                pagesEl.style.zoom = String(z);
+                const z = (avail > 100 && avail < w) ? Math.max(0.3, avail / w) : 1;
+                setScale(z);
+            }
+
+            /**
+             * Scale the laid-out pages as a picture (a transform), not with CSS zoom: zoom lays the
+             * text out again at the smaller size, where lines wrap a little differently, and pages
+             * ended up to 15 px lower than they were laid out. The sizer takes the scaled size.
+             */
+            function setScale(z) {
+                pagesEl.dataset.scale = String(z);
+                if (z === 1) {
+                    pagesEl.style.transform = '';
+                    pagesEl.style.width = '';
+                    pagesEl.style.minWidth = '';
+                    sizer.style.height = '';
+                    sizer.style.overflow = '';
+                    return;
+                }
+                pagesEl.style.transformOrigin = '0 0';
+                pagesEl.style.transform = 'scale(' + z + ')';
+                pagesEl.style.width = (root.clientWidth / z) + 'px';   // centred in the window once scaled
+                pagesEl.style.minWidth = '0';
+                sizer.style.overflow = 'clip';   // not hidden: a hidden box can be scrolled by scrollIntoView, find, focus
+                sizer.style.height = Math.ceil(pagesEl.offsetHeight * z) + 'px';
             }
 
             function scrollToBlock(bi) {
