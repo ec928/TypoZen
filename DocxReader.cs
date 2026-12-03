@@ -37,6 +37,17 @@ namespace TypoZen
             "hr.docx-hr{border:none;border-top:1px solid currentColor;opacity:0.25;margin:1.2em 0;}" +
             "ol.docx-a{list-style-type:lower-alpha;}ol.docx-A{list-style-type:upper-alpha;}ol.docx-i{list-style-type:lower-roman;}ol.docx-I{list-style-type:upper-roman;}";
 
+        /// <summary>Empty paragraphs waiting for the next block: each one's line, and its space before and after.</summary>
+        private sealed class GapList
+        {
+            public readonly List<string> Full = new List<string>();    // line + both spaces (floats use this)
+            public readonly List<string> Lines = new List<string>();   // the line alone
+            public readonly List<double> Before = new List<double>();
+            public readonly List<double> After = new List<double>();
+            public int Count { get { return Full.Count; } }
+            public void Clear() { Full.Clear(); Lines.Clear(); Before.Clear(); After.Clear(); }
+        }
+
         private sealed class StyleInfo
         {
             public string Id;
@@ -80,6 +91,7 @@ namespace TypoZen
             public int Bold = -1, Italic = -1, Caps = -1, SmallCaps = -1, Underline = -1, Strike = -1;
             public string Align;
             public double Before = -1, After = -1;    // points
+            public int ContextSp = -1;                // w:contextualSpacing: no space between paragraphs of one style
             public double Line = -1;                  // w:line, twips or 240ths
             public string LineRule;
             public double IndLeft = double.NaN, IndRight = double.NaN, IndFirst = double.NaN;  // points; IndFirst < 0 = hanging
@@ -102,6 +114,7 @@ namespace TypoZen
                 if (Align == null) Align = p.Align;
                 if (Before < 0) Before = p.Before;
                 if (After < 0) After = p.After;
+                if (ContextSp < 0) ContextSp = p.ContextSp;
                 if (Line < 0) { Line = p.Line; LineRule = p.LineRule; }
                 if (double.IsNaN(IndLeft)) IndLeft = p.IndLeft;
                 if (double.IsNaN(IndRight)) IndRight = p.IndRight;
@@ -213,6 +226,7 @@ namespace TypoZen
             public Dictionary<string, string> CssMap = new Dictionary<string, string>(StringComparer.Ordinal);
             public StringBuilder DirectCss = new StringBuilder();
             public StringBuilder TableCss = new StringBuilder();
+            public Dictionary<string, string> CellMarCss = new Dictionary<string, string>();   // tblCellMar padding -> class
             public HashSet<string> TableStylesEmitted = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             public Dictionary<string, int> FontIndex = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
             public List<string> Fonts = new List<string>();
@@ -221,7 +235,10 @@ namespace TypoZen
             public List<PageSetup> PageSections = new List<PageSetup>();   // every section but the last (that is Page)
             public int PendingSection;           // the next block starts this section (1-based); 0 = none
             public bool PendingBreak;            // the next block starts a page
-            public List<string> PendingGap = new List<string>();   // empty paragraphs before the next block
+            public GapList PendingGap = new GapList();   // empty paragraphs before the next block
+            public double LastAfter;             // the space after the paragraph before them (0 after a table)
+            public string LastStyle;             // the paragraph before's style (null after a table)
+            public bool LastContextSp;           // and whether it has w:contextualSpacing
             public int CellDepth;                // inside a table cell: gaps belong to the cell's next paragraph
             public int NoFloat;                  // inside a text box or a note: shapes stay in the text
             public int TextBoxDepth;             // inside a text box (Print Layout sizes its lines by the mark)
@@ -399,7 +416,7 @@ namespace TypoZen
                 assetDir = dir;
 
                 var fi = new FileInfo(docxPath);
-                string wantStamp = "docx10:" + fi.Length + ":" + fi.LastWriteTimeUtc.Ticks;
+                string wantStamp = "docx15:" + fi.Length + ":" + fi.LastWriteTimeUtc.Ticks;
                 string stampPath = Path.Combine(dir, StampFile);
                 string payloadPath = Path.Combine(dir, ".typozen-payload.json");
 
@@ -893,6 +910,8 @@ namespace TypoZen
                         }
                         StringBuilder dst = allowSections ? ctx.Current.Html : target;
                         dst.Append(tblHtml);
+                        ctx.LastAfter = 0;   // a table has no space after
+                        ctx.LastStyle = null;
                         if (allowSections) ctx.Current.HasInk = true;
                     }
                 }
@@ -939,7 +958,14 @@ namespace TypoZen
         private static void ParseParagraph(XmlReader xr, ParseContext ctx,
             Dictionary<string, RelInfo> rels, bool allowSections, StringBuilder target)
         {
-            if (xr.IsEmptyElement) return;
+            if (xr.IsEmptyElement)
+            {
+                // <w:p/>: an empty paragraph in the default style, a blank line in Word like any
+                // other. Print Layout carries its height to the next block (as below); dropping it
+                // lost 24 blank lines in PDR, its cover page and its Executive Summary among them.
+                if (ctx.Print && (allowSections || ctx.CellDepth > 0)) AddPendingGap(ctx, new ParaProps(), null);
+                return;
+            }
             var pp = new ParaProps();
             var inline = new StringBuilder();
             var plain = new StringBuilder();
@@ -1050,8 +1076,24 @@ namespace TypoZen
             else if (hasInk || pp.HasHorizontalBorder)
             {
                 pcls = ParagraphPrintClasses(ctx, pp, st, inList, out tabs);
-                if (allowSections) pcls = JoinCls(TakeBlockLeadClasses(ctx), pcls);
-                else if (ctx.CellDepth > 0) pcls = JoinCls(TakeGapClass(ctx), pcls);
+                // Its spacing as Word resolves it, for the blank lines above it (which collapse
+                // into its space before) and for "no space between paragraphs of the same style"
+                // (w:contextualSpacing, List Paragraph's): in Word that drops this paragraph's
+                // space before when the one above has its style, and that one's space after when
+                // it has the setting itself. typozen.css carries w-cxb / w-cxa out.
+                var rf = pp.Fmt.Clone();
+                StyleInfo rps = ParaStyle(ctx, st);
+                rf.FillFrom(rps != null ? rps.Resolved : ctx.Defaults);
+                string sid = rps != null ? rps.Id : "";
+                bool sameAsPrev = ctx.PendingGap.Count == 0 && ctx.LastStyle != null && ctx.LastStyle == sid;
+                double before = Math.Max(0, rf.Before);
+                if (sameAsPrev && rf.ContextSp == 1) { pcls = JoinCls(pcls, "w-cxb"); before = 0; }
+                if (sameAsPrev && ctx.LastContextSp) pcls = JoinCls(pcls, "w-cxa");
+                if (allowSections) pcls = JoinCls(TakeBlockLeadClasses(ctx, before), pcls);
+                else if (ctx.CellDepth > 0) pcls = JoinCls(TakeGapClass(ctx, before), pcls);
+                ctx.LastAfter = Math.Max(0, rf.After);
+                ctx.LastStyle = sid;
+                ctx.LastContextSp = rf.ContextSp == 1;
             }
             else if ((allowSections && !breakBefore) || ctx.CellDepth > 0)
             {
@@ -1595,8 +1637,14 @@ namespace TypoZen
                     {
                         var tbBuf = new StringBuilder();
                         ctx.NoFloat++; ctx.TextBoxDepth++;
+                        double tbAfter = ctx.LastAfter; string tbStyle = ctx.LastStyle; bool tbCx = ctx.LastContextSp;
+                        ctx.LastStyle = null;
                         try { ParseContainerChildren(xr, ctx, rels, false, tbBuf); }
-                        finally { ctx.NoFloat--; ctx.TextBoxDepth--; }
+                        finally
+                        {
+                            ctx.NoFloat--; ctx.TextBoxDepth--;
+                            ctx.LastAfter = tbAfter; ctx.LastStyle = tbStyle; ctx.LastContextSp = tbCx;
+                        }
                         if (tbBuf.Length > 0) tbHtml = tbBuf.ToString();
                     }
                 }
@@ -1780,7 +1828,7 @@ namespace TypoZen
                 : fl.HAlign == "center" ? "50% - " + Num(w / 2) + "pt"
                 : fl.HAlign == "right" ? "100% - " + Num(w) + "pt" : "0pt";
             d.Append("left:calc(var(--wfx, 0px) + ").Append(hx).Append(");");
-            string gap = ctx.PendingGap.Count > 0 ? string.Join(" + ", ctx.PendingGap) : "0pt";
+            string gap = ctx.PendingGap.Count > 0 ? string.Join(" + ", ctx.PendingGap.Full) : "0pt";
             string vy = !double.IsNaN(fl.V) ? Num(fl.V) + "pt"
                 : (fl.VRel == "margin" || fl.VRel == "page") && fl.VAlign == "center" ? "50% - " + Num(h / 2) + "pt"
                 : (fl.VRel == "margin" || fl.VRel == "page") && fl.VAlign == "bottom" ? "100% - " + Num(h) + "pt" : "0pt";
@@ -1940,7 +1988,7 @@ namespace TypoZen
             if (xr.IsEmptyElement) return "";
             var rows = new List<TableRow>();
             // Print Layout: the table's style, borders, width and column widths.
-            string tblStyle = null, tblWidth = null, tblAlign = null;
+            string tblStyle = null, tblWidth = null, tblAlign = null, tblCellMar = null;
             int tblBorders = -1;   // -1 = as the style says
             var grid = new List<double>();
             int depth = xr.Depth;
@@ -1966,6 +2014,7 @@ namespace TypoZen
                         else if (ln == "tblW") tblWidth = WidthCss(xr);
                         else if (ln == "jc") tblAlign = GetWAttr(xr, "val");
                         else if (ln == "tblBorders" && !xr.IsEmptyElement) tblBorders = HasAnyBorder(xr) ? 1 : 0;
+                        else if (ln == "tblCellMar") tblCellMar = CellMarCss(xr);
                     }
                 }
                 else if (xr.LocalName == "tblGrid")
@@ -2012,6 +2061,21 @@ namespace TypoZen
             }
 
             string tcls = ctx.Print ? TablePrintClasses(ctx, tblStyle, tblBorders, tblWidth, tblAlign) : "";
+            if (ctx.Print && !string.IsNullOrEmpty(tblCellMar))
+            {
+                // The table's cell margins (PDR's 2.85pt above and below every cell: 8px a row).
+                // :where() keeps a cell's own margins (w:tcMar, a class on the cell) above these.
+                string mcls = "wcm" + (ctx.CellMarCss.Count + 1).ToString(CultureInfo.InvariantCulture);
+                string known;
+                if (ctx.CellMarCss.TryGetValue(tblCellMar, out known)) mcls = known;
+                else
+                {
+                    ctx.CellMarCss[tblCellMar] = mcls;
+                    ctx.TableCss.Append(":where(.").Append(mcls).Append(" > tr > :is(td, th), .").Append(mcls)
+                        .Append(" > tbody > tr > :is(td, th)){").Append(tblCellMar).Append("}\n");
+                }
+                tcls = JoinCls(tcls, mcls);
+            }
             var sb = new StringBuilder();
             sb.Append(tcls.Length > 0 ? "<table class=\"docx-tbl " + tcls + "\">" : "<table class=\"docx-tbl\">");
             if (ctx.Print && grid.Count > 0)
@@ -2083,7 +2147,12 @@ namespace TypoZen
             // its own. Any left at the cell's end (trailing empty paragraphs) are dropped: there
             // is no paragraph after them to carry them.
             var bodyGap = ctx.PendingGap;
-            ctx.PendingGap = new List<string>();
+            double bodyAfter = ctx.LastAfter;
+            string bodyStyle = ctx.LastStyle;
+            bool bodyCx = ctx.LastContextSp;
+            ctx.PendingGap = new GapList();
+            ctx.LastAfter = 0;
+            ctx.LastStyle = null;
             ctx.CellDepth++;
             try
             {
@@ -2112,6 +2181,7 @@ namespace TypoZen
                                     if (v == "center") decl = "vertical-align:middle;";
                                     else if (v == "bottom") decl = "vertical-align:bottom;";
                                 }
+                                else if (xr.LocalName == "tcMar") { string m = CellMarCss(xr); if (m.Length > 0) decl = m; }
                                 if (decl != null && ctx.Print) cell.PrintClass = JoinCls(cell.PrintClass, CssClass(ctx, decl));
                             }
                             if (xr.LocalName == "gridSpan")
@@ -2134,6 +2204,8 @@ namespace TypoZen
                 else if (ln == "tbl")
                 {
                     buf.Append(ParseTable(xr, ctx, rels));
+                    ctx.LastAfter = 0;
+                    ctx.LastStyle = null;
                 }
                 else if (ln == "sdt" || ln == "sdtContent")
                 {
@@ -2145,6 +2217,9 @@ namespace TypoZen
             {
                 ctx.CellDepth--;
                 ctx.PendingGap = bodyGap;
+                ctx.LastAfter = bodyAfter;
+                ctx.LastStyle = bodyStyle;
+                ctx.LastContextSp = bodyCx;
             }
             cell.Html = buf.ToString();
             return cell;
@@ -2371,6 +2446,7 @@ namespace TypoZen
         private static void ReadPprFmt(XmlReader xr, string ln, WFmt f)
         {
             double tw;
+            if (ln == "contextualSpacing") { f.ContextSp = IsWOn(xr) ? 1 : 0; return; }
             if (ln == "spacing")
             {
                 if (TryTwips(GetWAttr(xr, "before"), out tw)) f.Before = Math.Max(0, tw / 20.0);
@@ -2504,7 +2580,7 @@ namespace TypoZen
         }
 
         /// <summary>The classes a body block starts with: a page break, and the blank lines above it.</summary>
-        private static string TakeBlockLeadClasses(ParseContext ctx)
+        private static string TakeBlockLeadClasses(ParseContext ctx, double nextBefore = 0)
         {
             string s = "";
             if (ctx.PendingBreak) { s = "w-pbb"; ctx.PendingBreak = false; }
@@ -2513,14 +2589,26 @@ namespace TypoZen
                 s = JoinCls(s, "w-s" + ctx.PendingSection.ToString(CultureInfo.InvariantCulture));
                 ctx.PendingSection = 0;
             }
-            return JoinCls(s, TakeGapClass(ctx));
+            return JoinCls(s, TakeGapClass(ctx, nextBefore));
         }
 
-        private static string TakeGapClass(ParseContext ctx)
+        /// <summary>
+        /// The blank lines above a block, as the space Word leaves: their lines, and between each
+        /// two paragraphs the larger of the one's space after and the next one's space before
+        /// (Word collapses them, as CSS margins do). CSS already gives the larger of the block
+        /// before's space after and this block's space before (nextBefore); the gap is the rest.
+        /// Adding every blank line's spacing in full put 6pt too many above each heading in PDR.
+        /// </summary>
+        private static string TakeGapClass(ParseContext ctx, double nextBefore)
         {
-            if (ctx.PendingGap.Count == 0) return "";
-            string s = CssClassNamed(ctx, "--wgap:calc(" + string.Join(" + ", ctx.PendingGap) + ");", "w-gap");
-            ctx.PendingGap.Clear();
+            var g = ctx.PendingGap;
+            if (g.Count == 0) return "";
+            int n = g.Count;
+            double sp = Math.Max(ctx.LastAfter, g.Before[0]);
+            for (int i = 0; i + 1 < n; i++) sp += Math.Max(g.After[i], g.Before[i + 1]);
+            sp += Math.Max(g.After[n - 1], nextBefore) - Math.Max(ctx.LastAfter, nextBefore);
+            string s = CssClassNamed(ctx, "--wgap:calc(" + string.Join(" + ", g.Lines) + " + " + Num(sp) + "pt);", "w-gap");
+            g.Clear();
             return s;
         }
 
@@ -2533,19 +2621,23 @@ namespace TypoZen
             var mark = pp.MarkFmt.Clone();
             mark.FillFrom(f);
             double size = mark.Size > 0 ? mark.Size : 10;
-            double space = Math.Max(0, f.Before) + Math.Max(0, f.After);
+            double b = Math.Max(0, f.Before), a = Math.Max(0, f.After);
             string rule = f.LineRule ?? "auto";
-            if (f.Line > 0 && rule == "exact")
-                ctx.PendingGap.Add(Num(f.Line / 20.0 + space) + "pt");
+            string line;
+            if (f.Line > 0 && rule == "exact") line = Num(f.Line / 20.0) + "pt";
             else
             {
                 double mult = (f.Line > 0 && rule == "auto") ? f.Line / 240.0 : 1.0;
                 int fi = FontIndexOf(ctx, ResolveFontName(ctx, mark));
                 string factor = fi > 0 ? "var(--wlf-" + fi.ToString(CultureInfo.InvariantCulture) + ", 1.2)" : "1.2";
-                string line = factor + " * " + Num(size * mult) + "pt";
+                line = factor + " * " + Num(size * mult) + "pt";
                 if (f.Line > 0 && rule == "atLeast") line = "max(" + Num(f.Line / 20.0) + "pt, " + line + ")";
-                ctx.PendingGap.Add(line + " + " + Num(space) + "pt");
             }
+            var g = ctx.PendingGap;
+            g.Full.Add(line + " + " + Num(b + a) + "pt");
+            g.Lines.Add(line);
+            g.Before.Add(b);
+            g.After.Add(a);
         }
 
         private static StyleInfo ParaStyle(ParseContext ctx, StyleInfo st)
@@ -2565,12 +2657,13 @@ namespace TypoZen
             else cls = CssClass(ctx, ParaDecl(ctx, ctx.Defaults, false) + RunDecl(ctx, ctx.Defaults));
             cls = JoinCls(cls, CssClass(ctx, ParaDecl(ctx, pp.Fmt, inList)));
             // Word sizes a line by its runs and the paragraph mark, not by the paragraph's
-            // style: a mark set to 9 pt Calibri in a 12 pt Times style gives 9 pt lines. In a
-            // text box, whose height is fixed, the mark's size and font are the paragraph's so
-            // CSS sizes its lines the same. (Not in the body: there it moved page counts away
-            // from Word's, through runs that take the style's size.)
+            // style: a mark set to 9 pt Calibri in a 12 pt Times style gives 9 pt lines. The
+            // mark's size and font are the paragraph's, so CSS's line box (the paragraph's own
+            // font) is no taller than Word's: PDR's 10 pt table text in an 11 pt style made every
+            // cell line 2.5px too tall. (Once tried in text boxes only, against Word's saved page
+            // counts; measured against Ed's PDF from Word, body-wide is right.)
             var mf = pp.MarkFmt;
-            if (ctx.TextBoxDepth > 0 && (mf.Size > 0 || mf.Font != null || mf.FontTheme != null))
+            if ((mf.Size > 0 || mf.Font != null || mf.FontTheme != null))
                 cls = JoinCls(cls, CssClass(ctx, RunDecl(ctx, new WFmt { Size = mf.Size, Font = mf.Font, FontTheme = mf.FontTheme })));
 
             var stops = MergeTabs(ps != null && ps.Resolved != null ? ps.Resolved.Tabs : null, pp.Fmt.Tabs);
@@ -2689,9 +2782,11 @@ namespace TypoZen
         private static string LineDecl(WFmt f)
         {
             string rule = f.LineRule ?? "auto";
-            if (rule == "exact") return "line-height:" + Num(f.Line / 20.0) + "pt;";
-            if (rule == "atLeast") return "line-height:max(" + Num(f.Line / 20.0) + "pt, calc(var(--wlf, 1.2) * 1em));";
-            return "line-height:calc(var(--wlf, 1.2) * " + Num(f.Line / 240.0) + ");";
+            // --wlx / --wlm reach the paragraph's runs, which take their own line height
+            // (typozen.css, Print Layout): an exact line fixes theirs too, a multiple scales them.
+            if (rule == "exact") return "line-height:" + Num(f.Line / 20.0) + "pt;--wlx:" + Num(f.Line / 20.0) + "pt;";
+            if (rule == "atLeast") return "line-height:max(" + Num(f.Line / 20.0) + "pt, calc(var(--wlf, 1.2) * 1em));--wlx:initial;--wlm:1;";
+            return "line-height:calc(var(--wlf, 1.2) * " + Num(f.Line / 240.0) + ");--wlx:initial;--wlm:" + Num(f.Line / 240.0) + ";";
         }
 
         private static string RunDecl(ParseContext ctx, WFmt f)
@@ -2791,6 +2886,34 @@ namespace TypoZen
         {
             string fill = GetWAttr(xr, "fill");
             return IsHex6(fill) ? fill.ToUpperInvariant() : null;
+        }
+
+        /** w:tblCellMar / w:tcMar: padding for the sides it names (Word's own default stands for the rest). */
+        private static string CellMarCss(XmlReader xr)
+        {
+            if (xr.IsEmptyElement) return "";
+            var sb = new StringBuilder();
+            int d = xr.Depth;
+            while (xr.Read())
+            {
+                if (xr.NodeType == XmlNodeType.EndElement && xr.Depth == d) break;
+                if (xr.NodeType != XmlNodeType.Element || xr.Depth != d + 1) continue;
+                string side;
+                switch (xr.LocalName)
+                {
+                    case "top": side = "top"; break;
+                    case "bottom": side = "bottom"; break;
+                    case "left": case "start": side = "left"; break;
+                    case "right": case "end": side = "right"; break;
+                    default: continue;
+                }
+                string type = GetWAttr(xr, "type") ?? "dxa";
+                double tw;
+                if (type == "nil") tw = 0;
+                else if (type != "dxa" || !TryTwips(GetWAttr(xr, "w"), out tw)) continue;
+                sb.Append("padding-").Append(side).Append(':').Append(Num(Math.Max(0, tw) / 20.0)).Append("pt;");
+            }
+            return sb.ToString();
         }
 
         private static string WidthCss(XmlReader xr)

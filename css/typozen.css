@@ -3561,7 +3561,14 @@ body.tz-overwrite .cm-content { caret-shape: block; }
 #tz-print .pl-blk { display: block; }
 #tz-print :where(.pl-sheet) :where(p, h1, h2, h3, h4, h5, h6, ul, ol, li, blockquote, pre, table, hr) {
     margin: 0; padding: 0; font-size: inherit; font-weight: inherit; font-style: inherit;
-    line-height: inherit; color: inherit; background: none; border: none; letter-spacing: normal; }
+    color: inherit; background: none; border: none; letter-spacing: normal; }
+/* Word's single line is each font's own line (--wlf, measured per font by fontFactors) times the
+   paragraph's multiple (--wlm, from its spacing rule); an exact rule (--wlx) fixes it. Set on every
+   element rather than inherited, so each run is sized by its own font and size, as Word sizes a
+   line by its largest run. Not line-height: normal, which Chromium rounds per font to whole device
+   pixels: 16px lines for 10pt Arial at 125% scaling, where Word's are 15.33px -- two lines a page. */
+#tz-print :where(.pl-sheet, .pl-sheet *) { line-height: var(--wlx, calc(var(--wlf, 1.2) * var(--wlm, 1))); }
+#tz-print :where(.pl-sheet) :where(.w-float, .docx-textbox) { --wlx: initial; --wlm: initial; }
 #tz-print :where(.pl-sheet) :where(p, h1, h2, h3, h4, h5, h6, li, pre, td, th) {
     white-space: pre-wrap; overflow-wrap: break-word; }
 #tz-print :where(.pl-sheet) :where(ul, ol) { padding-left: 36pt; }
@@ -3586,3 +3593,13 @@ body.tz-overwrite .cm-content { caret-shape: block; }
 #tz-print .pl-sheet .pl-cont { text-indent: 0 !important; margin-top: 0 !important; }
 #tz-print .pl-sheet .pl-cut { margin-bottom: 0 !important; }
 #tz-print .pl-sheet .pl-top { margin-top: 0 !important; }
+/* Word's "don't add space between paragraphs of the same style" (w:contextualSpacing; DocxReader
+   marks the paragraph after such a pair): w-cxb drops its own space before, w-cxa the space after
+   of the paragraph above it -- a sibling in a cell or list, or the last of the block above. */
+#tz-print .pl-sheet .w-cxb { margin-top: 0 !important; }
+#tz-print .pl-sheet :is(p, li, h1, h2, h3, h4, h5, h6):has(+ .w-cxa),
+#tz-print .pl-sheet li:has(+ :is(ol, ul) > .w-cxa:first-child),
+#tz-print .pl-sheet :is(ol, ul):has(+ .w-cxa) > li:last-child,
+#tz-print .pl-sheet .pl-blk:has(+ .pl-blk > .w-cxa, + .pl-blk > :is(ol, ul) > .w-cxa:first-child) > :last-child,
+#tz-print .pl-sheet .pl-blk:has(+ .pl-blk > .w-cxa, + .pl-blk > :is(ol, ul) > .w-cxa:first-child) > :is(ol, ul):last-child > li:last-child {
+    margin-bottom: 0 !important; }

@@ -316,10 +316,36 @@
                 const frag = r.extractContents();
                 const el2 = el.cloneNode(false);
                 el2.appendChild(frag);
+                trimEmptyTail(el);
                 el.classList.add('pl-cut');
                 el2.classList.add('pl-cont');
                 el2.classList.remove('w-pbb');
                 return el2;
+            }
+
+            /**
+             * A cut at the very start of a list item or paragraph (Word's recorded break before
+             * one) leaves its emptied shell at the end of the half that stays: a blank line that
+             * pushed that half past the page (PDR's Release list), and an item counted twice when
+             * the list's numbers carry on. Those shells go.
+             */
+            function trimEmptyTail(el) {
+                let node = el;
+                while (node && node.lastChild) {
+                    const c = node.lastChild;
+                    if (c.nodeType === 3) {
+                        if (c.nodeValue.length) return;
+                        c.remove();
+                        continue;
+                    }
+                    if (c.nodeType !== 1) return;
+                    if (c.textContent === '' && !c.querySelector('img, svg, canvas, br, hr, iframe, object, .w-float')
+                        && !/^(IMG|SVG|CANVAS|BR|HR|IFRAME|OBJECT)$/i.test(c.tagName)) {
+                        c.remove();
+                        continue;
+                    }
+                    node = c;
+                }
             }
 
             /** Split w's top element at a DOM point; returns the wrapper holding the rest. */
@@ -375,6 +401,9 @@
                 const table = w.firstElementChild;
                 const t2 = table.cloneNode(false);
                 t2.classList.remove('w-pbb');
+                // The blank lines above the table stay above its first part.
+                t2.className = t2.className.replace(/(?:^|\s)w-gap\d+/g, '');
+                t2.style.removeProperty('--wgap');
                 const cg = table.querySelector(':scope > colgroup');
                 if (cg) t2.appendChild(cg.cloneNode(true));
                 const rows = Array.prototype.slice.call(table.querySelectorAll(':scope > tr, :scope > tbody > tr, :scope > thead > tr'));
@@ -407,6 +436,7 @@
                 if (rest) t2.appendChild(rest);
                 for (let i = rest ? idx + 1 : idx; i < rows.length; i++) t2.appendChild(rows[i]);
                 const w2 = w.cloneNode(false);
+                w2.style.paddingTop = '';
                 w2.appendChild(t2);
                 return w2;
             }
@@ -648,6 +678,13 @@
                     if (natural && !page.body.childElementCount && w.firstElementChild)
                         w.firstElementChild.classList.add('pl-top');   // no space before at the top of a page
                     page.body.appendChild(w);
+                    // Blank lines above a table: a table with collapsed borders takes no padding,
+                    // so its wrapper carries them (PDR lost one under each section heading).
+                    const t = w.firstElementChild;
+                    if (t && t.tagName === 'TABLE' && /(?:^|\s)w-gap/.test(t.className)) {
+                        const gap = getComputedStyle(t).getPropertyValue('--wgap').trim();
+                        w.style.paddingTop = gap ? 'calc(' + gap + ')' : '';
+                    }
                     placeFloats(w, page.body);
                 };
 
