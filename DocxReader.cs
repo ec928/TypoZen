@@ -139,6 +139,8 @@ namespace TypoZen
             public double Header = 36, Footer = 36;
             public bool TitlePg;
             public string Type = "nextPage";                      // how the section starts: nextPage, continuous, oddPage...
+            public string PgFmt;                                  // w:pgNumType fmt: decimal, lowerRoman...
+            public int PgStart = -1;                              // w:pgNumType start; -1 = carry on counting
             public Dictionary<string, string> HeaderRefs = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
             public Dictionary<string, string> FooterRefs = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         }
@@ -420,7 +422,7 @@ namespace TypoZen
                 assetDir = dir;
 
                 var fi = new FileInfo(docxPath);
-                string wantStamp = "docx17:" + fi.Length + ":" + fi.LastWriteTimeUtc.Ticks;
+                string wantStamp = "docx19:" + fi.Length + ":" + fi.LastWriteTimeUtc.Ticks;
                 string stampPath = Path.Combine(dir, StampFile);
                 string payloadPath = Path.Combine(dir, ".typozen-payload.json");
 
@@ -2667,6 +2669,12 @@ namespace TypoZen
                     if (TryTwips(GetWAttr(xr, "footer"), out tw)) p.Footer = Math.Max(0, tw / 20.0);
                 }
                 else if (ln == "titlePg") p.TitlePg = IsWOn(xr);
+                else if (ln == "pgNumType")
+                {
+                    p.PgFmt = GetWAttr(xr, "fmt");
+                    int st;
+                    if (int.TryParse(GetWAttr(xr, "start"), NumberStyles.Integer, CultureInfo.InvariantCulture, out st)) p.PgStart = st;
+                }
                 else if (ln == "type") type = GetWAttr(xr, "val") ?? type;
                 else if (ln == "headerReference" || ln == "footerReference")
                 {
@@ -3173,24 +3181,67 @@ namespace TypoZen
             return buf.ToString();
         }
 
+        /// <summary>
+        /// Word's "different odd and even pages" (settings.xml): without it the even headers and
+        /// footers a document carries are not used. (WS16 has them, unused, and Print Layout
+        /// blanked the footer of every even page.)
+        /// </summary>
+        private static bool EvenAndOddHeaders(ZipArchive zip)
+        {
+            var entry = FindEntry(zip, "word/settings.xml");
+            if (entry == null || entry.Length > 4 * 1024 * 1024) return false;
+            try
+            {
+                using (var s = entry.Open())
+                using (var xr = XmlReader.Create(s, SafeXmlSettings()))
+                    while (xr.Read())
+                        if (xr.NodeType == XmlNodeType.Element && xr.LocalName == "evenAndOddHeaders") return IsWOn(xr);
+            }
+            catch { }
+            return false;
+        }
+
         private static string BuildPrintJson(ParseContext ctx)
         {
             var p = ctx.Page;
-            var hdr = new StringBuilder();
-            var ftr = new StringBuilder();
-            foreach (var kind in new[] { "default", "first", "even" })
+            // Headers and footers per section, as Word resolves them: a section without its own
+            // of a kind (default, first, even) has the one of the section before. Each part is
+            // read once (its CSS joins the sheet below) and the sections name it by relationship id.
+            // (Before, every page took the last section's: PDR's front pages lost their roman
+            // numbers and the body counted from the cover.)
+            var hf = new StringBuilder();
+            var read = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            var curH = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            var curF = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            var secRefs = new List<string>();
+            for (int i = 0; i <= ctx.PageSections.Count; i++)
             {
-                string id;
-                if (p.HeaderRefs.TryGetValue(kind, out id))
+                var s = i < ctx.PageSections.Count ? ctx.PageSections[i] : p;
+                foreach (var kv in s.HeaderRefs) curH[kv.Key] = kv.Value;
+                foreach (var kv in s.FooterRefs) curF[kv.Key] = kv.Value;
+                var refs = new StringBuilder();
+                for (int k = 0; k < 2; k++)
                 {
-                    if (hdr.Length > 0) hdr.Append(',');
-                    hdr.Append(JsonStr(kind)).Append(':').Append(JsonStr(ReadHeaderFooterPart(ctx, id)));
+                    var cur = k == 0 ? curH : curF;
+                    refs.Append(k == 0 ? ",\"hr\":{" : ",\"fr\":{");
+                    bool firstKind = true;
+                    foreach (var kv in cur)
+                    {
+                        if (!firstKind) refs.Append(',');
+                        firstKind = false;
+                        refs.Append(JsonStr(kv.Key)).Append(':').Append(JsonStr(kv.Value));
+                        if (read.Add(kv.Value))
+                        {
+                            if (hf.Length > 0) hf.Append(',');
+                            hf.Append(JsonStr(kv.Value)).Append(':').Append(JsonStr(ReadHeaderFooterPart(ctx, kv.Value)));
+                        }
+                    }
+                    refs.Append('}');
                 }
-                if (p.FooterRefs.TryGetValue(kind, out id))
-                {
-                    if (ftr.Length > 0) ftr.Append(',');
-                    ftr.Append(JsonStr(kind)).Append(':').Append(JsonStr(ReadHeaderFooterPart(ctx, id)));
-                }
+                refs.Append(",\"tp\":").Append(s.TitlePg ? "true" : "false");
+                if (s.PgFmt != null) refs.Append(",\"pf\":").Append(JsonStr(s.PgFmt));
+                if (s.PgStart >= 0) refs.Append(",\"ps\":").Append(s.PgStart.ToString(CultureInfo.InvariantCulture));
+                secRefs.Add(refs.ToString());
             }
 
             // The stylesheet: the page's own text, then styles, then table styles over the
@@ -3237,15 +3288,15 @@ namespace TypoZen
                   .Append(",\"mt\":").Append(Num(s.Top)).Append(",\"mr\":").Append(Num(s.Right))
                   .Append(",\"mb\":").Append(Num(s.Bottom)).Append(",\"ml\":").Append(Num(s.Left))
                   .Append(",\"hd\":").Append(Num(s.Header)).Append(",\"fd\":").Append(Num(s.Footer))
-                  .Append(",\"t\":").Append(JsonStr(s.Type ?? "nextPage")).Append('}');
+                  .Append(",\"t\":").Append(JsonStr(s.Type ?? "nextPage")).Append(secRefs[i]).Append('}');
             }
             sb.Append(']')
               .Append(",\"titlePg\":").Append(p.TitlePg ? "true" : "false")
+              .Append(",\"eo\":").Append(EvenAndOddHeaders(ctx.Zip) ? "true" : "false")
               .Append(",\"lrpb\":").Append(ctx.HasRenderedBreaks ? "true" : "false")
               .Append(",\"css\":").Append(JsonStr(css.ToString()))
               .Append(",\"fonts\":[").Append(fonts).Append(']')
-              .Append(",\"hdr\":{").Append(hdr).Append('}')
-              .Append(",\"ftr\":{").Append(ftr).Append("}}");
+              .Append(",\"hf\":{").Append(hf).Append("}}");
             return sb.ToString();
         }
 

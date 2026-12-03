@@ -719,12 +719,12 @@
                             if (resize || ng.t !== 'continuous') {
                                 startPage(false);
                                 fc.style.setProperty('--wgap', '0px');
-                            }
+                            } else (page.sheet._mid = page.sheet._mid || []).push(ng);   // starts part-way down: see finishPages
                         } else if (resize) {
                             const natNow = natural;
                             page.sheet.remove();
                             startPage(natNow);
-                        }
+                        } else page.sheet._g = ng;   // same size: the page is the new section's (its header, its numbers)
                     }
                     if (fc && fc.classList.contains('w-pbb') && page.body.childElementCount) startPage(false);
                     // The block, and the pieces it is cut into, in order.
@@ -812,16 +812,61 @@
             }
 
             /** Headers and footers, with their page numbers, once the pages are counted. */
+            // Each page takes its own section's header and footer (DocxReader resolves what a
+            // section inherits): the first page of a section with a different first page takes
+            // "first", even-numbered pages "even" where the document turns them on (p.eo). The number restarts where a
+            // section says (w:pgNumType start) and is written in its format (PDR's front matter is
+            // i, ii; its body starts at 3, counting on from them, as in Word's PDF).
             function finishPages() {
                 const p = pm;
+                const parts = p.hf || {};
                 const sheets = pagesEl.querySelectorAll(':scope > .pl-sheet');
                 const total = sheets.length;
+                let num = 0, prevG = null;
+                const pick = function (refs, firstPage) {
+                    if (!refs) return '';
+                    const kind = firstPage ? 'first' : (p.eo && num % 2 === 0 && refs.even != null ? 'even' : 'default');
+                    return refs[kind] != null ? (parts[refs[kind]] || '') : '';
+                };
                 for (let i = 0; i < total; i++) {
-                    const kind = (i === 0 && p.titlePg) ? 'first' : (((i + 1) % 2 === 0) && p.hdr && p.hdr.even != null ? 'even' : 'default');
                     const g = sheets[i]._g || p;
-                    addBand(sheets[i], 'pl-hdr', p.hdr ? p.hdr[kind] : '', 'top', g.hd, i + 1, total);
-                    const fk = (i === 0 && p.titlePg) ? 'first' : (((i + 1) % 2 === 0) && p.ftr && p.ftr.even != null ? 'even' : 'default');
-                    addBand(sheets[i], 'pl-ftr', p.ftr ? p.ftr[fk] : '', 'bottom', g.fd, i + 1, total);
+                    const newSec = g !== prevG;
+                    prevG = g;
+                    num = (newSec && g.ps != null) ? g.ps : num + 1;
+                    const firstPage = newSec && !!g.tp;
+                    const label = pageLabel(num, g.pf);
+                    addBand(sheets[i], 'pl-hdr', pick(g.hr, firstPage), 'top', g.hd, label, total);
+                    addBand(sheets[i], 'pl-ftr', pick(g.fr, firstPage), 'bottom', g.fd, label, total);
+                    // A continuous section that starts part-way down this page: the page keeps the
+                    // header, footer and number of the section it began in, but it is the new
+                    // section's first page -- its count restarts here, and the next page is its
+                    // second. (PDR's section 2 starts low on page 3, which shows "iii"; page 4
+                    // shows "ii" under the inherited header, as in Word's PDF.)
+                    const mid = sheets[i]._mid;
+                    if (mid) for (let k = 0; k < mid.length; k++) {
+                        if (mid[k].ps != null) num = mid[k].ps;
+                        prevG = mid[k];
+                    }
+                }
+            }
+
+            /** A page number in Word's format for it (w:pgNumType fmt). */
+            function pageLabel(n, fmt) {
+                const roman = function (v) {
+                    if (v <= 0 || v >= 4000) return String(v);
+                    const r = [[1000, 'm'], [900, 'cm'], [500, 'd'], [400, 'cd'], [100, 'c'], [90, 'xc'], [50, 'l'], [40, 'xl'], [10, 'x'], [9, 'ix'], [5, 'v'], [4, 'iv'], [1, 'i']];
+                    let s = '';
+                    for (let k = 0; k < r.length; k++) while (v >= r[k][0]) { s += r[k][1]; v -= r[k][0]; }
+                    return s;
+                };
+                // Word's letters: a..z, then aa..zz (the letter repeated).
+                const letters = function (v) { return v <= 0 ? String(v) : String.fromCharCode(97 + (v - 1) % 26).repeat(Math.floor((v - 1) / 26) + 1); };
+                switch (fmt) {
+                    case 'lowerRoman': return roman(n);
+                    case 'upperRoman': return roman(n).toUpperCase();
+                    case 'lowerLetter': return letters(n);
+                    case 'upperLetter': return letters(n).toUpperCase();
+                    default: return String(n);
                 }
             }
 
