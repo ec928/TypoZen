@@ -1849,6 +1849,8 @@ namespace TypoZen
                         SendMsg("cmd:clear_search");
                     };
                 }
+                var statusMiddle = FindElement("statusMiddle") as FrameworkElement;
+                if (statusMiddle != null) statusMiddle.SizeChanged += (s, e) => FitSearchModeLine();
             }
             catch { }
 
@@ -11258,16 +11260,14 @@ namespace TypoZen
             if (!IsActive) return;
             _returnEditorFocusPending = false;
             if (_nativeSurfaceVisible) return;
-            try { if (_webView != null) _webView.Focus(); } catch { }
-            SendMsg("cmd:restore_editor_focus");
             // Pointing from File to Edit closes File and opens Edit in one step. Taking focus
             // for the editor then would shut Edit as it opens, so a user could not run the
             // pointer along the bar (Ed, 2026-12-03). Edit's own close hands the caret back.
             if (AnyTopMenuOpen()) return;
+            try { if (_webView != null) _webView.Focus(); } catch { }
+            SendMsg("cmd:restore_editor_focus");
         }
 
-        /// <summary>
-        /// Open the top-level menu whose access key matches, and move keyboard focus to it.
         private bool AnyTopMenuOpen()
         {
             var topMenu = FindElement("topMenu") as Menu;
@@ -11280,6 +11280,8 @@ namespace TypoZen
             return false;
         }
 
+        /// <summary>
+        /// Open the top-level menu whose access key matches, and move keyboard focus to it.
         /// Focus matters: without it the menu opens but the arrow keys keep going to the
         /// editor, because the WebView still owns input.
         /// </summary>
@@ -11738,6 +11740,7 @@ namespace TypoZen
 
         // Search mode's status-bar line, per page ("" = off). See UpdateSearchModeStatus.
         private string _searchModeEditor = "";
+        private string _searchModeShown = "";   // the whole line; FitSearchModeLine may show less
         private string _searchModePdf = "";
         private bool? _statusShownSent;
 
@@ -11756,9 +11759,52 @@ namespace TypoZen
                 var panel = FindElement("statusSearch") as UIElement;
                 var lbl = FindElement("lblSearchMode") as TextBlock;
                 if (panel == null || lbl == null) return;
+                _searchModeShown = line;
                 lbl.Text = line;
                 lbl.ToolTip = line.Length > 0 ? line : null;   // the whole line when it is trimmed
                 panel.Visibility = line.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+                // The voice steps aside while search mode shows: on a PDF the bar is full, and
+                // Clear search is the part that must stay in reach. It is back once search ends.
+                var voice = FindElement("statusVoice") as UIElement;
+                if (voice != null) voice.Visibility = line.Length > 0 ? Visibility.Collapsed : Visibility.Visible;
+                FitSearchModeLine();
+                Dispatcher.BeginInvoke(new Action(FitSearchModeLine), DispatcherPriority.Loaded);
+            }
+            catch { }
+        }
+
+        /// <summary>
+        /// The search line gets what the bar has left after the counts, so it trims with an
+        /// ellipsis and Clear search stays on screen. A horizontal StackPanel gives its
+        /// children unlimited width, so without this the bar clipped the line, Clear search
+        /// and all (a PDF tab, 2026-12-03).
+        /// </summary>
+        private void FitSearchModeLine()
+        {
+            try
+            {
+                var mid = FindElement("statusMiddle") as FrameworkElement;
+                var lbl = FindElement("lblSearchMode") as TextBlock;
+                var clear = FindElement("lnkClearSearch") as FrameworkElement;
+                if (mid == null || lbl == null) return;
+                double clearW = (clear != null && clear.ActualWidth > 0 ? clear.ActualWidth : 70) + 10;
+                double avail = Math.Max(40, Math.Min(440, mid.ActualWidth - 16 - 17 - clearW));   // panel margin, icon
+                lbl.MaxWidth = avail;
+                // Drop whole phrases from the end rather than cut a word: "Search mode 3/50"
+                // is the part that must survive. The tooltip keeps the whole line.
+                string full = _searchModeShown ?? "";
+                string[] parts = full.Split(new[] { " · " }, StringSplitOptions.None);
+                string pick = parts[0];
+                double ppd = VisualTreeHelper.GetDpi(lbl).PixelsPerDip;
+                var face = new Typeface(lbl.FontFamily, lbl.FontStyle, lbl.FontWeight, lbl.FontStretch);
+                for (int k = parts.Length; k >= 1; k--)
+                {
+                    string cand = string.Join(" · ", parts, 0, k);
+                    var ft = new FormattedText(cand, System.Globalization.CultureInfo.CurrentUICulture,
+                        FlowDirection.LeftToRight, face, lbl.FontSize, Brushes.Black, ppd);
+                    if (ft.WidthIncludingTrailingWhitespace <= avail) { pick = cand; break; }
+                }
+                if (lbl.Text != pick) lbl.Text = pick;
             }
             catch { }
         }
