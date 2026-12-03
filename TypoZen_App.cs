@@ -11260,10 +11260,26 @@ namespace TypoZen
             if (_nativeSurfaceVisible) return;
             try { if (_webView != null) _webView.Focus(); } catch { }
             SendMsg("cmd:restore_editor_focus");
+            // Pointing from File to Edit closes File and opens Edit in one step. Taking focus
+            // for the editor then would shut Edit as it opens, so a user could not run the
+            // pointer along the bar (Ed, 2026-12-03). Edit's own close hands the caret back.
+            if (AnyTopMenuOpen()) return;
         }
 
         /// <summary>
         /// Open the top-level menu whose access key matches, and move keyboard focus to it.
+        private bool AnyTopMenuOpen()
+        {
+            var topMenu = FindElement("topMenu") as Menu;
+            if (topMenu == null) return false;
+            foreach (object item in topMenu.Items)
+            {
+                var mi = item as MenuItem;
+                if (mi != null && mi.IsSubmenuOpen) return true;
+            }
+            return false;
+        }
+
         /// Focus matters: without it the menu opens but the arrow keys keep going to the
         /// editor, because the WebView still owns input.
         /// </summary>
