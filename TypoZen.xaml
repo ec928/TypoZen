@@ -845,12 +845,21 @@
                     <!-- The Read Aloud engine and voice, and what the Qwen narrator is doing while
                          the reader waits for it, after the file name, marked with the Read Aloud
                          button's own symbol so it reads as the narrator. Filled by UpdateVoiceStatus. -->
-                    <StackPanel x:Name="statusVoice" Orientation="Horizontal" VerticalAlignment="Center" Opacity="0.72"
-                                ToolTip="Read Aloud voice. Change it in Tools > Read Aloud.">
-                        <TextBlock x:Name="lblVoiceIcon" Text="" FontSize="12" Margin="0,1,5,0" VerticalAlignment="Center"/>
-                        <TextBlock x:Name="lblVoice" Text="" FontSize="11" FontWeight="Normal"
-                                   TextTrimming="CharacterEllipsis" MaxWidth="260" VerticalAlignment="Center"/>
-                    </StackPanel>
+                    <!-- A button, like the theme name: it opens the Read Aloud menu (voices, speed)
+                         above itself. Not focusable, so a click never takes the keyboard. -->
+                    <Button x:Name="btnVoiceChip" Focusable="False" Cursor="Hand" VerticalAlignment="Center"
+                            ToolTip="Read Aloud voice. Click to change it."
+                            AutomationProperties.Name="Read Aloud voice">
+                        <Button.Template>
+                            <ControlTemplate TargetType="Button"><ContentPresenter/></ControlTemplate>
+                        </Button.Template>
+                        <StackPanel x:Name="statusVoice" Orientation="Horizontal" VerticalAlignment="Center" Opacity="0.72"
+                                    Background="Transparent">
+                            <TextBlock x:Name="lblVoiceIcon" Text="" FontSize="12" Margin="0,1,5,0" VerticalAlignment="Center"/>
+                            <TextBlock x:Name="lblVoice" Text="" FontSize="11" FontWeight="Normal"
+                                       TextTrimming="CharacterEllipsis" MaxWidth="260" VerticalAlignment="Center"/>
+                        </StackPanel>
+                    </Button>
                 </StackPanel>
 
                 <!-- Which of these show, and in what order, depends on the document type

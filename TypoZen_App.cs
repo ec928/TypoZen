@@ -766,11 +766,18 @@ namespace TypoZen
             public string PdfStashPath;
             /// <summary>A PDF this tab saved this session: Save goes straight back to it.</summary>
             public string PdfSavedPath;
+            /// <summary>
+            /// An epub's own title, from its metadata, shown on the tab instead of the file
+            /// name as e-readers do ("Dune", not "7-Dune - Frank Herbert.epub"). Empty for
+            /// anything else, and for a Word document, which shows its file name as Word does.
+            /// </summary>
+            public string BookTitle = "";
             public string Title
             {
                 get
                 {
                     string name = string.IsNullOrEmpty(FilePath) ? "Untitled.md" : Path.GetFileName(FilePath);
+                    if (Kind == DocKind.Book && !string.IsNullOrWhiteSpace(BookTitle)) name = BookTitle;
                     return (IsDirty || PdfEdited) ? name + " *" : name;
                 }
             }
@@ -1860,6 +1867,8 @@ namespace TypoZen
             {
                 var themeChip = FindElement("btnThemeChip") as Button;
                 if (themeChip != null) themeChip.Click += (s, e) => OpenThemeChipMenu(themeChip);
+                var voiceChip = FindElement("btnVoiceChip") as Button;
+                if (voiceChip != null) voiceChip.Click += (s, e) => ShowReadAloudMenu(voiceChip);
             }
             catch { }
 
@@ -3639,6 +3648,25 @@ namespace TypoZen
             return list;
         }
 
+        /// <summary>
+        /// The "title" an epub payload opens with (EpubReader writes it first, after the
+        /// format). Read from the head only: a payload can be megabytes. "" if none.
+        /// </summary>
+        private static string PayloadTitle(string payload)
+        {
+            try
+            {
+                if (string.IsNullOrEmpty(payload)) return "";
+                string head = payload.Length > 8192 ? payload.Substring(0, 8192) : payload;
+                var m = Regex.Match(head, "\"title\":\"((?:\\\\.|[^\"\\\\])*)\"");
+                if (!m.Success) return "";
+                string t = Regex.Unescape(m.Groups[1].Value);
+                t = Regex.Replace(t, @"\s+", " ").Trim();
+                return t.Length > 120 ? t.Substring(0, 120) : t;
+            }
+            catch { return ""; }
+        }
+
         /// <summary>Tab name without the dirty marker, for prompts.</summary>
         private static string TabDisplayName(DocTab tab)
         {
@@ -5330,6 +5358,9 @@ namespace TypoZen
                     sb.AppendLine("kind=" + DocKindToken(tab));
                     sb.AppendLine("le=" + ((tab.LineEnding == "\r\n") ? "crlf" : (tab.LineEnding == "\r") ? "cr" : "lf"));
                     sb.AppendLine("trail=" + EncodeTrailToken(tab.TrailingNewlines ?? ""));
+                    // So a restored book's tab shows its title before the book is reopened.
+                    if (!string.IsNullOrWhiteSpace(tab.BookTitle))
+                        sb.AppendLine("title=" + tab.BookTitle.Replace("\r", " ").Replace("\n", " "));
                     sb.AppendLine("resume=" + tab.ResumeBlock);
                     sb.AppendLine("cols=" + tab.Columns);
                     sb.AppendLine("scroll=" + (tab.Scroll ?? ""));
@@ -5549,6 +5580,7 @@ namespace TypoZen
                     int resumeBlock = 0;
                     int cols = 0;
                     string scrollTok = "";
+                    string bookTitle = "";
                     for (int i = start; i < lines.Length; i++)
                     {
                         string line = lines[i].TrimEnd();
@@ -5563,6 +5595,7 @@ namespace TypoZen
                         else if (line.StartsWith("scroll=", StringComparison.Ordinal)) scrollTok = line.Substring(7).Trim();
                         else if (line.StartsWith("mode=", StringComparison.Ordinal)) modeTok = line.Substring(5).Trim();
                         else if (line.StartsWith("body=", StringComparison.Ordinal)) bodyName = line.Substring(5);
+                        else if (line.StartsWith("title=", StringComparison.Ordinal)) bookTitle = line.Substring(6).Trim();
                     }
 
                     var tab = new DocTab
@@ -5577,7 +5610,8 @@ namespace TypoZen
                         // 0 and means "no choice recorded" -- not "one column".
                         Columns = (cols == 2) ? 2 : (cols == 1 ? 1 : 0),
                         Scroll = (scrollTok == "pagination" || scrollTok == "scroll") ? scrollTok : "",
-                        ViewMode = NormalizeTabViewMode(modeTok)
+                        ViewMode = NormalizeTabViewMode(modeTok),
+                        BookTitle = bookTitle
                     };
                     ApplyDocKindFromSession(tab, kindTok);
 
@@ -8782,6 +8816,18 @@ namespace TypoZen
                         // and "1037" three inches to the left.
                         // A PDF reports its page in these fields (9th field "pdf").
                         bool pdfStats = parts.Length >= 9 && parts[8] == "pdf";
+                        // The page holds the text without the newlines the file ends with
+                        // (kept in TrailingNewlines so a save writes them back). One of them
+                        // ends the last line; any more are blank lines the file really has,
+                        // so count them: a file ending in a blank line said one line short.
+                        int pageTotal;
+                        if (!pdfStats && int.TryParse(total, out pageTotal) && !_tabOpInProgress
+                            && _activeTabIndex >= 0 && _activeTabIndex < _tabs.Count
+                            && !IsReadOnlyTab(_tabs[_activeTabIndex]))
+                        {
+                            string trail = (_tabs[_activeTabIndex].TrailingNewlines ?? "").Replace("\r\n", "\n").Replace('\r', '\n');
+                            if (trail.Length > 1) total = (pageTotal + trail.Length - 1).ToString();
+                        }
                         _lblLineCount.Text = pdfStats ? ("Page " + caret + " of " + total) : ("Ln " + caret + "/" + total);
                     }
                     UpdateStatusDisplay();
@@ -11884,7 +11930,7 @@ namespace TypoZen
                 panel.Visibility = line.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
                 // The voice steps aside while search mode shows: on a PDF the bar is full, and
                 // Clear search is the part that must stay in reach. It is back once search ends.
-                var voice = FindElement("statusVoice") as UIElement;
+                var voice = (FindElement("btnVoiceChip") ?? FindElement("statusVoice")) as UIElement;
                 if (voice != null) voice.Visibility = line.Length > 0 ? Visibility.Collapsed : Visibility.Visible;
                 FitSearchModeLine();
                 Dispatcher.BeginInvoke(new Action(FitSearchModeLine), DispatcherPriority.Loaded);
@@ -12308,6 +12354,16 @@ namespace TypoZen
         /// </summary>
         private void ShowReadAloudMenuAtCursor()
         {
+            ShowReadAloudMenu(null);
+        }
+
+        /// <summary>
+        /// The same copy of Tools > Read Aloud, above an element instead of at the pointer: the
+        /// voice name in the status bar opens it there, as the theme name opens the theme list
+        /// (2026-12-03). Its close hands the keyboard back to the text.
+        /// </summary>
+        private void ShowReadAloudMenu(FrameworkElement anchor)
+        {
             var src = FindElement("mReadAloudMenu") as MenuItem;
             if (src == null) return;
             try { RebuildQwenVoiceMenu(); } catch { }
@@ -12315,7 +12371,15 @@ namespace TypoZen
             RebuildSpeedMenu();
             var cm = NewPointerMenu();
             MirrorMenuItems(src, cm.Items);
-            OpenAtCursor(cm);
+            if (anchor == null) { OpenAtCursor(cm); return; }
+            cm.PlacementTarget = anchor;
+            cm.Placement = System.Windows.Controls.Primitives.PlacementMode.Top;
+            cm.Closed += (s, e) =>
+            {
+                _returnEditorFocusPending = true;
+                Dispatcher.BeginInvoke(new Action(TryReturnEditorFocus), DispatcherPriority.ContextIdle);
+            };
+            cm.IsOpen = true;
         }
 
         /// <summary>
@@ -16753,6 +16817,9 @@ namespace TypoZen
         /// </summary>
         private string TabGlyph(DocTab tab)
         {
+            // A Word document opens through the book reader but is not a book: a page, not
+            // the open book, and not the PDF's page either (2026-12-03).
+            if (IsBookTab(tab) && IsDocxPath(tab.FilePath)) return "";
             if (IsBookTab(tab)) return "";
             if (IsPdfTab(tab)) return "";
             if (IsNativeTab(tab))
@@ -17876,6 +17943,7 @@ namespace TypoZen
                 tab.Kind = DocKind.Book;
                 tab.NativeRole = NativeRole.None;
                 tab.SourceEncoding = isDocx ? "Docx" : "Epub";
+                tab.BookTitle = isDocx ? "" : PayloadTitle(payload);
                 ShowEditorSurface();
                 _currentFilePath = path;
                 _isDirty = false;
