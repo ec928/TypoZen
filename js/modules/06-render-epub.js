@@ -3011,6 +3011,20 @@
             const t = e.target;
             if (t && t.tagName === 'IMG' && t.classList.contains('zen-img')
                 && typeof tzImageFallback === 'function') tzImageFallback(t);
+            // A book that names a picture it does not contain shows nothing there, as
+            // e-readers do, instead of the browser's broken-image icon (Dune's opening
+            // spread). The fault is the book's and the reader cannot fix it. Your own
+            // Markdown keeps the icon: there a broken link is yours to see and fix.
+            // Hidden, not removed: the space stays, so the page map does not move.
+            if (t && t.tagName === 'IMG' && typeof DocumentModel !== 'undefined' && DocumentModel
+                && DocumentModel.kind === 'epub' && t.closest && t.closest('#editor')) {
+                t.classList.add('tz-img-broken');
+            }
+        }, true);
+        // The fallback above can still deliver the picture later; show it when it does.
+        document.addEventListener('load', function (e) {
+            const t = e.target;
+            if (t && t.tagName === 'IMG' && t.classList.contains('tz-img-broken')) t.classList.remove('tz-img-broken');
         }, true);
 
         /**

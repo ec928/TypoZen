@@ -3195,6 +3195,8 @@
             flex: 1;
             min-width: 0;
         }
+        /* A book's picture that failed to load (06-render-epub.js): hidden, space kept. */
+        #editor img.tz-img-broken { visibility: hidden; }
         .task-checkbox {
             margin: 0.35em 0 0 0;
             width: 16px;
