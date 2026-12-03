@@ -6800,7 +6800,7 @@ namespace TypoZen
                     "\"blockHover\":{28},\"fontType\":{29},\"fontFamily\":\"{30}\",\"fontSize\":{31}," +
                     "\"sessionBodies\":{9},\"recentFiles\":{10},\"encodingWarn\":{11}," +
                     "\"isTwoCol\":{12},\"w2\":{13},\"h2\":{14},\"l2\":{15},\"t2\":{16}," +
-                    "\"w1\":{17},\"h1\":{18},\"l1\":{19},\"t1\":{20},\"dictionary\":\"{32}\",\"pdfThemeColours\":{33},\"pdfOcr\":{34},\"docxPrintLayout\":{35}}}",
+                    "\"w1\":{17},\"h1\":{18},\"l1\":{19},\"t1\":{20},\"dictionary\":\"{32}\",\"pdfThemeColours\":{33},\"pdfOcr\":{34},\"wordPrintLayout\":{35}}}",
                     stateStr, w, h, l, t, _zoomFactor,
                     _chromeAutoHide ? "auto" : "always", _wordWrap ? "true" : "false", _statusBarVisible ? "true" : "false",
                     _sessionRestoreContent ? "true" : "false", _recentFilesEnabled ? "true" : "false",
@@ -6963,7 +6963,7 @@ namespace TypoZen
                 if (mPdfTc.Success) _pdfThemeColours = mPdfTc.Groups[1].Value == "true";
                 var mPdfOcr = Regex.Match(json, @"\""pdfOcr\""\s*:\s*(true|false)");
                 if (mPdfOcr.Success) _pdfOcr = mPdfOcr.Groups[1].Value == "true";
-                var mDocxPl = Regex.Match(json, @"\""docxPrintLayout\""\s*:\s*(true|false)");
+                var mDocxPl = Regex.Match(json, @"\""wordPrintLayout\""\s*:\s*(true|false)");
                 if (mDocxPl.Success) _docxPrintLayout = mDocxPl.Groups[1].Value == "true";
                 var mScrub = Regex.Match(json, @"\""scrubber\""\s*:\s*(true|false)");
                 if (mScrub.Success) _scrubberVisible = mScrub.Groups[1].Value == "true";
@@ -13673,13 +13673,15 @@ namespace TypoZen
         private bool _applyingRestoredSettings;
 
         /// <summary>
-        /// View > Word Documents in Print Layout. Off by default: the Reader shows a Word
-        /// document as a book, in the reader's own type and theme, with Read Aloud, marks and
-        /// search. On, a Word document shows its own pages -- page size, margins, fonts, colours,
-        /// headers and footers -- the way Word lays it out (js/modules/11-print-layout.js). One
-        /// setting for every Word document, like the PDF colours above.
+        /// View > Word Documents in Print Layout. On by default (Ed, 2026-12-03): a Word
+        /// document shows its own pages -- page size, margins, fonts, colours, headers and
+        /// footers -- the way Word lays it out (js/modules/11-print-layout.js). Off, the Reader
+        /// shows it as a book, in the reader's own type and theme, with Read Aloud, marks and
+        /// search. One setting for every Word document, like the PDF colours above. Saved as
+        /// "wordPrintLayout": the prototype's "docxPrintLayout" was saved false on every exit
+        /// while off was the default, and would have kept the new default from ever showing.
         /// </summary>
-        private bool _docxPrintLayout = false;
+        private bool _docxPrintLayout = true;
 
         private void SetDocxPrintLayout(bool on)
         {

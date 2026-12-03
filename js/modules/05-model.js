@@ -3384,8 +3384,10 @@
                 // them instead. Reported as "I cannot wheel scroll the About window", and
                 // it looks like a focus problem from the outside, which is what makes it
                 // annoying to place.
+                // Print Layout (#tz-print) is a scrolling column of sheets over the Reader:
+                // it had the same fault, and could only be moved by its scrollbar or keys.
                 if (e.target && e.target.closest
-                    && e.target.closest('#sidebar, .tz-help-overlay, #tableModal, #selPop')) return;
+                    && e.target.closest('#sidebar, .tz-help-overlay, #tableModal, #selPop, #tz-print')) return;
                 
                 e.preventDefault();
                 let now = Date.now();
