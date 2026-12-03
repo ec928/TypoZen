@@ -664,6 +664,10 @@
                 let t0 = performance.now();
                 const n = DocumentModel.blocks.length;
 
+                // At a natural break, the room the page before still had: blank lines above the
+                // block that moves on fitted there, as in Word, and only the rest come along.
+                // (PDR's "6.2 Roles" began 36pt down its page with all of them; Word's is at the top.)
+                let topRoom = null;
                 const startPage = function (isNatural) {
                     page = newSheet(g);
                     natural = isNatural;
@@ -685,6 +689,15 @@
                         const gap = getComputedStyle(t).getPropertyValue('--wgap').trim();
                         w.style.paddingTop = gap ? 'calc(' + gap + ')' : '';
                     }
+                    if (topRoom != null && page.body.firstElementChild === w) {
+                        const el = (t && t.tagName === 'TABLE') ? w : t;
+                        const gapPx = el ? parseFloat(getComputedStyle(el).paddingTop) || 0 : 0;
+                        if (gapPx > 0 && /(?:^|\s)w-gap/.test(t.className)) {
+                            const keep = Math.max(0, gapPx - topRoom) + 'px';
+                            if (el === w) w.style.paddingTop = keep; else t.style.setProperty('--wgap', keep);
+                        }
+                    }
+                    topRoom = null;
                     placeFloats(w, page.body);
                 };
 
@@ -724,7 +737,11 @@
                             m = renderedBreak(w);
                             if (w.dataset.lrpbStart) {
                                 delete w.dataset.lrpbStart;
-                                if (page.body.childElementCount && fillOf(page.body) >= MARK_FILL * contentH) startPage(true);
+                                if (page.body.childElementCount && fillOf(page.body) >= MARK_FILL * contentH) {
+                                    const room = Math.max(0, contentH - fillOf(page.body));
+                                    startPage(true);
+                                    topRoom = room;
+                                }
                             }
                         }
                         place(w);
@@ -760,7 +777,9 @@
                             const prev = page.body.lastElementChild;
                             const carry = (isHeadingBlock(prev) && page.body.childElementCount > 1) ? prev : null;
                             if (carry) carry.remove();
+                            const room = Math.max(0, contentH - fillOf(page.body));
                             startPage(true);
+                            topRoom = room;
                             if (carry) place(carry);
                             queue.unshift(w);
                             continue;

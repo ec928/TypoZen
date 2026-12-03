@@ -3585,6 +3585,7 @@ body.tz-overwrite .cm-content { caret-shape: block; }
 #tz-print .pl-sheet .w-tabrun { line-height: 0; }
 #tz-print .pl-sheet li { margin-left: 0 !important; text-indent: 0 !important; }
 #tz-print .pl-sheet li.pl-cont-li { list-style-type: none; }
+#tz-print .pl-sheet li.pl-cont-li::marker { content: none; }
 /* Empty paragraphs (which the Reader drops) are a gap above the paragraph after them, wherever
    that is: in a list item or a table cell as much as at the top of a block. Not on the second
    half of a paragraph cut across pages. */
@@ -3603,3 +3604,11 @@ body.tz-overwrite .cm-content { caret-shape: block; }
 #tz-print .pl-sheet .pl-blk:has(+ .pl-blk > .w-cxa, + .pl-blk > :is(ol, ul) > .w-cxa:first-child) > :last-child,
 #tz-print .pl-sheet .pl-blk:has(+ .pl-blk > .w-cxa, + .pl-blk > :is(ol, ul) > .w-cxa:first-child) > :is(ol, ul):last-child > li:last-child {
     margin-bottom: 0 !important; }
+/* Paragraphs that share a bottom border (DocxReader marks each after the first w-bdrj) have one,
+   under the last of them, as in Word: the ones above it give theirs up. */
+#tz-print .pl-sheet :is(p, li, h1, h2, h3, h4, h5, h6):has(+ .w-bdrj),
+#tz-print .pl-sheet .pl-blk:has(+ .pl-blk > .w-bdrj) > :last-child {
+    border-bottom: none !important; padding-bottom: 0 !important; }
+/* An empty paragraph with a bottom border is drawn as a rule (hr.docx-hr); its border's
+   spacing is not added to it. */
+#tz-print .pl-sheet hr.docx-hr { padding: 0 !important; }

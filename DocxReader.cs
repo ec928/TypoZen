@@ -92,6 +92,7 @@ namespace TypoZen
             public string Align;
             public double Before = -1, After = -1;    // points
             public int ContextSp = -1;                // w:contextualSpacing: no space between paragraphs of one style
+            public string BdrBottom;                  // w:pBdr/w:bottom as CSS; "" = none; null = unset
             public double Line = -1;                  // w:line, twips or 240ths
             public string LineRule;
             public double IndLeft = double.NaN, IndRight = double.NaN, IndFirst = double.NaN;  // points; IndFirst < 0 = hanging
@@ -115,6 +116,7 @@ namespace TypoZen
                 if (Before < 0) Before = p.Before;
                 if (After < 0) After = p.After;
                 if (ContextSp < 0) ContextSp = p.ContextSp;
+                if (BdrBottom == null) BdrBottom = p.BdrBottom;
                 if (Line < 0) { Line = p.Line; LineRule = p.LineRule; }
                 if (double.IsNaN(IndLeft)) IndLeft = p.IndLeft;
                 if (double.IsNaN(IndRight)) IndRight = p.IndRight;
@@ -227,6 +229,7 @@ namespace TypoZen
             public StringBuilder DirectCss = new StringBuilder();
             public StringBuilder TableCss = new StringBuilder();
             public Dictionary<string, string> CellMarCss = new Dictionary<string, string>();   // tblCellMar padding -> class
+            public Dictionary<string, string> ListMarkerCss = new Dictionary<string, string>();   // list number format -> class
             public HashSet<string> TableStylesEmitted = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             public Dictionary<string, int> FontIndex = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
             public List<string> Fonts = new List<string>();
@@ -239,6 +242,7 @@ namespace TypoZen
             public double LastAfter;             // the space after the paragraph before them (0 after a table)
             public string LastStyle;             // the paragraph before's style (null after a table)
             public bool LastContextSp;           // and whether it has w:contextualSpacing
+            public string LastBdr;               // and its bottom border (BdrBottom)
             public int CellDepth;                // inside a table cell: gaps belong to the cell's next paragraph
             public int NoFloat;                  // inside a text box or a note: shapes stay in the text
             public int TextBoxDepth;             // inside a text box (Print Layout sizes its lines by the mark)
@@ -416,7 +420,7 @@ namespace TypoZen
                 assetDir = dir;
 
                 var fi = new FileInfo(docxPath);
-                string wantStamp = "docx15:" + fi.Length + ":" + fi.LastWriteTimeUtc.Ticks;
+                string wantStamp = "docx16:" + fi.Length + ":" + fi.LastWriteTimeUtc.Ticks;
                 string stampPath = Path.Combine(dir, StampFile);
                 string payloadPath = Path.Combine(dir, ".typozen-payload.json");
 
@@ -912,6 +916,7 @@ namespace TypoZen
                         dst.Append(tblHtml);
                         ctx.LastAfter = 0;   // a table has no space after
                         ctx.LastStyle = null;
+                        ctx.LastBdr = null;
                         if (allowSections) ctx.Current.HasInk = true;
                     }
                 }
@@ -1089,6 +1094,10 @@ namespace TypoZen
                 double before = Math.Max(0, rf.Before);
                 if (sameAsPrev && rf.ContextSp == 1) { pcls = JoinCls(pcls, "w-cxb"); before = 0; }
                 if (sameAsPrev && ctx.LastContextSp) pcls = JoinCls(pcls, "w-cxa");
+                // Word draws one border round paragraphs that share it: under the last of them.
+                if (ctx.PendingGap.Count == 0 && !string.IsNullOrEmpty(rf.BdrBottom) && rf.BdrBottom == ctx.LastBdr)
+                    pcls = JoinCls(pcls, "w-bdrj");
+                ctx.LastBdr = rf.BdrBottom;
                 if (allowSections) pcls = JoinCls(TakeBlockLeadClasses(ctx, before), pcls);
                 else if (ctx.CellDepth > 0) pcls = JoinCls(TakeGapClass(ctx, before), pcls);
                 ctx.LastAfter = Math.Max(0, rf.After);
@@ -1224,7 +1233,12 @@ namespace TypoZen
                         pp.Section = tmp;
                         continue;
                     }
-                    if (fmt) ReadPprFmt(xr, ln, pp.Fmt);
+                    if (fmt)
+                    {
+                        ReadPprFmt(xr, ln, pp.Fmt);
+                        // ReadPprFmt read the whole w:pBdr: the rule below never sees its bottom.
+                        if (ln == "pBdr" && !string.IsNullOrEmpty(pp.Fmt.BdrBottom)) pp.HasHorizontalBorder = true;
+                    }
                 }
                 if (ln == "pStyle") pp.StyleId = GetWAttr(xr, "val");
                 else if (ln == "outlineLvl")
@@ -1637,13 +1651,13 @@ namespace TypoZen
                     {
                         var tbBuf = new StringBuilder();
                         ctx.NoFloat++; ctx.TextBoxDepth++;
-                        double tbAfter = ctx.LastAfter; string tbStyle = ctx.LastStyle; bool tbCx = ctx.LastContextSp;
-                        ctx.LastStyle = null;
+                        double tbAfter = ctx.LastAfter; string tbStyle = ctx.LastStyle; bool tbCx = ctx.LastContextSp; string tbBdr = ctx.LastBdr;
+                        ctx.LastStyle = null; ctx.LastBdr = null;
                         try { ParseContainerChildren(xr, ctx, rels, false, tbBuf); }
                         finally
                         {
                             ctx.NoFloat--; ctx.TextBoxDepth--;
-                            ctx.LastAfter = tbAfter; ctx.LastStyle = tbStyle; ctx.LastContextSp = tbCx;
+                            ctx.LastAfter = tbAfter; ctx.LastStyle = tbStyle; ctx.LastContextSp = tbCx; ctx.LastBdr = tbBdr;
                         }
                         if (tbBuf.Length > 0) tbHtml = tbBuf.ToString();
                     }
@@ -2150,9 +2164,11 @@ namespace TypoZen
             double bodyAfter = ctx.LastAfter;
             string bodyStyle = ctx.LastStyle;
             bool bodyCx = ctx.LastContextSp;
+            string bodyBdr = ctx.LastBdr;
             ctx.PendingGap = new GapList();
             ctx.LastAfter = 0;
             ctx.LastStyle = null;
+            ctx.LastBdr = null;
             ctx.CellDepth++;
             try
             {
@@ -2206,6 +2222,7 @@ namespace TypoZen
                     buf.Append(ParseTable(xr, ctx, rels));
                     ctx.LastAfter = 0;
                     ctx.LastStyle = null;
+                    ctx.LastBdr = null;
                 }
                 else if (ln == "sdt" || ln == "sdtContent")
                 {
@@ -2220,6 +2237,7 @@ namespace TypoZen
                 ctx.LastAfter = bodyAfter;
                 ctx.LastStyle = bodyStyle;
                 ctx.LastContextSp = bodyCx;
+                ctx.LastBdr = bodyBdr;
             }
             cell.Html = buf.ToString();
             return cell;
@@ -2306,6 +2324,55 @@ namespace TypoZen
             else if (fmt == "upperletter") cssClass = "docx-A";
             else if (fmt == "lowerroman") cssClass = "docx-i";
             else if (fmt == "upperroman") cssClass = "docx-I";
+            if (ctx.Print) cssClass = JoinCls(cssClass, ListMarkerClass(ctx, fmt, nl.Text, ilvl));
+        }
+
+        /// <summary>
+        /// Print Layout: the level's number as Word writes it -- "a)", "(i)", "1." -- from its
+        /// lvlText, when that holds this level's number alone. (PDR's "a) b) c)" came out as
+        /// "1. 2. 3.": the Reader's letter classes are not in Print Layout's sheet, and nothing
+        /// carried the bracket.) Texts naming other levels ("%1.%2") keep the browser's own.
+        /// </summary>
+        private static string ListMarkerClass(ParseContext ctx, string fmt, string text, int ilvl)
+        {
+            string style;
+            switch (fmt)
+            {
+                case "decimal": style = "decimal"; break;
+                case "decimalzero": style = "decimal-leading-zero"; break;
+                case "lowerletter": style = "lower-alpha"; break;
+                case "upperletter": style = "upper-alpha"; break;
+                case "lowerroman": style = "lower-roman"; break;
+                case "upperroman": style = "upper-roman"; break;
+                default: return null;
+            }
+            if (string.IsNullOrEmpty(text)) return null;
+            string own = "%" + (ilvl + 1).ToString(CultureInfo.InvariantCulture);
+            int at = text.IndexOf(own, StringComparison.Ordinal);
+            if (at < 0 || text.IndexOf('%') != at || text.IndexOf('%', at + 1) >= 0) return null;
+            string pre = text.Substring(0, at), suf = text.Substring(at + own.Length);
+            string key = style + "|" + pre + "|" + suf;
+            string cls;
+            if (!ctx.ListMarkerCss.TryGetValue(key, out cls))
+            {
+                cls = "wlm" + (ctx.ListMarkerCss.Count + 1).ToString(CultureInfo.InvariantCulture);
+                ctx.ListMarkerCss[key] = cls;
+                ctx.TableCss.Append("ol.").Append(cls).Append(" > li::marker{content:").Append(CssString(pre))
+                    .Append(" counter(list-item, ").Append(style).Append(") ").Append(CssString(suf + " ")).Append("}\n");
+            }
+            return cls;
+        }
+
+        private static string CssString(string s)
+        {
+            var sb = new StringBuilder("\"");
+            foreach (char c in s ?? "")
+            {
+                if (c == '"' || c == '\\') sb.Append('\\').Append(c);
+                else if (c < 0x20 || c == 0x7F) sb.Append('\\').Append(((int)c).ToString("x", CultureInfo.InvariantCulture)).Append(' ');
+                else sb.Append(c);
+            }
+            return sb.Append('"').ToString();
         }
 
         private static int RegisterNote(string id, Dictionary<string, string> pool,
@@ -2447,6 +2514,21 @@ namespace TypoZen
         {
             double tw;
             if (ln == "contextualSpacing") { f.ContextSp = IsWOn(xr) ? 1 : 0; return; }
+            if (ln == "pBdr")
+            {
+                // The bottom border only (a heading's rule, PDR's Heading 1). A top border would
+                // sit above the blank lines Print Layout carries as padding, not above the text,
+                // and side borders stand outside the indent in Word: both are left as they were.
+                if (xr.IsEmptyElement) return;
+                int d = xr.Depth;
+                while (xr.Read())
+                {
+                    if (xr.NodeType == XmlNodeType.EndElement && xr.Depth == d) break;
+                    if (xr.NodeType == XmlNodeType.Element && xr.Depth == d + 1 && xr.LocalName == "bottom")
+                        f.BdrBottom = BorderBottomCss(xr);
+                }
+                return;
+            }
             if (ln == "spacing")
             {
                 if (TryTwips(GetWAttr(xr, "before"), out tw)) f.Before = Math.Max(0, tw / 20.0);
@@ -2762,6 +2844,7 @@ namespace TypoZen
             if (f.Before >= 0) sb.Append("margin-top:").Append(Num(f.Before)).Append("pt;");
             if (f.After >= 0) sb.Append("margin-bottom:").Append(Num(f.After)).Append("pt;");
             if (f.Line > 0) sb.Append(LineDecl(f));
+            if (f.BdrBottom != null) sb.Append(f.BdrBottom.Length > 0 ? f.BdrBottom : "border-bottom:none;padding-bottom:0;");
             if (!inList)
             {
                 if (!double.IsNaN(f.IndLeft)) sb.Append("margin-left:").Append(Num(f.IndLeft)).Append("pt;");
@@ -2886,6 +2969,23 @@ namespace TypoZen
         {
             string fill = GetWAttr(xr, "fill");
             return IsHex6(fill) ? fill.ToUpperInvariant() : null;
+        }
+
+        /** A paragraph's w:pBdr/w:bottom as CSS: "" when it says none. */
+        private static string BorderBottomCss(XmlReader xr)
+        {
+            string v = (GetWAttr(xr, "val") ?? "").ToLowerInvariant();
+            if (v == "" || v == "none" || v == "nil") return "";
+            double sz, space;
+            double w = TryTwips(GetWAttr(xr, "sz"), out sz) && sz > 0 ? Math.Max(0.25, sz / 8.0) : 0.5;   // eighths of a point
+            if (!TryTwips(GetWAttr(xr, "space"), out space) || space < 0) space = 0;                      // points
+            string style = "solid";
+            if (v == "double") { style = "double"; w = Math.Max(w * 3, 2.25); }
+            else if (v == "dotted" || v == "dot") style = "dotted";
+            else if (v.Contains("dash")) style = "dashed";
+            string c = GetWAttr(xr, "color");
+            string color = (c != null && c.Length == 6 && !string.Equals(c, "auto", StringComparison.OrdinalIgnoreCase)) ? "#" + c : "#000";
+            return "border-bottom:" + Num(w) + "pt " + style + " " + color + ";padding-bottom:" + Num(space) + "pt;";
         }
 
         /** w:tblCellMar / w:tcMar: padding for the sides it names (Word's own default stands for the rest). */
