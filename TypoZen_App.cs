@@ -1854,6 +1854,26 @@ namespace TypoZen
             }
             catch { }
 
+            // The theme name in the status bar chooses the theme, as the language or
+            // encoding does in VS Code's status bar (Ed, 2026-12-03).
+            try
+            {
+                var themeChip = FindElement("btnThemeChip") as Button;
+                if (themeChip != null) themeChip.Click += (s, e) => OpenThemeChipMenu(themeChip);
+            }
+            catch { }
+
+            // Mode is in words where the window has room and in icons where it has not, so a
+            // window snapped to half the screen still shows the whole command row.
+            try
+            {
+                var bar = FindElement("topToolbar") as FrameworkElement;
+                var menuRow = FindElement("menuRow") as FrameworkElement;
+                if (bar != null) bar.SizeChanged += (s, e) => FitCommandRow();
+                if (menuRow != null) menuRow.SizeChanged += (s, e) => FitCommandRow();
+            }
+            catch { }
+
             BindClick("mHelpSyntax", (s, e) => ShowHelpPanel("cmd:help_syntax"));
             BindClick("mHelpNarration", (s, e) => ShowNarrationHelp());
             BindClick("mHelpGuide", (s, e) => OpenUserGuide());
@@ -9784,6 +9804,7 @@ namespace TypoZen
                             if (_cmbThemes != null) _cmbThemes.SelectedIndex = currentIdx;
                             else ApplyTheme(currentIdx);
                             CloseMenuTree(menu);
+                            CloseThemeChipMenu();
                         };
 
                         if (custom)
@@ -9844,8 +9865,9 @@ namespace TypoZen
                     customize.MouseEnter += (s, ev) => customize.Background = new SolidColorBrush(Color.FromArgb(20, 128, 128, 128));
                     customize.MouseLeave += (s, ev) => customize.Background = Brushes.Transparent;
                     customize.MouseDown += (s, ev) => { 
-                        CloseMenuTree(menu); 
-                        OpenThemeCustomize(); 
+                        CloseMenuTree(menu);
+                        CloseThemeChipMenu();
+                        OpenThemeCustomize();
                     };
 
                     var grid = new Grid();
@@ -9882,6 +9904,7 @@ namespace TypoZen
                     containerMi.Template = template;
 
                     menu.Items.Add(containerMi);
+                    _themePanelItem = containerMi;
                 }
 
                 int resolve = startIdx;
@@ -9898,6 +9921,99 @@ namespace TypoZen
                 else if (_themesList.Count > 0) ApplyTheme(0);
             }
             catch {}
+        }
+
+        private bool _modeInWords = true;
+        private double _commandRowWordsWidth;
+
+        private void FitCommandRow()
+        {
+            try
+            {
+                var bar = FindElement("topToolbar") as Border;
+                var menuRow = FindElement("menuRow") as FrameworkElement;
+                var cmd = FindElement("commandRow") as FrameworkElement;
+                if (bar == null || menuRow == null || cmd == null || bar.ActualWidth <= 0) return;
+                // The row sits in an Auto column, so its desired width is its whole width even
+                // when the window clips it. Remember it while it is in words.
+                if (_modeInWords && cmd.DesiredSize.Width > 0) _commandRowWordsWidth = cmd.DesiredSize.Width;
+                double room = bar.ActualWidth - bar.Padding.Left - bar.Padding.Right - menuRow.ActualWidth - 8;
+                bool words = _commandRowWordsWidth <= 0 || room >= _commandRowWordsWidth;
+                if (words == _modeInWords) return;
+                _modeInWords = words;
+                SetModeCaption("btnModeSource", "Source", "", words);
+                SetModeCaption("btnModePreview", "Preview", "", words);
+                SetModeCaption("btnModeReader", "Reader", "", words);
+            }
+            catch { }
+        }
+
+        private void SetModeCaption(string name, string word, string glyph, bool words)
+        {
+            var b = FindElement(name) as Button;
+            if (b == null) return;
+            if (words)
+            {
+                b.Content = word;
+                b.FontFamily = new FontFamily("Segoe UI Variable Text, Segoe UI");
+                b.FontSize = 12;
+                b.MinWidth = 46;
+                b.Padding = new Thickness(8, 2, 8, 2);
+            }
+            else
+            {
+                b.Content = glyph;
+                b.FontFamily = new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets");
+                b.FontSize = 13;
+                b.ClearValue(FrameworkElement.MinWidthProperty);
+                b.ClearValue(Control.PaddingProperty);
+            }
+        }
+
+        // The theme panel (Dark / Light / Mono columns and Customise) exists once. The status
+        // bar borrows it from View > Theme for as long as its menu is open and hands it
+        // back on close, so the two can never list different themes or ticks.
+        private MenuItem _themePanelItem;
+        private ContextMenu _themeChipMenu;
+
+        private void OpenThemeChipMenu(FrameworkElement chip)
+        {
+            try
+            {
+                var item = _themePanelItem;
+                var viewTheme = FindElement("mThemesMenu") as MenuItem;
+                if (item == null || viewTheme == null || _themeChipMenu != null) return;
+                viewTheme.Items.Remove(item);
+                var cm = NewPointerMenu();
+                cm.Items.Add(item);
+                cm.PlacementTarget = chip;
+                // Above the status bar, right edges lined up: the chip is at the window's right
+                // edge and the panel is three columns wide, so it grows leftwards into the window.
+                cm.Placement = System.Windows.Controls.Primitives.PlacementMode.Custom;
+                cm.CustomPopupPlacementCallback = (popupSize, targetSize, offset) => new[] {
+                    new System.Windows.Controls.Primitives.CustomPopupPlacement(
+                        new Point(targetSize.Width - popupSize.Width, -popupSize.Height - 4),
+                        System.Windows.Controls.Primitives.PopupPrimaryAxis.Horizontal) };
+                cm.Closed += (s, e) =>
+                {
+                    cm.Items.Remove(item);
+                    // A theme saved from Customise rebuilds the panel while it is out; the new
+                    // one is already in View > Theme, and this old one is dropped.
+                    if (ReferenceEquals(_themePanelItem, item) && !viewTheme.Items.Contains(item))
+                        viewTheme.Items.Add(item);
+                    _themeChipMenu = null;
+                    _returnEditorFocusPending = true;
+                    Dispatcher.BeginInvoke(new Action(TryReturnEditorFocus), DispatcherPriority.ContextIdle);
+                };
+                _themeChipMenu = cm;
+                cm.IsOpen = true;
+            }
+            catch { }
+        }
+
+        private void CloseThemeChipMenu()
+        {
+            try { if (_themeChipMenu != null) _themeChipMenu.IsOpen = false; } catch { }
         }
 
         private void OpenThemeCustomize()

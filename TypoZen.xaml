@@ -500,13 +500,15 @@
 
         <Border x:Name="topToolbar" DockPanel.Dock="Top" BorderThickness="0,0,0,1" Padding="6,4,8,4">
             <Grid>
+               <!-- The menu bar and the command row each take the width they need and the gap
+                    between them gives way; halving the window clipped the command row first. -->
                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="1*"/>
                     <ColumnDefinition Width="Auto"/>
-                    <ColumnDefinition Width="1*"/>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
                 </Grid.ColumnDefinitions>
 
-                <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center" HorizontalAlignment="Left">
+                <StackPanel x:Name="menuRow" Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center" HorizontalAlignment="Left">
                     <Button x:Name="btnToggleSidebar" Style="{StaticResource GhostToolbarButton}"
                             FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" Content="&#xE8A0;" FontSize="14"
                             MinWidth="30" Padding="6,2" Margin="0"
@@ -733,7 +735,7 @@
                 <!-- No formatting on the command row (Ed, 2026-11-21): formatting is on the
                      right-click menu, where the text is. This row is for how you read and view. -->
 
-                   <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center" HorizontalAlignment="Right">
+                   <StackPanel x:Name="commandRow" Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center" HorizontalAlignment="Right">
                     <!-- One control: the speaker, Read Aloud, and Stop while reading. The other
                          controls of a reading are on the reading bar, at the bottom of the page
                          (09-speech.js, setReadBar). -->
@@ -747,15 +749,16 @@
 
                     <Border Style="{StaticResource ToolbarDivider}"/>
 
-                    <!-- Phase 3A: Mode segmented control -->
+                    <!-- Mode, in words like the column and page controls beside it: the control a new
+                         user most needs to understand was the only one with icons alone (2026-12-03). -->
                     <Border x:Name="grpMode" Style="{StaticResource SegmentGroup}" Margin="0"
                             ToolTip="Editing mode — Source, Preview or Reader">
                         <StackPanel Orientation="Horizontal">
-                            <Button x:Name="btnModeSource"  Style="{StaticResource SegmentButton}" Content="&#xE943;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="13" ToolTip="Source"/>
+                            <Button x:Name="btnModeSource"  Style="{StaticResource SegmentButton}" Content="Source" FontFamily="Segoe UI Variable Text, Segoe UI" FontSize="12" MinWidth="46" Padding="8,2" ToolTip="Source: the Markdown as written"/>
                             <Border   Style="{StaticResource SegmentDivider}"/>
-                            <Button x:Name="btnModePreview" Style="{StaticResource SegmentButton}" Content="&#xE890;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="13" ToolTip="Preview"/>
+                            <Button x:Name="btnModePreview" Style="{StaticResource SegmentButton}" Content="Preview" FontFamily="Segoe UI Variable Text, Segoe UI" FontSize="12" MinWidth="46" Padding="8,2" ToolTip="Preview: formatted, and you can edit it"/>
                             <Border   Style="{StaticResource SegmentDivider}"/>
-                            <Button x:Name="btnModeReader"  Style="{StaticResource SegmentButton}" Content="&#xE736;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="13" ToolTip="Reader"/>
+                            <Button x:Name="btnModeReader"  Style="{StaticResource SegmentButton}" Content="Reader" FontFamily="Segoe UI Variable Text, Segoe UI" FontSize="12" MinWidth="46" Padding="8,2" ToolTip="Reader: formatted, for reading only"/>
                         </StackPanel>
                     </Border>
 
@@ -875,10 +878,18 @@
                 </StackPanel>
 
                 <StackPanel Grid.Column="3" Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,2,0">
-                    <Border x:Name="themeIndicatorBorder" CornerRadius="5" Padding="8,2"
-                            Background="{DynamicResource TzSubtleFillBrush}">
-                        <TextBlock x:Name="lblThemeName" Text="Theme: Nord" FontSize="11" FontWeight="Medium" Opacity="0.95"/>
-                    </Border>
+                    <!-- A real button, so a screen reader can press it too; not focusable, so a
+                         click never takes the keyboard from the text. Opens the theme list. -->
+                    <Button x:Name="btnThemeChip" Focusable="False" Cursor="Hand" ToolTip="Choose a theme"
+                            AutomationProperties.Name="Choose a theme">
+                        <Button.Template>
+                            <ControlTemplate TargetType="Button"><ContentPresenter/></ControlTemplate>
+                        </Button.Template>
+                        <Border x:Name="themeIndicatorBorder" CornerRadius="5" Padding="8,2"
+                                Background="{DynamicResource TzSubtleFillBrush}">
+                            <TextBlock x:Name="lblThemeName" Text="Theme: Nord" FontSize="11" FontWeight="Medium" Opacity="0.95"/>
+                        </Border>
+                    </Button>
                 </StackPanel>
 
                 <!-- Column 4 is deliberately empty. It held a permanent "TypoZen v1.0",
