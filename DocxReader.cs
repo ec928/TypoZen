@@ -420,7 +420,7 @@ namespace TypoZen
                 assetDir = dir;
 
                 var fi = new FileInfo(docxPath);
-                string wantStamp = "docx16:" + fi.Length + ":" + fi.LastWriteTimeUtc.Ticks;
+                string wantStamp = "docx17:" + fi.Length + ":" + fi.LastWriteTimeUtc.Ticks;
                 string stampPath = Path.Combine(dir, StampFile);
                 string payloadPath = Path.Combine(dir, ".typozen-payload.json");
 
@@ -902,6 +902,7 @@ namespace TypoZen
                 else if (ln == "tbl")
                 {
                     if (allowSections) CloseAllLists(ctx, ctx.Current.Html);
+                    else if (CellLists(ctx)) CloseAllLists(ctx, target);
                     string tblHtml = ParseTable(xr, ctx, rels);
                     if (!string.IsNullOrEmpty(tblHtml))
                     {
@@ -1064,7 +1065,8 @@ namespace TypoZen
 
             // Print Layout: the paragraph's Word formatting as class names (see WFmt), and in
             // the body, whether it starts a page and the empty paragraphs above it.
-            bool inList = !string.IsNullOrEmpty(numId) && allowSections && hasInk;
+            bool lists = allowSections || CellLists(ctx);
+            bool inList = !string.IsNullOrEmpty(numId) && lists && hasInk;
             if (allowSections && (breakBefore || pageBreakBefore))
             {
                 // Blank lines above a page break end the page before it; they are not the
@@ -1131,7 +1133,7 @@ namespace TypoZen
 
             if (!hasInk && pp.HasHorizontalBorder)
             {
-                if (allowSections) CloseAllLists(ctx, target);
+                if (lists) CloseAllLists(ctx, target);
                 target.Append(pcls.Length > 0 ? "<hr class=\"docx-hr " + pcls + "\"/>" : "<hr class=\"docx-hr\"/>");
                 if (allowSections) ctx.Current.HasInk = true;
             }
@@ -1139,7 +1141,7 @@ namespace TypoZen
             {
                 string cls = AlignClass(align);
                 string all = JoinCls(cls, pcls);
-                if (!string.IsNullOrEmpty(numId) && allowSections)
+                if (!string.IsNullOrEmpty(numId) && lists)
                 {
                     SyncListStack(ctx, target, numId, ilvl);
                     target.Append(all.Length > 0 ? "<li class=\"" + all + "\"" + tabAttr + ">" : "<li" + tabAttr + ">");
@@ -1147,7 +1149,7 @@ namespace TypoZen
                 }
                 else
                 {
-                    if (allowSections) CloseAllLists(ctx, target);
+                    if (lists) CloseAllLists(ctx, target);
                     // Print Layout: lines floating over the text ride in the next paragraph, from
                     // where their own paragraph was ("self" if this is it).
                     if (allowSections && ctx.Print && ctx.PendingFloats.Count > 0)
@@ -1187,7 +1189,7 @@ namespace TypoZen
             bool ownBlock = hasInk || pp.HasHorizontalBorder;
             foreach (string tb in textBoxes)
             {
-                if (allowSections) CloseAllLists(ctx, target);
+                if (lists) CloseAllLists(ctx, target);
                 target.Append(tb.Replace("@fa@", ownBlock ? "prevtop" : "prev"));
                 if (allowSections) ctx.Current.HasInk = true;
             }
@@ -2165,6 +2167,8 @@ namespace TypoZen
             string bodyStyle = ctx.LastStyle;
             bool bodyCx = ctx.LastContextSp;
             string bodyBdr = ctx.LastBdr;
+            var bodyLists = ctx.ListStack;
+            ctx.ListStack = new List<ListFrame>();
             ctx.PendingGap = new GapList();
             ctx.LastAfter = 0;
             ctx.LastStyle = null;
@@ -2219,6 +2223,7 @@ namespace TypoZen
                 }
                 else if (ln == "tbl")
                 {
+                    if (CellLists(ctx)) CloseAllLists(ctx, buf);
                     buf.Append(ParseTable(xr, ctx, rels));
                     ctx.LastAfter = 0;
                     ctx.LastStyle = null;
@@ -2229,9 +2234,11 @@ namespace TypoZen
                     if (!xr.IsEmptyElement) ParseContainerChildren(xr, ctx, rels, false, buf);
                 }
             }
+            if (CellLists(ctx)) CloseAllLists(ctx, buf);
             }
             finally
             {
+                ctx.ListStack = bodyLists;
                 ctx.CellDepth--;
                 ctx.PendingGap = bodyGap;
                 ctx.LastAfter = bodyAfter;
@@ -2289,6 +2296,17 @@ namespace TypoZen
                 html.Append(">");
                 ctx.ListStack.Add(new ListFrame { Level = nextLvl, Tag = t, NumId = numId });
             }
+        }
+
+        /// <summary>
+        /// Print Layout: numbered and bulleted paragraphs in a table cell are lists there, as in
+        /// the body -- the level's indent, Word's label. (PDR's cells showed no bullets and took
+        /// List Paragraph's 36pt instead of the level's 18pt, so their text wrapped more than
+        /// Word's.) The Reader's cells keep plain paragraphs; not inside text boxes.
+        /// </summary>
+        private static bool CellLists(ParseContext ctx)
+        {
+            return ctx.Print && ctx.CellDepth > 0 && ctx.TextBoxDepth == 0;
         }
 
         private static void CloseAllLists(ParseContext ctx, StringBuilder html)
