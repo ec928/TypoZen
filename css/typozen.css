@@ -3609,6 +3609,20 @@ body.tz-overwrite .cm-content { caret-shape: block; }
 #tz-print .pl-sheet :is(p, li, h1, h2, h3, h4, h5, h6):has(+ .w-bdrj),
 #tz-print .pl-sheet .pl-blk:has(+ .pl-blk > .w-bdrj) > :last-child {
     border-bottom: none !important; padding-bottom: 0 !important; }
+/* Borders on the other sides. A top border's space (--wbs) is between it and the text; in a
+   group the first paragraph has it, the others give theirs up. Side borders stand outside the
+   indent (DocxReader takes --wbl / --wbr off the margin), so the text stays where Word has it.
+   Blank lines above a bordered paragraph are moved onto its .pl-blk (11-print-layout.js), so
+   the border sits under them. A paragraph cut across pages: top border on the first half, bottom
+   on the second, as in Word. Text boxes inside do not inherit the side offsets. */
+#tz-print .pl-sheet .w-bdt { padding-top: var(--wbs, 0pt); }
+#tz-print .pl-sheet .w-bdt[class*="w-gap"] { padding-top: calc(var(--wgap, 0px) + var(--wbs, 0pt)); }
+#tz-print .pl-sheet .w-bdrj { border-top: none !important; }
+#tz-print :where(.pl-sheet) :where(p, h1, h2, h3, h4, h5, h6) { margin-left: calc(0pt - var(--wbl, 0pt)); margin-right: calc(0pt - var(--wbr, 0pt)); }
+#tz-print :where(.pl-sheet) :where(.w-float, .docx-textbox) { --wbl: initial; --wbr: initial; --wbs: initial; }
+#tz-print .pl-sheet .pl-cont { border-top: none !important; }
+#tz-print .pl-sheet .pl-cut { border-bottom: none !important; padding-bottom: 0 !important; }
+#tz-print .pl-sheet tr.pl-rsplit { height: auto !important; }
 /* An empty paragraph with a bottom border is drawn as a rule (hr.docx-hr); its border's
    spacing is not added to it. */
 #tz-print .pl-sheet hr.docx-hr { padding: 0 !important; }

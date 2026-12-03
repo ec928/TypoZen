@@ -488,6 +488,9 @@
                     if (mv.split) { mv.td2.appendChild(splitEl(mv.split.el, mv.split.cut.point.node, mv.split.cut.point.off)); i++; }
                     for (; i < mv.kids.length; i++) mv.td2.appendChild(mv.kids[i]);
                 }
+                // A row's least height (w:trHeight) is the whole row's, not each half's.
+                tr.classList.add('pl-rsplit');
+                tr2.classList.add('pl-rsplit');
                 return tr2;
             }
 
@@ -684,13 +687,19 @@
                     page.body.appendChild(w);
                     // Blank lines above a table: a table with collapsed borders takes no padding,
                     // so its wrapper carries them (PDR lost one under each section heading).
+                    // A paragraph with a top border too: Word draws it under them, not over them.
+                    // (The gap is kept on the element, so placing it again finds it.)
                     const t = w.firstElementChild;
-                    if (t && t.tagName === 'TABLE' && /(?:^|\s)w-gap/.test(t.className)) {
-                        const gap = getComputedStyle(t).getPropertyValue('--wgap').trim();
+                    const onWrap = !!t && !t.classList.contains('pl-cont')
+                        && (t.tagName === 'TABLE' || t.classList.contains('w-bdt'));
+                    if (onWrap && /(?:^|\s)w-gap/.test(t.className)) {
+                        let gap = t.dataset.plGap;
+                        if (gap == null) t.dataset.plGap = gap = getComputedStyle(t).getPropertyValue('--wgap').trim();
                         w.style.paddingTop = gap ? 'calc(' + gap + ')' : '';
+                        if (t.tagName !== 'TABLE') t.style.setProperty('--wgap', '0px');
                     }
                     if (topRoom != null && page.body.firstElementChild === w) {
-                        const el = (t && t.tagName === 'TABLE') ? w : t;
+                        const el = onWrap ? w : t;
                         const gapPx = el ? parseFloat(getComputedStyle(el).paddingTop) || 0 : 0;
                         if (gapPx > 0 && /(?:^|\s)w-gap/.test(t.className)) {
                             const keep = Math.max(0, gapPx - topRoom) + 'px';
@@ -820,6 +829,7 @@
             function finishPages() {
                 const p = pm;
                 const parts = p.hf || {};
+                addSideBlanks(p);
                 const sheets = pagesEl.querySelectorAll(':scope > .pl-sheet');
                 const total = sheets.length;
                 let num = 0, prevG = null;
@@ -842,6 +852,36 @@
                     // section's first page -- its count restarts here, and the next page is its
                     // second. (PDR's section 2 starts low on page 3, which shows "iii"; page 4
                     // shows "ii" under the inherited header, as in Word's PDF.)
+                    const mid = sheets[i]._mid;
+                    if (mid) for (let k = 0; k < mid.length; k++) {
+                        if (mid[k].ps != null) num = mid[k].ps;
+                        prevG = mid[k];
+                    }
+                }
+            }
+
+            /**
+             * A section that starts on an odd (or even) page (Word's w:type oddPage / evenPage):
+             * when it would start on the other kind, Word leaves a blank page before it, which
+             * belongs to the section before (its header, footer and numbering). Counts the pages
+             * as finishPages does, so "odd" is the page's number, not its place in the file.
+             */
+            function addSideBlanks(p) {
+                const sheets = Array.prototype.slice.call(pagesEl.querySelectorAll(':scope > .pl-sheet'));
+                let num = 0, prevG = null;
+                for (let i = 0; i < sheets.length; i++) {
+                    const g = sheets[i]._g || p;
+                    const newSec = g !== prevG;
+                    if (newSec && prevG && (g.t === 'oddPage' || g.t === 'evenPage')) {
+                        const next = g.ps != null ? g.ps : num + 1;
+                        if ((next % 2 === 1) !== (g.t === 'oddPage')) {
+                            const blank = newSheet(prevG);
+                            pagesEl.insertBefore(blank.sheet, sheets[i]);
+                            num++;
+                        }
+                    }
+                    prevG = g;
+                    num = (newSec && g.ps != null) ? g.ps : num + 1;
                     const mid = sheets[i]._mid;
                     if (mid) for (let k = 0; k < mid.length; k++) {
                         if (mid[k].ps != null) num = mid[k].ps;

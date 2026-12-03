@@ -66,6 +66,7 @@ namespace TypoZen
             public string Type = "paragraph";
             public bool IsDefault;
             public bool TableBorders;
+            public string CellMar;              // a table style's w:tblCellMar as CSS (Print Layout)
             public WFmt Fmt = new WFmt();
             public WFmt Resolved;       // with its basedOn chain (and, for paragraph styles, the document defaults)
             public string CssClass;     // "ws-<id>" once used
@@ -93,6 +94,7 @@ namespace TypoZen
             public double Before = -1, After = -1;    // points
             public int ContextSp = -1;                // w:contextualSpacing: no space between paragraphs of one style
             public string BdrBottom;                  // w:pBdr/w:bottom as CSS; "" = none; null = unset
+            public string BdrTop, BdrLeft, BdrRight;  // the other sides, the same way
             public double Line = -1;                  // w:line, twips or 240ths
             public string LineRule;
             public double IndLeft = double.NaN, IndRight = double.NaN, IndFirst = double.NaN;  // points; IndFirst < 0 = hanging
@@ -117,6 +119,9 @@ namespace TypoZen
                 if (After < 0) After = p.After;
                 if (ContextSp < 0) ContextSp = p.ContextSp;
                 if (BdrBottom == null) BdrBottom = p.BdrBottom;
+                if (BdrTop == null) BdrTop = p.BdrTop;
+                if (BdrLeft == null) BdrLeft = p.BdrLeft;
+                if (BdrRight == null) BdrRight = p.BdrRight;
                 if (Line < 0) { Line = p.Line; LineRule = p.LineRule; }
                 if (double.IsNaN(IndLeft)) IndLeft = p.IndLeft;
                 if (double.IsNaN(IndRight)) IndRight = p.IndRight;
@@ -166,6 +171,7 @@ namespace TypoZen
             public double IndLeft = double.NaN;   // points, Print Layout only
             public string Text;                   // lvlText, e.g. "%1.%2" (Print Layout's heading numbers)
             public string Suff = "tab";           // what follows the number: tab, space, nothing
+            public string Font;                   // the level's rFonts (a bullet's Symbol, Wingdings...)
         }
 
         private sealed class NumDef
@@ -214,6 +220,7 @@ namespace TypoZen
             public SectionBuf Current;
             public List<ListFrame> ListStack = new List<ListFrame>();
             public int HeadingSeq;
+            public int NumValue;                 // Print Layout: the count NextNumber just gave this paragraph (0 = none)
             public int MediaSeq;
             // A diagram (EMF/WMF) is converted to PNG after the open, not during it
             // (QueueMetafiles): its size, from its header, so the page can keep its space.
@@ -244,7 +251,7 @@ namespace TypoZen
             public double LastAfter;             // the space after the paragraph before them (0 after a table)
             public string LastStyle;             // the paragraph before's style (null after a table)
             public bool LastContextSp;           // and whether it has w:contextualSpacing
-            public string LastBdr;               // and its bottom border (BdrBottom)
+            public string LastBdr;               // and its borders (BorderKey)
             public int CellDepth;                // inside a table cell: gaps belong to the cell's next paragraph
             public int NoFloat;                  // inside a text box or a note: shapes stay in the text
             public int TextBoxDepth;             // inside a text box (Print Layout sizes its lines by the mark)
@@ -422,7 +429,7 @@ namespace TypoZen
                 assetDir = dir;
 
                 var fi = new FileInfo(docxPath);
-                string wantStamp = "docx19:" + fi.Length + ":" + fi.LastWriteTimeUtc.Ticks;
+                string wantStamp = "docx21:" + fi.Length + ":" + fi.LastWriteTimeUtc.Ticks;
                 string stampPath = Path.Combine(dir, StampFile);
                 string payloadPath = Path.Combine(dir, ".typozen-payload.json");
 
@@ -632,6 +639,7 @@ namespace TypoZen
                                 else if (pDepth >= 0 && xr.Depth == pDepth + 1) ReadPprFmt(xr, ln, st.Fmt);
                                 else if (rDepth >= 0 && xr.Depth == rDepth + 1) ReadRprFmt(xr, ln, st.Fmt);
                                 if (ln == "tblBorders" && !xr.IsEmptyElement) { st.TableBorders = HasAnyBorder(xr); continue; }
+                                if (ln == "tblCellMar" && ctx.Print) { st.CellMar = CellMarCss(xr); continue; }
                                 if (ln == "name") st.Name = GetWAttr(xr, "val") ?? "";
                                 else if (ln == "basedOn") st.BasedOn = GetWAttr(xr, "val");
                                 else if (ln == "outlineLvl")
@@ -716,6 +724,8 @@ namespace TypoZen
                     if (!ctx.Styles.TryGetValue(cur, out parent)) break;
                     r.FillFrom(parent.Fmt);
                     if (!st.TableBorders && parent.TableBorders) st.TableBorders = true;
+                    // Cell margins per side: the nearer style's win (later CSS wins).
+                    if (parent.CellMar != null) st.CellMar = parent.CellMar + st.CellMar;
                     cur = parent.BasedOn;
                 }
                 if (st.Type == "paragraph") r.FillFrom(ctx.Defaults);
@@ -800,6 +810,7 @@ namespace TypoZen
                 if (xr.LocalName == "numFmt") nl.Format = GetWAttr(xr, "val") ?? "decimal";
                 else if (xr.LocalName == "lvlText") nl.Text = GetWAttr(xr, "val");
                 else if (xr.LocalName == "suff") nl.Suff = GetWAttr(xr, "val") ?? "tab";
+                else if (xr.LocalName == "rFonts") nl.Font = GetWAttr(xr, "ascii") ?? GetWAttr(xr, "hAnsi");
                 else if (xr.LocalName == "start")
                 {
                     int st;
@@ -1047,6 +1058,7 @@ namespace TypoZen
             // Print Layout: every numbered paragraph of the document advances its list's count,
             // so a heading shows the number Word does ("6.1"); the Reader shows none.
             string numLabel = null, numSuff = "tab";
+            ctx.NumValue = 0;
             if (ctx.Print && !ctx.FieldMode && ctx.NoFloat == 0 && hasInk && numId != null)
                 numLabel = NextNumber(ctx, numId, ilvl, out numSuff);
             if (heading > 0) numId = null;
@@ -1099,9 +1111,12 @@ namespace TypoZen
                 if (sameAsPrev && rf.ContextSp == 1) { pcls = JoinCls(pcls, "w-cxb"); before = 0; }
                 if (sameAsPrev && ctx.LastContextSp) pcls = JoinCls(pcls, "w-cxa");
                 // Word draws one border round paragraphs that share it: under the last of them.
-                if (ctx.PendingGap.Count == 0 && !string.IsNullOrEmpty(rf.BdrBottom) && rf.BdrBottom == ctx.LastBdr)
+                // (Its top border is under the blank lines above it: w-bdt, typozen.css.)
+                string bkey = BorderKey(rf);
+                if (ctx.PendingGap.Count == 0 && bkey.Length > 0 && bkey == ctx.LastBdr)
                     pcls = JoinCls(pcls, "w-bdrj");
-                ctx.LastBdr = rf.BdrBottom;
+                else if (!string.IsNullOrEmpty(rf.BdrTop)) pcls = JoinCls(pcls, "w-bdt");
+                ctx.LastBdr = bkey;
                 if (allowSections) pcls = JoinCls(TakeBlockLeadClasses(ctx, before), pcls);
                 else if (ctx.CellDepth > 0) pcls = JoinCls(TakeGapClass(ctx, before), pcls);
                 ctx.LastAfter = Math.Max(0, rf.After);
@@ -1146,6 +1161,10 @@ namespace TypoZen
                 if (!string.IsNullOrEmpty(numId) && lists)
                 {
                     SyncListStack(ctx, target, numId, ilvl);
+                    // Print Layout: Word's own count, so a list that carries on after other
+                    // paragraphs (or in another cell) does not start again at 1.
+                    if (ctx.Print && ctx.NumValue > 0 && ctx.ListStack.Count > 0 && ctx.ListStack[ctx.ListStack.Count - 1].Tag == "ol")
+                        tabAttr += " value=\"" + ctx.NumValue.ToString(CultureInfo.InvariantCulture) + "\"";
                     target.Append(all.Length > 0 ? "<li class=\"" + all + "\"" + tabAttr + ">" : "<li" + tabAttr + ">");
                     target.Append(innerHtml).Append("</li>");
                 }
@@ -1932,6 +1951,7 @@ namespace TypoZen
                 ctx.NumCounters[absId] = c;
             }
             c[ilvl]++;
+            ctx.NumValue = c[ilvl];
             for (int k = ilvl + 1; k < 9; k++) { string a; var l = NumLevelOf(ctx, numId, k, out a); c[k] = (l != null ? l.Start : 1) - 1; }
             suff = nl.Suff ?? "tab";
             if (nl.Format == "none" || nl.Format == "bullet" || string.IsNullOrEmpty(nl.Text)) return null;
@@ -1998,6 +2018,7 @@ namespace TypoZen
         {
             public bool IsHeader;
             public bool CantSplit;               // Print Layout: the row is not cut across pages
+            public string HeightCss;             // Print Layout: w:trHeight as CSS (a table row's height is its least)
             public List<TableCell> Cells = new List<TableCell>();
         }
 
@@ -2078,7 +2099,20 @@ namespace TypoZen
                 }
             }
 
+            // Print Layout: the grid is the column widths Word laid the table out at when it last
+            // saved it, so the table takes exactly those (a fixed layout) and its width is their
+            // sum. Laid out by the browser, columns grew to fit whole words: PDR's "FTE" column
+            // was twice Word's, which breaks the word ("FT" / "E") in its narrow column.
+            bool fixedGrid = ctx.Print && grid.Count > 0;
+            double gridSum = 0;
+            foreach (double gw in grid) { if (!(gw > 0)) fixedGrid = false; gridSum += gw; }
+            if (fixedGrid) tblWidth = Num(gridSum) + "pt";
             string tcls = ctx.Print ? TablePrintClasses(ctx, tblStyle, tblBorders, tblWidth, tblAlign) : "";
+            if (fixedGrid) tcls = JoinCls(tcls, CssClass(ctx, "table-layout:fixed;"));
+            // The table style's cell margins, then the table's own over them, side by side.
+            StyleInfo tstyle;
+            if (ctx.Print && !string.IsNullOrEmpty(tblStyle) && ctx.Styles.TryGetValue(tblStyle, out tstyle) && !string.IsNullOrEmpty(tstyle.CellMar))
+                tblCellMar = tstyle.CellMar + tblCellMar;
             if (ctx.Print && !string.IsNullOrEmpty(tblCellMar))
             {
                 // The table's cell margins (PDR's 2.85pt above and below every cell: 8px a row).
@@ -2106,7 +2140,9 @@ namespace TypoZen
             }
             foreach (var row in rows)
             {
-                sb.Append(ctx.Print && row.CantSplit ? "<tr class=\"w-cs\">" : "<tr>");
+                string trc = ctx.Print && row.CantSplit ? "w-cs" : "";
+                if (ctx.Print && row.HeightCss != null) trc = JoinCls(trc, CssClass(ctx, row.HeightCss));
+                sb.Append(trc.Length > 0 ? "<tr class=\"" + trc + "\">" : "<tr>");
                 string tag = row.IsHeader ? "th" : "td";
                 foreach (var cell in row.Cells)
                 {
@@ -2144,6 +2180,15 @@ namespace TypoZen
                                 row.IsHeader = IsWOn(xr);
                             else if (xr.NodeType == XmlNodeType.Element && xr.LocalName == "cantSplit")
                                 row.CantSplit = IsWOn(xr);
+                            else if (xr.NodeType == XmlNodeType.Element && xr.LocalName == "trHeight" && ctx.Print)
+                            {
+                                // At least this tall (Word's default rule), or exactly ("exact");
+                                // "auto" is the content's. (PDR's communications table: 83.7pt rows.)
+                                double tw;
+                                string rule = GetWAttr(xr, "hRule") ?? "atLeast";
+                                if (rule != "auto" && TryTwips(GetWAttr(xr, "val"), out tw) && tw > 0)
+                                    row.HeightCss = "height:" + Num(tw / 20.0) + "pt;";
+                            }
                         }
                     }
                 }
@@ -2338,7 +2383,12 @@ namespace TypoZen
             }
             if (nl == null) return;
             string fmt = (nl.Format ?? "").ToLowerInvariant();
-            if (fmt == "bullet" || fmt == "none" || fmt == "") { tag = "ul"; return; }
+            if (fmt == "bullet" || fmt == "none" || fmt == "")
+            {
+                tag = "ul";
+                if (ctx.Print && fmt == "bullet") cssClass = BulletMarkerClass(ctx, nl);
+                return;
+            }
             tag = "ol";
             if (fmt == "lowerletter") cssClass = "docx-a";
             else if (fmt == "upperletter") cssClass = "docx-A";
@@ -2379,6 +2429,51 @@ namespace TypoZen
                 ctx.ListMarkerCss[key] = cls;
                 ctx.TableCss.Append("ol.").Append(cls).Append(" > li::marker{content:").Append(CssString(pre))
                     .Append(" counter(list-item, ").Append(style).Append(") ").Append(CssString(suf + " ")).Append("}\n");
+            }
+            return cls;
+        }
+
+        /// <summary>
+        /// Print Layout: the level's own bullet ("o", a square, an arrow, a tick) instead of the
+        /// browser's dot and circle. Symbol and Wingdings bullets are stored as private-use
+        /// characters; the usual ones map to the Unicode shape they draw. An unknown one keeps
+        /// the browser's marker.
+        /// </summary>
+        private static string BulletMarkerClass(ParseContext ctx, NumLevel nl)
+        {
+            if (string.IsNullOrEmpty(nl.Text)) return null;
+            int c = nl.Text[0];
+            string font = (nl.Font ?? "").ToLowerInvariant();
+            if (c >= 0xF000 && c <= 0xF0FF) c -= 0xF000;
+            string glyph = null;
+            if (font.StartsWith("wingdings"))
+            {
+                switch (c)
+                {
+                    case 0xA7: glyph = "▪"; break;   // small square
+                    case 0xD8: glyph = "➢"; break;   // arrowhead
+                    case 0xFC: glyph = "✓"; break;   // tick
+                    case 0x76: glyph = "❖"; break;   // diamond of four
+                    case 0x71: glyph = "❑"; break;   // shadowed square
+                    case 0x6E: glyph = "■"; break;   // square
+                    case 0x6C: glyph = "●"; break;   // circle
+                    case 0x9F: glyph = "•"; break;
+                }
+            }
+            else if (font.StartsWith("symbol"))
+            {
+                if (c == 0xB7) glyph = "•";
+                else if (c == 0x2D) glyph = "−";
+            }
+            else if (nl.Text[0] < 0xE000 || nl.Text[0] > 0xF8FF) glyph = nl.Text.Substring(0, 1);
+            if (glyph == null) return null;
+            string key = "bullet|" + glyph;
+            string cls;
+            if (!ctx.ListMarkerCss.TryGetValue(key, out cls))
+            {
+                cls = "wlm" + (ctx.ListMarkerCss.Count + 1).ToString(CultureInfo.InvariantCulture);
+                ctx.ListMarkerCss[key] = cls;
+                ctx.TableCss.Append("ul.").Append(cls).Append(" > li::marker{content:").Append(CssString(glyph + " ")).Append("}\n");
             }
             return cls;
         }
@@ -2536,16 +2631,23 @@ namespace TypoZen
             if (ln == "contextualSpacing") { f.ContextSp = IsWOn(xr) ? 1 : 0; return; }
             if (ln == "pBdr")
             {
-                // The bottom border only (a heading's rule, PDR's Heading 1). A top border would
-                // sit above the blank lines Print Layout carries as padding, not above the text,
-                // and side borders stand outside the indent in Word: both are left as they were.
+                // A paragraph's borders: bottom (PDR's Heading 1 rule), top (the rule over its
+                // footer), left and right. Word keeps the text where the indent puts it and draws
+                // the side borders outside it; typozen.css does the same with --wbl / --wbr, and
+                // puts a top border under the blank lines above the paragraph, not over them.
                 if (xr.IsEmptyElement) return;
                 int d = xr.Depth;
                 while (xr.Read())
                 {
                     if (xr.NodeType == XmlNodeType.EndElement && xr.Depth == d) break;
-                    if (xr.NodeType == XmlNodeType.Element && xr.Depth == d + 1 && xr.LocalName == "bottom")
-                        f.BdrBottom = BorderBottomCss(xr);
+                    if (xr.NodeType != XmlNodeType.Element || xr.Depth != d + 1) continue;
+                    switch (xr.LocalName)
+                    {
+                        case "bottom": f.BdrBottom = BorderCss(xr, "bottom"); break;
+                        case "top": f.BdrTop = BorderCss(xr, "top"); break;
+                        case "left": case "start": f.BdrLeft = BorderCss(xr, "left"); break;
+                        case "right": case "end": f.BdrRight = BorderCss(xr, "right"); break;
+                    }
                 }
                 return;
             }
@@ -2871,10 +2973,14 @@ namespace TypoZen
             if (f.After >= 0) sb.Append("margin-bottom:").Append(Num(f.After)).Append("pt;");
             if (f.Line > 0) sb.Append(LineDecl(f));
             if (f.BdrBottom != null) sb.Append(f.BdrBottom.Length > 0 ? f.BdrBottom : "border-bottom:none;padding-bottom:0;");
+            if (f.BdrTop != null) sb.Append(f.BdrTop.Length > 0 ? f.BdrTop : "border-top:none;--wbs:0pt;");
+            if (f.BdrLeft != null) sb.Append(f.BdrLeft.Length > 0 ? f.BdrLeft : "border-left:none;padding-left:0;--wbl:0pt;");
+            if (f.BdrRight != null) sb.Append(f.BdrRight.Length > 0 ? f.BdrRight : "border-right:none;padding-right:0;--wbr:0pt;");
             if (!inList)
             {
-                if (!double.IsNaN(f.IndLeft)) sb.Append("margin-left:").Append(Num(f.IndLeft)).Append("pt;");
-                if (!double.IsNaN(f.IndRight)) sb.Append("margin-right:").Append(Num(f.IndRight)).Append("pt;");
+                // Less a side border's width and space: Word draws it outside the indent.
+                if (!double.IsNaN(f.IndLeft)) sb.Append("margin-left:calc(").Append(Num(f.IndLeft)).Append("pt - var(--wbl, 0pt));");
+                if (!double.IsNaN(f.IndRight)) sb.Append("margin-right:calc(").Append(Num(f.IndRight)).Append("pt - var(--wbr, 0pt));");
                 if (!double.IsNaN(f.IndFirst)) sb.Append("text-indent:").Append(Num(f.IndFirst)).Append("pt;");
             }
             if (f.Align != null)
@@ -2997,8 +3103,8 @@ namespace TypoZen
             return IsHex6(fill) ? fill.ToUpperInvariant() : null;
         }
 
-        /** A paragraph's w:pBdr/w:bottom as CSS: "" when it says none. */
-        private static string BorderBottomCss(XmlReader xr)
+        /** One side of a paragraph's w:pBdr as CSS: "" when it says none. */
+        private static string BorderCss(XmlReader xr, string side)
         {
             string v = (GetWAttr(xr, "val") ?? "").ToLowerInvariant();
             if (v == "" || v == "none" || v == "nil") return "";
@@ -3011,7 +3117,21 @@ namespace TypoZen
             else if (v.Contains("dash")) style = "dashed";
             string c = GetWAttr(xr, "color");
             string color = (c != null && c.Length == 6 && !string.Equals(c, "auto", StringComparison.OrdinalIgnoreCase)) ? "#" + c : "#000";
-            return "border-bottom:" + Num(w) + "pt " + style + " " + color + ";padding-bottom:" + Num(space) + "pt;";
+            string line = "border-" + side + ":" + Num(w) + "pt " + style + " " + color + ";";
+            if (side == "top") return line + "--wbs:" + Num(space) + "pt;";
+            if (side == "bottom") return line + "padding-bottom:" + Num(space) + "pt;";
+            return line + "padding-" + side + ":" + Num(space) + "pt;--wb" + side[0] + ":" + Num(w + space) + "pt;";
+        }
+
+        /// <summary>
+        /// Print Layout: the paragraph's borders as one key. Word draws one box round
+        /// consecutive paragraphs whose borders are the same: "" = no border.
+        /// </summary>
+        private static string BorderKey(WFmt f)
+        {
+            if (string.IsNullOrEmpty(f.BdrBottom) && string.IsNullOrEmpty(f.BdrTop)
+                && string.IsNullOrEmpty(f.BdrLeft) && string.IsNullOrEmpty(f.BdrRight)) return "";
+            return f.BdrTop + "|" + f.BdrLeft + "|" + f.BdrBottom + "|" + f.BdrRight;
         }
 
         /** w:tblCellMar / w:tcMar: padding for the sides it names (Word's own default stands for the rest). */
