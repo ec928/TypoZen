@@ -1434,18 +1434,40 @@
         #findBar button:hover:not(:disabled) {
             background: var(--tint-hover, rgba(255,255,255,0.08));
         }
-        #findBar button.primary {
+        /* Replace all is styled like Replace on purpose: the one action that rewrites
+           the whole document is not the loudest thing in the panel (Ed, 2026-12-03). */
+        /* The browser's own checkbox is white on every theme; draw one in the theme. */
+        #findBar .find-opts input[type="checkbox"] {
+            appearance: none;
+            -webkit-appearance: none;
+            width: 15px;
+            height: 15px;
+            margin: 0;
+            flex-shrink: 0;
+            border: 1px solid var(--border, #3F3F46);
+            border-radius: 3px;
+            background: var(--surface, rgba(255,255,255,0.06));
+            display: inline-grid;
+            place-content: center;
+            cursor: pointer;
+        }
+        #findBar .find-opts input[type="checkbox"]::before {
+            content: "";
+            width: 8px;
+            height: 4px;
+            border-left: 2px solid var(--accent-tx, #fff);
+            border-bottom: 2px solid var(--accent-tx, #fff);
+            transform: translateY(-1px) rotate(-45deg);
+            visibility: hidden;
+        }
+        #findBar .find-opts input[type="checkbox"]:checked {
             background: var(--accent, #3B82F6);
             border-color: var(--accent, #3B82F6);
-            color: var(--accent-tx, #fff);
-            font-weight: 600;
         }
-        #findBar button.primary:hover:not(:disabled) {
-            background: var(--accent, #3B82F6);
-            filter: brightness(1.08);
-        }
-        #findBar button.primary:active:not(:disabled) {
-            filter: brightness(0.94);
+        #findBar .find-opts input[type="checkbox"]:checked::before { visibility: visible; }
+        #findBar .find-opts input[type="checkbox"]:focus-visible {
+            outline: 2px solid var(--accent, #3B82F6);
+            outline-offset: 1px;
         }
         #findBar button.find-icon {
             width: 28px;
