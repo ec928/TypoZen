@@ -175,6 +175,13 @@ Open a `.epub` and TypoZen becomes a reader: **Reader mode, paginated, read-only
 Open a `.docx` file directly without Microsoft Office installed. TypoZen parses the document natively in C# and shows it read-only, either on pages laid out the way Word lays them out (Print Layout) or in Reader mode with your chosen theme, typeface and column layout.
 
 - **Print Layout:** *View → Word Documents in Print Layout*, on by default. Each page has the document's own size and margins, portrait or landscape section by section, in the document's fonts, colours, spacing and indents, with its headers, footers and page numbers. Headings carry their numbers ("6", "6.1"), and text boxes and connector lines that float over the text (an organisation chart, say) sit where Word places them. Page breaks follow the ones Word recorded when the file was last saved, where the page is nearly full at that point too. Turn the setting off to read the document like a book in your theme, with Read Aloud and marks.
+- **Where Print Layout still differs from Word:**
+  - A section set to start on an odd or even page starts on the next page; Word adds a blank page to reach the right side.
+  - Table columns can come out wider or narrower than Word's, most visibly where Word squeezes a narrow column and breaks the words in it.
+  - Of a paragraph's borders, only the bottom one is drawn (a heading's rule, say); top and side borders are not.
+  - Cell margins set by a table style are not applied; those set on the table or the cell are.
+  - Bullets use the standard round shapes rather than the document's own bullet character.
+  - A numbered list that carries on after other paragraphs may start again at 1 where Word keeps counting.
 - **Diagrams drawn after opening:** pictures saved as `.wmf`/`.emf` (often diagrams pasted from Visio or older Office) are converted in the background, so the document opens without waiting for them; each one appears in its place, at its own size, once it is ready.
 - **Structured content:** headings (`Heading 1`–`6`, `Title`, `Subtitle`), paragraphs, bold/italic/underline/strikethrough, blockquotes, monospace code, hyperlinks, nested bulleted and numbered lists, tables (including header rows and merged cells), embedded images (including `.wmf`/`.emf`), text boxes, footnotes and endnotes. Track Changes shows accepted insertions and hides deleted text.
 - **Copy, search, outline & Read Aloud:** select and copy formatted or plain text out to other apps, search with `Ctrl+F` / Search sidebar, jump via the Outline sidebar (which follows your reading position), and use Read Aloud or bookmarks.
