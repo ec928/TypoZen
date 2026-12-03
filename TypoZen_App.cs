@@ -1674,13 +1674,13 @@ namespace TypoZen
             if (dictMenu != null)
             {
                 RebuildDictionaryMenu();
-                // Rescanned whenever File opens -- not when Dictionary itself opens, because
-                // with one dictionary it is hidden and cannot be opened -- so a folder added
-                // while the app runs is offered. SubmenuOpened bubbles up from children,
-                // hence the source check.
-                var fileMenu = dictMenu.Parent as MenuItem;
-                if (fileMenu != null)
-                    fileMenu.SubmenuOpened += (s, e) => { if (e.OriginalSource == fileMenu) RebuildDictionaryMenu(); };
+                // Rescanned whenever the menu holding it (Tools) opens -- not when Dictionary
+                // itself opens, because with one dictionary it is hidden and cannot be opened
+                // -- so a folder added while the app runs is offered. SubmenuOpened bubbles up
+                // from children, hence the source check.
+                var holder = dictMenu.Parent as MenuItem;
+                if (holder != null)
+                    holder.SubmenuOpened += (s, e) => { if (e.OriginalSource == holder) RebuildDictionaryMenu(); };
             }
             Program.PerfMark("   xaml: recent files menu");
             BindClick("mSave", (s, e) => SaveFile());
@@ -1833,10 +1833,36 @@ namespace TypoZen
             }
             catch { }
 
+            // Status-bar Clear search: the same way out of search mode as the page's notice.
+            // The keyboard goes back to the page first, as for the chapter label above, so the
+            // next key lands in the text; the page then puts the caret back where it was.
+            try
+            {
+                var clearSearch = FindElement("lnkClearSearch") as TextBlock;
+                if (clearSearch != null)
+                {
+                    clearSearch.MouseEnter += (s, e) => clearSearch.TextDecorations = TextDecorations.Underline;
+                    clearSearch.MouseLeave += (s, e) => clearSearch.TextDecorations = null;
+                    clearSearch.MouseLeftButtonUp += (s, e) =>
+                    {
+                        try { var view = ActiveSurfaceView(); if (view != null) view.Focus(); } catch { }
+                        SendMsg("cmd:clear_search");
+                    };
+                }
+            }
+            catch { }
+
             BindClick("mHelpSyntax", (s, e) => ShowHelpPanel("cmd:help_syntax"));
             BindClick("mHelpNarration", (s, e) => ShowNarrationHelp());
             BindClick("mHelpGuide", (s, e) => OpenUserGuide());
             BindClick("mToggleDebug", (s, e) => SendMsg("cmd:toggle_debug_hud"));
+            // The Debug HUD is for diagnosing, so the menu offers it only in a --debug run
+            // (Ed, 2026-12-02). Ctrl+Shift+D still works in any run.
+            if (!Program.DebugLogEnabled)
+            {
+                var dbgItem = FindElement("mToggleDebug") as UIElement;
+                if (dbgItem != null) dbgItem.Visibility = Visibility.Collapsed;
+            }
             // About is an in-page themed panel (same shell as F1 help), not a system MessageBox.
             BindClick("mAbout", (s, e) => ShowHelpPanel("cmd:help_about"));
 
@@ -2544,7 +2570,7 @@ namespace TypoZen
         }
 
         /// <summary>
-        /// File &gt; Read Aloud &gt; Stop at end of chapter. Remembered with the voice and the speed.
+        /// Tools &gt; Read Aloud &gt; Stop at end of chapter. Remembered with the voice and the speed.
         /// The page applies it to the reading underway and to the next one.
         /// </summary>
         private bool _stopAtChapter;
@@ -2970,6 +2996,18 @@ namespace TypoZen
         }
 
         private static System.Reflection.MethodInfo _enableKeyboardCues;
+
+        /// <summary>
+        /// Close a menu and every menu it sits in. A choice made in a submenu -- a theme in
+        /// View > Theme -- must not leave View standing open behind it.
+        /// </summary>
+        private static void CloseMenuTree(MenuItem mi)
+        {
+            if (mi == null) return;
+            MenuItem top = mi;
+            for (var p = top.Parent as MenuItem; p != null; p = top.Parent as MenuItem) top = p;
+            try { top.IsSubmenuOpen = false; } catch { }
+        }
 
         /// <summary>
         /// Underline the menus' access keys (File, Edit, Format...) while Alt is held.
@@ -4109,7 +4147,7 @@ namespace TypoZen
         //
         // More dictionaries can sit in the data folder, one folder each under
         // dictionaries\ -- dictionaries\Wiktionary\dictionary.tsv, and a thesaurus.tsv if it
-        // has one. File > Dictionary lists whatever is there when it opens; nothing is
+        // has one. Tools > Dictionary lists whatever is there when it opens; nothing is
         // hardcoded, so a folder someone adds is simply offered. The choice is saved with
         // the other settings; "" is the built-in one and is the default.
         private Lexicon _dictionary;
@@ -4242,7 +4280,7 @@ namespace TypoZen
         }
 
         /// <summary>
-        /// File &gt; Extensions... Optional downloads, and the only thing in TypoZen that
+        /// Tools &gt; Extensions... Optional downloads, and the only thing in TypoZen that
         /// makes a network request -- while its install runs, and at no other time.
         /// </summary>
         private void ShowExtensionsDialog()
@@ -6127,7 +6165,7 @@ namespace TypoZen
                      + "holds the casts you chose. Voice recordings are in that box; the voices themselves are not. "
                      + "After that, each box is as you left it the last time you cleared. "
                      + "A book that is open stays unpacked. "
-                     + "Extensions you installed -- the Kokoro voices, the Wiktionary dictionary, Whisper -- are removed in File > Extensions, "
+                     + "Extensions you installed -- the Kokoro voices, the Wiktionary dictionary, Whisper -- are removed in Tools > Extensions, "
                      + "which shows what each one is using.",
                 TextWrapping = TextWrapping.Wrap,
                 Opacity = 0.75,
@@ -6429,7 +6467,7 @@ namespace TypoZen
                 // Local Storage, and what the browser keeps of where the page went: its
                 // history, download cache and sessions (2026-10-10). Not Code Cache, which is
                 // compiled script that makes the first open quick and names nothing, nor the
-                // Kokoro model in Service Worker, an extension removed in File > Extensions.
+                // Kokoro model in Service Worker, an extension removed in Tools > Extensions.
                 string profile = Path.Combine(cache, "EBWebView", "Default");
                 bool removed = true;
                 foreach (string name in new[] { "Local Storage", "Session Storage", "Sessions", "Cache",
@@ -8822,6 +8860,17 @@ namespace TypoZen
                 string html = msg.Substring(20);
                 ExecuteExportHtml(html);
             }
+            else if (msg.StartsWith("search_mode:", StringComparison.Ordinal))
+            {
+                // Search mode's line for the status bar, empty when it ends. Kept per page:
+                // the PDF reader is its own copy of the page with its own search.
+                string line = msg.Substring(12);
+                if (fromPdf) _searchModePdf = line; else _searchModeEditor = line;
+                UpdateSearchModeStatus();
+                // Answer with whether the status bar is on screen: a page that loaded after
+                // the last change would otherwise not know to stand in with its own notice.
+                if (line.Length > 0) PostStatusBarShown(sender as CoreWebView2);
+            }
             else if (msg.StartsWith("menu_access:", StringComparison.Ordinal))
             {
                 // Alt+<letter>, forwarded from the page. Open the top-level menu whose
@@ -9326,7 +9375,7 @@ namespace TypoZen
             public string TtsVoiceId = "";
             public double TtsSpeed = 1.0;
             public bool EnableOnlineVoices;
-            /// <summary>File &gt; Read Aloud &gt; Stop at end of chapter.</summary>
+            /// <summary>Tools &gt; Read Aloud &gt; Stop at end of chapter.</summary>
             public bool StopAtChapter;
         }
 
@@ -9730,7 +9779,7 @@ namespace TypoZen
                         mi.Click += (s, ev) => {
                             if (_cmbThemes != null) _cmbThemes.SelectedIndex = currentIdx;
                             else ApplyTheme(currentIdx);
-                            menu.IsSubmenuOpen = false;
+                            CloseMenuTree(menu);
                         };
 
                         if (custom)
@@ -9791,7 +9840,7 @@ namespace TypoZen
                     customize.MouseEnter += (s, ev) => customize.Background = new SolidColorBrush(Color.FromArgb(20, 128, 128, 128));
                     customize.MouseLeave += (s, ev) => customize.Background = Brushes.Transparent;
                     customize.MouseDown += (s, ev) => { 
-                        menu.IsSubmenuOpen = false; 
+                        CloseMenuTree(menu); 
                         OpenThemeCustomize(); 
                     };
 
@@ -10477,6 +10526,8 @@ namespace TypoZen
 
                 var lblStatus = FindElement("lblStatus") as TextBlock;
                 if (lblStatus != null) lblStatus.Foreground = txBrush;
+                var lblSearchMode = FindElement("lblSearchMode") as TextBlock;
+                if (lblSearchMode != null) lblSearchMode.Foreground = txBrush;
                 var lblFilePath = FindElement("lblFilePath") as TextBlock;
                 if (lblFilePath != null) lblFilePath.Foreground = mutedTxBrush;
                 var lblWordCount = FindElement("lblWordCount") as TextBlock;
@@ -10916,7 +10967,7 @@ namespace TypoZen
         private void ChromeWatchTick()
         {
             // Always run while auto-hide is on, or while the sidebar can edge-reveal —
-            // which needs both the setting (View → Side Panel Auto-hide, off by default)
+            // which needs both the setting (View → Sidebar Auto-hide, off by default)
             // and a sidebar the user has actually closed.
             if (!_chromeAutoHide && (_sidebarPinned || !_sidebarAutoHide)) return;
             try
@@ -11084,6 +11135,17 @@ namespace TypoZen
 
             var sbar = FindElement("statusBar") as UIElement;
             if (sbar != null) sbar.Visibility = statusGone ? Visibility.Collapsed : Visibility.Visible;
+
+            // Search mode shows in the status bar; while the bar is gone the page stands in
+            // with its own notice, so tell both pages when that changes. Posted directly:
+            // SendMsg reaches only the surface on screen, and the other page must not keep
+            // a stale answer.
+            if (_statusShownSent != !statusGone)
+            {
+                _statusShownSent = !statusGone;
+                if (_webView != null) PostStatusBarShown(_webView.CoreWebView2);
+                if (_pdfWebView != null) PostStatusBarShown(_pdfWebView.CoreWebView2);
+            }
 
             if (scrubGone != _scrubberSuppressed)
             {
@@ -11658,6 +11720,40 @@ namespace TypoZen
             UpdateZoomLabel();       // a PDF shows its own scale, anything else the window's
         }
 
+        // Search mode's status-bar line, per page ("" = off). See UpdateSearchModeStatus.
+        private string _searchModeEditor = "";
+        private string _searchModePdf = "";
+        private bool? _statusShownSent;
+
+        /// <summary>
+        /// Show search mode for the surface on screen: the editor's or the PDF reader's own
+        /// search, and none on an image, page or media tab, whose keys never step matches.
+        /// Called when a page reports a change and whenever the surface changes.
+        /// </summary>
+        private void UpdateSearchModeStatus()
+        {
+            try
+            {
+                string line = _pdfSurfaceVisible ? _searchModePdf
+                    : (_nativeSurfaceVisible ? "" : _searchModeEditor);
+                if (line == null) line = "";
+                var panel = FindElement("statusSearch") as UIElement;
+                var lbl = FindElement("lblSearchMode") as TextBlock;
+                if (panel == null || lbl == null) return;
+                lbl.Text = line;
+                lbl.ToolTip = line.Length > 0 ? line : null;   // the whole line when it is trimmed
+                panel.Visibility = line.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+            }
+            catch { }
+        }
+
+        private void PostStatusBarShown(CoreWebView2 core)
+        {
+            if (core == null) return;
+            bool shown = !_chromeHidden && _statusBarVisible;   // ApplyChromeVisibility's rule
+            try { core.PostWebMessageAsString("cmd:statusbar_shown:" + (shown ? "1" : "0")); } catch { }
+        }
+
         private void SetStatusBarVisible(bool on)
         {
             _statusBarVisible = on;
@@ -11919,7 +12015,7 @@ namespace TypoZen
         // ---- The reading bar ---------------------------------------------------------------------
         // While a reading is underway its controls float at the bottom of the page (09-speech.js,
         // setReadBar) instead of growing the toolbar: Previous, Pause, Next, Stop, the voice --
-        // whose button opens File > Read Aloud's own menu where it is -- Narration Monitor, the
+        // whose button opens Tools > Read Aloud's own menu where it is -- Narration Monitor, the
         // speed, and Stop at end of chapter. The host owns the
         // state and sends it whenever any of it changes.
         private bool _readBarLive;
@@ -12004,7 +12100,7 @@ namespace TypoZen
             _speedRetargetTimer.Start();
         }
 
-        /// <summary>File > Read Aloud > Speed: every step, the one in use ticked and named in the header.</summary>
+        /// <summary>Tools > Read Aloud > Speed: every step, the one in use ticked and named in the header.</summary>
         private void RebuildSpeedMenu()
         {
             var menu = FindElement("mSpeedMenu") as MenuItem;
@@ -12026,7 +12122,7 @@ namespace TypoZen
         }
 
         /// <summary>
-        /// File > Read Aloud, opened at the pointer: a copy of the menu built from the real one
+        /// Tools > Read Aloud, opened at the pointer: a copy of the menu built from the real one
         /// each time, so it cannot drift from it, and each item does what the real one does.
         /// </summary>
         private void ShowReadAloudMenuAtCursor()
@@ -12514,9 +12610,9 @@ namespace TypoZen
             speedRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             speedRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
 
-            // Samples play at the reading speed; it is set in one place, File > Read Aloud > Speed.
+            // Samples play at the reading speed; it is set in one place, Tools > Read Aloud > Speed.
             var speedPanel = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
-            var lblSpeed = new TextBlock { Text = "Plays at the reading speed, " + SpeedLabel(_ttsSpeed) + ". Change it in File > Read Aloud > Speed.",
+            var lblSpeed = new TextBlock { Text = "Plays at the reading speed, " + SpeedLabel(_ttsSpeed) + ". Change it in Tools > Read Aloud > Speed.",
                                            TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 20, 0), Foreground = subtleTxBrush, FontSize = 13 };
             speedPanel.Children.Add(lblSpeed);
             Grid.SetColumn(speedPanel, 0);
@@ -13093,7 +13189,7 @@ namespace TypoZen
         ///
         /// Forward-looking only. Turning it on stops new writes; it does not delete what is
         /// already stored, because bookmarks and annotations are the reader's own work and a
-        /// toggle that silently destroyed them would be indefensible. File > Privacy >
+        /// toggle that silently destroyed them would be indefensible. Tools > Privacy >
         /// Clear Stored Data remains the deliberate way to remove what is already there.
         /// </summary>
         private bool _privacyMode;
@@ -13425,6 +13521,7 @@ namespace TypoZen
             if (msg.StartsWith("shortcut:", StringComparison.Ordinal)) return true;
             if (msg == "save_shortcut" || msg == "save_as_shortcut") return true;
             if (msg.StartsWith("menu_access:", StringComparison.Ordinal)) return true;
+            if (msg.StartsWith("search_mode:", StringComparison.Ordinal)) return true;
             if (msg.StartsWith("alt_cues:", StringComparison.Ordinal)) return true;
             if (msg == "reveal_chrome" || msg == "focus_webview" || msg == "overlay_closed") return true;
             if (msg.StartsWith("define:", StringComparison.Ordinal)) return true;
@@ -19195,6 +19292,7 @@ namespace TypoZen
         {
             LeavePdfSurface();
             _nativeSurfaceVisible = false;
+            UpdateSearchModeStatus();
             try
             {
                 if (_webView != null)
@@ -19246,6 +19344,7 @@ namespace TypoZen
         {
             LeavePdfSurface();
             _nativeSurfaceVisible = true;
+            UpdateSearchModeStatus();
             try
             {
                 if (_webView != null) _webView.Visible = false;
@@ -19288,6 +19387,7 @@ namespace TypoZen
         {
             _pdfSurfaceVisible = true;
             _nativeSurfaceVisible = false;
+            UpdateSearchModeStatus();
             try
             {
                 if (_webView != null) _webView.Visible = false;
@@ -19326,6 +19426,8 @@ namespace TypoZen
         private void DiscardPdfView()
         {
             _pdfSurfaceVisible = false;
+            _searchModePdf = "";            // its search went with it
+            UpdateSearchModeStatus();
             _pdfPageReady = false;
             _pdfGen++;
             var tcs = _pdfReadyTcs;

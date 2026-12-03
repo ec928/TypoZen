@@ -53,7 +53,7 @@ Implemented in:
 - `js/modules/05-model.js` — page / scroll keydown (capture)
 - `js/modules/02-layout.js` — `bindReaderFindKeys` (Up/Down → search hits)
 
-**Search mode** means: `findState.matches.length > 0` (a live result list), not “sidebar is open”. While that is true, `#searchModeNotice` is shown even if the sidebar and the Ctrl+F bar are both closed. **Clear search** on it (`exitSearchMode`) empties both query fields, drops the matches, hides the Find bar, and leaves the caret where it was. Source keeps normal arrows; the notice there does not claim they step matches.
+**Search mode** means: `findState.matches.length > 0` (a live result list), not “sidebar is open”. While that is true the status bar says so (`syncSearchModeNotice` posts `search_mode:<line>`; the host shows it in `statusSearch` for the surface on screen), even if the sidebar and the Ctrl+F bar are both closed. The page's own `#searchModeNotice` (bottom corner) stands in only while the status bar is not on screen -- off, ZenMode, or no host -- which the host reports as `cmd:statusbar_shown:0|1`. Never put it back over the text (Ed, 2026-12-02). **Clear search** in either place (`exitSearchMode`; the status bar sends `cmd:clear_search`) empties both query fields, drops the matches, hides the Find bar, and leaves the caret where it was. Source keeps normal arrows; the notice there does not claim they step matches.
 
 | Context | PageUp / PageDown | Arrow Left / Right | Arrow Up / Down | Space / Shift+Space |
 |---------|-------------------|--------------------|-----------------|---------------------|
@@ -265,7 +265,7 @@ one is dead: `OpenBook` sends the column request before the book arrives *and* a
 
 Removals that change rendering are checked by computed style before and after, not by eye.
 
-## Extensions (File > Extensions)
+## Extensions (Tools > Extensions)
 
 Optional downloads, and **the only network request TypoZen makes** -- while an install
 runs, never at launch, on a lookup or while reading. `Extensions.cs` owns all of it.

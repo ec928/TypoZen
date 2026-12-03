@@ -55,8 +55,12 @@
 
                     <ContentPresenter x:Name="headerPresenter" Grid.Column="1" ContentSource="Header" Margin="4,0,16,0" VerticalAlignment="Center" RecognizesAccessKey="True"/>
                     
-                    <TextBlock x:Name="gestureText" Grid.Column="2" Text="{TemplateBinding InputGestureText}" Margin="16,0,4,0" VerticalAlignment="Center" Opacity="0.6"/>
-                    <TextBlock x:Name="subMenuArrow" Grid.Column="2" Text="&#xE76C;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="9" Margin="16,0,4,0" VerticalAlignment="Center" Visibility="Collapsed" Opacity="0.6"/>
+                    <!-- Side by side, so a submenu that also has a shortcut of its own (View >
+                         Sidebar, Alt+\) shows it in the shortcut column, before the arrow. -->
+                    <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
+                        <TextBlock x:Name="gestureText" Text="{TemplateBinding InputGestureText}" Margin="16,0,4,0" VerticalAlignment="Center" Opacity="0.6"/>
+                        <TextBlock x:Name="subMenuArrow" Text="&#xE76C;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="9" Margin="16,0,4,0" VerticalAlignment="Center" Visibility="Collapsed" Opacity="0.6"/>
+                    </StackPanel>
 
                     <Popup x:Name="PART_Popup" IsOpen="{Binding IsSubmenuOpen, RelativeSource={RelativeSource TemplatedParent}}" Placement="Right" Focusable="False" AllowsTransparency="True" PopupAnimation="Fade">
                         <Border x:Name="SubMenuBorder" Background="{DynamicResource TzPopupBgBrush}" BorderBrush="{DynamicResource TzHairlineBorderBrush}" BorderThickness="1" CornerRadius="8" Padding="4" Margin="4,0,8,8" SnapsToDevicePixels="True">
@@ -73,9 +77,15 @@
                     <Setter TargetName="checkMark" Property="Visibility" Value="Visible"/>
                 </Trigger>
                 <Trigger Property="Role" Value="SubmenuHeader">
-                    <Setter TargetName="gestureText" Property="Visibility" Value="Collapsed"/>
                     <Setter TargetName="subMenuArrow" Property="Visibility" Value="Visible"/>
                 </Trigger>
+                <MultiTrigger>
+                    <MultiTrigger.Conditions>
+                        <Condition Property="Role" Value="SubmenuHeader"/>
+                        <Condition Property="InputGestureText" Value=""/>
+                    </MultiTrigger.Conditions>
+                    <Setter TargetName="gestureText" Property="Visibility" Value="Collapsed"/>
+                </MultiTrigger>
                 <Trigger Property="IsHighlighted" Value="True">
                     <Setter TargetName="templateRoot" Property="Background" Value="{DynamicResource TzAccentHoverBrush}"/>
                     <Setter TargetName="gestureText" Property="Opacity" Value="0.85"/>
@@ -532,68 +542,6 @@
                                  raise a Save As dialog. -->
                             <MenuItem x:Name="mAutosave" Header="A_utosave" IsCheckable="True" IsChecked="False"
                                       ToolTip="Save a moment after typing stops. Only for documents that already have a file."/>
-                            <!-- Filled in code from what is on disk, and again each time File
-                                 opens: the built-in dictionary, then every folder under the
-                                 data folder's dictionaries\. Nothing here is hardcoded, and it
-                                 is hidden while there is only one to choose from. -->
-                            <MenuItem x:Name="mDictionaryMenu" Header="Dictionar_y" Visibility="Collapsed"/>
-                            <MenuItem x:Name="mReadAloudMenu" Header="Read A_loud">
-                                <!-- Two groups: the voices to pick from, best first, then the
-                                     windows that change settings. The two optional engines hide
-                                     until installed (RefreshExtensionState); the Windows voices and
-                                     the sampler are always there, so no separator is ever left
-                                     dangling. -->
-                                <!-- A voice like the others, so Read Aloud, Read and Read from here
-                                     all use it. Filled in code with the saved narrator voices
-                                     (QwenNarrator.SavedVoices); the one reading is ticked and named in
-                                     the header. Hidden unless the narration environment is installed. -->
-                                <!-- No tooltips on the voice submenus: a tooltip on a submenu header opens over the
-                                     open submenu and hides an entry (2026-10-18). -->
-                                <MenuItem x:Name="mQwenVoice" Header="_Qwen Narrator" Visibility="Collapsed"/>
-                                <!-- The second, optional narrator (BreezeNarrator): the same Read Aloud,
-                                     its own voices, including voices cloned from a recording. Hidden
-                                     unless the Breeze extension is installed. -->
-                                <MenuItem x:Name="mBreezeVoice" Header="_Breeze Narrator" Visibility="Collapsed"/>
-                                <!-- The narrators' own tool, Narrator Manager. Help is in Help > Narration, once. -->
-                                <MenuItem x:Name="mNarratorSettings" Header="_Narrator Manager..." Visibility="Collapsed"
-                                          ToolTip="The narrator's voice and how it reads, new voices, and voices for this book's characters."/>
-                                <Separator x:Name="sepNarrTools" Visibility="Collapsed"/>
-                                <!-- The quick voices, and the sampler that plays them. -->
-                                <!-- Filled in code from ExtensionCatalog.Voices, which is also what the
-                                     installer downloads, so the menu cannot offer fewer voices than
-                                     are on disk. Hidden until the extension is installed. -->
-                                <MenuItem x:Name="mKokoroMenu" Header="_Kokoro Voices" Visibility="Collapsed"/>
-                                <MenuItem x:Name="mWindowsVoices" Header="Windows _Installed Voices"/>
-                                <MenuItem x:Name="mOnlineVoices" Header="Microsoft _Online Voices" Visibility="Collapsed"/>
-                                <MenuItem x:Name="mConfigureSpeed" Header="_Configure Speed..."/>
-                                <!-- What applies whatever the voice: Speed, Stop at end of chapter and Narration Monitor
-                                     (every voice reports to it). Speed's steps are built in code (RebuildSpeedMenu). -->
-                                <Separator/>
-                                <MenuItem x:Name="mSpeedMenu" Header="_Speed"/>
-                                <MenuItem x:Name="mStopAtChapter" Header="Stop at _end of chapter" IsCheckable="True"
-                                          ToolTip="Finish this chapter and stop. In a book, the chapter named in the status bar. In a text or Markdown file, the section under the current heading. Remembered."/>
-                                <MenuItem x:Name="mNarrMonitor" Header="Narration _Monitor" IsCheckable="True"
-                                          ToolTip="A window that shows, as each piece plays, exactly what the voice was given: the text, the voice and the speed, and with a narrator who speaks, the instruction and the strength."/>
-                            </MenuItem>
-                            <!-- Access key t, not x: Exit already has x in this menu, and a
-                                 shared access key cycles the highlight instead of opening. -->
-                            <MenuItem x:Name="mExtensions" Header="Ex_tensions..."
-                                      ToolTip="Optional downloads: neural voices, and a much larger dictionary"/>
-                            <Separator/>
-                            <MenuItem Header="Pri_vacy">
-                                <!-- One switch instead of three: while it is on, nothing that
-                                     names a document, its contents, its position or its history
-                                     is written. View settings (window, theme, spacing) still are
-                                     — they describe the app, not the reader. Forward-looking:
-                                     it stops new writes and does not delete what is already
-                                     stored; Clear Stored Data is still how you do that. -->
-                                <MenuItem x:Name="mPrivacyMode" Header="_Privacy Mode" IsCheckable="True" IsChecked="False"
-                                          ToolTip="Write nothing that names a document: no session, no reading positions, no bookmarks, no recent files, no autosave"/>
-                                <Separator/>
-                                <MenuItem x:Name="mSessionRestoreContent" Header="Remember _unsaved documents between sessions" IsCheckable="True" IsChecked="False"/>
-                                <Separator/>
-                                <MenuItem x:Name="mClearData" Header="_Clear Stored Data..."/>
-                            </MenuItem>
                             <Separator/>
                             <MenuItem x:Name="mExit" Header="E_xit" InputGestureText="Alt+F4"/>
                         </MenuItem>
@@ -634,7 +582,7 @@
                              right-click menu (AddFormatItems), so the two cannot drift. -->
                         <MenuItem x:Name="menuFormat" Header="F_ormat"/>
                         <MenuItem Header="_View">
-                            <MenuItem x:Name="menuSidebarGroup" Header="_Sidebar (Alt+\)">
+                            <MenuItem x:Name="menuSidebarGroup" Header="_Sidebar" InputGestureText="Alt+\">
                                 <MenuItem x:Name="mSidebarOutline" Header="_Outline"/>
                                 <MenuItem x:Name="mSidebarSearch" Header="_Search" InputGestureText="Alt+S"/>
                                 <MenuItem x:Name="mSidebarMarks" Header="_Marks"/>
@@ -647,12 +595,16 @@
                                       ToolTip="Draw PDF pages in the theme's colours. Good for text; pictures are recoloured too."/>
                             <MenuItem x:Name="mPdfOcr" Header="Read Text in Scanned PDF Pa_ges" IsCheckable="True" IsChecked="True"
                                       ToolTip="Recognise the words on scanned pages with Windows' own text recognition, on this computer, so they can be searched, selected and read aloud. Handwriting and poor scans read badly."/>
-                            <MenuItem x:Name="mChromeAutoHide" Header="_ZenMode (autohide UI)" IsCheckable="True"/>
-                            <MenuItem x:Name="mSidebarAutoHide" Header="Side Panel Auto-_hide" IsCheckable="True" IsChecked="False"/>
+                            <MenuItem x:Name="mChromeAutoHide" Header="_ZenMode" IsCheckable="True"
+                                      ToolTip="Hide the menus, the tabs and the status bar. Move the pointer to the top of the window, or press Alt, to bring them back."/>
+                            <MenuItem x:Name="mSidebarAutoHide" Header="Sidebar Auto-_hide" IsCheckable="True" IsChecked="False"/>
                             <Separator/>
 
                             <MenuItem x:Name="mToggleFocus" Header="_Focus Mode" InputGestureText="F8" IsCheckable="True"/>
-                            <MenuItem x:Name="mToggleTypewriter" Header="_Typewriter Scrolling" InputGestureText="F9" IsCheckable="True"/>
+                            <MenuItem x:Name="mToggleTypewriter" Header="T_ypewriter Scrolling" InputGestureText="F9" IsCheckable="True"/>
+                            <!-- Filled from the themes file in code. A View submenu since 2026-12-02 (Ed); it was
+                                 a menu of its own on the menu bar. -->
+                            <MenuItem x:Name="mThemesMenu" Header="_Theme"/>
                             <MenuItem x:Name="menuFontAppearance" Header="F_ont Appearance">
                                 <MenuItem Header="_Type">
                                     <MenuItem x:Name="mFontTheme" Header="_Theme" IsCheckable="True" IsChecked="True"/>
@@ -702,8 +654,70 @@
                             <Separator/>
                             <MenuItem x:Name="mResetView" Header="_Reset View Settings"/>
                         </MenuItem>
-                        <MenuItem x:Name="mThemesMenu" Header="_Themes">
-                            <!-- Dynamically populated from Themes JSON -->
+                        <!-- Tools: what TypoZen does beyond the file in front of you: reading aloud, looking
+                             words up, optional downloads, and what it remembers. These had grown into File;
+                             File is for files (Ed, 2026-12-02). -->
+                        <MenuItem x:Name="menuTools" Header="_Tools">
+                            <MenuItem x:Name="mReadAloudMenu" Header="_Read Aloud">
+                                <!-- Two groups: the voices to pick from, best first, then the
+                                     windows that change settings. The two optional engines hide
+                                     until installed (RefreshExtensionState); the Windows voices and
+                                     the sampler are always there, so no separator is ever left
+                                     dangling. -->
+                                <!-- A voice like the others, so Read Aloud, Read and Read from here
+                                     all use it. Filled in code with the saved narrator voices
+                                     (QwenNarrator.SavedVoices); the one reading is ticked and named in
+                                     the header. Hidden unless the narration environment is installed. -->
+                                <!-- No tooltips on the voice submenus: a tooltip on a submenu header opens over the
+                                     open submenu and hides an entry (2026-10-18). -->
+                                <MenuItem x:Name="mQwenVoice" Header="_Qwen Narrator" Visibility="Collapsed"/>
+                                <!-- The second, optional narrator (BreezeNarrator): the same Read Aloud,
+                                     its own voices, including voices cloned from a recording. Hidden
+                                     unless the Breeze extension is installed. -->
+                                <MenuItem x:Name="mBreezeVoice" Header="_Breeze Narrator" Visibility="Collapsed"/>
+                                <!-- The narrators' own tool, Narrator Manager. Help is in Help > Narration, once. -->
+                                <MenuItem x:Name="mNarratorSettings" Header="_Narrator Manager..." Visibility="Collapsed"
+                                          ToolTip="The narrator's voice and how it reads, new voices, and voices for this book's characters."/>
+                                <Separator x:Name="sepNarrTools" Visibility="Collapsed"/>
+                                <!-- The quick voices, and the sampler that plays them. -->
+                                <!-- Filled in code from ExtensionCatalog.Voices, which is also what the
+                                     installer downloads, so the menu cannot offer fewer voices than
+                                     are on disk. Hidden until the extension is installed. -->
+                                <MenuItem x:Name="mKokoroMenu" Header="_Kokoro Voices" Visibility="Collapsed"/>
+                                <MenuItem x:Name="mWindowsVoices" Header="Windows _Installed Voices"/>
+                                <MenuItem x:Name="mOnlineVoices" Header="Microsoft _Online Voices" Visibility="Collapsed"/>
+                                <MenuItem x:Name="mConfigureSpeed" Header="_Configure Speed..."/>
+                                <!-- What applies whatever the voice: Speed, Stop at end of chapter and Narration Monitor
+                                     (every voice reports to it). Speed's steps are built in code (RebuildSpeedMenu). -->
+                                <Separator/>
+                                <MenuItem x:Name="mSpeedMenu" Header="_Speed"/>
+                                <MenuItem x:Name="mStopAtChapter" Header="Stop at _end of chapter" IsCheckable="True"
+                                          ToolTip="Finish this chapter and stop. In a book, the chapter named in the status bar. In a text or Markdown file, the section under the current heading. Remembered."/>
+                                <MenuItem x:Name="mNarrMonitor" Header="Narration _Monitor" IsCheckable="True"
+                                          ToolTip="A window that shows, as each piece plays, exactly what the voice was given: the text, the voice and the speed, and with a narrator who speaks, the instruction and the strength."/>
+                            </MenuItem>
+                            <!-- Filled in code from what is on disk, and again each time Tools
+                                 opens: the built-in dictionary, then every folder under the
+                                 data folder's dictionaries\. Nothing here is hardcoded, and it
+                                 is hidden while there is only one to choose from. -->
+                            <MenuItem x:Name="mDictionaryMenu" Header="_Dictionary" Visibility="Collapsed"/>
+                            <Separator/>
+                            <MenuItem x:Name="mExtensions" Header="_Extensions..."
+                                      ToolTip="Optional downloads: neural voices, and a much larger dictionary"/>
+                            <MenuItem Header="_Privacy">
+                                <!-- One switch instead of three: while it is on, nothing that
+                                     names a document, its contents, its position or its history
+                                     is written. View settings (window, theme, spacing) still are
+                                     — they describe the app, not the reader. Forward-looking:
+                                     it stops new writes and does not delete what is already
+                                     stored; Clear Stored Data is still how you do that. -->
+                                <MenuItem x:Name="mPrivacyMode" Header="_Privacy Mode" IsCheckable="True" IsChecked="False"
+                                          ToolTip="Write nothing that names a document: no session, no reading positions, no bookmarks, no recent files, no autosave"/>
+                                <Separator/>
+                                <MenuItem x:Name="mSessionRestoreContent" Header="Remember _unsaved documents between sessions" IsCheckable="True" IsChecked="False"/>
+                                <Separator/>
+                                <MenuItem x:Name="mClearData" Header="_Clear Stored Data..."/>
+                            </MenuItem>
                         </MenuItem>
                         <MenuItem x:Name="menuHelp" Header="_Help">
                             <MenuItem x:Name="mHelpGuide" Header="_User Guide" ToolTip="The full guide to TypoZen (README), opened in a tab"/>
@@ -806,15 +820,34 @@
                                ToolTip="An unexpected error stopped TypoZen trusting what is in memory to overwrite your files. Save anything you need with File &gt; Save As, then restart TypoZen."/>
                 </StackPanel>
 
-                <!-- The Read Aloud engine and voice, and what the Qwen narrator is doing while
-                     the reader waits for it, after the file name, marked with the Read Aloud
-                     button's own symbol so it reads as the narrator. Filled by UpdateVoiceStatus. -->
                 <StackPanel Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Left" VerticalAlignment="Center"
-                            Margin="16,0,12,0" Opacity="0.72"
-                            ToolTip="Read Aloud voice. Change it in File > Read Aloud.">
-                    <TextBlock x:Name="lblVoiceIcon" Text="" FontSize="12" Margin="0,1,5,0" VerticalAlignment="Center"/>
-                    <TextBlock x:Name="lblVoice" Text="" FontSize="11" FontWeight="Normal"
-                               TextTrimming="CharacterEllipsis" MaxWidth="260" VerticalAlignment="Center"/>
+                            Margin="16,0,12,0">
+                    <!-- Search mode: which match, what the arrow keys do, and the way out. The
+                         page sends the line (search_mode:) and stands in with its own notice
+                         only while this bar is hidden (Ed, 2026-12-02: the notice floated over
+                         the text). Full strength, not dimmed like the counts: while it shows,
+                         Up and Down do not move the caret. Filled by UpdateSearchModeStatus. -->
+                    <StackPanel x:Name="statusSearch" Orientation="Horizontal" VerticalAlignment="Center"
+                                Margin="0,0,16,0" Visibility="Collapsed">
+                        <TextBlock Text="&#xE721;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="11"
+                                   Margin="0,1,6,0" VerticalAlignment="Center"
+                                   Foreground="{DynamicResource TzThemeAccentBrush}"/>
+                        <TextBlock x:Name="lblSearchMode" Text="" FontSize="11" VerticalAlignment="Center"
+                                   TextTrimming="CharacterEllipsis" MaxWidth="440"/>
+                        <TextBlock x:Name="lnkClearSearch" Text="Clear search" FontSize="11" FontWeight="SemiBold"
+                                   Margin="10,0,0,0" VerticalAlignment="Center" Cursor="Hand"
+                                   Foreground="{DynamicResource TzThemeAccentBrush}"
+                                   ToolTip="Leave search mode: the highlights go and the arrow keys move the caret again"/>
+                    </StackPanel>
+                    <!-- The Read Aloud engine and voice, and what the Qwen narrator is doing while
+                         the reader waits for it, after the file name, marked with the Read Aloud
+                         button's own symbol so it reads as the narrator. Filled by UpdateVoiceStatus. -->
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Opacity="0.72"
+                                ToolTip="Read Aloud voice. Change it in Tools > Read Aloud.">
+                        <TextBlock x:Name="lblVoiceIcon" Text="" FontSize="12" Margin="0,1,5,0" VerticalAlignment="Center"/>
+                        <TextBlock x:Name="lblVoice" Text="" FontSize="11" FontWeight="Normal"
+                                   TextTrimming="CharacterEllipsis" MaxWidth="260" VerticalAlignment="Center"/>
+                    </StackPanel>
                 </StackPanel>
 
                 <!-- Which of these show, and in what order, depends on the document type
