@@ -24,6 +24,8 @@
 
             const PX = 96 / 72;              // CSS pixels per point
             const DEFAULT_TAB = 36 * PX;     // Word's default tab stops, every half inch
+            // A page break Word recorded is followed only where this page is at least this full.
+            const MARK_FILL = 0.8;
 
             let wanted = false;   // the View setting
             let book = null;      // the open Word document's payload, or null
@@ -121,10 +123,12 @@
                 return out ? '#tz-print{' + out + '}\n' : '';
             }
 
-            function newSheet() {
-                const p = pm;
+            /** A page of a section's size and margins (g: one of pm.secs; pm itself before they existed). */
+            function newSheet(g) {
+                const p = g || pm;
                 const sheet = document.createElement('div');
                 sheet.className = 'pl-sheet';
+                sheet._g = p;
                 sheet.style.width = (p.w * PX) + 'px';
                 sheet.style.height = (p.h * PX) + 'px';
                 const body = document.createElement('div');
@@ -513,6 +517,71 @@
                 return splitAt(w, parent, idx);
             }
 
+            /**
+             * Shapes Word floats over the text (text boxes, lines; DocxReader FloatHtml) take no room
+             * in it. Their CSS places them from a base this sets: where their paragraph was --
+             * this block's top ("self"), the block before's top ("prevtop") or bottom ("prev", with
+             * the blank lines in between in --wfg) -- or the page's edge.
+             */
+            function placeFloats(w, body) {
+                const fl = w.querySelectorAll('.w-float');
+                if (!fl.length) return;
+                const bt = body.getBoundingClientRect().top;
+                const prev = w.previousElementSibling;
+                for (let i = 0; i < fl.length; i++) {
+                    const el = fl[i];
+                    const v = el.dataset.fv, a = el.dataset.fa;
+                    let base = 0, ownGap = false;
+                    const g = (body.parentElement && body.parentElement._g) || pm;
+                    if (v === 'page' || v === 'topMargin') { base = -g.mt * PX; ownGap = true; }
+                    else if (v === 'margin') { base = 0; ownGap = true; }
+                    else if (a === 'self') { base = w.getBoundingClientRect().top - bt; ownGap = true; }
+                    else if (a === 'prevtop') { base = prev ? prev.getBoundingClientRect().top - bt : 0; ownGap = true; }
+                    else if (!prev) base = 0;
+                    else if (isFloatBlock(prev)) base = prev.getBoundingClientRect().top - bt;   // takes no room
+                    else {
+                        // Below the block before, and the space after its last paragraph.
+                        const last = prev.lastElementChild;
+                        base = prev.getBoundingClientRect().bottom - bt + (last ? parseFloat(getComputedStyle(last).marginBottom) || 0 : 0);
+                    }
+                    el.style.setProperty('--wfbase', base + 'px');
+                    if (ownGap) el.style.setProperty('--wfg', '0px');
+                    el.style.setProperty('--wfx', el.dataset.fh === 'page' ? (-g.ml * PX) + 'px' : '0px');
+                    if (el.dataset.line != null && !el.firstChild) drawLine(el);
+                }
+            }
+
+            function isFloatBlock(w) {
+                const t = w && w.firstElementChild;
+                return !!t && t.classList.contains('w-float') && !t.nextElementSibling;
+            }
+
+            function drawLine(el) {
+                const p = String(el.dataset.line).split('|');
+                const w = el.offsetWidth, h = el.offsetHeight;
+                const ns = 'http://www.w3.org/2000/svg';
+                const svg = document.createElementNS(ns, 'svg');
+                svg.setAttribute('width', String(Math.max(1, w)));
+                svg.setAttribute('height', String(Math.max(1, h)));
+                svg.style.cssText = 'position:absolute;left:0;top:0;overflow:visible;';
+                const ln = document.createElementNS(ns, 'line');
+                const fh = p[0].indexOf('h') >= 0, fv = p[0].indexOf('v') >= 0;
+                ln.setAttribute('x1', String(fh ? w : 0)); ln.setAttribute('x2', String(fh ? 0 : w));
+                ln.setAttribute('y1', String(fv ? h : 0)); ln.setAttribute('y2', String(fv ? 0 : h));
+                const sw = (parseFloat(p[1]) || 0.75) * PX;
+                ln.setAttribute('stroke', /^#[0-9a-f]{3,8}$/i.test(p[2]) ? p[2] : '#000');
+                ln.setAttribute('stroke-width', String(sw));
+                if (p[3] === 'dash') ln.setAttribute('stroke-dasharray', (4 * sw) + ' ' + (3 * sw));
+                svg.appendChild(ln);
+                el.appendChild(svg);
+            }
+
+            /** How far down the page its content reaches, in px. */
+            function fillOf(body) {
+                const last = body.lastElementChild;
+                return last ? bottomOf(last, body) : 0;
+            }
+
             function isHeadingBlock(w) {
                 const t = w && w.firstElementChild;
                 return !!t && /^H[1-6]$/.test(t.tagName) && !t.classList.contains('pl-cut');
@@ -542,49 +611,92 @@
                 if (my !== seq) return;
                 curBlocks = data.blocks;
 
-                const contentH = (p.h - p.mt - p.mb) * PX;
+                // Each section's page size and margins (a landscape section has its own); the
+                // first block of each section after the first says which (w-s<n>).
+                const secs = (p.secs && p.secs.length) ? p.secs : [p];
+                let g = secs[0];
+                let contentH = (g.h - g.mt - g.mb) * PX;
                 const useMarks = !!p.lrpb;
-                let page = newSheet();
+                let page = newSheet(g);
                 let natural = false;      // the current page began at a natural break
                 let scrolled = false;
                 let t0 = performance.now();
                 const n = DocumentModel.blocks.length;
 
                 const startPage = function (isNatural) {
-                    page = newSheet();
+                    page = newSheet(g);
                     natural = isNatural;
+                };
+                // Within a point: sections of one document often differ by a twip or two (A4 as
+                // 16838 or 16840), which is the same page.
+                const sameGeom = function (a, b) {
+                    const near = function (x, y) { return Math.abs(x - y) < 1; };
+                    return near(a.w, b.w) && near(a.h, b.h) && near(a.mt, b.mt) && near(a.mb, b.mb) && near(a.ml, b.ml) && near(a.mr, b.mr);
                 };
                 const place = function (w) {
                     if (natural && !page.body.childElementCount && w.firstElementChild)
                         w.firstElementChild.classList.add('pl-top');   // no space before at the top of a page
                     page.body.appendChild(w);
+                    placeFloats(w, page.body);
                 };
 
                 for (let i = 0; i < n; i++) {
                     if (my !== seq) return;
                     const first = blockFor(i);
                     const fc = first.firstElementChild;
+                    const sm = fc && /(?:^|\s)w-s(\d+)(?:\s|$)/.exec(fc.className);
+                    if (sm) {
+                        // A new section, which starts a page unless it is continuous (its own
+                        // type, Word's w:type) -- and pages of another size start one anyway, as in
+                        // Word. Blank lines above the break stay on the page before it. An empty
+                        // page so far just takes the new size.
+                        const ng = secs[Math.min(+sm[1], secs.length - 1)];
+                        const resize = !sameGeom(ng, g);
+                        g = ng;
+                        contentH = (g.h - g.mt - g.mb) * PX;
+                        if (page.body.childElementCount) {
+                            if (resize || ng.t !== 'continuous') {
+                                startPage(false);
+                                fc.style.setProperty('--wgap', '0px');
+                            }
+                        } else if (resize) {
+                            const natNow = natural;
+                            page.sheet.remove();
+                            startPage(natNow);
+                        }
+                    }
                     if (fc && fc.classList.contains('w-pbb') && page.body.childElementCount) startPage(false);
                     // The block, and the pieces it is cut into, in order.
                     const queue = [first];
                     let guard = 0;
                     while (queue.length && guard++ < 1000) {
                         const w = queue.shift();
+                        let m = null;
                         if (useMarks) {
-                            // Word's own page break inside this block, where it recorded one:
-                            // the text after it starts the next page.
-                            const m = renderedBreak(w);
+                            m = renderedBreak(w);
                             if (w.dataset.lrpbStart) {
                                 delete w.dataset.lrpbStart;
-                                if (page.body.childElementCount) startPage(true);
-                            }
-                            if (m) {
-                                const rest = splitAtMark(w, m, page.body);
-                                if (rest) { rest.dataset.lrpbStart = '1'; queue.unshift(rest); }
+                                if (page.body.childElementCount && fillOf(page.body) >= MARK_FILL * contentH) startPage(true);
                             }
                         }
                         place(w);
                         layoutTabs(w, page.body.getBoundingClientRect().left);
+                        // Word's own page breaks inside this block, where it recorded them: the
+                        // text after one starts the next page -- but only when this page is
+                        // nearly full there too. The marks are where Word broke when the file was
+                        // last saved; some are out of date, and where this layout has already
+                        // broken a little earlier, following one too would leave a page with a
+                        // few lines on it (PDR went to 35 pages against Word's 27 that way).
+                        while (m) {
+                            const y = m.getBoundingClientRect().top - page.body.getBoundingClientRect().top;
+                            if (y >= MARK_FILL * contentH && y <= contentH + 1) {
+                                const rest = splitAtMark(w, m, page.body);
+                                if (rest) { rest.dataset.lrpbStart = '1'; queue.unshift(rest); }
+                                break;
+                            }
+                            m.remove();
+                            m = renderedBreak(w);
+                        }
                         if (bottomOf(w, page.body) <= contentH + 1) continue;
                         // It runs past the bottom of the page.
                         const lonely = page.body.childElementCount === 1;
@@ -635,15 +747,16 @@
                 const total = sheets.length;
                 for (let i = 0; i < total; i++) {
                     const kind = (i === 0 && p.titlePg) ? 'first' : (((i + 1) % 2 === 0) && p.hdr && p.hdr.even != null ? 'even' : 'default');
-                    addBand(sheets[i], 'pl-hdr', p.hdr ? p.hdr[kind] : '', 'top', p.hd, i + 1, total);
+                    const g = sheets[i]._g || p;
+                    addBand(sheets[i], 'pl-hdr', p.hdr ? p.hdr[kind] : '', 'top', g.hd, i + 1, total);
                     const fk = (i === 0 && p.titlePg) ? 'first' : (((i + 1) % 2 === 0) && p.ftr && p.ftr.even != null ? 'even' : 'default');
-                    addBand(sheets[i], 'pl-ftr', p.ftr ? p.ftr[fk] : '', 'bottom', p.fd, i + 1, total);
+                    addBand(sheets[i], 'pl-ftr', p.ftr ? p.ftr[fk] : '', 'bottom', g.fd, i + 1, total);
                 }
             }
 
             function addBand(sheet, cls, html, edge, dist, pageNo, total) {
                 if (!html) return;
-                const p = pm;
+                const p = sheet._g || pm;
                 const band = document.createElement('div');
                 band.className = cls;
                 band.style[edge] = (dist * PX) + 'px';
@@ -664,8 +777,9 @@
             function fitZoom() {
                 if (!root || !pm) return;
                 const avail = root.clientWidth - 32;
-                const w = pm.w * PX;
-                const z = (avail > 100 && avail < w) ? Math.max(0.3, avail / w) : 1;
+                let w = pm.w * PX;
+                if (pm.secs) for (let i = 0; i < pm.secs.length; i++) w = Math.max(w, pm.secs[i].w * PX);
+                const z =(avail > 100 && avail < w) ? Math.max(0.3, avail / w) : 1;
                 pagesEl.style.zoom = String(z);
             }
 

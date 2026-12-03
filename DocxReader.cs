@@ -123,6 +123,7 @@ namespace TypoZen
             public double Top = 72, Right = 72, Bottom = 72, Left = 72;
             public double Header = 36, Footer = 36;
             public bool TitlePg;
+            public string Type = "nextPage";                      // how the section starts: nextPage, continuous, oddPage...
             public Dictionary<string, string> HeaderRefs = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
             public Dictionary<string, string> FooterRefs = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         }
@@ -146,6 +147,8 @@ namespace TypoZen
             public string Format; // bullet, decimal, lowerLetter, upperLetter, lowerRoman, upperRoman, none
             public int Start = 1;
             public double IndLeft = double.NaN;   // points, Print Layout only
+            public string Text;                   // lvlText, e.g. "%1.%2" (Print Layout's heading numbers)
+            public string Suff = "tab";           // what follows the number: tab, space, nothing
         }
 
         private sealed class NumDef
@@ -215,9 +218,15 @@ namespace TypoZen
             public List<string> Fonts = new List<string>();
             public List<StyleInfo> UsedStyles = new List<StyleInfo>();
             public PageSetup Page = new PageSetup();
+            public List<PageSetup> PageSections = new List<PageSetup>();   // every section but the last (that is Page)
+            public int PendingSection;           // the next block starts this section (1-based); 0 = none
             public bool PendingBreak;            // the next block starts a page
             public List<string> PendingGap = new List<string>();   // empty paragraphs before the next block
             public int CellDepth;                // inside a table cell: gaps belong to the cell's next paragraph
+            public int NoFloat;                  // inside a text box or a note: shapes stay in the text
+            public int TextBoxDepth;             // inside a text box (Print Layout sizes its lines by the mark)
+            public Dictionary<string, int[]> NumCounters = new Dictionary<string, int[]>();   // per abstractNum, Print Layout
+            public List<string> PendingFloats = new List<string>();   // lines waiting for a paragraph to ride in
             public bool FieldMode;               // parsing a header or footer: PAGE/NUMPAGES become placeholders
             public List<FieldFrame> Fields = new List<FieldFrame>();
             public bool HasRenderedBreaks;       // Word recorded where it last broke pages
@@ -364,8 +373,10 @@ namespace TypoZen
             ReadStyles(zip, ctx);
             ResolveStyleInheritance(ctx);
             ReadNumbering(zip, ctx);
+            ctx.NoFloat++;
             ReadNotesPart(zip, "word/footnotes.xml", "word/_rels/footnotes.xml.rels", "footnote", ctx, ctx.FootnoteHtml);
             ReadNotesPart(zip, "word/endnotes.xml", "word/_rels/endnotes.xml.rels", "endnote", ctx, ctx.EndnoteHtml);
+            ctx.NoFloat--;
 
             StartNewSection(ctx);
             ParseMainDocument(docEntry, ctx);
@@ -388,7 +399,7 @@ namespace TypoZen
                 assetDir = dir;
 
                 var fi = new FileInfo(docxPath);
-                string wantStamp = "docx7:" + fi.Length + ":" + fi.LastWriteTimeUtc.Ticks;
+                string wantStamp = "docx10:" + fi.Length + ":" + fi.LastWriteTimeUtc.Ticks;
                 string stampPath = Path.Combine(dir, StampFile);
                 string payloadPath = Path.Combine(dir, ".typozen-payload.json");
 
@@ -764,6 +775,8 @@ namespace TypoZen
                 if (xr.NodeType == XmlNodeType.EndElement && xr.Depth == depth) break;
                 if (xr.NodeType != XmlNodeType.Element) continue;
                 if (xr.LocalName == "numFmt") nl.Format = GetWAttr(xr, "val") ?? "decimal";
+                else if (xr.LocalName == "lvlText") nl.Text = GetWAttr(xr, "val");
+                else if (xr.LocalName == "suff") nl.Suff = GetWAttr(xr, "val") ?? "tab";
                 else if (xr.LocalName == "start")
                 {
                     int st;
@@ -874,6 +887,7 @@ namespace TypoZen
                         if (allowSections && ctx.Print)
                         {
                             string lead = TakeBlockLeadClasses(ctx);
+                            ctx.PendingFloats.Clear();   // their place was above this table: lost
                             if (lead.Length > 0 && tblHtml.StartsWith("<table class=\"docx-tbl", StringComparison.Ordinal))
                                 tblHtml = "<table class=\"docx-tbl " + lead + tblHtml.Substring("<table class=\"docx-tbl".Length);
                         }
@@ -889,10 +903,10 @@ namespace TypoZen
                 }
                 else if (ln == "sectPr" && allowSections)
                 {
-                    // The body's own section properties: the page every page uses, for Print
-                    // Layout. (A section that ends earlier carries its own in its last
-                    // paragraph, ReadParaProps.)
-                    ReadSectPr(xr, ctx.Page);
+                    // The body's own section properties: the last section's page, and the
+                    // headers and footers, for Print Layout. (A section that ends earlier
+                    // carries its own in its last paragraph, ReadParaProps.)
+                    ctx.Page.Type = ReadSectPr(xr, ctx.Page);
                 }
                 else if (ln == "del" || ln == "sectPr" || ln == "bookmarkStart" || ln == "bookmarkEnd")
                 {
@@ -919,7 +933,7 @@ namespace TypoZen
             // Print Layout only.
             public WFmt Fmt = new WFmt();
             public WFmt MarkFmt = new WFmt();   // the paragraph mark's run properties
-            public bool SectionBreakAfter;   // this paragraph ends a section that the next one starts on a new page
+            public PageSetup Section;        // this paragraph ends a section: that section's page setup
         }
 
         private static void ParseParagraph(XmlReader xr, ParseContext ctx,
@@ -931,6 +945,7 @@ namespace TypoZen
             var plain = new StringBuilder();
             bool hasInk = false;
             var textBoxes = new List<string>();
+            int floatsBefore = ctx.PendingFloats.Count;   // lines from paragraphs above this one
             // Print Layout: a page break inside this paragraph. Before any of its text, the
             // paragraph starts the page; after some, the next block does.
             bool breakBefore = false, breakAfter = false;
@@ -995,11 +1010,26 @@ namespace TypoZen
 
             // numId="0" in Word explicitly turns off inherited list numbering.
             if (numId == "0") numId = null;
+            // Print Layout: every numbered paragraph of the document advances its list's count,
+            // so a heading shows the number Word does ("6.1"); the Reader shows none.
+            string numLabel = null, numSuff = "tab";
+            if (ctx.Print && !ctx.FieldMode && ctx.NoFloat == 0 && hasInk && numId != null)
+                numLabel = NextNumber(ctx, numId, ilvl, out numSuff);
             if (heading > 0) numId = null;
 
             // Keep .docx as one continuous flow rather than splitting into ePub chapters,
             // so headings do not force blank columns or reset whole-document page numbers.
             string innerHtml = inline.ToString();
+            if (heading > 0 && !string.IsNullOrEmpty(numLabel))
+            {
+                // After a page-break mark Word recorded at its start: the number is on the
+                // heading's page, and a mark not at the start would cut the heading in two.
+                const string Lrpb = "<span class=\"w-lrpb\"></span>";
+                int at = 0;
+                while (string.CompareOrdinal(innerHtml, at, Lrpb, 0, Lrpb.Length) == 0) at += Lrpb.Length;
+                innerHtml = innerHtml.Substring(0, at) + "<span class=\"w-num\">" + HtmlEsc(numLabel) + "</span>"
+                    + (numSuff == "space" ? " " : numSuff == "nothing" ? "" : "<span class=\"w-tab\">&#9;</span>") + innerHtml.Substring(at);
+            }
 
             // Print Layout: the paragraph's Word formatting as class names (see WFmt), and in
             // the body, whether it starts a page and the empty paragraphs above it.
@@ -1010,6 +1040,9 @@ namespace TypoZen
                 // top of this one.
                 ctx.PendingBreak = true;
                 ctx.PendingGap.Clear();
+                // Lines from blank paragraphs above the break were on the page before: lost.
+                ctx.PendingFloats.RemoveRange(0, Math.Min(floatsBefore, ctx.PendingFloats.Count));
+                floatsBefore = 0;
             }
             string pcls = "";
             string tabs = "";
@@ -1029,7 +1062,20 @@ namespace TypoZen
                 // in the body, the next paragraph of the same cell in a table.
                 AddPendingGap(ctx, pp, st);
             }
-            if (allowSections && (breakAfter || pp.SectionBreakAfter)) ctx.PendingBreak = true;
+            if (allowSections && breakAfter)
+            {
+                // As above: blank lines before the break end the page they are on, and do not
+                // push the top of the next one down.
+                ctx.PendingBreak = true;
+                ctx.PendingGap.Clear();
+            }
+            // Print Layout: a section's page setup comes at its end; the next block starts the
+            // next section, on pages of that one's size (a landscape section, say).
+            if (allowSections && ctx.Print && pp.Section != null)
+            {
+                ctx.PageSections.Add(pp.Section);
+                ctx.PendingSection = ctx.PageSections.Count;
+            }
             string tabAttr = tabs.Length > 0 ? " data-wt=\"" + tabs + "\"" : "";
 
             if (!hasInk && pp.HasHorizontalBorder)
@@ -1051,6 +1097,10 @@ namespace TypoZen
                 else
                 {
                     if (allowSections) CloseAllLists(ctx, target);
+                    // Print Layout: lines floating over the text ride in the next paragraph, from
+                    // where their own paragraph was ("self" if this is it).
+                    if (allowSections && ctx.Print && ctx.PendingFloats.Count > 0)
+                        innerHtml = TakeFloats(ctx, floatsBefore) + innerHtml;
                     if (heading >= 1 && heading <= 6)
                     {
                         ctx.HeadingSeq++;
@@ -1081,10 +1131,13 @@ namespace TypoZen
                 if (allowSections) ctx.Current.HasInk = true;
             }
 
+            // A floating text box is placed from its paragraph: the block just before it if that
+            // paragraph is one ("prevtop"), else where the blank lines above it end ("prev").
+            bool ownBlock = hasInk || pp.HasHorizontalBorder;
             foreach (string tb in textBoxes)
             {
                 if (allowSections) CloseAllLists(ctx, target);
-                target.Append("<div class=\"docx-textbox\">").Append(tb).Append("</div>");
+                target.Append(tb.Replace("@fa@", ownBlock ? "prevtop" : "prev"));
                 if (allowSections) ctx.Current.HasInk = true;
             }
         }
@@ -1119,11 +1172,14 @@ namespace TypoZen
                     }
                     if (ln == "sectPr")
                     {
-                        // The last paragraph of a section. Unless the next section continues
-                        // on the same page, Print Layout starts a page after it.
+                        // The last paragraph of a section: that section's page setup, for Print
+                        // Layout's pages of that section.
                         var tmp = new PageSetup();
                         string type = ReadSectPr(xr, tmp);
-                        if (!string.Equals(type, "continuous", StringComparison.OrdinalIgnoreCase)) pp.SectionBreakAfter = true;
+                        // Its type says how THIS section starts (Word's w:type); whether the next
+                        // one starts a page is the next sectPr's to say, so the page script decides.
+                        tmp.Type = type;
+                        pp.Section = tmp;
                         continue;
                     }
                     if (fmt) ReadPprFmt(xr, ln, pp.Fmt);
@@ -1466,6 +1522,8 @@ namespace TypoZen
             string altText = "";
             double widthPt = 0, heightPt = 0;   // Print Layout
             string floatSide = null;
+            string tbHtml = null;
+            var fl = ctx.Print ? new FloatShape() : null;   // Print Layout: where Word places it
             int depth = xr.Depth;
             while (xr.Read())
             {
@@ -1479,15 +1537,20 @@ namespace TypoZen
                     // EMU: 12,700 to the point.
                     double cx, cy;
                     if (double.TryParse(xr.GetAttribute("cx"), NumberStyles.Float, CultureInfo.InvariantCulture, out cx)
-                        && double.TryParse(xr.GetAttribute("cy"), NumberStyles.Float, CultureInfo.InvariantCulture, out cy)
-                        && cx > 0 && cy > 0)
-                    { widthPt = cx / 12700.0; heightPt = cy / 12700.0; }
+                        && double.TryParse(xr.GetAttribute("cy"), NumberStyles.Float, CultureInfo.InvariantCulture, out cy))
+                    {
+                        if (cx > 0 && cy > 0) { widthPt = cx / 12700.0; heightPt = cy / 12700.0; }
+                        // A straight line across or down the page is one of them zero.
+                        else if (fl != null && cx >= 0 && cy >= 0 && cx + cy > 0) { fl.LineW0 = cx / 12700.0; fl.LineH0 = cy / 12700.0; }
+                    }
                 }
-                else if (ln == "align" && floatSide == null)
+                else if (ln == "align")
                 {
                     string a = ReadElementText(xr).Trim();
-                    if (a == "right" || a == "left") floatSide = a;
+                    if (floatSide == null && (a == "right" || a == "left")) floatSide = a;
+                    if (fl != null) { if (fl.Axis == 'H') fl.HAlign = a; else if (fl.Axis == 'V') fl.VAlign = a; }
                 }
+                else if (fl != null && ReadFloatProp(xr, ln, fl)) { }
                 else if (ln == "shape" && widthPt <= 0)
                 {
                     // VML: style="width:120pt;height:80pt"
@@ -1531,8 +1594,10 @@ namespace TypoZen
                     if (!xr.IsEmptyElement)
                     {
                         var tbBuf = new StringBuilder();
-                        ParseContainerChildren(xr, ctx, rels, false, tbBuf);
-                        if (tbBuf.Length > 0) textBoxes.Add(tbBuf.ToString());
+                        ctx.NoFloat++; ctx.TextBoxDepth++;
+                        try { ParseContainerChildren(xr, ctx, rels, false, tbBuf); }
+                        finally { ctx.NoFloat--; ctx.TextBoxDepth--; }
+                        if (tbBuf.Length > 0) tbHtml = tbBuf.ToString();
                     }
                 }
                 else if (ln == "Fallback")
@@ -1540,7 +1605,315 @@ namespace TypoZen
                     if (!xr.IsEmptyElement) SkipSubtree(xr);
                 }
             }
+            // Print Layout: a shape Word floats over the text (no wrapping) is put where Word puts
+            // it, at its own size, and takes no room in the text -- as in Word. A text box stays
+            // its own block, as in the Reader's markup (the two are matched block for block);
+            // a line rides in a paragraph (FloatShape).
+            bool floats = fl != null && fl.Anchor && fl.WrapNone && FloatsAllowed(ctx)
+                && (widthPt > 0 || (tbHtml == null && fl.LineW0 + fl.LineH0 > 0));
+            if (floats && widthPt <= 0) { widthPt = fl.LineW0; heightPt = fl.LineH0; }
+            if (tbHtml != null)
+            {
+                textBoxes.Add(floats
+                    ? FloatHtml(ctx, fl, "div", "docx-textbox w-float w-tbx", widthPt, heightPt, tbHtml)
+                    : "<div class=\"docx-textbox\">" + tbHtml + "</div>");
+            }
+            else if (floats && fl.Geom != null && (fl.Geom == "line" || fl.Geom.IndexOf("Connector", StringComparison.Ordinal) >= 0) && !fl.LineNone)
+            {
+                ctx.PendingFloats.Add(FloatHtml(ctx, fl, "span", "w-float w-line", widthPt, heightPt, ""));
+            }
             return hasInk;
+        }
+
+        /// <summary>A floating shape's placement and look, as Word records it (Print Layout).</summary>
+        private sealed class FloatShape
+        {
+            public bool Anchor, WrapNone, FlipH, FlipV, LineNone, LineDash;
+            public char Axis;                       // which of positionH/positionV is being read
+            public string HRel, VRel, HAlign, VAlign, Geom, LineColor, VAnchor;
+            public double H = double.NaN, V = double.NaN, LineW = -1;
+            public double LineW0, LineH0;           // a straight line's size, one of them zero
+            public string Fill;                     // the shape's own fill colour, if solid
+            public bool NoFill;                     // ...or none, said outright
+            public string RefFill;                  // the fill its shape style gives (fillRef), if it sets none
+            public double ShBlur = -1, ShDist, ShDir;   // its outer shadow (pt, pt, degrees)
+            public long Z;                          // Word's stacking order (relativeHeight)
+            public double LIns = 7.2, TIns = 3.6, RIns = 7.2, BIns = 3.6;   // Word's default insets, pt
+        }
+
+        /// <summary>Floats are placed in the body only: not in a table, a text box, a note, a header.</summary>
+        private static bool FloatsAllowed(ParseContext ctx)
+        {
+            return ctx.Print && ctx.CellDepth == 0 && ctx.NoFloat == 0 && !ctx.FieldMode;
+        }
+
+        private static double EmuAttr(XmlReader xr, string name, double fallback)
+        {
+            double v;
+            string s = xr.GetAttribute(name);
+            return s != null && double.TryParse(s, NumberStyles.Float, CultureInfo.InvariantCulture, out v) ? v / 12700.0 : fallback;
+        }
+
+        /// <summary>The float properties of one element of a drawing; true if it was one.</summary>
+        private static bool ReadFloatProp(XmlReader xr, string ln, FloatShape fl)
+        {
+            switch (ln)
+            {
+                case "anchor":
+                {
+                    fl.Anchor = true;
+                    long z;
+                    if (long.TryParse(xr.GetAttribute("relativeHeight") ?? "", NumberStyles.Integer, CultureInfo.InvariantCulture, out z)) fl.Z = z;
+                    return false;   // its children are read as they come
+                }
+                case "solidFill":
+                {
+                    // The shape's fill (the line's own is read with the line, below).
+                    if (fl.Fill != null || xr.IsEmptyElement) return true;
+                    using (var sub = xr.ReadSubtree())
+                    {
+                        sub.Read();
+                        while (sub.Read())
+                        {
+                            if (sub.NodeType != XmlNodeType.Element) continue;
+                            if (sub.LocalName == "srgbClr") { fl.Fill = "#" + (sub.GetAttribute("val") ?? "FFFFFF"); break; }
+                            if (sub.LocalName == "sysClr") { fl.Fill = "#" + (sub.GetAttribute("lastClr") ?? (sub.GetAttribute("val") == "windowText" ? "000000" : "FFFFFF")); break; }
+                            if (sub.LocalName == "schemeClr")
+                            {
+                                string v = sub.GetAttribute("val") ?? "";
+                                fl.Fill = (v == "bg1" || v == "lt1") ? "#FFFFFF" : (v == "tx1" || v == "dk1") ? "#000000" : null;
+                                break;
+                            }
+                        }
+                    }
+                    return true;
+                }
+                case "noFill": fl.NoFill = true; return true;   // (a line's own is read with the line)
+                case "fillRef":
+                {
+                    // The shape style's fill: idx 0 is none, otherwise its colour.
+                    string idx = xr.GetAttribute("idx") ?? "0";
+                    if (idx == "0" || xr.IsEmptyElement) return true;
+                    using (var sub = xr.ReadSubtree())
+                    {
+                        sub.Read();
+                        while (sub.Read())
+                        {
+                            if (sub.NodeType != XmlNodeType.Element) continue;
+                            if (sub.LocalName == "srgbClr") { fl.RefFill = "#" + (sub.GetAttribute("val") ?? "FFFFFF"); break; }
+                            if (sub.LocalName == "schemeClr")
+                            {
+                                string v = sub.GetAttribute("val") ?? "";
+                                fl.RefFill = (v == "bg1" || v == "lt1") ? "#FFFFFF" : (v == "tx1" || v == "dk1") ? "#000000" : null;
+                                break;
+                            }
+                        }
+                    }
+                    return true;
+                }
+                case "outerShdw":
+                    fl.ShBlur = EmuAttr(xr, "blurRad", 0);
+                    fl.ShDist = EmuAttr(xr, "dist", 0);
+                    { double d; fl.ShDir = double.TryParse(xr.GetAttribute("dir") ?? "", NumberStyles.Float, CultureInfo.InvariantCulture, out d) ? d / 60000.0 : 0; }
+                    return false;
+                case "wrapNone": fl.WrapNone = true; return true;
+                case "positionH": fl.Axis = 'H'; fl.HRel = xr.GetAttribute("relativeFrom"); return true;
+                case "positionV": fl.Axis = 'V'; fl.VRel = xr.GetAttribute("relativeFrom"); return true;
+                case "posOffset":
+                {
+                    double v;
+                    if (double.TryParse(ReadElementText(xr).Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out v))
+                    { if (fl.Axis == 'H') fl.H = v / 12700.0; else if (fl.Axis == 'V') fl.V = v / 12700.0; }
+                    return true;
+                }
+                case "prstGeom": if (fl.Geom == null) fl.Geom = xr.GetAttribute("prst"); return true;
+                case "xfrm":
+                    if (fl.Geom == null) { fl.FlipH = xr.GetAttribute("flipH") == "1"; fl.FlipV = xr.GetAttribute("flipV") == "1"; }
+                    return false;
+                case "bodyPr":
+                    fl.LIns = EmuAttr(xr, "lIns", fl.LIns); fl.TIns = EmuAttr(xr, "tIns", fl.TIns);
+                    fl.RIns = EmuAttr(xr, "rIns", fl.RIns); fl.BIns = EmuAttr(xr, "bIns", fl.BIns);
+                    fl.VAnchor = xr.GetAttribute("anchor");
+                    return true;
+                case "ln":
+                {
+                    if (fl.LineW >= 0 || fl.LineColor != null) return true;   // the shape's own, not a later one
+                    fl.LineW = EmuAttr(xr, "w", -1);
+                    if (xr.IsEmptyElement) return true;
+                    using (var sub = xr.ReadSubtree())
+                    {
+                        sub.Read();
+                        bool first = true;
+                        while (sub.Read())
+                        {
+                            if (sub.NodeType != XmlNodeType.Element) continue;
+                            string n = sub.LocalName;
+                            if (first && n == "noFill") fl.LineNone = true;
+                            if (n == "srgbClr" && fl.LineColor == null) fl.LineColor = "#" + (sub.GetAttribute("val") ?? "000000");
+                            else if (n == "schemeClr" && fl.LineColor == null)
+                            {
+                                string v = sub.GetAttribute("val") ?? "";
+                                fl.LineColor = (v == "bg1" || v == "lt1") ? "#FFFFFF" : "#000000";
+                            }
+                            else if (n == "prstDash") fl.LineDash = (sub.GetAttribute("val") ?? "solid") != "solid";
+                            first = false;
+                        }
+                    }
+                    if (fl.LineColor == null) fl.LineColor = "#000000";
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        /// <summary>
+        /// A floating shape's markup. Its top is worked out by CSS: the base the page script gives
+        /// it (--wfbase: where its paragraph is), the empty paragraphs between the last block and
+        /// that paragraph (--wfg, the same heights Print Layout gives blank lines), and Word's offset.
+        /// data-fa says what the base is; "@fa@" is settled once the paragraph is (FlushFloats).
+        /// </summary>
+        private static string FloatHtml(ParseContext ctx, FloatShape fl, string tag, string cls, double w, double h, string inner)
+        {
+            var d = new StringBuilder("position:absolute;");
+            d.Append("width:").Append(Num(w)).Append("pt;height:").Append(Num(h)).Append("pt;");
+            string hx = !double.IsNaN(fl.H) ? Num(fl.H) + "pt"
+                : fl.HAlign == "center" ? "50% - " + Num(w / 2) + "pt"
+                : fl.HAlign == "right" ? "100% - " + Num(w) + "pt" : "0pt";
+            d.Append("left:calc(var(--wfx, 0px) + ").Append(hx).Append(");");
+            string gap = ctx.PendingGap.Count > 0 ? string.Join(" + ", ctx.PendingGap) : "0pt";
+            string vy = !double.IsNaN(fl.V) ? Num(fl.V) + "pt"
+                : (fl.VRel == "margin" || fl.VRel == "page") && fl.VAlign == "center" ? "50% - " + Num(h / 2) + "pt"
+                : (fl.VRel == "margin" || fl.VRel == "page") && fl.VAlign == "bottom" ? "100% - " + Num(h) + "pt" : "0pt";
+            d.Append("--wfg:calc(").Append(gap).Append(");");
+            d.Append("top:calc(var(--wfbase, 0px) + var(--wfg) + ").Append(vy).Append(");");
+            if (fl.Z > 0) d.Append("z-index:").Append((fl.Z % 1000000000L).ToString(CultureInfo.InvariantCulture)).Append(';');
+            if (tag == "div")
+            {
+                string fill = fl.Fill ?? (fl.NoFill ? null : fl.RefFill);
+                if (fill != null) d.Append("background:").Append(fill).Append(';');
+                if (fl.ShBlur >= 0)
+                {
+                    double rad = fl.ShDir * Math.PI / 180.0;
+                    d.Append("box-shadow:").Append(Num(fl.ShDist * Math.Cos(rad))).Append("pt ").Append(Num(fl.ShDist * Math.Sin(rad)))
+                     .Append("pt ").Append(Num(fl.ShBlur)).Append("pt rgba(0,0,0,0.35);");
+                }
+                d.Append("overflow:hidden;box-sizing:border-box;margin:0;border:none;");
+                d.Append("padding:").Append(Num(fl.TIns)).Append("pt ").Append(Num(fl.RIns)).Append("pt ")
+                 .Append(Num(fl.BIns)).Append("pt ").Append(Num(fl.LIns)).Append("pt;");
+                if (fl.VAnchor == "ctr" || fl.VAnchor == "b")
+                    d.Append("display:flex;flex-direction:column;justify-content:").Append(fl.VAnchor == "ctr" ? "center" : "flex-end").Append(';');
+            }
+            string fv = fl.VRel == "page" || fl.VRel == "margin" || fl.VRel == "topMargin" ? fl.VRel : "para";
+            string fh = fl.HRel == "page" ? "page" : "col";
+            var sb = new StringBuilder();
+            sb.Append('<').Append(tag).Append(" class=\"").Append(JoinCls(cls, CssClass(ctx, d.ToString()))).Append('"')
+              .Append(" data-fv=\"").Append(fv).Append("\" data-fh=\"").Append(fh).Append("\" data-fa=\"@fa@\"");
+            if (tag == "span")
+            {
+                double lw = fl.LineW > 0 ? fl.LineW : 0.75;
+                sb.Append(" data-line=\"").Append(fl.FlipH ? "h" : "").Append(fl.FlipV ? "v" : "").Append('|')
+                  .Append(Num(lw)).Append('|').Append(fl.LineColor ?? "#000000").Append('|').Append(fl.LineDash ? "dash" : "").Append('"');
+            }
+            sb.Append('>').Append(inner).Append("</").Append(tag).Append('>');
+            return sb.ToString();
+        }
+
+        /// <summary>
+        /// The lines waiting for a paragraph to ride in: the first fromAbove from empty paragraphs
+        /// above it (placed from where the block before it ends), the rest its own.
+        /// </summary>
+        private static string TakeFloats(ParseContext ctx, int fromAbove)
+        {
+            var sb = new StringBuilder();
+            for (int i = 0; i < ctx.PendingFloats.Count; i++)
+                sb.Append(ctx.PendingFloats[i].Replace("@fa@", i < fromAbove ? "prev" : "self"));
+            ctx.PendingFloats.Clear();
+            return sb.ToString();
+        }
+
+        // --- Numbering (Print Layout: heading numbers) ----------------------------------
+
+        private static NumLevel NumLevelOf(ParseContext ctx, string numId, int ilvl, out string absId)
+        {
+            absId = null;
+            NumDef def;
+            if (!ctx.Nums.TryGetValue(numId, out def) || def.AbstractId == null) return null;
+            absId = def.AbstractId;
+            NumLevel nl;
+            if (def.Overrides.TryGetValue(ilvl, out nl)) return nl;
+            Dictionary<int, NumLevel> lvls;
+            if (ctx.AbstractNums.TryGetValue(def.AbstractId, out lvls) && lvls.TryGetValue(ilvl, out nl)) return nl;
+            return null;
+        }
+
+        /// <summary>
+        /// A numbered paragraph's number, as Word shows it ("6.1"), advancing its list's count.
+        /// Lists that share an abstract definition share their count, as in Word; a level not yet
+        /// used shows one below its start, which is Word's "0.1" when chapter numbers are missing.
+        /// </summary>
+        private static string NextNumber(ParseContext ctx, string numId, int ilvl, out string suff)
+        {
+            suff = "tab";
+            if (ilvl < 0 || ilvl > 8) ilvl = 0;
+            string absId;
+            NumLevel nl = NumLevelOf(ctx, numId, ilvl, out absId);
+            if (nl == null || absId == null) return null;
+            int[] c;
+            if (!ctx.NumCounters.TryGetValue(absId, out c))
+            {
+                c = new int[9];
+                for (int k = 0; k < 9; k++) { string a; var l = NumLevelOf(ctx, numId, k, out a); c[k] = (l != null ? l.Start : 1) - 1; }
+                ctx.NumCounters[absId] = c;
+            }
+            c[ilvl]++;
+            for (int k = ilvl + 1; k < 9; k++) { string a; var l = NumLevelOf(ctx, numId, k, out a); c[k] = (l != null ? l.Start : 1) - 1; }
+            suff = nl.Suff ?? "tab";
+            if (nl.Format == "none" || nl.Format == "bullet" || string.IsNullOrEmpty(nl.Text)) return null;
+            var sb = new StringBuilder();
+            string t = nl.Text;
+            for (int i = 0; i < t.Length; i++)
+            {
+                if (t[i] == '%' && i + 1 < t.Length && t[i + 1] >= '1' && t[i + 1] <= '9')
+                {
+                    int k = t[i + 1] - '1';
+                    string a;
+                    var l = NumLevelOf(ctx, numId, k, out a);
+                    sb.Append(FormatNumber(c[k], l != null ? l.Format : "decimal"));
+                    i++;
+                }
+                else sb.Append(t[i]);
+            }
+            return sb.ToString();
+        }
+
+        private static string FormatNumber(int n, string fmt)
+        {
+            switch (fmt)
+            {
+                case "upperRoman": return n > 0 ? Roman(n) : "0";
+                case "lowerRoman": return n > 0 ? Roman(n).ToLowerInvariant() : "0";
+                case "upperLetter": return n > 0 ? Letters(n) : "0";
+                case "lowerLetter": return n > 0 ? Letters(n).ToLowerInvariant() : "0";
+                case "decimalZero": return n < 10 && n >= 0 ? "0" + n.ToString(CultureInfo.InvariantCulture) : n.ToString(CultureInfo.InvariantCulture);
+                default: return n.ToString(CultureInfo.InvariantCulture);
+            }
+        }
+
+        private static string Roman(int n)
+        {
+            if (n >= 4000) return n.ToString(CultureInfo.InvariantCulture);
+            int[] v = { 1000, 900, 500, 400, 100, 90, 50, 40, 10, 9, 5, 4, 1 };
+            string[] s = { "M", "CM", "D", "CD", "C", "XC", "L", "XL", "X", "IX", "V", "IV", "I" };
+            var sb = new StringBuilder();
+            for (int i = 0; i < v.Length; i++) while (n >= v[i]) { sb.Append(s[i]); n -= v[i]; }
+            return sb.ToString();
+        }
+
+        /// <summary>Word's letters: A..Z, then AA..ZZ, AAA... (the letter repeated).</summary>
+        private static string Letters(int n)
+        {
+            char ch = (char)('A' + (n - 1) % 26);
+            return new string(ch, (n - 1) / 26 + 1);
         }
 
         // --- Tables (with gridSpan & vMerge rowspan support) ----------------------------
@@ -2135,6 +2508,11 @@ namespace TypoZen
         {
             string s = "";
             if (ctx.PendingBreak) { s = "w-pbb"; ctx.PendingBreak = false; }
+            if (ctx.PendingSection > 0)
+            {
+                s = JoinCls(s, "w-s" + ctx.PendingSection.ToString(CultureInfo.InvariantCulture));
+                ctx.PendingSection = 0;
+            }
             return JoinCls(s, TakeGapClass(ctx));
         }
 
@@ -2186,6 +2564,14 @@ namespace TypoZen
             if (ps != null && ps.Resolved != null) cls = StyleClass(ctx, ps);
             else cls = CssClass(ctx, ParaDecl(ctx, ctx.Defaults, false) + RunDecl(ctx, ctx.Defaults));
             cls = JoinCls(cls, CssClass(ctx, ParaDecl(ctx, pp.Fmt, inList)));
+            // Word sizes a line by its runs and the paragraph mark, not by the paragraph's
+            // style: a mark set to 9 pt Calibri in a 12 pt Times style gives 9 pt lines. In a
+            // text box, whose height is fixed, the mark's size and font are the paragraph's so
+            // CSS sizes its lines the same. (Not in the body: there it moved page counts away
+            // from Word's, through runs that take the style's size.)
+            var mf = pp.MarkFmt;
+            if (ctx.TextBoxDepth > 0 && (mf.Size > 0 || mf.Font != null || mf.FontTheme != null))
+                cls = JoinCls(cls, CssClass(ctx, RunDecl(ctx, new WFmt { Size = mf.Size, Font = mf.Font, FontTheme = mf.FontTheme })));
 
             var stops = MergeTabs(ps != null && ps.Resolved != null ? ps.Resolved.Tabs : null, pp.Fmt.Tabs);
             if (stops != null)
@@ -2601,6 +2987,18 @@ namespace TypoZen
               .Append(",\"mt\":").Append(Num(p.Top)).Append(",\"mr\":").Append(Num(p.Right))
               .Append(",\"mb\":").Append(Num(p.Bottom)).Append(",\"ml\":").Append(Num(p.Left))
               .Append(",\"hd\":").Append(Num(p.Header)).Append(",\"fd\":").Append(Num(p.Footer))
+              .Append(",\"secs\":[");
+            for (int i = 0; i <= ctx.PageSections.Count; i++)
+            {
+                var s = i < ctx.PageSections.Count ? ctx.PageSections[i] : p;
+                if (i > 0) sb.Append(',');
+                sb.Append("{\"w\":").Append(Num(s.W)).Append(",\"h\":").Append(Num(s.H))
+                  .Append(",\"mt\":").Append(Num(s.Top)).Append(",\"mr\":").Append(Num(s.Right))
+                  .Append(",\"mb\":").Append(Num(s.Bottom)).Append(",\"ml\":").Append(Num(s.Left))
+                  .Append(",\"hd\":").Append(Num(s.Header)).Append(",\"fd\":").Append(Num(s.Footer))
+                  .Append(",\"t\":").Append(JsonStr(s.Type ?? "nextPage")).Append('}');
+            }
+            sb.Append(']')
               .Append(",\"titlePg\":").Append(p.TitlePg ? "true" : "false")
               .Append(",\"lrpb\":").Append(ctx.HasRenderedBreaks ? "true" : "false")
               .Append(",\"css\":").Append(JsonStr(css.ToString()))

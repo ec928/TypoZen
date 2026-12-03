@@ -37,7 +37,7 @@ Just unzip and run. Nothing is installed, and it leaves no trace outside your us
 
 ### Reading
 - **A proper ePub reader:** turning pages or a true two-page spread, with the book's own styling and contents, and your place remembered.
-- **Word documents (`.docx`), natively:** opens modern Word documents read-only without Office installed—preserving headings, lists, tables, images, links and footnotes, with clean copy-and-paste, search, outline navigation and Read Aloud.
+- **Word documents (`.docx`), natively:** opens modern Word documents read-only without Office installed—on pages laid out as Word lays them out (Print Layout), or read like a book in your theme (Reader mode)—preserving headings, lists, tables, images, links and footnotes, with clean copy-and-paste, search, outline navigation and Read Aloud in Reader mode.
 - **A full PDF reader:** spreads, selectable text, Find and Search, forms, highlights and notes, plus local text recognition (OCR) that makes scanned pages selectable and searchable on your own computer.
 - **Dictionary and thesaurus, offline:** over 150,000 definitions and 110,000 synonym sets. Select a word to look it up and hear it said.
 - **Search, marks and notes:** a search sidebar (`Alt+S`), plus highlights, notes and bookmarks that stay in place when the document changes.
@@ -172,8 +172,10 @@ Open a `.epub` and TypoZen becomes a reader: **Reader mode, paginated, read-only
 - **Safe & read-only:** Your reading position is remembered per book across sessions. A book is never marked dirty, never saved over, and Save As refuses any path ending `.epub`.
 
 ### Reading Word documents (`.docx`)
-Open a `.docx` file directly without Microsoft Office installed. TypoZen parses the document natively in C# and renders it read-only in Reader mode with your chosen theme, typeface and column layout.
+Open a `.docx` file directly without Microsoft Office installed. TypoZen parses the document natively in C# and shows it read-only, either on pages laid out the way Word lays them out (Print Layout) or in Reader mode with your chosen theme, typeface and column layout.
 
+- **Print Layout:** *View → Word Documents in Print Layout*, on by default. Each page has the document's own size and margins, portrait or landscape section by section, in the document's fonts, colours, spacing and indents, with its headers, footers and page numbers. Headings carry their numbers ("6", "6.1"), and text boxes and connector lines that float over the text (an organisation chart, say) sit where Word places them. Page breaks follow the ones Word recorded when the file was last saved, where the page is nearly full at that point too. Turn the setting off to read the document like a book in your theme, with Read Aloud and marks.
+- **Diagrams drawn after opening:** pictures saved as `.wmf`/`.emf` (often diagrams pasted from Visio or older Office) are converted in the background, so the document opens without waiting for them; each one appears in its place, at its own size, once it is ready.
 - **Structured content:** headings (`Heading 1`–`6`, `Title`, `Subtitle`), paragraphs, bold/italic/underline/strikethrough, blockquotes, monospace code, hyperlinks, nested bulleted and numbered lists, tables (including header rows and merged cells), embedded images (including `.wmf`/`.emf`), text boxes, footnotes and endnotes. Track Changes shows accepted insertions and hides deleted text.
 - **Copy, search, outline & Read Aloud:** select and copy formatted or plain text out to other apps, search with `Ctrl+F` / Search sidebar, jump via the Outline sidebar (which follows your reading position), and use Read Aloud or bookmarks.
 - **Safe & read-only:** `.docx` files are never dirtied or saved over (Save As refuses `.docx`), and extracted images follow Privacy Mode. Legacy pre-2007 binary `.doc` files are not supported.
