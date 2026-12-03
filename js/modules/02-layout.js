@@ -229,33 +229,49 @@
          * and the Find bar have both been closed. The notice is the thing that says
          * so. Source keeps ordinary arrows, so it must not claim they step matches.
          * The Left/Right sentence uses the same condition as the page-key handler.
+         *
+         * It lives in the host's status bar (Ed, 2026-12-02: a notice floating over
+         * the text was in the way). The page sends the line as `search_mode:<text>`,
+         * an empty text meaning off, and only when it changes. The page's own notice
+         * is the fallback for when there is no status bar to show it -- switched off,
+         * ZenMode, or no host at all (the test page) -- because Up and Down still step
+         * through matches then, and that must never happen without a word on screen.
          */
+        let _searchModeSent = null;
+        function searchModeInStatusBar() {
+            if (typeof window.__tzStatusBarShown === 'boolean') return window.__tzStatusBarShown;
+            // Inside TypoZen the status bar is up unless the host says otherwise (it
+            // answers every change of search mode with statusbar_shown).
+            return !!(window.chrome && window.chrome.webview);
+        }
         function syncSearchModeNotice() {
+            const n = (findState.matches && findState.matches.length) || 0;
+            let msg = '';
+            if (n) {
+                const shown = (findState.index >= 0 ? findState.index + 1 : 0) + '/' + n;
+                msg = 'Search mode ' + shown;
+                if (!(typeof state !== 'undefined' && state.mode === 'source')) {
+                    msg += ' · Up and Down step through matches';
+                    try {
+                        if (state.pageAdvance && typeof isPaginatedLayout === 'function' && isPaginatedLayout()) {
+                            msg += ' · Left and Right turn the page';
+                        }
+                    } catch (ePage) {}
+                }
+            }
+            if (msg !== _searchModeSent) {
+                _searchModeSent = msg;
+                try { postMsg('search_mode:' + msg); } catch (ePost) {}
+            }
             const el = document.getElementById('searchModeNotice');
             if (!el) return;
-            const n = (findState.matches && findState.matches.length) || 0;
-            if (!n) {
+            if (!msg || searchModeInStatusBar()) {
                 el.hidden = true;
                 return;
             }
             el.hidden = false;
-            try {
-                el.classList.toggle('below-find', isFindBarOpen());
-            } catch (eBar) {}
             const text = document.getElementById('searchModeNoticeText');
-            if (!text) return;
-            const shown = (findState.index >= 0 ? findState.index + 1 : 0) + '/' + n;
-            if (typeof state !== 'undefined' && state.mode === 'source') {
-                text.textContent = 'Search mode ' + shown;
-                return;
-            }
-            let msg = 'Search mode ' + shown + ' - Up and Down step through matches';
-            try {
-                if (state.pageAdvance && typeof isPaginatedLayout === 'function' && isPaginatedLayout()) {
-                    msg += '. Left and Right turn the page';
-                }
-            } catch (ePage) {}
-            text.textContent = msg;
+            if (text) text.textContent = msg;
         }
 
         /**

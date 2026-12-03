@@ -134,6 +134,73 @@ async function main() {
         assert(after.matches === 0 && after.after === after.before,
             'Down after clearing does not step a hit (' + after.before + ' -> ' + after.after + ')');
 
+        // ---- Inside TypoZen: the status bar says it, not a notice over the text ----
+        // (Ed, 2026-12-02.) The page sends the line to the host; its own notice only stands
+        // in while the host reports the status bar is not on screen.
+        const posts = () => page.evaluate(() => window.__posted.slice());
+        await page.evaluate(() => {
+            window.__posted = [];
+            window.postMsg = (m) => { window.__posted.push(String(m)); };
+            handleCommand('statusbar_shown:1');
+            document.getElementById('sidebarSearchInput').value = 'alpha';
+            document.getElementById('findInput').value = 'alpha';
+            runFind('alpha', false, { navigate: false });
+            hideFindBarChrome();
+        });
+        await settled(page);
+        n = await notice(page);
+        let sent = (await posts()).filter(m => m.startsWith('search_mode:'));
+        assert(n.matches === 2 && n.hidden, 'status bar up: no notice on the page (hidden=' + n.hidden + ')');
+        assert(sent.length > 0 && sent[sent.length - 1] === 'search_mode:Search mode 1/2 · Up and Down step through matches',
+            'the line goes to the status bar (' + JSON.stringify(sent[sent.length - 1]) + ')');
+
+        const before = sent.length;
+        await page.evaluate(() => { syncSearchModeNotice(); syncSearchModeNotice(); });
+        sent = (await posts()).filter(m => m.startsWith('search_mode:'));
+        assert(sent.length === before, 'an unchanged line is not sent again (' + before + ' -> ' + sent.length + ')');
+
+        await page.evaluate(() => findStep(1));
+        await settled(page);
+        sent = (await posts()).filter(m => m.startsWith('search_mode:'));
+        assert(/^search_mode:Search mode 2\/2 /.test(sent[sent.length - 1] || ''),
+            'stepping to the next hit updates the status bar (' + JSON.stringify(sent[sent.length - 1]) + ')');
+
+        await page.evaluate(() => handleCommand('statusbar_shown:0'));
+        await settled(page);
+        n = await notice(page);
+        const box = await page.evaluate(() => {
+            const r = document.getElementById('searchModeNotice').getBoundingClientRect();
+            return { top: r.top, bottom: r.bottom, right: r.right, vw: innerWidth, vh: innerHeight };
+        });
+        assert(!n.hidden && n.display === 'flex', 'status bar hidden: the page stands in with its notice');
+        assert(box.top > box.vh / 2 && box.right > box.vw - 40,
+            'the stand-in sits in the bottom corner, not over the top of the text (' + JSON.stringify(box) + ')');
+
+        await page.evaluate(() => handleCommand('statusbar_shown:1'));
+        n = await notice(page);
+        assert(n.hidden, 'status bar back: the page notice goes again');
+
+        // Clear search from the status bar (cmd:clear_search) keeps the caret, like the button.
+        const betaPt2 = await page.evaluate(() => {
+            const b = Array.from(editor.querySelectorAll('.block')).find(x => x.textContent === 'beta');
+            const t = document.createTreeWalker(b, NodeFilter.SHOW_TEXT).nextNode();
+            const r = document.createRange(); r.setStart(t, 2); r.collapse(true);
+            const q = r.getBoundingClientRect();
+            return { x: q.left + 1, y: q.top + q.height / 2 };
+        });
+        await page.mouse.click(betaPt2.x, betaPt2.y);
+        await settled(page);
+        await page.evaluate(() => handleCommand('clear_search'));
+        await settled(page);
+        await page.keyboard.type('Q');
+        const typed2 = await page.evaluate(() => getMarkdownContent(false));
+        assert(/^alpha one\nbeQta\nalpha two/.test(typed2),
+            'status-bar Clear search keeps the caret where it was (' + JSON.stringify(typed2) + ')');
+        sent = (await posts()).filter(m => m.startsWith('search_mode:'));
+        n = await notice(page);
+        assert(n.matches === 0 && sent[sent.length - 1] === 'search_mode:',
+            'Clear search tells the status bar it is over (' + JSON.stringify(sent[sent.length - 1]) + ')');
+
         console.log('\n' + passed + ' passed, ' + failed + ' failed');
         if (failed) process.exitCode = 1;
     } finally {

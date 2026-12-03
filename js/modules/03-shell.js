@@ -2123,6 +2123,19 @@
             if (cmd === "scrubber_on") { document.body.classList.remove("tz-no-scrubber"); requestAnimationFrame(() => { if (typeof updatePageScrubber === 'function') updatePageScrubber(); }); return; }
             if (cmd === "scrubber_off") { document.body.classList.add("tz-no-scrubber"); return; }
 
+            // Search mode is shown in the host's status bar; the page's own notice only
+            // stands in while that bar is not on screen. Clear search is the status bar's
+            // way out of search mode, the same as the notice's button.
+            if (cmd.startsWith("statusbar_shown:")) {
+                window.__tzStatusBarShown = cmd.endsWith(":1");
+                try { if (typeof syncSearchModeNotice === 'function') syncSearchModeNotice(); } catch (eS) {}
+                return;
+            }
+            if (cmd === "clear_search") {
+                try { if (typeof exitSearchMode === 'function') exitSearchMode(); } catch (eX) {}
+                return;
+            }
+
             // Reading comfort. Both are plain CSS custom properties on the root: line-height
             // is inherited so it reaches a book's text as well as a Markdown file's, and the
             // paragraph gap is the block's own margin, and a block is one paragraph in both

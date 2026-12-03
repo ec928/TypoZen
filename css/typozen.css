@@ -1457,30 +1457,30 @@
             opacity: 0.4;
             cursor: default;
         }
-        /* Search mode with the Find bar and the sidebar both out of the way.
-           Fixed, so it does not change page height. Under the Find bar's z-index,
-           and dropped below that bar while it is open, so the two do not stack. */
+        /* Search mode, when the host's status bar is not there to say it (switched
+           off, ZenMode, or no host). Search mode normally shows in the status bar
+           (syncSearchModeNotice); this is only the stand-in. A small corner piece
+           above the page footer and the scrubber, never a banner across the top of
+           the text (Ed, 2026-12-02). Fixed, so it does not change page height. */
         #searchModeNotice {
             position: fixed;
-            top: 8px;
-            left: 50%;
-            transform: translateX(-50%);
+            right: 16px;
+            bottom: 44px;
             z-index: 99990;
             display: flex;
             align-items: center;
-            gap: 10px;
-            max-width: calc(100% - 24px);
-            padding: 6px 8px 6px 12px;
+            gap: 8px;
+            max-width: min(520px, calc(100% - 32px));
+            padding: 4px 4px 4px 10px;
             background: var(--bg, #1E1E2E);
             color: var(--tx, #F4F4F5);
             border: 1px solid var(--accent, #3B82F6);
             border-radius: 8px;
-            box-shadow: 0 8px 24px rgba(0,0,0,0.45);
+            box-shadow: 0 4px 14px rgba(0,0,0,0.35);
             font-family: var(--ui-font, 'Segoe UI', sans-serif);
             font-size: 12px;
             line-height: 1.35;
         }
-        #searchModeNotice.below-find { top: 132px; }
         #searchModeNotice[hidden] { display: none !important; }
         #searchModeNoticeText { min-width: 0; }
         #searchModeNoticeClear {
