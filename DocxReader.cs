@@ -195,6 +195,10 @@ namespace TypoZen
             public List<ListFrame> ListStack = new List<ListFrame>();
             public int HeadingSeq;
             public int MediaSeq;
+            // A diagram (EMF/WMF) is converted to PNG after the open, not during it
+            // (QueueMetafiles): its size, from its header, so the page can keep its space.
+            public Dictionary<string, int[]> MediaSize = new Dictionary<string, int[]>(StringComparer.Ordinal);
+            public List<string> PendingMeta = new List<string>();   // "entry\tfile", in document order
 
             // Print Layout only (see WFmt). Off for the Reader's parse, which opens the document
             // and must cost what it always did; on for the second parse, in the background.
@@ -279,6 +283,79 @@ namespace TypoZen
             }
         }
 
+        /// <summary>The diagrams still to be drawn, one "entry\tfile" a line; gone when all are.</summary>
+        private const string PendingMediaFile = ".typozen-media-pending";
+
+        /// <summary>
+        /// Draw the document's diagrams (EMF/WMF) into their PNGs in the background, in
+        /// document order, each written whole (a temporary file, then a rename) so the page
+        /// never loads half of one. The list stays until every one is drawn, so a session
+        /// closed part way through finishes them at the next open.
+        /// </summary>
+        private static void QueueMetafiles(string docxPath, string dir, string stamp)
+        {
+            try
+            {
+                string list = Path.Combine(dir, PendingMediaFile);
+                if (!File.Exists(list)) return;
+                string job = "media|" + dir + "|" + stamp;
+                lock (PrintJobs) { if (!PrintJobs.Add(job)) return; }
+                System.Threading.ThreadPool.QueueUserWorkItem(delegate
+                {
+                    try { DrawMetafiles(docxPath, dir, list, stamp); }
+                    catch { }
+                    finally { lock (PrintJobs) PrintJobs.Remove(job); }
+                });
+            }
+            catch { }
+        }
+
+        private static bool StillCurrent(string dir, string stamp)
+        {
+            try { return File.ReadAllText(Path.Combine(dir, StampFile)) == stamp; } catch { return false; }
+        }
+
+        private static void DrawMetafiles(string docxPath, string dir, string list, string stamp)
+        {
+            string[] lines = File.ReadAllLines(list);
+            using (var zip = ZipFile.OpenRead(docxPath))
+            {
+                foreach (string line in lines)
+                {
+                    int tab = line.IndexOf('\t');
+                    if (tab <= 0) continue;
+                    // The document was saved again, or its folder pruned: these are not its pictures.
+                    if (!StillCurrent(dir, stamp)) return;
+                    string dest = Path.Combine(dir, "media", line.Substring(tab + 1));
+                    if (File.Exists(dest)) continue;
+                    var entry = FindEntry(zip, line.Substring(0, tab));
+                    if (entry == null) continue;
+                    string tmp = dest + "." + Guid.NewGuid().ToString("N") + ".tmp";
+                    try
+                    {
+                        using (var es = entry.Open())
+                        using (var ms = new MemoryStream())
+                        {
+                            es.CopyTo(ms);
+                            ms.Position = 0;
+                            using (var img = Image.FromStream(ms))
+                                img.Save(tmp, ImageFormat.Png);
+                        }
+                        if (!StillCurrent(dir, stamp)) { try { File.Delete(tmp); } catch { } return; }
+                        File.Move(tmp, dest);
+                    }
+                    catch
+                    {
+                        try { File.Delete(tmp); } catch { }
+                    }
+                }
+            }
+            // Done, including any that could not be drawn: those are not tried again on every
+            // open, and the page keeps their space empty. A session that ended part way
+            // through never gets here, so the next open finishes the rest.
+            if (StillCurrent(dir, stamp)) { try { File.Delete(list); } catch { } }
+        }
+
         /// <summary>The document's styles, numbering, notes and body, into ctx.Sections.</summary>
         private static void ParseBody(ZipArchive zip, ZipArchiveEntry docEntry, ParseContext ctx)
         {
@@ -311,7 +388,7 @@ namespace TypoZen
                 assetDir = dir;
 
                 var fi = new FileInfo(docxPath);
-                string wantStamp = "docx6:" + fi.Length + ":" + fi.LastWriteTimeUtc.Ticks;
+                string wantStamp = "docx7:" + fi.Length + ":" + fi.LastWriteTimeUtc.Ticks;
                 string stampPath = Path.Combine(dir, StampFile);
                 string payloadPath = Path.Combine(dir, ".typozen-payload.json");
 
@@ -325,6 +402,7 @@ namespace TypoZen
                             if (!string.IsNullOrEmpty(cached) && cached.StartsWith("{" + PayloadFormat, StringComparison.Ordinal))
                             {
                                 QueuePrintLayout(docxPath, dir, wantStamp);   // if a last session closed before it was written
+                                QueueMetafiles(docxPath, dir, wantStamp);     // likewise its diagrams
                                 return cached;
                             }
                         }
@@ -381,8 +459,13 @@ namespace TypoZen
 
                     string payload = sb.ToString();
                     try { File.WriteAllText(payloadPath, payload, new UTF8Encoding(false)); } catch { }
+                    if (ctx.PendingMeta.Count > 0)
+                    {
+                        try { File.WriteAllLines(Path.Combine(dir, PendingMediaFile), ctx.PendingMeta.ToArray()); } catch { }
+                    }
                     try { File.WriteAllText(stampPath, wantStamp); } catch { }
                     QueuePrintLayout(docxPath, dir, wantStamp);
+                    QueueMetafiles(docxPath, dir, wantStamp);
                     return payload;
                 }
             }
@@ -1426,7 +1509,7 @@ namespace TypoZen
                         string cls = isInline ? "docx-img-inline" : "docx-img";
                         if (ctx.Print) cls = JoinCls(cls, ImagePrintClass(ctx, widthPt, heightPt, isInline ? null : floatSide));
                         content.Append("<img class=\"").Append(cls).Append("\" src=\"")
-                               .Append(HtmlAttr(imgRel)).Append("\" alt=\"")
+                               .Append(HtmlAttr(imgRel)).Append('"').Append(ImgSizeAttrs(ctx, imgRel)).Append(" alt=\"")
                                .Append(HtmlAttr(altText)).Append("\"/>");
                         hasInk = true;
                     }
@@ -1438,7 +1521,7 @@ namespace TypoZen
                     if (!string.IsNullOrEmpty(imgRel))
                     {
                         content.Append("<img class=\"").Append(ctx.Print ? JoinCls("docx-img", ImagePrintClass(ctx, widthPt, heightPt, null)) : "docx-img").Append("\" src=\"")
-                               .Append(HtmlAttr(imgRel)).Append("\" alt=\"")
+                               .Append(HtmlAttr(imgRel)).Append('"').Append(ImgSizeAttrs(ctx, imgRel)).Append(" alt=\"")
                                .Append(HtmlAttr(altText)).Append("\"/>");
                         hasInk = true;
                     }
@@ -2529,6 +2612,18 @@ namespace TypoZen
 
         // --- Media Extraction & Helpers -------------------------------------------------
 
+        /// <summary>
+        /// A diagram's pixel size, as width and height attributes. The page uses them to hold
+        /// the diagram's space while its PNG is still being drawn (06-render-epub.js).
+        /// </summary>
+        private static string ImgSizeAttrs(ParseContext ctx, string relUrl)
+        {
+            int[] wh;
+            if (!ctx.MediaSize.TryGetValue(relUrl, out wh) || wh[0] <= 0 || wh[1] <= 0) return "";
+            return " width=\"" + wh[0].ToString(CultureInfo.InvariantCulture)
+                + "\" height=\"" + wh[1].ToString(CultureInfo.InvariantCulture) + "\"";
+        }
+
         private static string ResolveAndExtractMedia(ParseContext ctx, Dictionary<string, RelInfo> rels, string rId)
         {
             if (string.IsNullOrEmpty(rId) || rels == null) return null;
@@ -2559,29 +2654,35 @@ namespace TypoZen
                 string outExt = convertMeta ? ".png" : ext;
                 string fileName = "img_" + ctx.MediaSeq.ToString("000", CultureInfo.InvariantCulture) + outExt;
                 string destPath = Path.Combine(mediaDir, fileName);
+                string relUrl = "media/" + fileName;
 
-                if (ctx.ReuseMedia && File.Exists(destPath))
+                if (convertMeta)
                 {
-                    // Same walk, same order, same names: the Reader's parse wrote this one,
-                    // and it may be on screen now.
-                }
-                else if (convertMeta)
-                {
+                    // Drawing a diagram into a PNG took 0.5-0.7 s for a big one (1.2 s for the
+                    // PDR template's two), all of it before the document showed. Only its size
+                    // is read now, from the header; the background job draws it. Same walk, same
+                    // order, same names in both parses, so the job's file is the one both use.
                     using (var es = entry.Open())
                     using (var ms = new MemoryStream())
                     {
                         es.CopyTo(ms);
                         ms.Position = 0;
                         using (var img = Image.FromStream(ms))
-                            img.Save(destPath, ImageFormat.Png);
+                            ctx.MediaSize[relUrl] = new[] { img.Width, img.Height };
                     }
+                    if (!ctx.ReuseMedia && !File.Exists(destPath))
+                        ctx.PendingMeta.Add(entry.FullName + "\t" + fileName);
+                }
+                else if (ctx.ReuseMedia && File.Exists(destPath))
+                {
+                    // Same walk, same order, same names: the Reader's parse wrote this one,
+                    // and it may be on screen now.
                 }
                 else
                 {
                     entry.ExtractToFile(destPath, true);
                 }
 
-                string relUrl = "media/" + fileName;
                 ctx.ExtractedMedia[entryPath] = relUrl;
                 return relUrl;
             }

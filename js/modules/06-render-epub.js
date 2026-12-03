@@ -3026,7 +3026,51 @@
                 && DocumentModel.kind === 'epub' && t.closest && t.closest('#editor')) {
                 t.classList.add('tz-img-broken');
             }
+            if (t && t.tagName === 'IMG') tzDiagramLater(t);
         }, true);
+
+        /**
+         * A Word document's diagram (EMF/WMF) is drawn into its PNG after the document opens
+         * (DocxReader.QueueMetafiles), so on a first open its file may not be there yet. Until
+         * it is, the picture is an empty one of the diagram's own size -- the width and height
+         * the reader wrote from its header -- so it takes the same space under the Reader's and
+         * Print Layout's CSS and nothing moves when the diagram arrives. Then the real one.
+         * Every copy of the same picture (the Reader's, Print Layout's, a remount) waits on one
+         * check of the file.
+         */
+        const _diagramWaits = new Map();   // file URL -> the pictures waiting for it
+        function tzDiagramLater(img) {
+            if (!img.classList || !(img.classList.contains('docx-img') || img.classList.contains('docx-img-inline'))) return;
+            const w = parseInt(img.getAttribute('width'), 10), h = parseInt(img.getAttribute('height'), 10);
+            const src = img.getAttribute('src') || '';
+            if (!(w > 0) || !(h > 0) || !src || /^data:/i.test(src)) return;
+            const url = img.src;
+            img.dataset.tzLater = src;
+            img.src = 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="' + w + '" height="' + h + '"/>');
+            let wait = _diagramWaits.get(url);
+            if (wait) { wait.add(img); return; }
+            wait = new Set([img]);
+            _diagramWaits.set(url, wait);
+            const until = performance.now() + 120000;
+            const poll = function () {
+                fetch(url, { cache: 'no-store' }).then(function (r) { return r.ok; }, function () { return false; }).then(function (ok) {
+                    if (ok) {
+                        _diagramWaits.delete(url);
+                        wait.forEach(function (p) {
+                            if (p.dataset.tzLater == null) return;
+                            const s = p.dataset.tzLater;
+                            delete p.dataset.tzLater;
+                            p.setAttribute('src', s);
+                        });
+                    } else if (performance.now() < until) {
+                        setTimeout(poll, 250);
+                    } else {
+                        _diagramWaits.delete(url);   // never drawn: its space stays empty
+                    }
+                });
+            };
+            setTimeout(poll, 250);
+        }
         // The fallback above can still deliver the picture later; show it when it does.
         document.addEventListener('load', function (e) {
             const t = e.target;
