@@ -724,6 +724,12 @@
          * Posts only when the title changes so page turns do not spam the host.
          */
         function postChapterLabel(atBlock) {
+            const list = _chapterEntries;
+            // Multi-chapter books track the active unit; single-unit books with their own
+            // headings (e.g. continuous .docx) track the heading at the visible block instead
+            // of staying pinned to unit.start (0).
+            const useBookUnits = typeof _bookUnits !== 'undefined' && _bookUnits && _bookUnits.length > 0
+                && (_bookUnits.length > 1 || !(list && list.length > 1));
             let bi = -1;
             try {
                 // The page first, _readingAnchor only as a fallback -- which is the opposite
@@ -745,7 +751,7 @@
                 // 2026-10-01: Chapter One on the right, "Prologue" in the status bar). Ahead of
                 // atBlock: refreshMarkState passes the top of the LEFT page after every turn,
                 // and taking it first put the Prologue back a moment after each fix.
-                if (typeof bookPagePosition === 'function') {
+                if (useBookUnits && typeof bookPagePosition === 'function') {
                     const pos = bookPagePosition();
                     if (pos && pos.unit) bi = pos.unit.start;
                 }
@@ -770,11 +776,9 @@
 
             let title = '';
             let chapterBi = -1;
-            const list = _chapterEntries;
             // A book: the name of the unit the label describes, which may come from its own
             // heading rather than a contents entry ("Nemesis Games" after "Copyright").
-            const unit = (typeof bookUnitOfBlock === 'function' && typeof _bookUnits !== 'undefined'
-                && _bookUnits && _bookUnits.length) ? bookUnitOfBlock(bi) : null;
+            const unit = (useBookUnits && typeof bookUnitOfBlock === 'function') ? bookUnitOfBlock(bi) : null;
             if (unit && unit.title) {
                 title = unit.title;
                 chapterBi = unit.start;

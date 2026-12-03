@@ -99,6 +99,7 @@
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </None>
     <Compile Include="EpubReader.cs" />
+    <Compile Include="DocxReader.cs" />
     <Compile Include="PdfPictures.cs" />
     <Compile Include="Extensions.cs" />
     <Compile Include="Lexicon.cs" />

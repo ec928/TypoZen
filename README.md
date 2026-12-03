@@ -3,7 +3,7 @@
 
 TypoZen is a beautifully simple, distraction-free app for Windows that combines a seamless Markdown editor with a proper ePub reader and a full PDF reader.
 
-Whether you're drafting a new note or settling in with a good book, TypoZen gives you a calm, clean space to do it. It opens your `.md`, `.txt`, `.epub` and PDF files—as well as code, markup, images, and media—and remembers exactly where you left off in your documents and books.
+Whether you're drafting a new note or settling in with a good book, TypoZen gives you a calm, clean space to do it. It opens your `.md`, `.txt`, `.epub`, `.docx` and PDF files—as well as code, markup, images, and media—and remembers exactly where you left off in your documents and books.
 
 **Privacy-first and completely free.** There are no accounts, no sign-ins, and no tracking or telemetry; it just opens straight into your document. TypoZen goes online only for things you turn on yourself: downloading an extension, or Smart Cast with your own Google Gemini key. Turn on neither and it makes no network request at all.
 
@@ -37,6 +37,7 @@ Just unzip and run. Nothing is installed, and it leaves no trace outside your us
 
 ### Reading
 - **A proper ePub reader:** turning pages or a true two-page spread, with the book's own styling and contents, and your place remembered.
+- **Word documents (`.docx`), natively:** opens modern Word documents read-only without Office installed—preserving headings, lists, tables, images, links and footnotes, with clean copy-and-paste, search, outline navigation and Read Aloud.
 - **A full PDF reader:** spreads, selectable text, Find and Search, forms, highlights and notes, plus local text recognition (OCR) that makes scanned pages selectable and searchable on your own computer.
 - **Dictionary and thesaurus, offline:** over 150,000 definitions and 110,000 synonym sets. Select a word to look it up and hear it said.
 - **Search, marks and notes:** a search sidebar (`Alt+S`), plus highlights, notes and bookmarks that stay in place when the document changes.
@@ -169,6 +170,13 @@ Open a `.epub` and TypoZen becomes a reader: **Reader mode, paginated, read-only
 - **Full-page plates:** Covers, frontispieces and part-title illustrations stand on their own page box, while smaller inline portraits and figures stay at their natural proportions.
 - **Chapter pagination & word scrubber:** Chapters start on a new page, and the footer shows your exact place in the chapter ("Chapter 4 of 48 · Page 2 of 23"). The scrubber at the foot tracks your position across the whole book by word count, with tick marks at each chapter (and taller marks where each novel starts in an omnibus). Click the chapter name in the status bar to jump to its start.
 - **Safe & read-only:** Your reading position is remembered per book across sessions. A book is never marked dirty, never saved over, and Save As refuses any path ending `.epub`.
+
+### Reading Word documents (`.docx`)
+Open a `.docx` file directly without Microsoft Office installed. TypoZen parses the document natively in C# and renders it read-only in Reader mode with your chosen theme, typeface and column layout.
+
+- **Structured content:** headings (`Heading 1`–`6`, `Title`, `Subtitle`), paragraphs, bold/italic/underline/strikethrough, blockquotes, monospace code, hyperlinks, nested bulleted and numbered lists, tables (including header rows and merged cells), embedded images (including `.wmf`/`.emf`), text boxes, footnotes and endnotes. Track Changes shows accepted insertions and hides deleted text.
+- **Copy, search, outline & Read Aloud:** select and copy formatted or plain text out to other apps, search with `Ctrl+F` / Search sidebar, jump via the Outline sidebar (which follows your reading position), and use Read Aloud or bookmarks.
+- **Safe & read-only:** `.docx` files are never dirtied or saved over (Save As refuses `.docx`), and extracted images follow Privacy Mode. Legacy pre-2007 binary `.doc` files are not supported.
 
 ### Reading PDFs
 A PDF opens in the reader itself, drawn by **PDF.js** (bundled, nothing downloaded). Its text is never edited; annotations and form entries can be added and saved (below).

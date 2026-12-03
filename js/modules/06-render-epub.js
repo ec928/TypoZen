@@ -2014,7 +2014,7 @@
         function htmlFragmentToText(html) {
             if (html == null) return '';
             const s = String(html);
-            if (s.indexOf('<') < 0) return s;          // plain text already
+            if (s.indexOf('<') < 0 && s.indexOf('&') < 0) return s;          // plain text already
             try {
                 const doc = new DOMParser().parseFromString(s, 'text/html');
                 return (doc.body.textContent || '').replace(/[ \t\u00a0]+/g, ' ').trim();

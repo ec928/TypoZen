@@ -45,7 +45,7 @@ namespace TypoZen
         /// with it when the template is prepared for navigation, so a bump here reaches
         /// the file properties and the UI together. Nothing else may hold a copy.
         /// </remarks>
-        internal const string AppVersion = "0.23.0";
+        internal const string AppVersion = "0.24.0";
 
         /// <summary>
         /// Where "Report a problem or suggest a feature" in About goes.
@@ -2655,9 +2655,16 @@ namespace TypoZen
             catch (Exception ex) { LogFault("warm narrator", ex); }
         }
 
+        private static bool IsDocxPath(string path)
+        {
+            return !string.IsNullOrEmpty(path) && path.EndsWith(".docx", StringComparison.OrdinalIgnoreCase);
+        }
+
         private static bool IsBookPath(string path)
         {
-            return !string.IsNullOrEmpty(path) && path.EndsWith(".epub", StringComparison.OrdinalIgnoreCase);
+            return !string.IsNullOrEmpty(path)
+                && (path.EndsWith(".epub", StringComparison.OrdinalIgnoreCase)
+                    || path.EndsWith(".docx", StringComparison.OrdinalIgnoreCase));
         }
 
         /// <summary>
@@ -3512,13 +3519,12 @@ namespace TypoZen
         /// to consult the single _isDirty flag, which only tracks the active tab, so
         /// background tabs were discarded without a word.
         /// </summary>
-        /// <summary>True when this tab is a read-only book (.epub). Never dirty, never save-prompt.</summary>
+        /// <summary>True when this tab is a read-only book (.epub/.docx). Never dirty, never save-prompt.</summary>
         private static bool IsBookTab(DocTab tab)
         {
             if (tab == null) return false;
             if (tab.Kind == DocKind.Book) return true;
-            return !string.IsNullOrEmpty(tab.FilePath)
-                && tab.FilePath.EndsWith(".epub", StringComparison.OrdinalIgnoreCase);
+            return IsBookPath(tab.FilePath);
         }
 
         private static bool IsNativeTab(DocTab tab)
@@ -3574,7 +3580,7 @@ namespace TypoZen
         private static DocKind ClassifyDocKind(string path)
         {
             if (string.IsNullOrEmpty(path)) return DocKind.Engine;
-            if (path.EndsWith(".epub", StringComparison.OrdinalIgnoreCase)) return DocKind.Book;
+            if (IsBookPath(path)) return DocKind.Book;
             if (IsPdfPath(path)) return DocKind.Pdf;
             if (ClassifyNativeRole(path) != NativeRole.None) return DocKind.Native;
             return DocKind.Engine;
@@ -3784,9 +3790,7 @@ namespace TypoZen
             // Saving an epub therefore always means Save As, defaulting to a .md beside it.
             // In the reader architecture this is not a guard but the shape of the thing: an
             // epub document is read-only and writing it out is an export.
-            bool isBook = IsBookTab(tab)
-                || (!string.IsNullOrEmpty(path)
-                    && path.EndsWith(".epub", StringComparison.OrdinalIgnoreCase));
+            bool isBook = IsBookTab(tab) || IsBookPath(path);
             bool isNative = IsNativeTab(tab) || IsNativePath(path);
             // Native files have no engine text — Save is refuse, not "export as md".
             if (isNative && !forceSaveAs)
@@ -3834,7 +3838,7 @@ namespace TypoZen
 
             // Belt and braces: never write engine text over a book, a PDF or a native file.
             // A PDF used to be caught by IsNativePath; it is named now it is not native.
-            if (path.EndsWith(".epub", StringComparison.OrdinalIgnoreCase) || IsPdfPath(path) || IsNativePath(path))
+            if (IsBookPath(path) || IsPdfPath(path) || IsNativePath(path))
             {
                 ThemedPrompt.Show(
                     this,
@@ -4895,7 +4899,7 @@ namespace TypoZen
         {
             if (tab == null || string.IsNullOrEmpty(tab.FilePath)) return false;
             if (tab.Kind == DocKind.Book || tab.Kind == DocKind.Native) return false;
-            if (tab.FilePath.EndsWith(".epub", StringComparison.OrdinalIgnoreCase)) return false;
+            if (IsBookPath(tab.FilePath)) return false;
             // A PDF has no text stamp to compare, so it always looked changed: coming back to
             // the window reloaded it, which stopped Read Aloud and an export mid-page.
             if (tab.Kind == DocKind.Pdf || IsPdfPath(tab.FilePath)) return false;
@@ -5564,8 +5568,7 @@ namespace TypoZen
                     // (markup). Honor that so restore reloads markup as editor Source rather
                     // than forcing Native and leaving Mode chrome wrong.
                     bool sessionEngine = string.Equals(kindTok, "engine", StringComparison.OrdinalIgnoreCase);
-                    bool pathBook = !string.IsNullOrEmpty(tab.FilePath)
-                        && tab.FilePath.EndsWith(".epub", StringComparison.OrdinalIgnoreCase);
+                    bool pathBook = IsBookPath(tab.FilePath);
                     bool pathNativeDefault = !sessionEngine
                         && !pathBook
                         && ClassifyDocKind(tab.FilePath) != DocKind.Engine;
@@ -6098,7 +6101,7 @@ namespace TypoZen
             var root = new StackPanel { Margin = new Thickness(18, 16, 18, 8) };
             root.Children.Add(new TextBlock
             {
-                Text = "Choose what to remove. Your documents and .epub files are never touched.",
+                Text = "Choose what to remove. Your documents, .epub and .docx files are never touched.",
                 TextWrapping = TextWrapping.Wrap,
                 Margin = new Thickness(0, 0, 0, 12)
             });
@@ -9111,8 +9114,7 @@ namespace TypoZen
                 // describes whatever it currently holds rather than the tab this index names.
                 if (_tabOpInProgress) { OnUserTyping(); return; }
                 bool activeIsBook = _activeTabIndex >= 0 && _activeTabIndex < _tabs.Count
-                    && !string.IsNullOrEmpty(_tabs[_activeTabIndex].FilePath)
-                    && _tabs[_activeTabIndex].FilePath.EndsWith(".epub", StringComparison.OrdinalIgnoreCase);
+                    && IsBookPath(_tabs[_activeTabIndex].FilePath);
                 if (!activeIsBook)
                 {
                     _isDirty = true;
@@ -9305,7 +9307,7 @@ namespace TypoZen
         {
             if (string.IsNullOrEmpty(path)) return DocType.Documents;
             string ext = Path.GetExtension(path).ToLowerInvariant();
-            if (ext == ".epub") return DocType.EPub;
+            if (ext == ".epub" || ext == ".docx") return DocType.EPub;
             if (ext == ".pdf") return DocType.Pdf;
             if (IsCodePath(path)) return DocType.Code;
             return DocType.Documents;
@@ -11461,8 +11463,7 @@ namespace TypoZen
 
         private static bool IsEpubPath(string path)
         {
-            if (string.IsNullOrEmpty(path)) return false;
-            return path.EndsWith(".epub", StringComparison.OrdinalIgnoreCase);
+            return IsBookPath(path);
         }
 
         private static string DocKindToken(DocTab tab)
@@ -11633,7 +11634,9 @@ namespace TypoZen
             try
             {
                 bool editable = IsDocumentEditable();
-                string why = IsEpubPath(_currentFilePath)
+                string why = IsDocxPath(_currentFilePath)
+                    ? "A Word document is read-only"
+                    : IsEpubPath(_currentFilePath)
                     ? "A book is read-only"
                     : IsPdfPath(_currentFilePath)
                     ? "A PDF is read-only"
@@ -14205,9 +14208,8 @@ namespace TypoZen
             // A PDF tab has no text in the editor either; syncing one would read whatever
             // the hidden editor last held into the PDF's tab.
             bool activeIsBook = IsBookTab(activeTab) || IsPdfTab(activeTab)
-                || (!string.IsNullOrEmpty(_currentFilePath)
-                    && (_currentFilePath.EndsWith(".epub", StringComparison.OrdinalIgnoreCase)
-                        || IsPdfPath(_currentFilePath)));
+                || IsBookPath(_currentFilePath)
+                || IsPdfPath(_currentFilePath);
             bool activeIsNative = IsNativeTab(activeTab)
                 || IsNativePath(_currentFilePath)
                 || IsNativePath(activeTab.FilePath);
@@ -14294,9 +14296,8 @@ namespace TypoZen
             tab.FilePath = _currentFilePath;
             // Books and PDFs never dirty, even if the page snapshot disagrees with lastSavedContent.
             if (IsBookTab(tab) || IsPdfTab(tab)
-                || (!string.IsNullOrEmpty(_currentFilePath)
-                    && (_currentFilePath.EndsWith(".epub", StringComparison.OrdinalIgnoreCase)
-                        || IsPdfPath(_currentFilePath))))
+                || IsBookPath(_currentFilePath)
+                || IsPdfPath(_currentFilePath))
             {
                 dirty = false;
             }
@@ -16326,8 +16327,7 @@ namespace TypoZen
             // This is the path a restored session and every tab switch goes through, which
             // is how a restored book tab came back blank: the tab remembered the file and
             // the file is not something Content can hold.
-            if (!string.IsNullOrEmpty(tab.FilePath)
-                && tab.FilePath.EndsWith(".epub", StringComparison.OrdinalIgnoreCase))
+            if (IsBookPath(tab.FilePath))
             {
                 tab.Kind = DocKind.Book;
                 tab.NativeRole = NativeRole.None;
@@ -17180,11 +17180,12 @@ namespace TypoZen
             using (var dlg = new WinForms.OpenFileDialog())
             {
                 dlg.Filter =
-                    "Supported files|*.md;*.txt;*.markdown;*.epub;*.pdf;" +
+                    "Supported files|*.md;*.txt;*.markdown;*.epub;*.docx;*.pdf;" +
                     "*.html;*.htm;*.xhtml;*.css;*.xml;*.xaml;*.xsl;*.xslt;*.json;*.cs;" +
                     "*.png;*.jpg;*.jpeg;*.gif;*.webp;*.bmp;*.ico;*.svg;*.avif;*.jfif;" +
                     "*.mp4;*.webm;*.ogv;*.mov;*.mp3;*.wav;*.ogg;*.m4a;*.flac|" +
-                    "Documents|*.md;*.txt;*.markdown;*.epub;*.css;*.xml;*.xaml;*.json;*.cs|" +
+                    "Documents|*.md;*.txt;*.markdown;*.epub;*.docx;*.css;*.xml;*.xaml;*.json;*.cs|" +
+                    "Word documents|*.docx|" +
                     "HTML pages|*.html;*.htm;*.xhtml|" +
                     "PDF|*.pdf|" +
                     "Images|*.png;*.jpg;*.jpeg;*.gif;*.webp;*.bmp;*.ico;*.svg;*.avif;*.jfif|" +
@@ -17223,17 +17224,17 @@ namespace TypoZen
         /// </summary>
         private static string ReadTextFileDetect(string path, out string encodingName)
         {
-            if (path.EndsWith(".epub", StringComparison.OrdinalIgnoreCase))
+            if (IsBookPath(path))
             {
-                // A book is not text and is never read as text. It is opened through
-                // EpubReader, which hands the page the book's own HTML; this returns empty
+                // A book (.epub/.docx) is not text and is never read as text. It is opened through
+                // EpubReader/DocxReader, which hands the page HTML; this returns empty
                 // so nothing downstream mistakes a book for a document it could save.
                 //
                 // That mattered: ConfirmOverwriteLoss used to call this to fetch the "old"
                 // contents of the file it was about to overwrite, got extracted text back,
                 // compared it against extracted text, concluded nothing would be lost, and
                 // let a Ctrl+S write plain text over the book.
-                encodingName = "Epub";
+                encodingName = IsDocxPath(path) ? "Docx" : "Epub";
                 return "";
             }
             
@@ -17401,7 +17402,7 @@ namespace TypoZen
                     return;
                 }
 
-                if (path.EndsWith(".epub", StringComparison.OrdinalIgnoreCase))
+                if (IsBookPath(path))
                 {
                     OpenBook(path);
                     return;
@@ -17711,8 +17712,11 @@ namespace TypoZen
             }
 
             Program.PerfMark("open book: begin");
+            bool isDocx = IsDocxPath(path);
             string assetDir;
-            string payload = EpubReader.ReadToPayload(path, CacheDir(), out assetDir);
+            string payload = isDocx
+                ? DocxReader.ReadToPayload(path, CacheDir(), out assetDir)
+                : EpubReader.ReadToPayload(path, CacheDir(), out assetDir);
             Program.PerfMark("open book: payload read");
             // assetsBase is baked into the payload -- and into the copy cached beside the
             // extracted book -- as https://localbooks/... Rewrite that one prefix to the
@@ -17723,9 +17727,9 @@ namespace TypoZen
             if (payload == null)
             {
                 WinForms.MessageBox.Show(
-                    "That file could not be read as an epub." + Environment.NewLine +
+                    (isDocx ? "That file could not be read as a Word document." : "That file could not be read as an epub.") + Environment.NewLine +
                     Environment.NewLine + Path.GetFileName(path),
-                    "Open Book", WinForms.MessageBoxButtons.OK, WinForms.MessageBoxIcon.Warning);
+                    isDocx ? "Open Document" : "Open Book", WinForms.MessageBoxButtons.OK, WinForms.MessageBoxIcon.Warning);
                 return;
             }
 
@@ -17755,7 +17759,7 @@ namespace TypoZen
                 tab.IsDirty = false;
                 tab.Kind = DocKind.Book;
                 tab.NativeRole = NativeRole.None;
-                tab.SourceEncoding = "Epub";
+                tab.SourceEncoding = isDocx ? "Docx" : "Epub";
                 ShowEditorSurface();
                 _currentFilePath = path;
                 _isDirty = false;
