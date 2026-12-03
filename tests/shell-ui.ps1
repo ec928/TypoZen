@@ -10,7 +10,7 @@
 #
 #   powershell -NoProfile -ExecutionPolicy Bypass -File tests\shell-ui.ps1 -Command menus
 #   ... -Command menu -Arg File
-#   ... -Command invoke -Arg 'Themes>Gruvbox Dark'
+#   ... -Command invoke -Arg 'View>Theme>Gruvbox Dark'
 #   ... -Command tabs
 #   ... -Command click-tab -Arg 2
 #   ... -Command dialogs
@@ -156,9 +156,24 @@ switch ($Command) {
     'menu' {
         # Expand one top-level menu and report what it contains. A menu that builds nothing,
         # or builds the same entry twice, is the shape the theme-menu bug had.
+        # 'View>Theme' reaches a submenu: each level above it is expanded first, because a
+        # WPF submenu has no automation element until its parent is open.
+        $parts = $Arg -split '>'
         $items = Find-ByType $root 'MenuItem'
         $target = $null
-        foreach ($i in $items) { if ($i.Current.Name -eq $Arg) { $target = $i; break } }
+        foreach ($i in $items) { if ($i.Current.Name -eq $parts[0]) { $target = $i; break } }
+        for ($lvl = 1; $target -and $lvl -lt $parts.Count; $lvl++) {
+            $pec = $null
+            if ($target.TryGetCurrentPattern([System.Windows.Automation.ExpandCollapsePattern]::Pattern, [ref]$pec)) { $pec.Expand() }
+            Start-Sleep -Milliseconds 400
+            $next = $null
+            foreach ($c in $target.FindAll($TS::Children,
+                (New-Object System.Windows.Automation.PropertyCondition(
+                    $AE::ControlTypeProperty, [System.Windows.Automation.ControlType]::MenuItem)))) {
+                if ($c.Current.Name -eq $parts[$lvl]) { $next = $c; break }
+            }
+            $target = $next
+        }
         if (-not $target) { Out-Json @{ error = "no menu named '$Arg'" }; break }
 
         # Expanded and read up to three times. A WPF submenu is populated on open, and a

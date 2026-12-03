@@ -450,7 +450,7 @@ function ttsSkipParagraph(played, current, queue, dir) {
 // state and sends all of it whenever any of it changes (cmd:read_bar:, PushReadBar).
 // Floating, not a strip: a strip would change the page's height and repaginate a book
 // mid-reading.
-// x0.5 to x2 in steps of 0.1: the same list as File > Read Aloud > Speed.
+// x0.5 to x2 in steps of 0.1: the same list as Tools > Read Aloud > Speed.
 const READ_BAR_SPEEDS = Array.from({ length: 16 }, (_, i) => Math.round((0.5 + i * 0.1) * 10) / 10);
 let _readBarEl = null;
 let _readBarState = { show: false, paused: false, voice: '', speed: 1, chapter: false };
@@ -964,7 +964,7 @@ function playRenderedChunk(url, chunk) {
         window.__lastChunkUrl = url;          // what is actually playing, for tests and debug.log
         if (_renderedAudio) { _renderedAudio.pause(); _renderedAudio = null; }
         const a = new Audio(url);
-        // The reading speed (File > Read Aloud > Speed, or the reading bar). Chromium keeps the pitch while changing
+        // The reading speed (Tools > Read Aloud > Speed, or the reading bar). Chromium keeps the pitch while changing
         // the rate, so faster is brisker, not squeakier.
         a.playbackRate = _narrSpeed;
         _renderedAudio = a;
@@ -1011,7 +1011,7 @@ let _narrationBase = '';
 let _qwenPending = null;        // a selection to narrate once the host says the narrator is up
 
 /**
- * The narrator's settings, from the host (File > Read Aloud > Narrator Manager): the
+ * The narrator's settings, from the host (Tools > Read Aloud > Narrator Manager): the
  * narrator's voice, the instruction it reads by -- the whole of it, as the reader sees and edits
  * it -- the wording of an emotion cue, the reading speed, and this book's cast (character key
  * to voice id). Sent before every narration and whenever they change.
@@ -3524,7 +3524,7 @@ window.setKokoroExtension = function (payload) {
 };
 
 let _isKokoroInitializing = false;
-async function setupKokoro(silent = false, successMsg = "Kokoro is ready. Pick a voice from File > Read Aloud.") {
+async function setupKokoro(silent = false, successMsg = "Kokoro is ready. Pick a voice from Tools > Read Aloud.") {
     if (_isKokoroReady) {
         if (!silent) {
             showKokoroStatus("Kokoro is ready.");
@@ -3537,7 +3537,7 @@ async function setupKokoro(silent = false, successMsg = "Kokoro is ready. Pick a
         return;
     }
     if (!_kokoroExt) {
-        if (!silent) showKokoroStatus("The Kokoro voices are not installed. File > Extensions installs them.");
+        if (!silent) showKokoroStatus("The Kokoro voices are not installed. Tools > Extensions installs them.");
         return;
     }
     // The model runs on the GPU. On the CPU it generates about twice as slowly as the
@@ -3682,7 +3682,7 @@ function restartReadingFrom(el, voiceId) {
     wait();
 }
 /**
- * A narrator voice -- the Qwen or the Breeze narrator -- chosen in File > Read Aloud like any other
+ * A narrator voice -- the Qwen or the Breeze narrator -- chosen in Tools > Read Aloud like any other
  * voice. Both answer the same requests; the host says which one and where its audio is.
  */
 function isQwenVoice(id) { return id === 'qwen_narrator' || id === 'breeze_narrator'; }

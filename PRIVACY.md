@@ -36,7 +36,7 @@ package data.)
 | `perf.log` | Start-up timings, written only when the `TYPOZEN_PERF` environment variable is set |
 | `gemini\gemini.key`, `gemini\gemini.json` | Only if you use Smart Cast: your Gemini API key, encrypted with Windows' own data protection for your user account (if Windows cannot encrypt it, it is saved as plain text), and the Gemini models to use |
 
-If you install the optional extensions in **File → Extensions**, they keep their files in
+If you install the optional extensions in **Tools → Extensions**, they keep their files in
 `extensions\` and `dictionaries\` in the same folder. Qwen narration adds, in
 `extensions\QwenTTS\`:
 
@@ -72,7 +72,7 @@ exist.
 
 ## Your controls
 
-Under **File → Privacy**:
+Under **Tools → Privacy**:
 
 - **Privacy Mode** — stops TypoZen writing anything that names a document: no session, no
   reading positions, no bookmarks, no recent files, no autosave, no `debug.log`. Books are
@@ -86,7 +86,7 @@ Under **File → Privacy**:
   diagnostic logs, the browsing history of TypoZen's own web view, and, if you choose,
   narration audio, logs and casts. It remembers which boxes you ticked last time. Voices are kept;
   delete them one at a time in Narrator Manager. Extensions are removed in
-  **File → Extensions**.
+  **Tools → Extensions**.
 
 Elsewhere:
 
@@ -119,7 +119,7 @@ off until you turn it on, and Privacy Mode switches it off:
 
 The following can also cause network traffic, and you should know about all of them:
 
-- **Extensions you install.** **File → Extensions** downloads only while an install you
+- **Extensions you install.** **Tools → Extensions** downloads only while an install you
   started is running, and nothing about you or your documents is sent. Kokoro voices come
   from cdn.jsdelivr.net and huggingface.co; the Wiktionary dictionary from this project's
   GitHub releases. Qwen narration fetches Python from github.com, its libraries from

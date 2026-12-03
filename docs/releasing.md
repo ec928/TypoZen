@@ -237,7 +237,7 @@ looking takes less time than arguing about why a test did not see it.
 5. **Open an ePub. Turn a page.** Text appears, the page moves.
 6. **Read aloud, then Stop.** It speaks, the highlight follows, and the button returns to
    Read aloud by itself.
-7. **Open File > Extensions.** Both rows show a sensible state and the right button.
+7. **Open Tools > Extensions.** Both rows show a sensible state and the right button.
 8. **Select a word.** The popover does not cover the word it is about.
 
 Each is one action. The whole pass is under a minute, and every release since 0.3.10 that

@@ -86,10 +86,10 @@ try {
     });
     assert(keepCaret, 'pressing the bar does not take the caret');
 
-    // Settings have one home, the File > Read Aloud menu the voice button opens: no Monitor
+    // Settings have one home, the Tools > Read Aloud menu the voice button opens: no Monitor
     // button of its own (2026-10-18).
     assert(await page.evaluate(() => !document.querySelector('#tzReadBar [data-a="monitor"]')), 'no Narration Monitor button on the bar');
-    // Speed steps by 0.1, the same list as File > Read Aloud > Speed.
+    // Speed steps by 0.1, the same list as Tools > Read Aloud > Speed.
     const steps = await page.evaluate(async () => {
         window.setReadBar('{"speed":1.9}');
         const b = document.querySelector('#tzReadBar [data-a="faster"]');

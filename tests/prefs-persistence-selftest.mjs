@@ -67,7 +67,7 @@ function run(opts) {
         {
             themeIndex: 0, themeName: 'Modern Dark', mode: 'wysiwyg', margin: 'regular',
             lastFilePath: 'C:\\doc.md',
-            // Privacy switch (File > Privacy). Off means no copy of the document goes into
+            // Privacy switch (Tools > Privacy). Off means no copy of the document goes into
             // settings.json or localStorage. Tests opt in explicitly where they need it.
             persistContent: opts.persistContent !== false
         },
@@ -153,7 +153,7 @@ console.log('--- localStorage entirely unavailable ---');
 
 console.log('--- content persistence switched off (the default) ---');
 {
-    // With File > Privacy > "Remember unsaved documents" off, no copy of the document
+    // With Tools > Privacy > "Remember unsaved documents" off, no copy of the document
     // may reach settings.json or localStorage — while every other setting still must.
     const secret = '# Private notes\n\nsomething personal';
     const r = run({ content: secret, quotaBytes: null, persistContent: false });

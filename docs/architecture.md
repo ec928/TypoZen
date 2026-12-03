@@ -188,7 +188,7 @@ The app folder holds `TypoZen.exe`, the `WebView2` DLLs, `TypoZen_Template.html`
 | `user_words.txt`, `typozen_user.lex` | User dictionary / lexicon |
 | `TypoZen_Themes.json` | User's custom themes (the shipped copy stays in the app folder) |
 | `dictionaries/` | Installed spell-check dictionaries |
-| `extensions/` | Installed extensions (File → Extensions) |
+| `extensions/` | Installed extensions (Tools → Extensions) |
 | `ocr/` | OCR data |
 | `typozen_books/` | Extracted EPUB cache (served as `localbooks`) |
 | `typozen_load/` | Temporary staged document bodies over 96 KB (served as `localload`); old ones are swept |

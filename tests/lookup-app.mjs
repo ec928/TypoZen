@@ -123,7 +123,7 @@ try {
 }
 
 // A second dictionary: a folder under the profile's dictionaries\, chosen in settings the
-// way File > Dictionary saves it. The menu itself is WPF and is checked by hand; this
+// way Tools > Dictionary saves it. The menu itself is WPF and is checked by hand; this
 // checks that the saved choice is what answers, all of it, and that a choice whose folder
 // has gone falls back to the built-in one instead of answering nothing.
 console.log('\n=== a chosen dictionary answers, synonyms and all ===');

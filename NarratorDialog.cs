@@ -16,7 +16,7 @@ using System.Windows.Media;
 namespace TypoZen
 {
     /// <summary>
-    /// File > Read Aloud > Narrator Manager.
+    /// Tools > Read Aloud > Narrator Manager.
     ///
     /// Three tabs, by how often each is used. Reading holds what shapes every narration -- the
     /// voice, the whole instruction, emotion cues -- on the left, and Try it on the right, always
@@ -2908,7 +2908,7 @@ namespace TypoZen
                             {
                                 cloneWords.Text = words;
                                 say(windows
-                                    ? "Transcribed with Windows speech recognition. Whisper, in File > Extensions, is used instead once it is installed."
+                                    ? "Transcribed with Windows speech recognition. Whisper, in Tools > Extensions, is used instead once it is installed."
                                     : "Transcribed with Whisper. Check the words match what you hear.");
                             }
                             else

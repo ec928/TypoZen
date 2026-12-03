@@ -77,7 +77,7 @@ try {
     assert(Array.isArray(top.menus) && top.menus.length >= 4,
         'the menu bar exists and has its menus');
 
-    for (const name of ['File', 'Edit', 'View', 'Themes', 'Help']) {
+    for (const name of ['File', 'Edit', 'View', 'View>Theme', 'Tools', 'Help']) {
         const m = ui('menu', name);
         const items = m.items || [];
         const dupes = items.filter((x, i) => items.indexOf(x) !== i);
@@ -90,10 +90,10 @@ try {
     }
 
     console.log('\n=== a theme chosen from the menu reaches the page ===');
-    // The Themes menu is built from the same list state.themeIndex points into, so the
+    // The Theme menu (View → Theme) is built from the same list state.themeIndex points into, so the
     // entry at that index is the one in use -- and restoring by name rather than by
     // position survives the list being filtered or reordered.
-    const themeItems = ui('menu', 'Themes').items || [];
+    const themeItems = ui('menu', 'View>Theme').items || [];
     const themeFromStatus = () => {
         const line = (ui('status').status || []).find(x => /^Theme:/i.test(String(x)));
         return line ? String(line).replace(/^Theme:\s*/i, '').trim() : null;
@@ -109,7 +109,7 @@ try {
 
     // Something other than the current one, so "it changed" cannot be satisfied by a no-op.
     const other = themeItems.find(t => t && t !== themeWasName);
-    const chose = ui('invoke', 'Themes>' + other);
+    const chose = ui('invoke', 'View>Theme>' + other);
     await sleep(1600);
     const after = await paint();
     info('chose ' + JSON.stringify(other) + ': bg ' + before.bg + ' -> ' + after.bg +
@@ -121,7 +121,7 @@ try {
     // Put it back. A suite that leaves someone reading in a theme they did not choose has
     // done damage, however green it reports.
     if (themeWasName) {
-        ui('invoke', 'Themes>' + themeWasName);
+        ui('invoke', 'View>Theme>' + themeWasName);
         await sleep(1600);
     }
     const restored = await paint();

@@ -230,7 +230,7 @@ Each caption says what its shot shows (Ed, 2026-09-29), not the feature list.
 
 1. An ePub in a true two-page spread, in ZenMode: every control hidden until you reach for it.
 2. A PDF as a two-page spread, with its own outline in the sidebar. Select any word to read aloud from there.
-3. The Themes menu: 25 built-in themes in dark, light and mono, or build your own with Customise Theme.
+3. View → Theme: 25 built-in themes in dark, light and mono, or build your own with Customise Theme.
 4. Read aloud in Windows voices or optional neural voices. The paragraph being read is highlighted.
 5. Select any word for the offline dictionary: its meaning, synonyms, how often it appears, and a button to hear it said.
 6. Select text to format it, highlight it, add a link or search the web. The document's outline is in the sidebar.

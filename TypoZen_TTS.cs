@@ -43,7 +43,7 @@ namespace TypoZen
         public static Action<string> OnPlaybackError;
         /// <summary>One line per step, for debug.log. Never passed the text being read.</summary>
         public static Action<string> Log;
-        /// <summary>Strictly opt-in: online natural voices (Edge Speech) enabled via File -> Extensions.</summary>
+        /// <summary>Strictly opt-in: online natural voices (Edge Speech) enabled via Tools -> Extensions.</summary>
         public static bool EnableOnlineVoices { get; set; } = false;
         private static System.Threading.CancellationTokenSource _edgeCts;
 

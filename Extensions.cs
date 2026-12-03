@@ -262,7 +262,7 @@ namespace TypoZen
                   + "      else in it is changed.\r\n\r\n"
                   + "  ONNX Runtime Web (ort-wasm-simd-threaded.jsep.*)\r\n"
                   + "      MIT -- https://github.com/microsoft/onnxruntime\r\n\r\n"
-                  + "Removing this folder, or File > Extensions, removes all of it.\r\n"
+                  + "Removing this folder, or Tools > Extensions, removes all of it.\r\n"
             };
 
             // Engine first would leave a usable marker before the model arrived, so the
@@ -292,7 +292,7 @@ namespace TypoZen
                 Blurb = "Expanded offline English dictionary for reading definitions and pronunciation lookups.\n\n"
                       + "• Vocabulary: 1,355,154 words (built-in has 152,459)\n"
                       + "• Audio: 98,787 phonetic pronunciations\n"
-                      + "• Usage: Switch active dictionary anytime via File > Dictionary",
+                      + "• Usage: Switch active dictionary anytime via Tools > Dictionary",
                 Dir = Path.Combine(DictionariesDir(cacheDir), WiktionaryId),
                 Marker = "dictionary.tsv"
             };
@@ -397,7 +397,7 @@ namespace TypoZen
                   + "  OpenAI Whisper weights (the ggml English model)\r\n"
                   + "      MIT -- https://github.com/openai/whisper\r\n"
                   + "      ggml file: https://huggingface.co/ggerganov/whisper.cpp\r\n\r\n"
-                  + "Removing this folder, or File > Extensions, removes all of it.\r\n"
+                  + "Removing this folder, or Tools > Extensions, removes all of it.\r\n"
             };
             x.Files.Add(new ExtensionFile
             {
@@ -1604,14 +1604,14 @@ namespace TypoZen
                 {
                     Installer = QwenInstaller.Create, AudioDir = QwenNarrator.CacheDir, RemovableParts = QwenNarrator.RemovableParts,
                     Stop = QwenNarrator.Stop, DownloadBytes = QwenInstaller.DownloadBytes,
-                    ReadyText = "Qwen narration is ready. Choose a Qwen voice in File > Read Aloud."
+                    ReadyText = "Qwen narration is ready. Choose a Qwen voice in Tools > Read Aloud."
                 };
             if (id == BreezeNarrator.ExtensionId)
                 return new NarratorExtension
                 {
                     Installer = BreezeInstaller.Create, AudioDir = BreezeNarrator.CacheDir, RemovableParts = BreezeNarrator.RemovableParts,
                     Stop = BreezeNarrator.Stop, DownloadBytes = BreezeInstaller.DownloadBytes,
-                    ReadyText = "Breeze narration is ready. Choose a Breeze voice in File > Read Aloud.",
+                    ReadyText = "Breeze narration is ready. Choose a Breeze voice in Tools > Read Aloud.",
                     Licence = BreezeInstaller.LicenceSummary
                 };
             return null;
