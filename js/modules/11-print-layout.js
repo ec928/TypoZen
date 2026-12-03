@@ -1,0 +1,747 @@
+        /**
+         * Print Layout: a Word document the way Word lays it out (View > Word Documents in
+         * Print Layout).
+         *
+         * The Reader shows a Word document in the reader's own type and theme, as a book.
+         * This shows the document's own pages: its page size and margins, fonts, sizes,
+         * colours, spacing, tab stops, headers and footers with their page numbers, on white
+         * sheets. DocxReader.cs writes what Word would draw to print-layout.json beside the
+         * Reader's payload, from a second parse in the background (payload.print.src names
+         * it); this lays it out.
+         *
+         * It is its own surface over the Reader, not a restyling of it. The Reader's pages are
+         * screen pages, sized to the window and tuned for books; a Word page is a sheet of
+         * paper. The Reader stays mounted underneath, at the same place, so the outline still
+         * jumps (goToModelBlock follows here) and turning Print Layout off lands where you were.
+         *
+         * Pages break where Word last broke them when the document records it
+         * (w:lastRenderedPageBreak, written by Word on save), and where the text runs out of
+         * page otherwise: by line inside paragraphs and lists, by row in tables, with two-line
+         * widow and orphan control and headings kept with what follows.
+         */
+        (function () {
+            'use strict';
+
+            const PX = 96 / 72;              // CSS pixels per point
+            const DEFAULT_TAB = 36 * PX;     // Word's default tab stops, every half inch
+
+            let wanted = false;   // the View setting
+            let book = null;      // the open Word document's payload, or null
+            let pm = null;        // its page setup, headers and stylesheet, once read (print-layout.json meta)
+            let root = null, pagesEl = null, styleEl = null;
+            let builtKey = null;  // what pagesEl currently holds
+            let seq = 0;          // bumped to abandon a layout in progress
+            let active = false;
+            let keyBound = false;
+
+            function isOn() {
+                return wanted && !!book && !!book.print
+                    && typeof DocumentModel !== 'undefined' && DocumentModel.kind === 'epub'
+                    && !window.tzPdfActive;
+            }
+
+            function ensureRoot() {
+                if (root) return;
+                const mc = document.getElementById('main-container');
+                if (!mc) return;
+                root = document.createElement('div');
+                root.id = 'tz-print';
+                root.setAttribute('tabindex', '-1');
+                pagesEl = document.createElement('div');
+                pagesEl.className = 'pl-pages';
+                root.appendChild(pagesEl);
+                mc.appendChild(root);
+                styleEl = document.createElement('style');
+                styleEl.id = 'tz-print-styles';
+                document.head.appendChild(styleEl);
+                try {
+                    new ResizeObserver(function () { if (active) fitZoom(); }).observe(root);
+                } catch (eRo) {}
+            }
+
+            function bookKey(b) {
+                let n = 0;
+                try { for (let i = 0; i < DocumentModel.blocks.length; i++) n += DocumentModel.blocks[i].raw.length; } catch (e) {}
+                return String(b.assetsBase || '') + '|' + DocumentModel.blocks.length + '|' + n;
+            }
+
+            function sync() {
+                if (isOn()) show(); else hide(true);
+            }
+
+            function show() {
+                ensureRoot();
+                if (!root) return;
+                const key = bookKey(book);
+                const anchor = (typeof _readingAnchor === 'number' && _readingAnchor >= 0) ? _readingAnchor : 0;
+                root.classList.add('on');
+                active = true;
+                bindKeys();
+                if (builtKey !== key) {
+                    build(key, anchor);
+                } else {
+                    fitZoom();
+                    scrollToBlock(anchor);
+                }
+            }
+
+            function hide(returnReader) {
+                if (!root || !active) { active = false; return; }
+                // The Reader goes to where Print Layout was.
+                let bi = -1;
+                try { bi = firstVisibleBlock(); } catch (e) {}
+                active = false;
+                root.classList.remove('on');
+                if (returnReader && bi >= 0 && typeof DocumentModel !== 'undefined' && DocumentModel.kind === 'epub') {
+                    try { goToModelBlock(bi); } catch (eGo) {}
+                }
+            }
+
+            // --- Layout ------------------------------------------------------------------
+
+            function scopeCss(css) {
+                return String(css || '').split('\n').map(function (l) {
+                    return l ? '#tz-print ' + l : '';
+                }).join('\n');
+            }
+
+            /** Word's single line for each font, as a share of its size: what "single" means there. */
+            function fontFactors(fonts) {
+                const probe = document.createElement('div');
+                probe.style.cssText = 'position:absolute;left:-9999px;top:0;visibility:hidden;font-size:100px;line-height:normal;white-space:nowrap;';
+                probe.textContent = 'Hg';
+                document.body.appendChild(probe);
+                let out = '';
+                for (let i = 0; i < fonts.length; i++) {
+                    probe.style.fontFamily = '"' + fonts[i] + '", sans-serif';
+                    const f = probe.getBoundingClientRect().height / 100;
+                    if (f > 0.5 && f < 3) out += '--wlf-' + (i + 1) + ':' + f.toFixed(4) + ';';
+                }
+                probe.remove();
+                return out ? '#tz-print{' + out + '}\n' : '';
+            }
+
+            function newSheet() {
+                const p = pm;
+                const sheet = document.createElement('div');
+                sheet.className = 'pl-sheet';
+                sheet.style.width = (p.w * PX) + 'px';
+                sheet.style.height = (p.h * PX) + 'px';
+                const body = document.createElement('div');
+                body.className = 'pl-body';
+                body.style.top = (p.mt * PX) + 'px';
+                body.style.left = (p.ml * PX) + 'px';
+                body.style.width = ((p.w - p.ml - p.mr) * PX) + 'px';
+                body.style.height = ((p.h - p.mt - p.mb) * PX) + 'px';
+                sheet.appendChild(body);
+                pagesEl.appendChild(sheet);
+                return { sheet: sheet, body: body };
+            }
+
+            function resolveImages(el) {
+                const base = String(book.assetsBase || '');
+                const imgs = el.querySelectorAll('img');
+                for (let i = 0; i < imgs.length; i++) {
+                    const s = imgs[i].getAttribute('src') || '';
+                    if (s && !/^(https?:|data:|blob:)/i.test(s)) imgs[i].setAttribute('src', base + s.replace(/^\.\//, ''));
+                }
+            }
+
+            /** Set each tab to the stop Word would take it to. */
+            function layoutTabs(el, leftPx) {
+                const tabs = el.querySelectorAll('.w-tab');
+                if (!tabs.length) return;
+                let lastPara = null, stops = [];
+                for (let i = 0; i < tabs.length; i++) {
+                    const t = tabs[i];
+                    const para = t.closest('[data-wt], p, li, h1, h2, h3, h4, h5, h6, pre, td, th') || el;
+                    if (para !== lastPara) {
+                        lastPara = para;
+                        stops = String(para.getAttribute('data-wt') || '').split(';').filter(Boolean).map(function (s) {
+                            const kv = s.split(':');
+                            return { k: kv[0], x: parseFloat(kv[1]) * PX };
+                        }).filter(function (s) { return isFinite(s.x); });
+                    }
+                    t.style.width = '0px';
+                    const x = t.getBoundingClientRect().left - leftPx;
+                    let stop = null;
+                    for (let s = 0; s < stops.length; s++) if (stops[s].x > x + 0.5) { stop = stops[s]; break; }
+                    let w;
+                    if (!stop) {
+                        w = (Math.floor(x / DEFAULT_TAB) + 1) * DEFAULT_TAB - x;
+                    } else if (stop.k === 'l') {
+                        w = stop.x - x;
+                    } else {
+                        // Right, centre and decimal stops place the text after the tab, up to the
+                        // next tab, against the stop.
+                        const r = document.createRange();
+                        r.setStartAfter(t);
+                        const next = tabs[i + 1] && para.contains(tabs[i + 1]) ? tabs[i + 1] : null;
+                        if (next) r.setEndBefore(next); else r.setEnd(para, para.childNodes.length);
+                        const segW = r.getBoundingClientRect().width;
+                        w = stop.k === 'c' ? stop.x - x - segW / 2 : stop.x - x - segW;
+                    }
+                    t.style.width = Math.max(0, w) + 'px';
+                }
+            }
+
+            /**
+             * Print Layout's own markup, block for block with the Reader's, and the page setup.
+             * DocxReader.cs writes them to their own file from a second parse in the background,
+             * so the Reader's open never pays for them. The file may still be on its way when a
+             * document has just opened: wait for it, briefly. Returns null if it never comes;
+             * blocks is null if they do not line up with the Reader's, and the Reader's markup
+             * then stands in, on the document's pages but without its own formatting.
+             */
+            async function printDataOf(b, my) {
+                if (b.plData) return b.plData;
+                const src = b.print && b.print.src;
+                if (!src) return null;
+                const url = String(b.assetsBase || '') + src;
+                const until = performance.now() + 20000;
+                for (;;) {
+                    try {
+                        const r = await fetch(url, { cache: 'no-store' });
+                        if (r.ok) {
+                            const j = await r.json();
+                            const docs = (j.docs || []).map(function (h) { return { href: '', html: xhtmlSelfClosingToHtml(String(h || '')) }; });
+                            const split = bookBlocksFromDocs(docs);
+                            let blocks = null;
+                            if (split.blocks.length === DocumentModel.blocks.length) blocks = split.blocks;
+                            else console.warn('Print Layout: ' + split.blocks.length + ' blocks against the Reader\'s ' + DocumentModel.blocks.length);
+                            b.plData = j.meta ? { meta: j.meta, blocks: blocks } : null;
+                            return b.plData;
+                        }
+                    } catch (e) {}
+                    if (my !== seq || performance.now() > until) return null;
+                    await new Promise(function (res) { setTimeout(res, 250); });
+                    if (my !== seq) return null;
+                }
+            }
+
+            let curBlocks = null;   // the document's Print Layout markup, while a layout runs
+
+            function blockFor(i) {
+                const w = document.createElement('div');
+                w.className = 'pl-blk';
+                w.dataset.bi = String(i);
+                const raw = (curBlocks && curBlocks[i] != null) ? curBlocks[i]
+                    : (DocumentModel.blocks[i] ? DocumentModel.blocks[i].raw : '');
+                w.innerHTML = (typeof sanitizeBookHtml === 'function') ? sanitizeBookHtml(raw) : '';
+                resolveImages(w);
+                return w;
+            }
+
+            function bottomOf(el, body) {
+                return el.getBoundingClientRect().bottom - body.getBoundingClientRect().top;
+            }
+
+            function textNodesOf(el) {
+                const out = [];
+                const tw = document.createTreeWalker(el, NodeFilter.SHOW_TEXT, null);
+                let n;
+                while ((n = tw.nextNode())) if (n.nodeValue.length) out.push(n);
+                return out;
+            }
+
+            /**
+             * Where to cut a text block so that what stays fits above limitY (client px): the
+             * first character of the first line that does not fit. Null if no line fits.
+             */
+            function lineCut(top, limitY) {
+                const nodes = textNodesOf(top);
+                if (!nodes.length) return null;
+                const starts = [];
+                let total = 0;
+                for (let i = 0; i < nodes.length; i++) { starts.push(total); total += nodes[i].nodeValue.length; }
+                const r = document.createRange();
+                function at(k) {
+                    let lo = 0, hi = nodes.length - 1;
+                    while (lo < hi) { const m = (lo + hi + 1) >> 1; if (starts[m] <= k) lo = m; else hi = m - 1; }
+                    return { node: nodes[lo], off: k - starts[lo] };
+                }
+                function rect(k) {
+                    const p = at(k);
+                    r.setStart(p.node, p.off);
+                    r.setEnd(p.node, p.off + 1);
+                    const rs = r.getClientRects();
+                    for (let j = 0; j < rs.length; j++) if (rs[j].height > 0) return rs[j];
+                    return null;
+                }
+                // The first character whose line ends below the limit.
+                let lo = 0, hi = total;
+                while (lo < hi) {
+                    const m = (lo + hi) >> 1;
+                    let rc = rect(m), k = m;
+                    while (!rc && k > 0) rc = rect(--k);
+                    if (rc && rc.bottom > limitY + 0.5) hi = m; else lo = m + 1;
+                }
+                if (lo >= total) return null;
+                let k = lo;
+                const rk = rect(k);
+                if (!rk) return null;
+                // Back to the start of that line.
+                let guard = 0;
+                while (k > 0 && guard++ < 2000) {
+                    const rp = rect(k - 1);
+                    if (rp && rp.bottom > rk.top + 1) k--; else if (!rp) k--; else break;
+                }
+                if (k <= 0) return null;
+                const first = rect(0);
+                const last = rect(total - 1);
+                const lh = rk.height || 16;
+                const before = first ? Math.round((rk.top - first.top) / lh) : 2;
+                const after = last ? Math.round((last.bottom - rk.top) / lh) : 2;
+                return { point: at(k), linesBefore: before, linesAfter: after, lineH: lh };
+            }
+
+            /** Split el at a DOM point: el keeps what is before it; returns a copy holding the rest. */
+            function splitEl(el, node, off) {
+                const r = document.createRange();
+                r.setStart(node, off);
+                r.setEnd(el, el.childNodes.length);
+                const frag = r.extractContents();
+                const el2 = el.cloneNode(false);
+                el2.appendChild(frag);
+                el.classList.add('pl-cut');
+                el2.classList.add('pl-cont');
+                el2.classList.remove('w-pbb');
+                return el2;
+            }
+
+            /** Split w's top element at a DOM point; returns the wrapper holding the rest. */
+            function splitAt(w, node, off) {
+                const top = w.firstElementChild;
+                const top2 = splitEl(top, node, off);
+                if (top.tagName === 'OL' || top.tagName === 'UL') {
+                    // A list item cut in two: its second half carries no second number.
+                    const lastKept = top.lastElementChild;
+                    const firstMoved = top2.firstElementChild;
+                    const midItem = lastKept && firstMoved && lastKept.tagName === 'LI' && firstMoved.tagName === 'LI'
+                        && lastKept.textContent.length && firstMoved.textContent.length
+                        && !(node.nodeType === 3 && off === 0 && node === textNodesOf(firstMoved)[0]);
+                    if (midItem) firstMoved.classList.add('pl-cont-li');
+                    if (top.tagName === 'OL') {
+                        let n = 0;
+                        for (let c = top.firstElementChild; c; c = c.nextElementSibling) if (c.tagName === 'LI') n++;
+                        top2.setAttribute('start', String((parseInt(top.getAttribute('start') || '1', 10) || 1) + n - (midItem ? 1 : 0)));
+                    }
+                }
+                const w2 = w.cloneNode(false);
+                w2.appendChild(top2);
+                return w2;
+            }
+
+            /** Each cell's row and grid column, merged cells (rowspan, colspan) counted. */
+            function gridOf(rows) {
+                const occ = [];
+                const pos = new Map();
+                for (let r = 0; r < rows.length; r++) {
+                    occ[r] = occ[r] || {};
+                    let c = 0;
+                    for (let cell = rows[r].firstElementChild; cell; cell = cell.nextElementSibling) {
+                        if (cell.tagName !== 'TD' && cell.tagName !== 'TH') continue;
+                        while (occ[r][c]) c++;
+                        pos.set(cell, { r: r, c: c });
+                        const rs = Math.max(1, cell.rowSpan || 1), cs = Math.max(1, cell.colSpan || 1);
+                        for (let dr = 0; dr < rs && r + dr < rows.length; dr++) {
+                            occ[r + dr] = occ[r + dr] || {};
+                            for (let dc = 0; dc < cs; dc++) occ[r + dr][c + dc] = true;
+                        }
+                        c += cs;
+                    }
+                }
+                return pos;
+            }
+
+            /**
+             * Split a table at row tr, repeating its heading rows. With rest (tr's second half,
+             * from splitRow), tr stays and rest starts the new table; without, tr moves whole.
+             */
+            function splitTableAt(w, tr, rest) {
+                const table = w.firstElementChild;
+                const t2 = table.cloneNode(false);
+                t2.classList.remove('w-pbb');
+                const cg = table.querySelector(':scope > colgroup');
+                if (cg) t2.appendChild(cg.cloneNode(true));
+                const rows = Array.prototype.slice.call(table.querySelectorAll(':scope > tr, :scope > tbody > tr, :scope > thead > tr'));
+                const idx = rows.indexOf(tr);
+                if (idx < 0 || (idx === 0 && !rest)) return null;
+                // A merged cell (rowspan) from above that runs on past the cut: it ends with
+                // this page, and an empty cell carries its column on the next -- otherwise the
+                // next page's rows lose a column and their cells slide left into narrow ones.
+                const pos = gridOf(rows);
+                const first = rest || tr;                       // the next page's first row
+                const trCells = Array.prototype.slice.call(tr.children);
+                const firstCells = Array.prototype.slice.call(first.children);   // rest mirrors tr cell for cell
+                pos.forEach(function (p, cell) {
+                    const rs = cell.rowSpan || 1;
+                    if (p.r >= idx || p.r + rs <= idx) return;  // not running past the cut
+                    // Cut before tr: the cell keeps the rows above it. Cut inside tr: it keeps tr too.
+                    cell.rowSpan = rest ? idx - p.r + 1 : idx - p.r;
+                    const ph = cell.cloneNode(false);
+                    ph.rowSpan = p.r + rs - idx;
+                    ph.classList.add('pl-cont');
+                    // Before the first cell of that row that sits right of it.
+                    let before = null;
+                    for (let k = 0; k < trCells.length; k++) {
+                        const q = pos.get(trCells[k]);
+                        if (q && q.c > p.c) { before = firstCells[k] || null; break; }
+                    }
+                    if (before) first.insertBefore(ph, before); else first.appendChild(ph);
+                });
+                for (let i = 0; i < idx && rows[i].querySelector(':scope > th'); i++) t2.appendChild(rows[i].cloneNode(true));
+                if (rest) t2.appendChild(rest);
+                for (let i = rest ? idx + 1 : idx; i < rows.length; i++) t2.appendChild(rows[i]);
+                const w2 = w.cloneNode(false);
+                w2.appendChild(t2);
+                return w2;
+            }
+
+            /**
+             * A table row that runs past limitY, cut across the page as Word does unless the row
+             * is marked "can't split": in each cell what fits stays, the rest -- to the line --
+             * goes to a copy of the row, which is returned. Null to move the row whole. With
+             * force (a break Word recorded), no widow and orphan rule: Word has already decided.
+             */
+            function splitRow(tr, limitY, force) {
+                if (tr.classList.contains('w-cs')) return null;
+                const cells = Array.prototype.slice.call(tr.children);
+                for (let c = 0; c < cells.length; c++) if ((cells[c].rowSpan || 1) > 1) return null;
+                const tr2 = tr.cloneNode(false);
+                const moves = [];
+                let kept = false, moved = false;
+                for (let c = 0; c < cells.length; c++) {
+                    const td = cells[c];
+                    const td2 = td.cloneNode(false);
+                    tr2.appendChild(td2);
+                    const kids = Array.prototype.slice.call(td.childNodes);
+                    let i = 0;
+                    let split = null;
+                    for (; i < kids.length; i++) {
+                        const k = kids[i];
+                        if (k.nodeType !== 1) {
+                            if (k.nodeType === 3 && /\S/.test(k.nodeValue)) return null;   // loose text: not ours to cut
+                            continue;
+                        }
+                        const rc = k.getBoundingClientRect();
+                        if (rc.bottom <= limitY + 0.5) { kept = true; continue; }
+                        if (rc.top < limitY && /^(P|H[1-6]|UL|OL)$/.test(k.tagName)) {
+                            const cut = lineCut(k, limitY);
+                            // Widows and orphans in a cell too: two lines on each side.
+                            if (cut && (force ? cut.linesBefore >= 1 : cut.linesBefore >= 2 && cut.linesAfter >= 2)) split = { el: k, cut: cut };
+                        }
+                        break;
+                    }
+                    moves.push({ td2: td2, kids: kids, from: i, split: split });
+                    if (split) kept = true;
+                    if (i < kids.length) moved = true;
+                }
+                if (!kept || !moved) return null;
+                // Nothing is changed until every cell is known to work out.
+                for (let m = 0; m < moves.length; m++) {
+                    const mv = moves[m];
+                    let i = mv.from;
+                    if (mv.split) { mv.td2.appendChild(splitEl(mv.split.el, mv.split.cut.point.node, mv.split.cut.point.off)); i++; }
+                    for (; i < mv.kids.length; i++) mv.td2.appendChild(mv.kids[i]);
+                }
+                return tr2;
+            }
+
+            /** w overflows body: cut it where the page ends. Returns the rest, or null to move it whole. */
+            function cutForPage(w, body, contentH) {
+                const top = w.firstElementChild;
+                if (!top) return null;
+                const limitY = body.getBoundingClientRect().top + contentH;
+                if (top.tagName === 'TABLE') {
+                    const rows = top.querySelectorAll(':scope > tr, :scope > tbody > tr');
+                    for (let i = 0; i < rows.length; i++) {
+                        if (rows[i].getBoundingClientRect().bottom <= limitY + 0.5) continue;
+                        const rest = splitRow(rows[i], limitY);
+                        if (rest) return splitTableAt(w, rows[i], rest);
+                        return i > 0 ? splitTableAt(w, rows[i]) : null;
+                    }
+                    return null;
+                }
+                if (!/^(P|H[1-6]|UL|OL|PRE|BLOCKQUOTE|DIV)$/.test(top.tagName)) return null;
+                const cut = lineCut(top, limitY);
+                if (!cut) return null;
+                // Widows and orphans: two lines at least on each side, as Word does by default.
+                if (cut.linesBefore < 2) return null;
+                if (cut.linesAfter < 2 && cut.linesBefore >= 3) {
+                    const again = lineCut(top, limitY - cut.lineH);
+                    if (again && again.linesBefore >= 2) return splitAt(w, again.point.node, again.point.off);
+                    return null;
+                }
+                return splitAt(w, cut.point.node, cut.point.off);
+            }
+
+            /** Word's recorded page breaks inside w: the first one with something before it. */
+            function renderedBreak(w) {
+                const marks = w.querySelectorAll('.w-lrpb');
+                for (let i = 0; i < marks.length; i++) {
+                    const m = marks[i];
+                    const pre = document.createRange();
+                    pre.setStart(w, 0);
+                    pre.setEndBefore(m);
+                    if (/\S/.test(pre.toString())) return m;
+                    m.remove();      // at the very start: the block itself begins the page
+                    w.dataset.lrpbStart = '1';
+                }
+                return null;
+            }
+
+            function splitAtMark(w, m, body) {
+                const top = w.firstElementChild;
+                if (top.tagName === 'TABLE') {
+                    const tr = m.closest('tr');
+                    if (!tr) { m.remove(); return null; }
+                    // Word broke the page inside this row: cut every cell at the mark's line, as
+                    // Word did, rather than moving the whole row. The row's other cells carry
+                    // their own marks for the same break; they go too.
+                    const tmp = !w.isConnected;
+                    if (tmp) body.appendChild(w);
+                    const y = m.getBoundingClientRect().top;
+                    tr.querySelectorAll('.w-lrpb').forEach(function (k) { k.remove(); });
+                    const rest = splitRow(tr, y, true);
+                    if (tmp) w.remove();
+                    return rest ? splitTableAt(w, tr, rest) : splitTableAt(w, tr);
+                }
+                const parent = m.parentNode;
+                const idx = Array.prototype.indexOf.call(parent.childNodes, m);
+                m.remove();
+                return splitAt(w, parent, idx);
+            }
+
+            function isHeadingBlock(w) {
+                const t = w && w.firstElementChild;
+                return !!t && /^H[1-6]$/.test(t.tagName) && !t.classList.contains('pl-cut');
+            }
+
+            async function build(key, anchor) {
+                const my = ++seq;
+                builtKey = null;
+                pagesEl.innerHTML = '';
+                delete pagesEl.dataset.done;
+                const tBuild = performance.now();
+                pagesEl.style.zoom = '1';
+                const data = await printDataOf(book, my);
+                if (my !== seq) return;
+                if (!data) {
+                    pm = null;
+                    const note = document.createElement('div');
+                    note.className = 'pl-note';
+                    note.textContent = 'This document\'s pages could not be laid out. The Reader shows all of it.';
+                    pagesEl.appendChild(note);
+                    pagesEl.dataset.done = 'none';
+                    return;
+                }
+                const p = pm = data.meta;
+                styleEl.textContent = scopeCss(p.css) + fontFactors(p.fonts || []);
+                try { if (document.fonts && document.fonts.ready) await document.fonts.ready; } catch (eF) {}
+                if (my !== seq) return;
+                curBlocks = data.blocks;
+
+                const contentH = (p.h - p.mt - p.mb) * PX;
+                const useMarks = !!p.lrpb;
+                let page = newSheet();
+                let natural = false;      // the current page began at a natural break
+                let scrolled = false;
+                let t0 = performance.now();
+                const n = DocumentModel.blocks.length;
+
+                const startPage = function (isNatural) {
+                    page = newSheet();
+                    natural = isNatural;
+                };
+                const place = function (w) {
+                    if (natural && !page.body.childElementCount && w.firstElementChild)
+                        w.firstElementChild.classList.add('pl-top');   // no space before at the top of a page
+                    page.body.appendChild(w);
+                };
+
+                for (let i = 0; i < n; i++) {
+                    if (my !== seq) return;
+                    const first = blockFor(i);
+                    const fc = first.firstElementChild;
+                    if (fc && fc.classList.contains('w-pbb') && page.body.childElementCount) startPage(false);
+                    // The block, and the pieces it is cut into, in order.
+                    const queue = [first];
+                    let guard = 0;
+                    while (queue.length && guard++ < 1000) {
+                        const w = queue.shift();
+                        if (useMarks) {
+                            // Word's own page break inside this block, where it recorded one:
+                            // the text after it starts the next page.
+                            const m = renderedBreak(w);
+                            if (w.dataset.lrpbStart) {
+                                delete w.dataset.lrpbStart;
+                                if (page.body.childElementCount) startPage(true);
+                            }
+                            if (m) {
+                                const rest = splitAtMark(w, m, page.body);
+                                if (rest) { rest.dataset.lrpbStart = '1'; queue.unshift(rest); }
+                            }
+                        }
+                        place(w);
+                        layoutTabs(w, page.body.getBoundingClientRect().left);
+                        if (bottomOf(w, page.body) <= contentH + 1) continue;
+                        // It runs past the bottom of the page.
+                        const lonely = page.body.childElementCount === 1;
+                        const cut = cutForPage(w, page.body, contentH);
+                        if (cut) {
+                            startPage(true);
+                            queue.unshift(cut);
+                            continue;
+                        }
+                        if (!lonely) {
+                            w.remove();
+                            // A heading goes with what follows it.
+                            const prev = page.body.lastElementChild;
+                            const carry = (isHeadingBlock(prev) && page.body.childElementCount > 1) ? prev : null;
+                            if (carry) carry.remove();
+                            startPage(true);
+                            if (carry) place(carry);
+                            queue.unshift(w);
+                            continue;
+                        }
+                        // Taller than a page on its own and nothing to cut: it runs over.
+                    }
+                    if (!scrolled && i >= anchor) {
+                        scrolled = true;
+                        fitZoom();
+                        scrollToBlock(anchor);
+                    }
+                    // Keep the window answering on a long document.
+                    if (performance.now() - t0 > 40) {
+                        await new Promise(function (res) { setTimeout(res, 0); });
+                        if (my !== seq) return;
+                        t0 = performance.now();
+                    }
+                }
+                finishPages();
+                builtKey = key;
+                // For tests: laid out, and how long it took.
+                pagesEl.dataset.done = String(Math.round(performance.now() - tBuild));
+                fitZoom();
+                if (!scrolled) scrollToBlock(anchor);
+                try { window.showDebugTelemetry('print layout: ' + pagesEl.childElementCount + ' pages'); } catch (eT) {}
+            }
+
+            /** Headers and footers, with their page numbers, once the pages are counted. */
+            function finishPages() {
+                const p = pm;
+                const sheets = pagesEl.querySelectorAll(':scope > .pl-sheet');
+                const total = sheets.length;
+                for (let i = 0; i < total; i++) {
+                    const kind = (i === 0 && p.titlePg) ? 'first' : (((i + 1) % 2 === 0) && p.hdr && p.hdr.even != null ? 'even' : 'default');
+                    addBand(sheets[i], 'pl-hdr', p.hdr ? p.hdr[kind] : '', 'top', p.hd, i + 1, total);
+                    const fk = (i === 0 && p.titlePg) ? 'first' : (((i + 1) % 2 === 0) && p.ftr && p.ftr.even != null ? 'even' : 'default');
+                    addBand(sheets[i], 'pl-ftr', p.ftr ? p.ftr[fk] : '', 'bottom', p.fd, i + 1, total);
+                }
+            }
+
+            function addBand(sheet, cls, html, edge, dist, pageNo, total) {
+                if (!html) return;
+                const p = pm;
+                const band = document.createElement('div');
+                band.className = cls;
+                band.style[edge] = (dist * PX) + 'px';
+                band.style.left = (p.ml * PX) + 'px';
+                band.style.width = ((p.w - p.ml - p.mr) * PX) + 'px';
+                band.innerHTML = (typeof sanitizeBookHtml === 'function') ? sanitizeBookHtml(html) : '';
+                resolveImages(band);
+                const f = band.querySelectorAll('.w-fld');
+                for (let i = 0; i < f.length; i++)
+                    f[i].textContent = f[i].getAttribute('data-fld') === 'NUMPAGES' ? String(total) : String(pageNo);
+                sheet.appendChild(band);
+                layoutTabs(band, band.getBoundingClientRect().left);
+            }
+
+            // --- Viewing -----------------------------------------------------------------
+
+            /** Shrink the pages to the window when it is narrower than a page; never enlarge. */
+            function fitZoom() {
+                if (!root || !pm) return;
+                const avail = root.clientWidth - 32;
+                const w = pm.w * PX;
+                const z = (avail > 100 && avail < w) ? Math.max(0.3, avail / w) : 1;
+                pagesEl.style.zoom = String(z);
+            }
+
+            function scrollToBlock(bi) {
+                if (!root || !pagesEl) return false;
+                const el = pagesEl.querySelector('.pl-blk[data-bi="' + (bi | 0) + '"]');
+                if (!el) return false;
+                const r = el.getBoundingClientRect(), rr = root.getBoundingClientRect();
+                root.scrollTop += r.top - rr.top - 24;
+                return true;
+            }
+
+            function firstVisibleBlock() {
+                const rr = root.getBoundingClientRect();
+                const blocks = pagesEl.querySelectorAll('.pl-blk');
+                // Binary search: blocks are in document order, top to bottom.
+                let lo = 0, hi = blocks.length - 1, best = -1;
+                while (lo <= hi) {
+                    const m = (lo + hi) >> 1;
+                    const b = blocks[m].getBoundingClientRect();
+                    if (b.bottom > rr.top + 8) { best = m; hi = m - 1; } else lo = m + 1;
+                }
+                return best >= 0 ? (parseInt(blocks[best].dataset.bi, 10) || 0) : -1;
+            }
+
+            function bindKeys() {
+                if (keyBound) return;
+                keyBound = true;
+                window.addEventListener('keydown', function (e) {
+                    if (!active || !root) return;
+                    if (e.altKey || e.metaKey) return;
+                    const t = e.target;
+                    if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT')) return;
+                    if (t && t.closest && t.closest('#sidebar, .find-bar, #findBar')) return;
+                    const page = root.clientHeight - 40;
+                    let dy = null;
+                    switch (e.key) {
+                        case 'PageDown': dy = page; break;
+                        case 'PageUp': dy = -page; break;
+                        case ' ': if (!e.ctrlKey) dy = e.shiftKey ? -page : page; break;
+                        case 'ArrowDown': if (!e.ctrlKey) dy = 40; break;
+                        case 'ArrowUp': if (!e.ctrlKey) dy = -40; break;
+                        case 'Home': if (e.ctrlKey) dy = -root.scrollHeight; break;
+                        case 'End': if (e.ctrlKey) dy = root.scrollHeight; break;
+                    }
+                    if (dy == null) return;
+                    root.scrollTop += dy;
+                    e.preventDefault();
+                    e.stopImmediatePropagation();
+                }, true);
+            }
+
+            window.tzPrintLayout = {
+                /** View > Word Documents in Print Layout. */
+                setWanted: function (on) {
+                    wanted = !!on;
+                    sync();
+                },
+                /** A document has loaded: its payload if it is a Word document, else null. */
+                load: function (data) {
+                    const next = (data && data.source === 'docx' && data.print) ? data : null;
+                    if (!next) {
+                        seq++;
+                        book = null;
+                        hide(false);
+                        return;
+                    }
+                    book = next;
+                    pm = null;
+                    builtKey = null;
+                    sync();
+                },
+                /** The Reader went to a block (the outline, a resume): follow it here. */
+                followBlock: function (bi) {
+                    if (active) scrollToBlock(bi);
+                },
+                get active() { return active; }
+            };
+        })();

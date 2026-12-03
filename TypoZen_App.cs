@@ -1819,6 +1819,7 @@ namespace TypoZen
             });
             BindClick("mStatusBarToggle", (s, e) => SetStatusBarVisible(!_statusBarVisible));
             BindClick("mPdfThemeColours", (s, e) => SetPdfThemeColours(!_pdfThemeColours));
+            BindClick("mDocxPrintLayout", (s, e) => SetDocxPrintLayout(!_docxPrintLayout));
             BindClick("mPdfOcr", (s, e) => SetPdfOcr(!_pdfOcr));
             BindClick("mSessionRestoreContent", (s, e) => SetSessionRestoreContent(!_sessionRestoreContent));
             BindClick("mRecentEnabled", (s, e) => SetRecentFilesEnabled(!_recentFilesEnabled));
@@ -6799,7 +6800,7 @@ namespace TypoZen
                     "\"blockHover\":{28},\"fontType\":{29},\"fontFamily\":\"{30}\",\"fontSize\":{31}," +
                     "\"sessionBodies\":{9},\"recentFiles\":{10},\"encodingWarn\":{11}," +
                     "\"isTwoCol\":{12},\"w2\":{13},\"h2\":{14},\"l2\":{15},\"t2\":{16}," +
-                    "\"w1\":{17},\"h1\":{18},\"l1\":{19},\"t1\":{20},\"dictionary\":\"{32}\",\"pdfThemeColours\":{33},\"pdfOcr\":{34}}}",
+                    "\"w1\":{17},\"h1\":{18},\"l1\":{19},\"t1\":{20},\"dictionary\":\"{32}\",\"pdfThemeColours\":{33},\"pdfOcr\":{34},\"docxPrintLayout\":{35}}}",
                     stateStr, w, h, l, t, _zoomFactor,
                     _chromeAutoHide ? "auto" : "always", _wordWrap ? "true" : "false", _statusBarVisible ? "true" : "false",
                     _sessionRestoreContent ? "true" : "false", _recentFilesEnabled ? "true" : "false",
@@ -6817,7 +6818,8 @@ namespace TypoZen
                     _blockHover, _fontType, _customFontFamily.Replace("\"", "\\\""), _fontSize,
                     (_dictionaryChoice ?? "").Replace("\\", "\\\\").Replace("\"", "\\\""),
                     _pdfThemeColours ? "true" : "false",
-                    _pdfOcr ? "true" : "false");
+                    _pdfOcr ? "true" : "false",
+                    _docxPrintLayout ? "true" : "false");
 
                 WriteStateFileAtomic(path, json);
             }
@@ -6961,6 +6963,8 @@ namespace TypoZen
                 if (mPdfTc.Success) _pdfThemeColours = mPdfTc.Groups[1].Value == "true";
                 var mPdfOcr = Regex.Match(json, @"\""pdfOcr\""\s*:\s*(true|false)");
                 if (mPdfOcr.Success) _pdfOcr = mPdfOcr.Groups[1].Value == "true";
+                var mDocxPl = Regex.Match(json, @"\""docxPrintLayout\""\s*:\s*(true|false)");
+                if (mDocxPl.Success) _docxPrintLayout = mDocxPl.Groups[1].Value == "true";
                 var mScrub = Regex.Match(json, @"\""scrubber\""\s*:\s*(true|false)");
                 if (mScrub.Success) _scrubberVisible = mScrub.Groups[1].Value == "true";
                 var mLine = Regex.Match(json, @"\""lineSpacing\""\s*:\s*(\d+)");
@@ -13669,6 +13673,23 @@ namespace TypoZen
         private bool _applyingRestoredSettings;
 
         /// <summary>
+        /// View > Word Documents in Print Layout. Off by default: the Reader shows a Word
+        /// document as a book, in the reader's own type and theme, with Read Aloud, marks and
+        /// search. On, a Word document shows its own pages -- page size, margins, fonts, colours,
+        /// headers and footers -- the way Word lays it out (js/modules/11-print-layout.js). One
+        /// setting for every Word document, like the PDF colours above.
+        /// </summary>
+        private bool _docxPrintLayout = false;
+
+        private void SetDocxPrintLayout(bool on)
+        {
+            _docxPrintLayout = on;
+            SetMenuChecked("mDocxPrintLayout", on);
+            SendMsg("docx_print_layout:" + (on ? "1" : "0"));
+            if (!_applyingRestoredSettings) SaveWindowState();
+        }
+
+        /// <summary>
         /// Push restored View settings through their real setters.
         ///
         /// RestoreWindowState only fills the fields. Without this, a restored auto-hide
@@ -13693,6 +13714,7 @@ namespace TypoZen
                 {
                     SetPdfThemeColours(_pdfThemeColours);
                     SetPdfOcr(_pdfOcr);
+                    SetDocxPrintLayout(_docxPrintLayout);
                     SetWordWrap(_wordWrap);
                     SetLineSpacing(_lineSpacing);
                     SetParaSpacing(_paraSpacing);

@@ -51,6 +51,87 @@ namespace TypoZen
             public bool Italic;
             public bool PageBreakBefore;
             public string Align;
+            // Print Layout only.
+            public string Type = "paragraph";
+            public bool IsDefault;
+            public bool TableBorders;
+            public WFmt Fmt = new WFmt();
+            public WFmt Resolved;       // with its basedOn chain (and, for paragraph styles, the document defaults)
+            public string CssClass;     // "ws-<id>" once used
+        }
+
+        /// <summary>
+        /// Word's own formatting, for Print Layout (View menu, js/modules/11-print-layout.js).
+        ///
+        /// The Reader shows a Word document in the reader's type and theme; Print Layout shows
+        /// it the way Word draws it. Both come from one pass over the document: what Print
+        /// Layout needs travels as class names on the Reader's markup, which no Reader rule
+        /// matches, plus a stylesheet and page description beside it in the payload ("print").
+        /// The Reader is unchanged by any of it.
+        /// </summary>
+        private sealed class WFmt
+        {
+            public string Font;          // a named font (w:ascii / w:hAnsi)
+            public string FontTheme;     // or a theme font (minorHAnsi, majorHAnsi...)
+            public double Size;          // points; 0 = unset
+            public string Color;         // RRGGBB; null = unset
+            public string Highlight;     // w:highlight name
+            public string Shade;         // RRGGBB background
+            public int Bold = -1, Italic = -1, Caps = -1, SmallCaps = -1, Underline = -1, Strike = -1;
+            public string Align;
+            public double Before = -1, After = -1;    // points
+            public double Line = -1;                  // w:line, twips or 240ths
+            public string LineRule;
+            public double IndLeft = double.NaN, IndRight = double.NaN, IndFirst = double.NaN;  // points; IndFirst < 0 = hanging
+            public List<KeyValuePair<double, string>> Tabs;   // position (points) -> left/right/center/decimal/clear
+
+            public void FillFrom(WFmt p)
+            {
+                if (p == null) return;
+                if (Font == null && FontTheme == null) { Font = p.Font; FontTheme = p.FontTheme; }
+                if (Size <= 0) Size = p.Size;
+                if (Color == null) Color = p.Color;
+                if (Highlight == null) Highlight = p.Highlight;
+                if (Shade == null) Shade = p.Shade;
+                if (Bold < 0) Bold = p.Bold;
+                if (Italic < 0) Italic = p.Italic;
+                if (Caps < 0) Caps = p.Caps;
+                if (SmallCaps < 0) SmallCaps = p.SmallCaps;
+                if (Underline < 0) Underline = p.Underline;
+                if (Strike < 0) Strike = p.Strike;
+                if (Align == null) Align = p.Align;
+                if (Before < 0) Before = p.Before;
+                if (After < 0) After = p.After;
+                if (Line < 0) { Line = p.Line; LineRule = p.LineRule; }
+                if (double.IsNaN(IndLeft)) IndLeft = p.IndLeft;
+                if (double.IsNaN(IndRight)) IndRight = p.IndRight;
+                if (double.IsNaN(IndFirst)) IndFirst = p.IndFirst;
+                Tabs = MergeTabs(p.Tabs, Tabs);
+            }
+
+            public WFmt Clone()
+            {
+                var c = (WFmt)MemberwiseClone();
+                if (Tabs != null) c.Tabs = new List<KeyValuePair<double, string>>(Tabs);
+                return c;
+            }
+        }
+
+        private sealed class PageSetup
+        {
+            public double W = 612, H = 792;                       // points (US Letter until the document says)
+            public double Top = 72, Right = 72, Bottom = 72, Left = 72;
+            public double Header = 36, Footer = 36;
+            public bool TitlePg;
+            public Dictionary<string, string> HeaderRefs = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            public Dictionary<string, string> FooterRefs = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        }
+
+        private sealed class FieldFrame
+        {
+            public StringBuilder Instr = new StringBuilder();
+            public bool Separated;
+            public string Replace;   // PAGE / NUMPAGES when the page fills it in
         }
 
         private sealed class RelInfo
@@ -64,6 +145,7 @@ namespace TypoZen
         {
             public string Format; // bullet, decimal, lowerLetter, upperLetter, lowerRoman, upperRoman, none
             public int Start = 1;
+            public double IndLeft = double.NaN;   // points, Print Layout only
         }
 
         private sealed class NumDef
@@ -113,6 +195,105 @@ namespace TypoZen
             public List<ListFrame> ListStack = new List<ListFrame>();
             public int HeadingSeq;
             public int MediaSeq;
+
+            // Print Layout only (see WFmt). Off for the Reader's parse, which opens the document
+            // and must cost what it always did; on for the second parse, in the background.
+            public bool Print;
+            public bool ReuseMedia;              // the Reader's parse already wrote the images
+            public WFmt Defaults = new WFmt();
+            public string DefaultParaStyle;
+            public string MajorFont, MinorFont;
+            public Dictionary<string, string> CssMap = new Dictionary<string, string>(StringComparer.Ordinal);
+            public StringBuilder DirectCss = new StringBuilder();
+            public StringBuilder TableCss = new StringBuilder();
+            public HashSet<string> TableStylesEmitted = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            public Dictionary<string, int> FontIndex = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+            public List<string> Fonts = new List<string>();
+            public List<StyleInfo> UsedStyles = new List<StyleInfo>();
+            public PageSetup Page = new PageSetup();
+            public bool PendingBreak;            // the next block starts a page
+            public List<string> PendingGap = new List<string>();   // empty paragraphs before the next block
+            public int CellDepth;                // inside a table cell: gaps belong to the cell's next paragraph
+            public bool FieldMode;               // parsing a header or footer: PAGE/NUMPAGES become placeholders
+            public List<FieldFrame> Fields = new List<FieldFrame>();
+            public bool HasRenderedBreaks;       // Word recorded where it last broke pages
+        }
+
+        /// <summary>Print Layout's markup for a document, beside its payload in the cache folder.</summary>
+        private const string PrintDocsFile = "print-layout.json";
+        private const string StampFile = ".typozen-stamp";
+
+        private static readonly HashSet<string> PrintJobs = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        /// <summary>
+        /// Print Layout's markup is a second parse of the document, made in the background once
+        /// the Reader has it: the Word formatting it carries (class names, tab stops, column
+        /// widths, the stylesheet) more than doubled the HTML and added 10-30 ms to every open
+        /// when it rode in the payload. Written whole or not at all (a temporary file, then a
+        /// rename), so Print Layout never reads half of it. Nothing to do if it is there.
+        /// </summary>
+        private static void QueuePrintLayout(string docxPath, string dir, string stamp)
+        {
+            try
+            {
+                string dest = Path.Combine(dir, PrintDocsFile);
+                if (File.Exists(dest)) return;
+                // One job per version of the document: a job for the version before (the file
+                // was saved again while it ran) must not stop this one.
+                string job = dir + "|" + stamp;
+                lock (PrintJobs) { if (!PrintJobs.Add(job)) return; }
+                System.Threading.ThreadPool.QueueUserWorkItem(delegate
+                {
+                    try { WritePrintLayout(docxPath, dir, dest, stamp); }
+                    catch { }
+                    finally { lock (PrintJobs) PrintJobs.Remove(job); }
+                });
+            }
+            catch { }
+        }
+
+        private static void WritePrintLayout(string docxPath, string dir, string dest, string stamp)
+        {
+            using (var zip = ZipFile.OpenRead(docxPath))
+            {
+                var docEntry = FindEntry(zip, "word/document.xml");
+                if (docEntry == null || docEntry.Length > MaxXmlBytes) return;
+                var ctx = new ParseContext { Zip = zip, CacheDir = dir, Print = true, ReuseMedia = true };
+                ParseBody(zip, docEntry, ctx);
+                string meta = BuildPrintJson(ctx);
+                var docs = new List<string>();
+                foreach (var sec in ctx.Sections)
+                {
+                    if (!sec.HasInk && ctx.Sections.Count > 1) continue;
+                    docs.Add(JsonStr("<!DOCTYPE html><html><body>" + sec.Html.ToString() + "</body></html>"));
+                }
+                string tmp = dest + "." + Guid.NewGuid().ToString("N") + ".tmp";
+                File.WriteAllText(tmp, "{\"meta\":" + meta + ",\"docs\":[" + string.Join(",", docs) + "]}", new UTF8Encoding(false));
+                // The Reader has moved on to a newer version of the document: these pages are
+                // the old one's.
+                string now = null;
+                try { now = File.ReadAllText(Path.Combine(dir, StampFile)); } catch { }
+                if (now != stamp) { try { File.Delete(tmp); } catch { } return; }
+                if (File.Exists(dest)) File.Delete(dest);
+                File.Move(tmp, dest);
+            }
+        }
+
+        /// <summary>The document's styles, numbering, notes and body, into ctx.Sections.</summary>
+        private static void ParseBody(ZipArchive zip, ZipArchiveEntry docEntry, ParseContext ctx)
+        {
+            ReadRels(zip, "word/_rels/document.xml.rels", ctx.Rels);
+            ReadThemeFonts(zip, ctx);
+            ReadStyles(zip, ctx);
+            ResolveStyleInheritance(ctx);
+            ReadNumbering(zip, ctx);
+            ReadNotesPart(zip, "word/footnotes.xml", "word/_rels/footnotes.xml.rels", "footnote", ctx, ctx.FootnoteHtml);
+            ReadNotesPart(zip, "word/endnotes.xml", "word/_rels/endnotes.xml.rels", "endnote", ctx, ctx.EndnoteHtml);
+
+            StartNewSection(ctx);
+            ParseMainDocument(docEntry, ctx);
+            CloseAllLists(ctx, ctx.Current.Html);
+            AppendNotesSection(ctx);
         }
 
         public static string ReadToPayload(string docxPath, string stateDir, out string assetDir)
@@ -130,8 +311,8 @@ namespace TypoZen
                 assetDir = dir;
 
                 var fi = new FileInfo(docxPath);
-                string wantStamp = "docx2:" + fi.Length + ":" + fi.LastWriteTimeUtc.Ticks;
-                string stampPath = Path.Combine(dir, ".typozen-stamp");
+                string wantStamp = "docx6:" + fi.Length + ":" + fi.LastWriteTimeUtc.Ticks;
+                string stampPath = Path.Combine(dir, StampFile);
                 string payloadPath = Path.Combine(dir, ".typozen-payload.json");
 
                 if (File.Exists(stampPath) && File.Exists(payloadPath))
@@ -142,7 +323,10 @@ namespace TypoZen
                         {
                             string cached = File.ReadAllText(payloadPath, new UTF8Encoding(false));
                             if (!string.IsNullOrEmpty(cached) && cached.StartsWith("{" + PayloadFormat, StringComparison.Ordinal))
+                            {
+                                QueuePrintLayout(docxPath, dir, wantStamp);   // if a last session closed before it was written
                                 return cached;
+                            }
                         }
                     }
                     catch { }
@@ -164,17 +348,7 @@ namespace TypoZen
                     if (string.IsNullOrEmpty(title))
                         title = Path.GetFileNameWithoutExtension(docxPath) ?? "Document";
 
-                    ReadRels(zip, "word/_rels/document.xml.rels", ctx.Rels);
-                    ReadStyles(zip, ctx);
-                    ResolveStyleInheritance(ctx);
-                    ReadNumbering(zip, ctx);
-                    ReadNotesPart(zip, "word/footnotes.xml", "word/_rels/footnotes.xml.rels", "footnote", ctx, ctx.FootnoteHtml);
-                    ReadNotesPart(zip, "word/endnotes.xml", "word/_rels/endnotes.xml.rels", "endnote", ctx, ctx.EndnoteHtml);
-
-                    StartNewSection(ctx);
-                    ParseMainDocument(docEntry, ctx);
-                    CloseAllLists(ctx, ctx.Current.Html);
-                    AppendNotesSection(ctx);
+                    ParseBody(zip, docEntry, ctx);
 
                     var docs = new List<string>();
                     foreach (var sec in ctx.Sections)
@@ -200,11 +374,15 @@ namespace TypoZen
                     // (07-stats-host.js) without bookBuildUnits turning every heading into a
                     // separate chapter with forced page breaks and reset "Page 1 of 1" counts.
                     sb.Append(",\"toc\":[]");
+                    // Print Layout: where its markup will be (QueuePrintLayout).
+                    sb.Append(",\"source\":\"docx\"");
+                    sb.Append(",\"print\":{\"src\":").Append(JsonStr(PrintDocsFile)).Append('}');
                     sb.Append(",\"docs\":[").Append(string.Join(",", docs)).Append("]}");
 
                     string payload = sb.ToString();
                     try { File.WriteAllText(payloadPath, payload, new UTF8Encoding(false)); } catch { }
                     try { File.WriteAllText(stampPath, wantStamp); } catch { }
+                    QueuePrintLayout(docxPath, dir, wantStamp);
                     return payload;
                 }
             }
@@ -294,18 +472,49 @@ namespace TypoZen
                 {
                     while (xr.Read())
                     {
+                        if (xr.NodeType == XmlNodeType.Element && xr.LocalName == "docDefaults" && !xr.IsEmptyElement)
+                        {
+                            ReadDocDefaults(xr, ctx);
+                            continue;
+                        }
                         if (xr.NodeType != XmlNodeType.Element || xr.LocalName != "style") continue;
                         string id = GetWAttr(xr, "styleId");
                         if (string.IsNullOrEmpty(id)) continue;
                         var st = new StyleInfo { Id = id };
+                        st.Type = GetWAttr(xr, "type") ?? "paragraph";
+                        st.IsDefault = IsOnValue(GetWAttr(xr, "default"));
+                        if (st.IsDefault && st.Type == "paragraph" && ctx.DefaultParaStyle == null) ctx.DefaultParaStyle = id;
                         if (!xr.IsEmptyElement)
                         {
                             int depth = xr.Depth;
+                            // Which property group the reader is inside, for Print Layout: the same
+                            // element name means different things in pPr and rPr (spacing, shd).
+                            int pDepth = -1, rDepth = -1;
                             while (xr.Read())
                             {
                                 if (xr.NodeType == XmlNodeType.EndElement && xr.Depth == depth) break;
+                                if (xr.NodeType == XmlNodeType.EndElement)
+                                {
+                                    if (xr.Depth == pDepth) pDepth = -1;
+                                    if (xr.Depth == rDepth) rDepth = -1;
+                                    continue;
+                                }
                                 if (xr.NodeType != XmlNodeType.Element) continue;
                                 string ln = xr.LocalName;
+                                if (ln == "tblStylePr")
+                                {
+                                    // A table style's conditional parts (header row, banding).
+                                    // Their b/i used to reach the flat reading below and are
+                                    // nothing a paragraph or run inherits.
+                                    if (!xr.IsEmptyElement) SkipSubtree(xr);
+                                    continue;
+                                }
+                                if (ln == "pPr" && !xr.IsEmptyElement && xr.Depth == depth + 1) pDepth = xr.Depth;
+                                else if (ln == "rPr" && !xr.IsEmptyElement && xr.Depth == depth + 1) rDepth = xr.Depth;
+                                else if (!ctx.Print) { }   // st.Fmt is Print Layout's alone
+                                else if (pDepth >= 0 && xr.Depth == pDepth + 1) ReadPprFmt(xr, ln, st.Fmt);
+                                else if (rDepth >= 0 && xr.Depth == rDepth + 1) ReadRprFmt(xr, ln, st.Fmt);
+                                if (ln == "tblBorders" && !xr.IsEmptyElement) { st.TableBorders = HasAnyBorder(xr); continue; }
                                 if (ln == "name") st.Name = GetWAttr(xr, "val") ?? "";
                                 else if (ln == "basedOn") st.BasedOn = GetWAttr(xr, "val");
                                 else if (ln == "outlineLvl")
@@ -369,6 +578,31 @@ namespace TypoZen
                     if (string.IsNullOrEmpty(st.Align) && !string.IsNullOrEmpty(parent.Align)) st.Align = parent.Align;
                     cur = parent.BasedOn;
                 }
+            }
+
+            // Print Layout: each style's formatting with its basedOn chain filled in. A
+            // paragraph style also takes the document defaults, so a paragraph carrying one
+            // class has everything Word would give it. A character style does not: the
+            // defaults are already on the paragraph around it, and repeating them on the run
+            // would undo the paragraph style's own font and size.
+            if (!ctx.Print) return;
+            foreach (var kv in ctx.Styles)
+            {
+                var st = kv.Value;
+                var r = st.Fmt.Clone();
+                var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { st.Id };
+                string cur = st.BasedOn;
+                int guard = 0;
+                while (!string.IsNullOrEmpty(cur) && guard++ < 12 && seen.Add(cur))
+                {
+                    StyleInfo parent;
+                    if (!ctx.Styles.TryGetValue(cur, out parent)) break;
+                    r.FillFrom(parent.Fmt);
+                    if (!st.TableBorders && parent.TableBorders) st.TableBorders = true;
+                    cur = parent.BasedOn;
+                }
+                if (st.Type == "paragraph") r.FillFrom(ctx.Defaults);
+                st.Resolved = r;
             }
         }
 
@@ -451,6 +685,11 @@ namespace TypoZen
                 {
                     int st;
                     if (int.TryParse(GetWAttr(xr, "val"), out st)) nl.Start = st;
+                }
+                else if (xr.LocalName == "ind")
+                {
+                    double tw;
+                    if (TryTwips(GetWAttr(xr, "left") ?? GetWAttr(xr, "start"), out tw)) nl.IndLeft = tw / 20.0;
                 }
             }
             return nl;
@@ -549,6 +788,12 @@ namespace TypoZen
                     string tblHtml = ParseTable(xr, ctx, rels);
                     if (!string.IsNullOrEmpty(tblHtml))
                     {
+                        if (allowSections && ctx.Print)
+                        {
+                            string lead = TakeBlockLeadClasses(ctx);
+                            if (lead.Length > 0 && tblHtml.StartsWith("<table class=\"docx-tbl", StringComparison.Ordinal))
+                                tblHtml = "<table class=\"docx-tbl " + lead + tblHtml.Substring("<table class=\"docx-tbl".Length);
+                        }
                         StringBuilder dst = allowSections ? ctx.Current.Html : target;
                         dst.Append(tblHtml);
                         if (allowSections) ctx.Current.HasInk = true;
@@ -558,6 +803,13 @@ namespace TypoZen
                 {
                     if (!xr.IsEmptyElement)
                         ParseContainerChildren(xr, ctx, rels, allowSections, allowSections ? ctx.Current.Html : target);
+                }
+                else if (ln == "sectPr" && allowSections)
+                {
+                    // The body's own section properties: the page every page uses, for Print
+                    // Layout. (A section that ends earlier carries its own in its last
+                    // paragraph, ReadParaProps.)
+                    ReadSectPr(xr, ctx.Page);
                 }
                 else if (ln == "del" || ln == "sectPr" || ln == "bookmarkStart" || ln == "bookmarkEnd")
                 {
@@ -581,6 +833,10 @@ namespace TypoZen
             public bool PageBreakBefore;
             public bool HasHorizontalBorder;
             public string Align;
+            // Print Layout only.
+            public WFmt Fmt = new WFmt();
+            public WFmt MarkFmt = new WFmt();   // the paragraph mark's run properties
+            public bool SectionBreakAfter;   // this paragraph ends a section that the next one starts on a new page
         }
 
         private static void ParseParagraph(XmlReader xr, ParseContext ctx,
@@ -592,6 +848,9 @@ namespace TypoZen
             var plain = new StringBuilder();
             bool hasInk = false;
             var textBoxes = new List<string>();
+            // Print Layout: a page break inside this paragraph. Before any of its text, the
+            // paragraph starts the page; after some, the next block does.
+            bool breakBefore = false, breakAfter = false;
 
             int depth = xr.Depth;
             while (xr.Read())
@@ -602,23 +861,34 @@ namespace TypoZen
 
                 if (ln == "pPr")
                 {
-                    ReadParaProps(xr, pp);
+                    ReadParaProps(xr, pp, ctx.Print);
                 }
                 else if (ln == "r")
                 {
                     bool pb;
+                    bool inkBefore = hasInk;
                     if (ReadRun(xr, ctx, rels, inline, plain, textBoxes, out pb)) hasInk = true;
+                    if (pb) { if (inkBefore) breakAfter = true; else breakBefore = true; }
                 }
                 else if (ln == "hyperlink")
                 {
                     if (ReadHyperlink(xr, ctx, rels, inline, plain, textBoxes)) hasInk = true;
+                }
+                else if (ln == "fldSimple" && ctx.FieldMode && FieldPlaceholder(GetWAttr(xr, "instr")) != null)
+                {
+                    // PAGE / NUMPAGES in a header or footer: the page fills in its own number.
+                    inline.Append("<span class=\"w-fld\" data-fld=\"").Append(FieldPlaceholder(GetWAttr(xr, "instr"))).Append("\"></span>");
+                    if (!xr.IsEmptyElement) SkipSubtree(xr);
+                    hasInk = true;
                 }
                 else if (ln == "ins" || ln == "smartTag" || ln == "fldSimple" || ln == "sdt" || ln == "sdtContent")
                 {
                     if (!xr.IsEmptyElement)
                     {
                         bool pb;
+                        bool inkBefore = hasInk;
                         if (ReadInlineContainer(xr, ctx, rels, inline, plain, textBoxes, out pb)) hasInk = true;
+                        if (pb) { if (inkBefore) breakAfter = true; else breakBefore = true; }
                     }
                 }
                 else if (ln == "del" || ln == "rPr" || ln == "bookmarkStart" || ln == "bookmarkEnd"
@@ -648,19 +918,51 @@ namespace TypoZen
             // so headings do not force blank columns or reset whole-document page numbers.
             string innerHtml = inline.ToString();
 
+            // Print Layout: the paragraph's Word formatting as class names (see WFmt), and in
+            // the body, whether it starts a page and the empty paragraphs above it.
+            bool inList = !string.IsNullOrEmpty(numId) && allowSections && hasInk;
+            if (allowSections && (breakBefore || pageBreakBefore))
+            {
+                // Blank lines above a page break end the page before it; they are not the
+                // top of this one.
+                ctx.PendingBreak = true;
+                ctx.PendingGap.Clear();
+            }
+            string pcls = "";
+            string tabs = "";
+            if (!ctx.Print) { }
+            else if (hasInk || pp.HasHorizontalBorder)
+            {
+                pcls = ParagraphPrintClasses(ctx, pp, st, inList, out tabs);
+                if (allowSections) pcls = JoinCls(TakeBlockLeadClasses(ctx), pcls);
+                else if (ctx.CellDepth > 0) pcls = JoinCls(TakeGapClass(ctx), pcls);
+            }
+            else if ((allowSections && !breakBefore) || ctx.CellDepth > 0)
+            {
+                // (A paragraph that is only a page break is not a blank line on the next page:
+                // since Word 2013 the break and its paragraph mark stay together.)
+                // An empty paragraph is a blank line in Word. The Reader drops it, so Print
+                // Layout carries its height onto the next paragraph instead -- the next block
+                // in the body, the next paragraph of the same cell in a table.
+                AddPendingGap(ctx, pp, st);
+            }
+            if (allowSections && (breakAfter || pp.SectionBreakAfter)) ctx.PendingBreak = true;
+            string tabAttr = tabs.Length > 0 ? " data-wt=\"" + tabs + "\"" : "";
+
             if (!hasInk && pp.HasHorizontalBorder)
             {
                 if (allowSections) CloseAllLists(ctx, target);
-                target.Append("<hr class=\"docx-hr\"/>");
+                target.Append(pcls.Length > 0 ? "<hr class=\"docx-hr " + pcls + "\"/>" : "<hr class=\"docx-hr\"/>");
                 if (allowSections) ctx.Current.HasInk = true;
             }
             else if (hasInk)
             {
                 string cls = AlignClass(align);
+                string all = JoinCls(cls, pcls);
                 if (!string.IsNullOrEmpty(numId) && allowSections)
                 {
                     SyncListStack(ctx, target, numId, ilvl);
-                    target.Append(cls != null ? "<li class=\"" + cls + "\">" : "<li>");
+                    target.Append(all.Length > 0 ? "<li class=\"" + all + "\"" + tabAttr + ">" : "<li" + tabAttr + ">");
                     target.Append(innerHtml).Append("</li>");
                 }
                 else
@@ -672,21 +974,24 @@ namespace TypoZen
                         string hid = "h" + ctx.HeadingSeq.ToString(CultureInfo.InvariantCulture);
                         string tag = "h" + heading.ToString(CultureInfo.InvariantCulture);
                         target.Append("<").Append(tag).Append(" id=\"").Append(hid).Append("\"");
-                        if (cls != null) target.Append(" class=\"").Append(cls).Append("\"");
+                        if (all.Length > 0) target.Append(" class=\"").Append(all).Append("\"");
+                        target.Append(tabAttr);
                         target.Append(">").Append(innerHtml).Append("</").Append(tag).Append(">");
                     }
                     else if (isQuote)
                     {
-                        target.Append("<blockquote class=\"docx-quote\"><p").Append(cls != null ? " class=\"" + cls + "\">" : ">")
+                        target.Append("<blockquote class=\"docx-quote\"><p").Append(all.Length > 0 ? " class=\"" + all + "\"" : "")
+                              .Append(tabAttr).Append(">")
                               .Append(innerHtml).Append("</p></blockquote>");
                     }
                     else if (isCode)
                     {
-                        target.Append("<pre class=\"docx-code\">").Append(innerHtml).Append("</pre>");
+                        target.Append(pcls.Length > 0 ? "<pre class=\"docx-code " + pcls + "\"" : "<pre class=\"docx-code\"")
+                              .Append(tabAttr).Append(">").Append(innerHtml).Append("</pre>");
                     }
                     else
                     {
-                        target.Append(cls != null ? "<p class=\"" + cls + "\">" : "<p>")
+                        target.Append(all.Length > 0 ? "<p class=\"" + all + "\"" : "<p").Append(tabAttr).Append(">")
                               .Append(innerHtml).Append("</p>");
                     }
                 }
@@ -701,7 +1006,8 @@ namespace TypoZen
             }
         }
 
-        private static void ReadParaProps(XmlReader xr, ParaProps pp)
+        /// <param name="fmt">Collect Print Layout's formatting (pp.Fmt) too; the Reader's parse does not.</param>
+        private static void ReadParaProps(XmlReader xr, ParaProps pp, bool fmt)
         {
             if (xr.IsEmptyElement) return;
             int depth = xr.Depth;
@@ -710,6 +1016,35 @@ namespace TypoZen
                 if (xr.NodeType == XmlNodeType.EndElement && xr.Depth == depth) break;
                 if (xr.NodeType != XmlNodeType.Element) continue;
                 string ln = xr.LocalName;
+                if (xr.Depth == depth + 1)
+                {
+                    // The paragraph mark's own run properties: nothing below reads them, and
+                    // their spacing/shd are a run's, not the paragraph's. Print Layout keeps
+                    // them for an empty paragraph, whose height is its mark's.
+                    if (ln == "rPr")
+                    {
+                        if (!xr.IsEmptyElement)
+                        {
+                            int rd = xr.Depth;
+                            while (xr.Read())
+                            {
+                                if (xr.NodeType == XmlNodeType.EndElement && xr.Depth == rd) break;
+                                if (xr.NodeType == XmlNodeType.Element && xr.Depth == rd + 1) ReadRprFmt(xr, xr.LocalName, pp.MarkFmt);
+                            }
+                        }
+                        continue;
+                    }
+                    if (ln == "sectPr")
+                    {
+                        // The last paragraph of a section. Unless the next section continues
+                        // on the same page, Print Layout starts a page after it.
+                        var tmp = new PageSetup();
+                        string type = ReadSectPr(xr, tmp);
+                        if (!string.Equals(type, "continuous", StringComparison.OrdinalIgnoreCase)) pp.SectionBreakAfter = true;
+                        continue;
+                    }
+                    if (fmt) ReadPprFmt(xr, ln, pp.Fmt);
+                }
                 if (ln == "pStyle") pp.StyleId = GetWAttr(xr, "val");
                 else if (ln == "outlineLvl")
                 {
@@ -818,6 +1153,9 @@ namespace TypoZen
             public bool Sub;
             public bool Code;
             public bool Vanish;
+            // Print Layout only.
+            public WFmt Fmt = new WFmt();
+            public string StyleId;
         }
 
         private static bool ReadRun(XmlReader xr, ParseContext ctx, Dictionary<string, RelInfo> rels,
@@ -843,7 +1181,7 @@ namespace TypoZen
                 else if (ln == "t")
                 {
                     string txt = ReadElementText(xr);
-                    if (txt.Length > 0 && !rp.Vanish)
+                    if (txt.Length > 0 && !rp.Vanish && !InReplacedField(ctx))
                     {
                         content.Append(HtmlEsc(txt));
                         plain.Append(txt);
@@ -852,7 +1190,44 @@ namespace TypoZen
                 }
                 else if (ln == "tab")
                 {
-                    if (!rp.Vanish) { content.Append("&#9;"); plain.Append(" "); }
+                    // For Print Layout in a span, so it can be set to the next tab stop.
+                    if (!ctx.Print) { if (!rp.Vanish) { content.Append("&#9;"); plain.Append(" "); } }
+                    else if (!rp.Vanish && !InReplacedField(ctx)) { content.Append("<span class=\"w-tab\">&#9;</span>"); plain.Append(" "); }
+                }
+                else if (ln == "lastRenderedPageBreak")
+                {
+                    // Where Word broke the page when it last laid the document out.
+                    if (ctx.Print)
+                    {
+                        content.Append("<span class=\"w-lrpb\"></span>");
+                        ctx.HasRenderedBreaks = true;
+                    }
+                }
+                else if (ln == "fldChar")
+                {
+                    string ft = GetWAttr(xr, "fldCharType") ?? "";
+                    if (ft == "begin") ctx.Fields.Add(new FieldFrame());
+                    else if (ft == "separate" && ctx.Fields.Count > 0)
+                    {
+                        var f = ctx.Fields[ctx.Fields.Count - 1];
+                        f.Separated = true;
+                        if (ctx.FieldMode && !InReplacedField(ctx))
+                        {
+                            f.Replace = FieldPlaceholder(f.Instr.ToString());
+                            if (f.Replace != null)
+                            {
+                                content.Append("<span class=\"w-fld\" data-fld=\"").Append(f.Replace).Append("\"></span>");
+                                hasInk = true;
+                            }
+                        }
+                    }
+                    else if (ft == "end" && ctx.Fields.Count > 0) ctx.Fields.RemoveAt(ctx.Fields.Count - 1);
+                    if (!xr.IsEmptyElement) SkipSubtree(xr);
+                }
+                else if (ln == "instrText")
+                {
+                    string ins = ReadElementText(xr);
+                    if (ctx.Fields.Count > 0) ctx.Fields[ctx.Fields.Count - 1].Instr.Append(ins);
                 }
                 else if (ln == "noBreakHyphen")
                 {
@@ -903,7 +1278,7 @@ namespace TypoZen
                     if (!xr.IsEmptyElement && ReadAlternateContent(xr, ctx, rels, content, textBoxes))
                         hasInk = true;
                 }
-                else if (ln == "instrText" || ln == "delText" || ln == "delInstrText" || ln == "fldChar")
+                else if (ln == "delText" || ln == "delInstrText")
                 {
                     if (!xr.IsEmptyElement) SkipSubtree(xr);
                 }
@@ -919,6 +1294,11 @@ namespace TypoZen
             if (rp.Underline) wrapped = "<u>" + wrapped + "</u>";
             if (rp.Italic) wrapped = "<em>" + wrapped + "</em>";
             if (rp.Bold) wrapped = "<strong>" + wrapped + "</strong>";
+            string rcls = ctx.Print ? RunPrintClasses(ctx, rp) : "";
+            // A run that is only a tab does not set the line's height in Word (a table of
+            // contents' 11pt tab runs between 10pt text measured 16pt a line, not 19).
+            if (rcls.Length > 0 && wrapped == "<span class=\"w-tab\">&#9;</span>") rcls = JoinCls(rcls, "w-tabrun");
+            if (rcls.Length > 0) wrapped = "<span class=\"" + rcls + "\">" + wrapped + "</span>";
             inline.Append(wrapped);
             return hasInk;
         }
@@ -932,9 +1312,11 @@ namespace TypoZen
                 if (xr.NodeType == XmlNodeType.EndElement && xr.Depth == depth) break;
                 if (xr.NodeType != XmlNodeType.Element) continue;
                 string ln = xr.LocalName;
+                if (ctx.Print && xr.Depth == depth + 1) ReadRprFmt(xr, ln, rp.Fmt);
                 if (ln == "rStyle")
                 {
                     string sid = GetWAttr(xr, "val");
+                    rp.StyleId = sid;
                     StyleInfo st;
                     if (!string.IsNullOrEmpty(sid) && ctx.Styles.TryGetValue(sid, out st))
                     {
@@ -999,6 +1381,8 @@ namespace TypoZen
             bool hasInk = false;
             bool isInline = false;
             string altText = "";
+            double widthPt = 0, heightPt = 0;   // Print Layout
+            string floatSide = null;
             int depth = xr.Depth;
             while (xr.Read())
             {
@@ -1007,6 +1391,27 @@ namespace TypoZen
                 string ln = xr.LocalName;
 
                 if (ln == "inline") isInline = true;
+                else if (ln == "extent" && widthPt <= 0)
+                {
+                    // EMU: 12,700 to the point.
+                    double cx, cy;
+                    if (double.TryParse(xr.GetAttribute("cx"), NumberStyles.Float, CultureInfo.InvariantCulture, out cx)
+                        && double.TryParse(xr.GetAttribute("cy"), NumberStyles.Float, CultureInfo.InvariantCulture, out cy)
+                        && cx > 0 && cy > 0)
+                    { widthPt = cx / 12700.0; heightPt = cy / 12700.0; }
+                }
+                else if (ln == "align" && floatSide == null)
+                {
+                    string a = ReadElementText(xr).Trim();
+                    if (a == "right" || a == "left") floatSide = a;
+                }
+                else if (ln == "shape" && widthPt <= 0)
+                {
+                    // VML: style="width:120pt;height:80pt"
+                    string style = xr.GetAttribute("style") ?? "";
+                    double w = CssPt(style, "width"), h = CssPt(style, "height");
+                    if (w > 0 && h > 0) { widthPt = w; heightPt = h; }
+                }
                 else if (ln == "docPr")
                 {
                     string descr = xr.GetAttribute("descr") ?? xr.GetAttribute("title") ?? "";
@@ -1019,6 +1424,7 @@ namespace TypoZen
                     if (!string.IsNullOrEmpty(imgRel))
                     {
                         string cls = isInline ? "docx-img-inline" : "docx-img";
+                        if (ctx.Print) cls = JoinCls(cls, ImagePrintClass(ctx, widthPt, heightPt, isInline ? null : floatSide));
                         content.Append("<img class=\"").Append(cls).Append("\" src=\"")
                                .Append(HtmlAttr(imgRel)).Append("\" alt=\"")
                                .Append(HtmlAttr(altText)).Append("\"/>");
@@ -1031,7 +1437,7 @@ namespace TypoZen
                     string imgRel = ResolveAndExtractMedia(ctx, rels, rId);
                     if (!string.IsNullOrEmpty(imgRel))
                     {
-                        content.Append("<img class=\"docx-img\" src=\"")
+                        content.Append("<img class=\"").Append(ctx.Print ? JoinCls("docx-img", ImagePrintClass(ctx, widthPt, heightPt, null)) : "docx-img").Append("\" src=\"")
                                .Append(HtmlAttr(imgRel)).Append("\" alt=\"")
                                .Append(HtmlAttr(altText)).Append("\"/>");
                         hasInk = true;
@@ -1063,11 +1469,13 @@ namespace TypoZen
             public string VMerge; // null, "restart", "continue"
             public bool Skip;
             public string Html = "";
+            public string PrintClass;   // Print Layout: width, shading, vertical alignment
         }
 
         private sealed class TableRow
         {
             public bool IsHeader;
+            public bool CantSplit;               // Print Layout: the row is not cut across pages
             public List<TableCell> Cells = new List<TableCell>();
         }
 
@@ -1075,6 +1483,10 @@ namespace TypoZen
         {
             if (xr.IsEmptyElement) return "";
             var rows = new List<TableRow>();
+            // Print Layout: the table's style, borders, width and column widths.
+            string tblStyle = null, tblWidth = null, tblAlign = null;
+            int tblBorders = -1;   // -1 = as the style says
+            var grid = new List<double>();
             int depth = xr.Depth;
             while (xr.Read())
             {
@@ -1085,9 +1497,32 @@ namespace TypoZen
                     var row = ReadTableRow(xr, ctx, rels);
                     if (row.Cells.Count > 0) rows.Add(row);
                 }
-                else if (xr.LocalName == "tblPr" || xr.LocalName == "tblGrid")
+                else if (xr.LocalName == "tblPr")
                 {
-                    if (!xr.IsEmptyElement) SkipSubtree(xr);
+                    if (xr.IsEmptyElement) continue;
+                    int pd = xr.Depth;
+                    while (xr.Read())
+                    {
+                        if (xr.NodeType == XmlNodeType.EndElement && xr.Depth == pd) break;
+                        if (xr.NodeType != XmlNodeType.Element || xr.Depth != pd + 1) continue;
+                        string ln = xr.LocalName;
+                        if (ln == "tblStyle") tblStyle = GetWAttr(xr, "val");
+                        else if (ln == "tblW") tblWidth = WidthCss(xr);
+                        else if (ln == "jc") tblAlign = GetWAttr(xr, "val");
+                        else if (ln == "tblBorders" && !xr.IsEmptyElement) tblBorders = HasAnyBorder(xr) ? 1 : 0;
+                    }
+                }
+                else if (xr.LocalName == "tblGrid")
+                {
+                    if (xr.IsEmptyElement) continue;
+                    int gd = xr.Depth;
+                    while (xr.Read())
+                    {
+                        if (xr.NodeType == XmlNodeType.EndElement && xr.Depth == gd) break;
+                        double tw;
+                        if (xr.NodeType == XmlNodeType.Element && xr.LocalName == "gridCol" && TryTwips(GetWAttr(xr, "w"), out tw))
+                            grid.Add(tw / 20.0);
+                    }
                 }
             }
             if (rows.Count == 0) return "";
@@ -1120,16 +1555,26 @@ namespace TypoZen
                 }
             }
 
+            string tcls = ctx.Print ? TablePrintClasses(ctx, tblStyle, tblBorders, tblWidth, tblAlign) : "";
             var sb = new StringBuilder();
-            sb.Append("<table class=\"docx-tbl\">");
+            sb.Append(tcls.Length > 0 ? "<table class=\"docx-tbl " + tcls + "\">" : "<table class=\"docx-tbl\">");
+            if (ctx.Print && grid.Count > 0)
+            {
+                // Column widths, for Print Layout.
+                sb.Append("<colgroup>");
+                foreach (double w in grid)
+                    sb.Append("<col class=\"").Append(CssClass(ctx, "width:" + Num(w) + "pt;")).Append("\"/>");
+                sb.Append("</colgroup>");
+            }
             foreach (var row in rows)
             {
-                sb.Append("<tr>");
+                sb.Append(ctx.Print && row.CantSplit ? "<tr class=\"w-cs\">" : "<tr>");
                 string tag = row.IsHeader ? "th" : "td";
                 foreach (var cell in row.Cells)
                 {
                     if (cell.Skip) continue;
                     sb.Append("<").Append(tag);
+                    if (cell.PrintClass != null) sb.Append(" class=\"").Append(cell.PrintClass).Append("\"");
                     if (cell.ColSpan > 1) sb.Append(" colspan=\"").Append(cell.ColSpan.ToString(CultureInfo.InvariantCulture)).Append("\"");
                     if (cell.RowSpan > 1) sb.Append(" rowspan=\"").Append(cell.RowSpan.ToString(CultureInfo.InvariantCulture)).Append("\"");
                     sb.Append(">").Append(cell.Html).Append("</").Append(tag).Append(">");
@@ -1159,6 +1604,8 @@ namespace TypoZen
                             if (xr.NodeType == XmlNodeType.EndElement && xr.Depth == pd) break;
                             if (xr.NodeType == XmlNodeType.Element && xr.LocalName == "tblHeader")
                                 row.IsHeader = IsWOn(xr);
+                            else if (xr.NodeType == XmlNodeType.Element && xr.LocalName == "cantSplit")
+                                row.CantSplit = IsWOn(xr);
                         }
                     }
                 }
@@ -1176,6 +1623,14 @@ namespace TypoZen
             if (xr.IsEmptyElement) return cell;
             var buf = new StringBuilder();
             int depth = xr.Depth;
+            // The body's pending blank lines wait for the block after the table; the cell keeps
+            // its own. Any left at the cell's end (trailing empty paragraphs) are dropped: there
+            // is no paragraph after them to carry them.
+            var bodyGap = ctx.PendingGap;
+            ctx.PendingGap = new List<string>();
+            ctx.CellDepth++;
+            try
+            {
             while (xr.Read())
             {
                 if (xr.NodeType == XmlNodeType.EndElement && xr.Depth == depth) break;
@@ -1190,6 +1645,19 @@ namespace TypoZen
                         {
                             if (xr.NodeType == XmlNodeType.EndElement && xr.Depth == pd) break;
                             if (xr.NodeType != XmlNodeType.Element) continue;
+                            if (xr.Depth == pd + 1)
+                            {
+                                string decl = null;
+                                if (xr.LocalName == "tcW") { string w = WidthCss(xr); if (w != null) decl = "width:" + w + ";"; }
+                                else if (xr.LocalName == "shd") { string f = ShadeFill(xr); if (f != null) decl = "background-color:#" + f + ";"; }
+                                else if (xr.LocalName == "vAlign")
+                                {
+                                    string v = GetWAttr(xr, "val") ?? "";
+                                    if (v == "center") decl = "vertical-align:middle;";
+                                    else if (v == "bottom") decl = "vertical-align:bottom;";
+                                }
+                                if (decl != null && ctx.Print) cell.PrintClass = JoinCls(cell.PrintClass, CssClass(ctx, decl));
+                            }
                             if (xr.LocalName == "gridSpan")
                             {
                                 int span;
@@ -1215,6 +1683,12 @@ namespace TypoZen
                 {
                     if (!xr.IsEmptyElement) ParseContainerChildren(xr, ctx, rels, false, buf);
                 }
+            }
+            }
+            finally
+            {
+                ctx.CellDepth--;
+                ctx.PendingGap = bodyGap;
             }
             cell.Html = buf.ToString();
             return cell;
@@ -1253,6 +1727,14 @@ namespace TypoZen
                 int nextLvl = ctx.ListStack.Count == 0 ? ilvl : ctx.ListStack[ctx.ListStack.Count - 1].Level + 1;
                 string t, cls;
                 ResolveListFormat(ctx, numId, nextLvl, out t, out cls);
+                // Print Layout: the level's indent, as the step from the level above.
+                if (ctx.Print)
+                {
+                    double here = LevelIndent(ctx, numId, nextLvl);
+                    double above = nextLvl > 0 ? LevelIndent(ctx, numId, nextLvl - 1) : 0;
+                    if (!double.IsNaN(here) && !double.IsNaN(above) && here - above > 0)
+                        cls = JoinCls(cls, CssClass(ctx, "padding-left:" + Num(here - above) + "pt;"));
+                }
                 html.Append("<").Append(t);
                 if (!string.IsNullOrEmpty(cls)) html.Append(" class=\"").Append(cls).Append("\"");
                 html.Append(">");
@@ -1373,6 +1855,678 @@ namespace TypoZen
             return inline.ToString().Trim();
         }
 
+        // --- Print Layout ---------------------------------------------------------------
+        //
+        // Everything below produces what View > Word Documents in Print Layout needs and
+        // nothing the Reader reads. Values reach the stylesheet only as numbers, six-digit
+        // hex colours and sanitised font names, so a document cannot write its own CSS.
+
+        private static void ReadThemeFonts(ZipArchive zip, ParseContext ctx)
+        {
+            var entry = FindEntry(zip, "word/theme/theme1.xml");
+            if (entry == null || entry.Length > 8 * 1024 * 1024) return;
+            try
+            {
+                using (var s = entry.Open())
+                using (var xr = XmlReader.Create(s, SafeXmlSettings()))
+                {
+                    string which = null;
+                    while (xr.Read())
+                    {
+                        if (xr.NodeType != XmlNodeType.Element) continue;
+                        if (xr.LocalName == "majorFont") which = "major";
+                        else if (xr.LocalName == "minorFont") which = "minor";
+                        else if (xr.LocalName == "latin" && which != null)
+                        {
+                            string tf = xr.GetAttribute("typeface");
+                            if (which == "major" && ctx.MajorFont == null) ctx.MajorFont = tf;
+                            if (which == "minor" && ctx.MinorFont == null) ctx.MinorFont = tf;
+                            which = null;
+                        }
+                    }
+                }
+            }
+            catch { }
+        }
+
+        private static void ReadDocDefaults(XmlReader xr, ParseContext ctx)
+        {
+            int depth = xr.Depth;
+            int pDepth = -1, rDepth = -1;
+            while (xr.Read())
+            {
+                if (xr.NodeType == XmlNodeType.EndElement && xr.Depth == depth) break;
+                if (xr.NodeType == XmlNodeType.EndElement)
+                {
+                    if (xr.Depth == pDepth) pDepth = -1;
+                    if (xr.Depth == rDepth) rDepth = -1;
+                    continue;
+                }
+                if (xr.NodeType != XmlNodeType.Element) continue;
+                string ln = xr.LocalName;
+                if (ln == "pPr" && !xr.IsEmptyElement) pDepth = xr.Depth;
+                else if (ln == "rPr" && !xr.IsEmptyElement) rDepth = xr.Depth;
+                else if (pDepth >= 0 && xr.Depth == pDepth + 1) ReadPprFmt(xr, ln, ctx.Defaults);
+                else if (rDepth >= 0 && xr.Depth == rDepth + 1) ReadRprFmt(xr, ln, ctx.Defaults);
+            }
+        }
+
+        /// <summary>One direct child of a pPr, into f. Consumes the element only for w:tabs.</summary>
+        private static void ReadPprFmt(XmlReader xr, string ln, WFmt f)
+        {
+            double tw;
+            if (ln == "spacing")
+            {
+                if (TryTwips(GetWAttr(xr, "before"), out tw)) f.Before = Math.Max(0, tw / 20.0);
+                if (TryTwips(GetWAttr(xr, "after"), out tw)) f.After = Math.Max(0, tw / 20.0);
+                if (TryTwips(GetWAttr(xr, "line"), out tw) && tw > 0)
+                {
+                    f.Line = tw;
+                    f.LineRule = GetWAttr(xr, "lineRule") ?? "auto";
+                }
+            }
+            else if (ln == "ind")
+            {
+                if (TryTwips(GetWAttr(xr, "left") ?? GetWAttr(xr, "start"), out tw)) f.IndLeft = tw / 20.0;
+                if (TryTwips(GetWAttr(xr, "right") ?? GetWAttr(xr, "end"), out tw)) f.IndRight = tw / 20.0;
+                if (TryTwips(GetWAttr(xr, "hanging"), out tw)) f.IndFirst = -tw / 20.0;
+                else if (TryTwips(GetWAttr(xr, "firstLine"), out tw)) f.IndFirst = tw / 20.0;
+            }
+            else if (ln == "jc") f.Align = GetWAttr(xr, "val");
+            else if (ln == "shd") { string fill = ShadeFill(xr); if (fill != null) f.Shade = fill; }
+            else if (ln == "tabs" && !xr.IsEmptyElement)
+            {
+                var list = new List<KeyValuePair<double, string>>();
+                int d = xr.Depth;
+                while (xr.Read())
+                {
+                    if (xr.NodeType == XmlNodeType.EndElement && xr.Depth == d) break;
+                    if (xr.NodeType != XmlNodeType.Element || xr.LocalName != "tab") continue;
+                    if (TryTwips(GetWAttr(xr, "pos"), out tw))
+                        list.Add(new KeyValuePair<double, string>(tw / 20.0, (GetWAttr(xr, "val") ?? "left").ToLowerInvariant()));
+                }
+                f.Tabs = MergeTabs(f.Tabs, list);
+            }
+        }
+
+        /// <summary>One direct child of an rPr, into f. Never consumes.</summary>
+        private static void ReadRprFmt(XmlReader xr, string ln, WFmt f)
+        {
+            if (ln == "rFonts")
+            {
+                string theme = GetWAttr(xr, "asciiTheme") ?? GetWAttr(xr, "hAnsiTheme");
+                string named = GetWAttr(xr, "ascii") ?? GetWAttr(xr, "hAnsi");
+                if (theme != null) { f.FontTheme = theme; f.Font = null; }
+                else if (!string.IsNullOrEmpty(named)) { f.Font = named; f.FontTheme = null; }
+            }
+            else if (ln == "sz")
+            {
+                double hp;
+                if (TryTwips(GetWAttr(xr, "val"), out hp) && hp > 0) f.Size = hp / 2.0;
+            }
+            else if (ln == "color")
+            {
+                string v = GetWAttr(xr, "val") ?? "";
+                if (string.Equals(v, "auto", StringComparison.OrdinalIgnoreCase)) f.Color = "000000";
+                else if (IsHex6(v)) f.Color = v.ToUpperInvariant();
+            }
+            else if (ln == "highlight") { string v = GetWAttr(xr, "val"); if (HighlightHex(v) != null) f.Highlight = v; }
+            else if (ln == "shd") { string fill = ShadeFill(xr); if (fill != null) f.Shade = fill; }
+            else if (ln == "b") f.Bold = IsWOn(xr) ? 1 : 0;
+            else if (ln == "i") f.Italic = IsWOn(xr) ? 1 : 0;
+            else if (ln == "caps") f.Caps = IsWOn(xr) ? 1 : 0;
+            else if (ln == "smallCaps") f.SmallCaps = IsWOn(xr) ? 1 : 0;
+            else if (ln == "u") f.Underline = string.Equals(GetWAttr(xr, "val") ?? "single", "none", StringComparison.OrdinalIgnoreCase) ? 0 : 1;
+            else if (ln == "strike" || ln == "dstrike") f.Strike = IsWOn(xr) ? 1 : 0;
+        }
+
+        private static List<KeyValuePair<double, string>> MergeTabs(List<KeyValuePair<double, string>> parent,
+            List<KeyValuePair<double, string>> child)
+        {
+            if (child == null || child.Count == 0) return parent == null ? null : new List<KeyValuePair<double, string>>(parent);
+            var r = parent == null ? new List<KeyValuePair<double, string>>() : new List<KeyValuePair<double, string>>(parent);
+            foreach (var t in child)
+            {
+                r.RemoveAll(x => Math.Abs(x.Key - t.Key) < 0.5);
+                r.Add(t);   // "clear" stays, so a stop cleared here is not refilled from further up
+            }
+            r.Sort((a, b) => a.Key.CompareTo(b.Key));
+            return r;
+        }
+
+        private static bool HasAnyBorder(XmlReader xr)
+        {
+            bool any = false;
+            int d = xr.Depth;
+            while (xr.Read())
+            {
+                if (xr.NodeType == XmlNodeType.EndElement && xr.Depth == d) break;
+                if (xr.NodeType != XmlNodeType.Element) continue;
+                string v = GetWAttr(xr, "val") ?? "";
+                if (v.Length > 0 && v != "none" && v != "nil") any = true;
+            }
+            return any;
+        }
+
+        /// <summary>Reads a w:sectPr into p (consuming it); returns its w:type.</summary>
+        private static string ReadSectPr(XmlReader xr, PageSetup p)
+        {
+            string type = "nextPage";
+            if (xr.IsEmptyElement) return type;
+            int d = xr.Depth;
+            double tw;
+            while (xr.Read())
+            {
+                if (xr.NodeType == XmlNodeType.EndElement && xr.Depth == d) break;
+                if (xr.NodeType != XmlNodeType.Element) continue;
+                string ln = xr.LocalName;
+                if (ln == "pgSz")
+                {
+                    if (TryTwips(GetWAttr(xr, "w"), out tw) && tw > 1440) p.W = tw / 20.0;
+                    if (TryTwips(GetWAttr(xr, "h"), out tw) && tw > 1440) p.H = tw / 20.0;
+                }
+                else if (ln == "pgMar")
+                {
+                    if (TryTwips(GetWAttr(xr, "top"), out tw)) p.Top = Math.Abs(tw) / 20.0;
+                    if (TryTwips(GetWAttr(xr, "right") ?? GetWAttr(xr, "end"), out tw)) p.Right = Math.Max(0, tw / 20.0);
+                    if (TryTwips(GetWAttr(xr, "bottom"), out tw)) p.Bottom = Math.Abs(tw) / 20.0;
+                    if (TryTwips(GetWAttr(xr, "left") ?? GetWAttr(xr, "start"), out tw)) p.Left = Math.Max(0, tw / 20.0);
+                    if (TryTwips(GetWAttr(xr, "header"), out tw)) p.Header = Math.Max(0, tw / 20.0);
+                    if (TryTwips(GetWAttr(xr, "footer"), out tw)) p.Footer = Math.Max(0, tw / 20.0);
+                }
+                else if (ln == "titlePg") p.TitlePg = IsWOn(xr);
+                else if (ln == "type") type = GetWAttr(xr, "val") ?? type;
+                else if (ln == "headerReference" || ln == "footerReference")
+                {
+                    string kind = GetWAttr(xr, "type") ?? "default";
+                    string id = GetRAttr(xr, "id");
+                    if (!string.IsNullOrEmpty(id))
+                        (ln == "headerReference" ? p.HeaderRefs : p.FooterRefs)[kind] = id;
+                }
+            }
+            return type;
+        }
+
+        /// <summary>The classes a body block starts with: a page break, and the blank lines above it.</summary>
+        private static string TakeBlockLeadClasses(ParseContext ctx)
+        {
+            string s = "";
+            if (ctx.PendingBreak) { s = "w-pbb"; ctx.PendingBreak = false; }
+            return JoinCls(s, TakeGapClass(ctx));
+        }
+
+        private static string TakeGapClass(ParseContext ctx)
+        {
+            if (ctx.PendingGap.Count == 0) return "";
+            string s = CssClassNamed(ctx, "--wgap:calc(" + string.Join(" + ", ctx.PendingGap) + ");", "w-gap");
+            ctx.PendingGap.Clear();
+            return s;
+        }
+
+        /// <summary>An empty paragraph's height: its mark's line, and its spacing.</summary>
+        private static void AddPendingGap(ParseContext ctx, ParaProps pp, StyleInfo st)
+        {
+            if (ctx.PendingGap.Count > 40) return;
+            var f = pp.Fmt.Clone();
+            f.FillFrom(ParaStyle(ctx, st) != null ? ParaStyle(ctx, st).Resolved : ctx.Defaults);
+            var mark = pp.MarkFmt.Clone();
+            mark.FillFrom(f);
+            double size = mark.Size > 0 ? mark.Size : 10;
+            double space = Math.Max(0, f.Before) + Math.Max(0, f.After);
+            string rule = f.LineRule ?? "auto";
+            if (f.Line > 0 && rule == "exact")
+                ctx.PendingGap.Add(Num(f.Line / 20.0 + space) + "pt");
+            else
+            {
+                double mult = (f.Line > 0 && rule == "auto") ? f.Line / 240.0 : 1.0;
+                int fi = FontIndexOf(ctx, ResolveFontName(ctx, mark));
+                string factor = fi > 0 ? "var(--wlf-" + fi.ToString(CultureInfo.InvariantCulture) + ", 1.2)" : "1.2";
+                string line = factor + " * " + Num(size * mult) + "pt";
+                if (f.Line > 0 && rule == "atLeast") line = "max(" + Num(f.Line / 20.0) + "pt, " + line + ")";
+                ctx.PendingGap.Add(line + " + " + Num(space) + "pt");
+            }
+        }
+
+        private static StyleInfo ParaStyle(ParseContext ctx, StyleInfo st)
+        {
+            if (st != null) return st;
+            StyleInfo d;
+            if (ctx.DefaultParaStyle != null && ctx.Styles.TryGetValue(ctx.DefaultParaStyle, out d)) return d;
+            return null;
+        }
+
+        private static string ParagraphPrintClasses(ParseContext ctx, ParaProps pp, StyleInfo st, bool inList, out string tabs)
+        {
+            tabs = "";
+            string cls = "";
+            StyleInfo ps = ParaStyle(ctx, st);
+            if (ps != null && ps.Resolved != null) cls = StyleClass(ctx, ps);
+            else cls = CssClass(ctx, ParaDecl(ctx, ctx.Defaults, false) + RunDecl(ctx, ctx.Defaults));
+            cls = JoinCls(cls, CssClass(ctx, ParaDecl(ctx, pp.Fmt, inList)));
+
+            var stops = MergeTabs(ps != null && ps.Resolved != null ? ps.Resolved.Tabs : null, pp.Fmt.Tabs);
+            if (stops != null)
+            {
+                var sb = new StringBuilder();
+                foreach (var t in stops)
+                {
+                    if (t.Value == "clear" || t.Value == "bar") continue;
+                    string k = t.Value == "right" || t.Value == "end" ? "r" : t.Value == "center" ? "c" : t.Value == "decimal" ? "d" : "l";
+                    if (sb.Length > 0) sb.Append(';');
+                    sb.Append(k).Append(':').Append(Num(t.Key));
+                }
+                tabs = sb.ToString();
+            }
+            return cls;
+        }
+
+        private static string RunPrintClasses(ParseContext ctx, RunProps rp)
+        {
+            string cls = "";
+            StyleInfo cs;
+            if (!string.IsNullOrEmpty(rp.StyleId) && ctx.Styles.TryGetValue(rp.StyleId, out cs)
+                && cs.Type == "character" && cs.Resolved != null)
+                cls = StyleClass(ctx, cs);
+            return JoinCls(cls, CssClass(ctx, RunDecl(ctx, rp.Fmt)));
+        }
+
+        private static string StyleClass(ParseContext ctx, StyleInfo st)
+        {
+            if (st.CssClass == null)
+            {
+                var safe = new StringBuilder();
+                foreach (char c in st.Id) if ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9')) safe.Append(c);
+                st.CssClass = "ws-" + safe + "-" + (ctx.UsedStyles.Count + 1).ToString(CultureInfo.InvariantCulture);
+                ctx.UsedStyles.Add(st);
+            }
+            return st.CssClass;
+        }
+
+        private static string TablePrintClasses(ParseContext ctx, string styleId, int borders, string width, string align)
+        {
+            string cls = "";
+            StyleInfo ts = null;
+            if (!string.IsNullOrEmpty(styleId)) ctx.Styles.TryGetValue(styleId, out ts);
+            if (borders == 1 || (borders == -1 && ts != null && ts.TableBorders)) cls = "w-tb";
+            if (ts != null && ts.Resolved != null)
+            {
+                // A table style's paragraph spacing goes to the cells' plain paragraphs, which is
+                // why a grid table in Word sits tight while Normal text around it has space after.
+                string tcls = "wt-" + StyleClass(ctx, ts).Substring(3);
+                cls = JoinCls(cls, tcls);
+                StyleInfo normal = ParaStyle(ctx, null);
+                if (normal != null && ctx.TableStylesEmitted.Add(tcls))
+                {
+                    var r = ts.Resolved;
+                    var sb = new StringBuilder();
+                    if (r.Before >= 0) sb.Append("margin-top:").Append(Num(r.Before)).Append("pt;");
+                    if (r.After >= 0) sb.Append("margin-bottom:").Append(Num(r.After)).Append("pt;");
+                    if (r.Line > 0) sb.Append(LineDecl(r));
+                    if (sb.Length > 0)
+                        ctx.TableCss.Append(":where(.").Append(tcls).Append(") .").Append(StyleClass(ctx, normal)).Append('{').Append(sb).Append("}\n");
+                }
+            }
+            string decl = "";
+            if (width != null) decl += "width:" + width + ";";
+            if (align == "center") decl += "margin-left:auto;margin-right:auto;";
+            else if (align == "right" || align == "end") decl += "margin-left:auto;";
+            return JoinCls(cls, CssClass(ctx, decl));
+        }
+
+        private static double LevelIndent(ParseContext ctx, string numId, int lvl)
+        {
+            NumDef def;
+            if (string.IsNullOrEmpty(numId) || !ctx.Nums.TryGetValue(numId, out def)) return double.NaN;
+            NumLevel nl;
+            if (def.Overrides.TryGetValue(lvl, out nl) && !double.IsNaN(nl.IndLeft)) return nl.IndLeft;
+            Dictionary<int, NumLevel> lvls;
+            if (!string.IsNullOrEmpty(def.AbstractId) && ctx.AbstractNums.TryGetValue(def.AbstractId, out lvls)
+                && lvls.TryGetValue(lvl, out nl)) return nl.IndLeft;
+            return double.NaN;
+        }
+
+        private static string ImagePrintClass(ParseContext ctx, double w, double h, string floatSide)
+        {
+            if (!(w > 0) || !(h > 0)) return null;
+            string decl = "width:" + Num(w) + "pt;height:auto;aspect-ratio:" + Num(w) + "/" + Num(h) + ";max-width:100%;";
+            if (floatSide == "right") decl += "float:right;margin:0 0 6pt 9pt;";
+            else if (floatSide == "left") decl += "float:left;margin:0 9pt 6pt 0;";
+            return CssClass(ctx, decl);
+        }
+
+        private static string ParaDecl(ParseContext ctx, WFmt f, bool inList)
+        {
+            var sb = new StringBuilder();
+            if (f.Before >= 0) sb.Append("margin-top:").Append(Num(f.Before)).Append("pt;");
+            if (f.After >= 0) sb.Append("margin-bottom:").Append(Num(f.After)).Append("pt;");
+            if (f.Line > 0) sb.Append(LineDecl(f));
+            if (!inList)
+            {
+                if (!double.IsNaN(f.IndLeft)) sb.Append("margin-left:").Append(Num(f.IndLeft)).Append("pt;");
+                if (!double.IsNaN(f.IndRight)) sb.Append("margin-right:").Append(Num(f.IndRight)).Append("pt;");
+                if (!double.IsNaN(f.IndFirst)) sb.Append("text-indent:").Append(Num(f.IndFirst)).Append("pt;");
+            }
+            if (f.Align != null)
+            {
+                string a = f.Align;
+                string css = a == "both" || a == "distribute" ? "justify" : a == "center" ? "center"
+                    : a == "right" || a == "end" ? "right" : a == "left" || a == "start" ? "left" : null;
+                if (css != null) sb.Append("text-align:").Append(css).Append(';');
+            }
+            if (f.Shade != null) sb.Append("background-color:#").Append(f.Shade).Append(';');
+            return sb.ToString();
+        }
+
+        private static string LineDecl(WFmt f)
+        {
+            string rule = f.LineRule ?? "auto";
+            if (rule == "exact") return "line-height:" + Num(f.Line / 20.0) + "pt;";
+            if (rule == "atLeast") return "line-height:max(" + Num(f.Line / 20.0) + "pt, calc(var(--wlf, 1.2) * 1em));";
+            return "line-height:calc(var(--wlf, 1.2) * " + Num(f.Line / 240.0) + ");";
+        }
+
+        private static string RunDecl(ParseContext ctx, WFmt f)
+        {
+            var sb = new StringBuilder();
+            string font = ResolveFontName(ctx, f);
+            if (font != null)
+            {
+                int fi = FontIndexOf(ctx, font);
+                sb.Append("font-family:").Append(FontStack(font)).Append(";--wlf:var(--wlf-")
+                  .Append(fi.ToString(CultureInfo.InvariantCulture)).Append(", 1.2);");
+            }
+            if (f.Size > 0) sb.Append("font-size:").Append(Num(f.Size)).Append("pt;");
+            if (f.Color != null) sb.Append("color:#").Append(f.Color).Append(';');
+            if (f.Bold >= 0) sb.Append(f.Bold == 1 ? "font-weight:700;" : "font-weight:400;");
+            if (f.Italic >= 0) sb.Append(f.Italic == 1 ? "font-style:italic;" : "font-style:normal;");
+            if (f.Caps == 1) sb.Append("text-transform:uppercase;");
+            if (f.SmallCaps == 1) sb.Append("font-variant:small-caps;");
+            if (f.Underline >= 0 || f.Strike >= 0)
+            {
+                string lines = (f.Underline == 1 ? "underline " : "") + (f.Strike == 1 ? "line-through" : "");
+                sb.Append("text-decoration-line:").Append(lines.Trim().Length > 0 ? lines.Trim() : "none").Append(';');
+            }
+            string bg = HighlightHex(f.Highlight) ?? f.Shade;
+            if (bg != null) sb.Append("background-color:#").Append(bg).Append(';');
+            return sb.ToString();
+        }
+
+        private static string ResolveFontName(ParseContext ctx, WFmt f)
+        {
+            if (f.Font != null) return f.Font;
+            if (f.FontTheme == null) return null;
+            return f.FontTheme.StartsWith("major", StringComparison.OrdinalIgnoreCase) ? ctx.MajorFont : ctx.MinorFont;
+        }
+
+        private static int FontIndexOf(ParseContext ctx, string font)
+        {
+            if (string.IsNullOrEmpty(font)) return 0;
+            string clean = CleanFontName(font);
+            if (clean.Length == 0) return 0;
+            int i;
+            if (!ctx.FontIndex.TryGetValue(clean, out i))
+            {
+                ctx.Fonts.Add(clean);
+                i = ctx.Fonts.Count;
+                ctx.FontIndex[clean] = i;
+            }
+            return i;
+        }
+
+        private static string CleanFontName(string font)
+        {
+            var sb = new StringBuilder();
+            foreach (char c in font ?? "")
+                if (char.IsLetterOrDigit(c) || c == ' ' || c == '-' || c == '_') sb.Append(c);
+            return sb.ToString().Trim();
+        }
+
+        private static string FontStack(string font)
+        {
+            string clean = CleanFontName(font);
+            string low = clean.ToLowerInvariant();
+            string generic = "sans-serif";
+            if (low.Contains("mono") || low.Contains("courier") || low.Contains("consolas") || low.Contains("code")) generic = "monospace";
+            else if (low.Contains("times") || low.Contains("cambria") || low.Contains("georgia") || low.Contains("garamond")
+                     || low.Contains("book") || low.Contains("palatino") || low.Contains("constantia") || low.Contains("serif")
+                     || low.Contains("century") || low.Contains("baskerville") || low.Contains("minion")) generic = "serif";
+            if (low.Contains("sans")) generic = "sans-serif";
+            return "\"" + clean + "\"," + generic;
+        }
+
+        private static string HighlightHex(string name)
+        {
+            switch ((name ?? "").ToLowerInvariant())
+            {
+                case "yellow": return "FFFF00";
+                case "green": return "00FF00";
+                case "cyan": return "00FFFF";
+                case "magenta": return "FF00FF";
+                case "blue": return "0000FF";
+                case "red": return "FF0000";
+                case "darkblue": return "000080";
+                case "darkcyan": return "008080";
+                case "darkgreen": return "008000";
+                case "darkmagenta": return "800080";
+                case "darkred": return "800000";
+                case "darkyellow": return "808000";
+                case "darkgray": return "808080";
+                case "lightgray": return "C0C0C0";
+                case "black": return "000000";
+                case "white": return "FFFFFF";
+            }
+            return null;
+        }
+
+        private static string ShadeFill(XmlReader xr)
+        {
+            string fill = GetWAttr(xr, "fill");
+            return IsHex6(fill) ? fill.ToUpperInvariant() : null;
+        }
+
+        private static string WidthCss(XmlReader xr)
+        {
+            string type = GetWAttr(xr, "type") ?? "dxa";
+            string w = GetWAttr(xr, "w") ?? "";
+            double v;
+            if (type == "pct")
+            {
+                if (w.EndsWith("%")) { if (TryTwips(w.TrimEnd('%'), out v) && v > 0) return Num(Math.Min(100, v)) + "%"; return null; }
+                if (TryTwips(w, out v) && v > 0) return Num(Math.Min(100, v / 50.0)) + "%";
+                return null;
+            }
+            if (type == "dxa" && TryTwips(w, out v) && v > 0) return Num(v / 20.0) + "pt";
+            return null;
+        }
+
+        private static double CssPt(string style, string prop)
+        {
+            var m = System.Text.RegularExpressions.Regex.Match(style ?? "",
+                @"(?:^|;)\s*" + prop + @"\s*:\s*([0-9.]+)\s*(pt|in|px|cm|mm)?", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+            if (!m.Success) return 0;
+            double v;
+            if (!double.TryParse(m.Groups[1].Value, NumberStyles.Float, CultureInfo.InvariantCulture, out v)) return 0;
+            switch (m.Groups[2].Value.ToLowerInvariant())
+            {
+                case "in": return v * 72;
+                case "px": return v * 0.75;
+                case "cm": return v * 72 / 2.54;
+                case "mm": return v * 72 / 25.4;
+            }
+            return v;
+        }
+
+        private static string FieldPlaceholder(string instr)
+        {
+            string s = (instr ?? "").Trim().ToUpperInvariant();
+            int sp = s.IndexOfAny(new[] { ' ', '\\' });
+            string word = sp > 0 ? s.Substring(0, sp) : s;
+            if (word == "PAGE") return "PAGE";
+            if (word == "NUMPAGES" || word == "SECTIONPAGES") return "NUMPAGES";
+            return null;
+        }
+
+        private static bool InReplacedField(ParseContext ctx)
+        {
+            foreach (var f in ctx.Fields) if (f.Separated && f.Replace != null) return true;
+            return false;
+        }
+
+        private static string CssClass(ParseContext ctx, string decl)
+        {
+            // Print Layout's classes only: the Reader's parse must stay as it was.
+            if (!ctx.Print) return "";
+            return CssClassNamed(ctx, decl, "w");
+        }
+
+        private static string CssClassNamed(ParseContext ctx, string decl, string prefix)
+        {
+            if (string.IsNullOrEmpty(decl)) return "";
+            string key = prefix + "|" + decl;
+            string cls;
+            if (!ctx.CssMap.TryGetValue(key, out cls))
+            {
+                cls = prefix + (ctx.CssMap.Count + 1).ToString(CultureInfo.InvariantCulture);
+                ctx.CssMap[key] = cls;
+                ctx.DirectCss.Append('.').Append(cls).Append('{').Append(decl).Append("}\n");
+            }
+            return cls;
+        }
+
+        private static string JoinCls(string a, string b)
+        {
+            if (string.IsNullOrEmpty(a)) return b ?? "";
+            if (string.IsNullOrEmpty(b)) return a;
+            return a + " " + b;
+        }
+
+        private static string Num(double v)
+        {
+            return Math.Round(v, 2).ToString("0.##", CultureInfo.InvariantCulture);
+        }
+
+        private static bool TryTwips(string s, out double v)
+        {
+            v = 0;
+            return !string.IsNullOrEmpty(s) && double.TryParse(s, NumberStyles.Float, CultureInfo.InvariantCulture, out v);
+        }
+
+        private static bool IsHex6(string s)
+        {
+            if (s == null || s.Length != 6) return false;
+            foreach (char c in s)
+                if (!((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F'))) return false;
+            return true;
+        }
+
+        private static bool IsOnValue(string v)
+        {
+            return v == "1" || string.Equals(v, "true", StringComparison.OrdinalIgnoreCase) || string.Equals(v, "on", StringComparison.OrdinalIgnoreCase);
+        }
+
+        /// <summary>A header or footer part as HTML, its PAGE and NUMPAGES fields left for the page to fill.</summary>
+        private static string ReadHeaderFooterPart(ParseContext ctx, string relId)
+        {
+            RelInfo rel;
+            if (string.IsNullOrEmpty(relId) || !ctx.Rels.TryGetValue(relId, out rel) || rel.External) return "";
+            string target = rel.Target.Replace('\\', '/').TrimStart('/');
+            string partPath = target.StartsWith("word/", StringComparison.OrdinalIgnoreCase) ? target : "word/" + target;
+            var entry = FindEntry(ctx.Zip, partPath);
+            if (entry == null || entry.Length > 8 * 1024 * 1024) return "";
+            string fileName = partPath.Substring(partPath.LastIndexOf('/') + 1);
+            var partRels = new Dictionary<string, RelInfo>(StringComparer.OrdinalIgnoreCase);
+            ReadRels(ctx.Zip, "word/_rels/" + fileName + ".rels", partRels);
+            var buf = new StringBuilder();
+            ctx.FieldMode = true;
+            ctx.Fields.Clear();
+            try
+            {
+                using (var s = entry.Open())
+                using (var xr = XmlReader.Create(s, SafeXmlSettings()))
+                {
+                    while (xr.Read())
+                    {
+                        if (xr.NodeType == XmlNodeType.Element && (xr.LocalName == "hdr" || xr.LocalName == "ftr"))
+                        {
+                            if (!xr.IsEmptyElement) ParseContainerChildren(xr, ctx, partRels, false, buf);
+                            break;
+                        }
+                    }
+                }
+            }
+            catch { }
+            finally
+            {
+                ctx.FieldMode = false;
+                ctx.Fields.Clear();
+            }
+            return buf.ToString();
+        }
+
+        private static string BuildPrintJson(ParseContext ctx)
+        {
+            var p = ctx.Page;
+            var hdr = new StringBuilder();
+            var ftr = new StringBuilder();
+            foreach (var kind in new[] { "default", "first", "even" })
+            {
+                string id;
+                if (p.HeaderRefs.TryGetValue(kind, out id))
+                {
+                    if (hdr.Length > 0) hdr.Append(',');
+                    hdr.Append(JsonStr(kind)).Append(':').Append(JsonStr(ReadHeaderFooterPart(ctx, id)));
+                }
+                if (p.FooterRefs.TryGetValue(kind, out id))
+                {
+                    if (ftr.Length > 0) ftr.Append(',');
+                    ftr.Append(JsonStr(kind)).Append(':').Append(JsonStr(ReadHeaderFooterPart(ctx, id)));
+                }
+            }
+
+            // The stylesheet: the page's own text, then styles, then table styles over the
+            // cells' plain paragraphs, then direct formatting -- the order Word applies them,
+            // so a later rule of the same weight wins exactly where Word's would.
+            var css = new StringBuilder();
+            var body = ctx.Defaults.Clone();
+            if (body.Size <= 0) body.Size = 10;
+            if (body.Color == null) body.Color = "000000";
+            if (ResolveFontName(ctx, body) == null) body.Font = "Times New Roman";
+            css.Append(".pl-body{").Append(RunDecl(ctx, body)).Append("}\n");
+            // Styles first used while their own CSS is being written (a table style naming the
+            // default paragraph style) join the list, so walk it by index.
+            for (int i = 0; i < ctx.UsedStyles.Count; i++)
+            {
+                var st = ctx.UsedStyles[i];
+                if (st.Resolved == null || st.Type == "table") continue;
+                string decl = st.Type == "paragraph"
+                    ? ParaDecl(ctx, st.Resolved, false) + RunDecl(ctx, st.Resolved)
+                    : RunDecl(ctx, st.Resolved);
+                if (decl.Length > 0) css.Append('.').Append(st.CssClass).Append('{').Append(decl).Append("}\n");
+            }
+            css.Append(ctx.TableCss);
+            css.Append(ctx.DirectCss);
+
+            var fonts = new StringBuilder();
+            foreach (string f in ctx.Fonts)
+            {
+                if (fonts.Length > 0) fonts.Append(',');
+                fonts.Append(JsonStr(f));
+            }
+
+            var sb = new StringBuilder();
+            sb.Append("{\"w\":").Append(Num(p.W)).Append(",\"h\":").Append(Num(p.H))
+              .Append(",\"mt\":").Append(Num(p.Top)).Append(",\"mr\":").Append(Num(p.Right))
+              .Append(",\"mb\":").Append(Num(p.Bottom)).Append(",\"ml\":").Append(Num(p.Left))
+              .Append(",\"hd\":").Append(Num(p.Header)).Append(",\"fd\":").Append(Num(p.Footer))
+              .Append(",\"titlePg\":").Append(p.TitlePg ? "true" : "false")
+              .Append(",\"lrpb\":").Append(ctx.HasRenderedBreaks ? "true" : "false")
+              .Append(",\"css\":").Append(JsonStr(css.ToString()))
+              .Append(",\"fonts\":[").Append(fonts).Append(']')
+              .Append(",\"hdr\":{").Append(hdr).Append('}')
+              .Append(",\"ftr\":{").Append(ftr).Append("}}");
+            return sb.ToString();
+        }
+
         // --- Media Extraction & Helpers -------------------------------------------------
 
         private static string ResolveAndExtractMedia(ParseContext ctx, Dictionary<string, RelInfo> rels, string rId)
@@ -1406,7 +2560,12 @@ namespace TypoZen
                 string fileName = "img_" + ctx.MediaSeq.ToString("000", CultureInfo.InvariantCulture) + outExt;
                 string destPath = Path.Combine(mediaDir, fileName);
 
-                if (convertMeta)
+                if (ctx.ReuseMedia && File.Exists(destPath))
+                {
+                    // Same walk, same order, same names: the Reader's parse wrote this one,
+                    // and it may be on screen now.
+                }
+                else if (convertMeta)
                 {
                     using (var es = entry.Open())
                     using (var ms = new MemoryStream())

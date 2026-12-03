@@ -1047,6 +1047,11 @@
                     const content = msg.substring(13);
                     finishLoadContent(content, false, false);
                 }
+                else if (msg.startsWith("docx_print_layout:")) {
+                    // View > Word Documents in Print Layout (11-print-layout.js).
+                    if (window.tzPrintLayout) window.tzPrintLayout.setWanted(msg.substring(18) === '1');
+                    return;
+                }
                 else if (msg.startsWith("pdf_theme_colours:")) {
                     if (typeof window.tzPdfSetThemed === 'function') window.tzPdfSetThemed(msg.substring(18) === '1');
                     return;

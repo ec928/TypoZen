@@ -3538,9 +3538,51 @@ body.tz-overwrite .cm-content { caret-shape: block; }
     border-left: 1px solid color-mix(in srgb, var(--tx) 20%, transparent) !important;
 }
 
-
-
-
-
-
-
+/* Print Layout (js/modules/11-print-layout.js): a Word document on its own pages, over the
+   Reader. The pages are paper whatever the theme, as Word draws them; the desk around them
+   is the theme's. Every rule is under #tz-print, and the reset is :where() so the
+   document's own styles (the css in print-layout.json, scoped the same way) always win over it. */
+#tz-print { position: absolute; inset: 0; z-index: 30; overflow: auto; display: none;
+    background: color-mix(in srgb, var(--bg, #18181B) 88%, #7f7f7f); outline: none; }
+#tz-print.on { display: block; }
+#tz-print .pl-pages { display: flex; flex-direction: column; align-items: center; gap: 16px;
+    padding: 24px 16px 48px; box-sizing: border-box; width: max-content; min-width: 100%; }
+#tz-print .pl-note { margin-top: 15vh; color: var(--text, #ddd); opacity: .75; font-size: 14px; }
+#tz-print .pl-sheet { position: relative; flex: none; overflow: hidden; background: #fff; color: #000;
+    box-shadow: 0 1px 3px rgba(0, 0, 0, .28), 0 6px 18px rgba(0, 0, 0, .14);
+    font-kerning: none; font-variant-ligatures: none; text-rendering: optimizeLegibility;
+    /* Word's single spacing is each font's own line, which is what CSS calls normal; the
+       Reader's theme line height must not reach the page. */
+    line-height: normal; }
+#tz-print .pl-body, #tz-print .pl-hdr, #tz-print .pl-ftr { position: absolute; }
+/* Plain blocks, so one paragraph's space after and the next one's space before collapse to the
+   larger of the two, as Word lays them out (measured against Word: Heading 1 -> Heading 2 is
+   12pt apart, not 6 + 12). */
+#tz-print .pl-blk { display: block; }
+#tz-print :where(.pl-sheet) :where(p, h1, h2, h3, h4, h5, h6, ul, ol, li, blockquote, pre, table, hr) {
+    margin: 0; padding: 0; font-size: inherit; font-weight: inherit; font-style: inherit;
+    line-height: inherit; color: inherit; background: none; border: none; letter-spacing: normal; }
+#tz-print :where(.pl-sheet) :where(p, h1, h2, h3, h4, h5, h6, li, pre, td, th) {
+    white-space: pre-wrap; overflow-wrap: break-word; }
+#tz-print :where(.pl-sheet) :where(ul, ol) { padding-left: 36pt; }
+#tz-print :where(.pl-sheet) :where(code, pre) { font: inherit; background: none; padding: 0; border-radius: 0; }
+#tz-print :where(.pl-sheet) a { color: #0563C1; text-decoration: underline; }
+#tz-print :where(.pl-sheet) img { max-width: 100%; }
+#tz-print :where(.pl-sheet) img.docx-img { display: inline-block; margin: 0; }
+#tz-print :where(.pl-sheet) table { border-collapse: collapse; }
+#tz-print :where(.pl-sheet) :where(td, th) { padding: 0 5.4pt; vertical-align: top; text-align: inherit; font-weight: inherit; background: none; border: none; }
+#tz-print .pl-sheet table.w-tb > tr > :where(td, th), #tz-print .pl-sheet table.w-tb > tbody > tr > :where(td, th) { border: 0.5pt solid #000; }
+#tz-print :where(.pl-sheet) hr.docx-hr { border: none; border-top: 0.75pt solid #000; height: 0; }
+#tz-print :where(.pl-sheet) .docx-textbox { margin: 0; padding: 0; border: none; }
+#tz-print :where(.pl-sheet) .w-tab { display: inline-block; height: 0; overflow: hidden; vertical-align: baseline; }
+#tz-print .pl-sheet .w-tabrun { line-height: 0; }
+#tz-print .pl-sheet li { margin-left: 0 !important; text-indent: 0 !important; }
+#tz-print .pl-sheet li.pl-cont-li { list-style-type: none; }
+/* Empty paragraphs (which the Reader drops) are a gap above the paragraph after them, wherever
+   that is: in a list item or a table cell as much as at the top of a block. Not on the second
+   half of a paragraph cut across pages. */
+#tz-print .pl-sheet [class*="w-gap"] { padding-top: var(--wgap, 0); }
+#tz-print .pl-sheet .pl-cont { padding-top: 0 !important; }
+#tz-print .pl-sheet .pl-cont { text-indent: 0 !important; margin-top: 0 !important; }
+#tz-print .pl-sheet .pl-cut { margin-bottom: 0 !important; }
+#tz-print .pl-sheet .pl-top { margin-top: 0 !important; }

@@ -309,6 +309,8 @@
      */
     window.tzOpenPdf = async function (url, page, view) {
         const seq = ++S.seq;
+        // A PDF replaces a Word document's Print Layout (11-print-layout.js) on screen.
+        try { if (window.tzPrintLayout) window.tzPrintLayout.load(null); } catch (ePl) {}
         try {
             await ensureLib();
             if (seq !== S.seq) return;

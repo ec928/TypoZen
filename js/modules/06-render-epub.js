@@ -364,6 +364,9 @@
                     invalidateSearchForDocumentChange();
             } catch (eInv) {}
 
+            // A Word document can also be shown in Print Layout (11-print-layout.js).
+            try { if (window.tzPrintLayout) window.tzPrintLayout.load(data); } catch (ePl) {}
+
             const ms = (typeof performance !== 'undefined')
                 ? Math.round(performance.now() - t0) : 0;
             window.showDebugTelemetry('book: ' + (data.title || '(untitled)') + ' — ' +
@@ -656,6 +659,8 @@
                         syncSearchIndexToLocation();
                     }
                 } catch (eSync) {}
+                // Print Layout over the Reader goes there too (the outline, a resume).
+                try { if (window.tzPrintLayout) window.tzPrintLayout.followBlock(bi); } catch (ePl) {}
             } catch (e) {
                 window.showDebugTelemetry('goToModelBlock: ' + e.message);
             }
@@ -1514,6 +1519,7 @@
                 const el = document.getElementById('book-styles');
                 if (el) el.textContent = '';
             } catch (e0) {}
+            try { if (window.tzPrintLayout) window.tzPrintLayout.load(null); } catch (ePl) {}
             // Back to the page's own language, or the next Markdown document would be
             // hyphenated by the last book's rules.
             try { if (editor) editor.removeAttribute('lang'); } catch (eLg) {}

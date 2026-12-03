@@ -12,6 +12,7 @@
     "07-stats-host.js",
     "08-code.js",
     "09-speech.js",
-    "10-pdf.js"
+    "10-pdf.js",
+    "11-print-layout.js"
   ]
 }

@@ -597,6 +597,8 @@
                                       ToolTip="Draw PDF pages in the theme's colours. Good for text; pictures are recoloured too."/>
                             <MenuItem x:Name="mPdfOcr" Header="Read Text in Scanned PDF Pa_ges" IsCheckable="True" IsChecked="True"
                                       ToolTip="Recognise the words on scanned pages with Windows' own text recognition, on this computer, so they can be searched, selected and read aloud. Handwriting and poor scans read badly."/>
+                            <MenuItem x:Name="mDocxPrintLayout" Header="Word Documents in Print L_ayout" IsCheckable="True"
+                                      ToolTip="Show Word documents on their own pages, as Word lays them out: page size and margins, the document's fonts and colours, headers and footers. Off, they read like a book in your theme, with Read Aloud and marks."/>
                             <MenuItem x:Name="mChromeAutoHide" Header="_ZenMode" IsCheckable="True"
                                       ToolTip="Hide the menus, the tabs and the status bar. Move the pointer to the top of the window, or press Alt, to bring them back."/>
                             <MenuItem x:Name="mSidebarAutoHide" Header="Sidebar Auto-_hide" IsCheckable="True" IsChecked="False"/>
