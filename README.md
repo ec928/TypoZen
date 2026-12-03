@@ -718,7 +718,7 @@ An ePub cannot be edited, so it has no instructions of yours:
 | Turn the page (Reader / book, no search hits) | Arrows, or `Space` / `Shift+Space` |
 | Find & Replace | `Ctrl+H` |
 | Bookmark this paragraph (toggle) | `Ctrl+Shift+M` |
-| Show bookmarks | `Ctrl+Shift+P` |
+| Show the Marks pane | `Ctrl+Shift+P` |
 | Return from jump (search/outline/goto) | `Ctrl+Shift+J` |
 | Bold / Italic / Link | `Ctrl+B` / `Ctrl+I` / `Ctrl+K` |
 | Strikethrough | `Ctrl+Shift+X` |

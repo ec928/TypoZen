@@ -575,7 +575,7 @@
                             <MenuItem x:Name="mGoToPage" Header="_Go to Page..." InputGestureText="Ctrl+G"/>
                             <Separator/>
                             <MenuItem x:Name="mMarkToggle" Header="Bookmar_k This Page" InputGestureText="Ctrl+Shift+M"/>
-                            <MenuItem x:Name="mMarksPane" Header="Show Book_marks" InputGestureText="Ctrl+Shift+P"/>
+                            <MenuItem x:Name="mMarksPane" Header="Show _Marks" InputGestureText="Ctrl+Shift+P"/>
                             <MenuItem x:Name="mReturnJump" Header="Return from _Jump" InputGestureText="Ctrl+Shift+J"/>
                         </MenuItem>
                         <!-- Every formatting command; filled from the same definition as the
