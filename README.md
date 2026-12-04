@@ -36,6 +36,7 @@ Just unzip and run. Nothing is installed, and it leaves no trace outside your us
 - **Save, export, print:** saves that never leave a half-written file, standalone HTML export, and Print / PDF.
 
 ### Reading
+- **Your book library (`Ctrl+L`):** a pinned Library button at the far left of the tab strip opens a cover-art browser of your ePub and PDF folder—grouped by **Authors**, **Series**, or **Books**—with live multi-word filtering (`Ctrl+F`), **Sort by** (name, count, recently read, recently added), A–Z quick jump, cover density options, and subtle reading progress bars on book covers. Your files stay untouched on disk.
 - **A proper ePub reader:** turning pages or a true two-page spread, with the book's own styling and contents, and your place remembered.
 - **Word documents (`.docx`), natively:** opens modern Word documents read-only without Office installed—on pages laid out as Word lays them out (Print Layout), or read like a book in your theme (Reader mode)—preserving headings, lists, tables, images, links and footnotes, with clean copy-and-paste, search, outline navigation and Read Aloud in Reader mode.
 - **A full PDF reader:** spreads, selectable text, Find and Search, forms, highlights and notes, plus local text recognition (OCR) that makes scanned pages selectable and searchable on your own computer.
@@ -726,7 +727,8 @@ An ePub cannot be edited, so it has no instructions of yours:
 | Strikethrough | `Ctrl+Shift+X` |
 | Heading 1–6 (the same key again: normal text) | `Ctrl+1` … `Ctrl+6` |
 | Insert table | `Ctrl+T` |
-| Close tab | `Ctrl+W` |
+| Close tab (or exit Library & free its renderer) | `Ctrl+W` |
+| Toggle book Library | `Ctrl+L` |
 | Next / previous tab | `Ctrl+Tab` / `Ctrl+Shift+Tab` |
 | Undo / Redo | `Ctrl+Z` / `Ctrl+Y` |
 | Paste as plain text | `Ctrl+Shift+V` |
@@ -751,7 +753,7 @@ TypoZen is a hybrid native-web application: a **C# WPF host shell** wrapping a *
 | Layer | Files | Responsibility |
 | --- | --- | --- |
 | **WPF Host & Window Shell** | `TypoZen_App.cs`, `TypoZen.xaml`, `TypoZen_Launch.cs` | Single-instance IPC pipe, title-bar tab strip, recursive theme tree walker, atomic file I/O, session & per-type view profiles, `FileSystemWatcher` disk-conflict guard, and the `WebMessageReceived` host↔page bridge. |
-| **Books, PDFs & Lexicon (C#)** | `EpubReader.cs`, `PdfPictures.cs`, `SpellCheck.cs`, `Lexicon.cs` | Zip/OPF/spine ePub extraction (`localbooks` virtual host), **PdfPig** raw stream image extraction and Windows OCR, background STA thread WPF spellchecker (`SpellCheck.cs`), and stride-indexed on-disk WordNet lookup (~200 KB RAM, ~0.15 ms/lookup). |
+| **Books, Library, PDFs & Lexicon (C#)** | `EpubReader.cs`, `LibraryCatalog.cs`, `TypoZen_Library.cs`, `PdfPictures.cs`, `SpellCheck.cs`, `Lexicon.cs` | Zip/OPF/spine ePub extraction (`localbooks` virtual host), background Library scanner & cover cache (`library.html`, `css/library.css`, `js/library.js`), **PdfPig** raw stream image extraction and Windows OCR, background STA thread WPF spellchecker (`SpellCheck.cs`), and stride-indexed on-disk WordNet lookup (~200 KB RAM, ~0.15 ms/lookup). |
 | **Speech, AI & Extensions (C#)** | `TypoZen_TTS.cs`, `EdgeSpeechClient.cs`, `Extensions.cs`, `NarratorEngine.cs`, `BreezeNarrator.cs`, `QwenNarrator.cs`, `QwenInstaller.cs`, `GeminiDirector.cs`, `NarratorDialog.cs`, `VoicePicker.cs`, `NarrationMonitor.cs` | SAPI 5 and `Windows.Media` speech, the Microsoft Edge online-voice client (switched off since 0.20.10, `EdgeSpeechClient.Offered`), SHA-256 verified extension installer, loopback HTTP management for the local Python CUDA sidecars (Breeze TTS 2 & Qwen3-TTS), and DPAPI-encrypted Google Gemini Smart Cast director. |
 | **Document Engine (WebView2)** | `TypoZen_Template.html`, `css/typozen.css`, `js/modules/load-order.json` | Hosted via `WindowsFormsHost` (`Microsoft.Web.WebView2.WinForms`). Nine classic scripts sharing global scope plus PDF.js (`10-pdf.js`), loaded in deterministic order. |
 | **Editor & Layout Modules (JS)** | `01-core.js`, `01a-source.js`, `02-layout.js`, `03-shell.js`, `04-lists.js`, `04b-format.js`, `05-model.js`, `06-render-epub.js`, `07-stats-host.js`, `08-code.js`, `08b-compromise.js`, `09-speech.js`, `10-pdf.js` | **Live Preview** is a bespoke vanilla-JS block engine (`DocumentModel` + viewport virtualization and 800-block `PageChunks` windowing). **Source Mode** wraps **CodeMirror 6** (`01a-source.js`). **PDF View** wraps **PDF.js** (`10-pdf.js`) with layout-inferred paragraph extraction for Read Aloud and in-place PDF annotation saving. |

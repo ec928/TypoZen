@@ -138,14 +138,13 @@ try {
     assert(opened > 50, 'clicking a book tile opened the book in the editor');
     const hidden = await lib.evaluate(() => document.visibilityState);
     assert(hidden === 'hidden', 'the Library page is hidden while the book is shown (' + hidden + ')');
-    // The page cannot see the tab strip; the saved session can. Play must open the book in
-    // a tab of its own, never in the Library's (a tab with no file looks like an empty
-    // Untitled to the open path).
+    // The page cannot see the tab strip; the saved session can. Library is a pinned toggle
+    // (not a document tab), so Play opens the book in a document tab of its own.
     const tabsAfterPlay = await until(() => {
         const s = fs.readFileSync(profileFile('tabs_session.txt'), 'utf8');
-        return /kind=library/.test(s) && /kind=book/.test(s) ? s : null;
+        return /kind=book/.test(s) && !/kind=library/.test(s) ? s : null;
     }, 5000, 200);
-    assert(!!tabsAfterPlay, 'after Play the Library tab is still there beside the book');
+    assert(!!tabsAfterPlay, 'after Play the book is in its own document tab (no Library tab chip)');
 
     await ctrl(app.page, 'l');
     const back = await until(() => lib.evaluate(() => document.visibilityState === 'visible'
@@ -188,32 +187,19 @@ try {
         assert(pdf, 'clicking a PDF tile opened it in the PDF reader');
     } else assert(false, 'found a PDF tile to play');
 
-    console.log('\n=== restart restores the Library tab ===');
+    console.log('\n=== Ctrl+L toggles back to document, Ctrl+W disposes Library ===');
     await ctrl(app.page, 'l');
     await until(() => lib.evaluate(() => document.visibilityState === 'visible'), 4000);
-    const session0 = fs.readFileSync(profileFile('tabs_session.txt'), 'utf8');
-    assert(/kind=library/.test(session0), 'the session records the Library tab');
+    const visibleAgain = await lib.evaluate(() => document.visibilityState === 'visible');
+    assert(visibleAgain, 'Ctrl+L brought the Library back');
+
+    await ctrl(lib, 'w');
+    const gone = await until(async () => !(await libraryPage(app, 200)), 5000, 200);
+    assert(gone, 'Ctrl+W in the Library exited back to the document and dropped its page');
+
     const exited = await app.closeGracefully(10000);
     assert(exited, 'the window closed on its own');
     app = null;
-    await sleep(600);
-    app = await launchApp({});
-    const t1 = Date.now();
-    lib = await libraryPage(app, 10000);
-    assert(!!lib, 'the Library page came back at launch');
-    if (lib) {
-        const warm = await until(() => lib.evaluate(() => document.getElementById('scan').hidden
-            && document.querySelectorAll('.tile').length > 20), 10000, 100);
-        info('warm Library ready after ' + (Date.now() - t1) + ' ms from attach');
-        assert(warm, 'restored Library shows the books');
-        const tabs = await until(() => lib.evaluate(() => document.visibilityState === 'visible'), 2000);
-        assert(tabs, 'and it is the tab on screen');
-
-        console.log('\n=== Ctrl+W closes the Library ===');
-        await ctrl(lib, 'w');
-        const gone = await until(async () => !(await libraryPage(app, 200)), 5000, 200);
-        assert(gone, 'Ctrl+W in the Library closed the tab and dropped its page');
-    }
 } catch (e) {
     failed++;
     console.error('  FAIL ' + (e && e.stack || e));

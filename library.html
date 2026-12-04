@@ -17,11 +17,24 @@
     </div>
   </div>
   <div class="tools">
-    <button id="more" class="icon" title="Library folder" aria-label="Library folder" aria-haspopup="menu">&#xE712;</button>
+    <button id="sortBtn" class="pill-btn" title="Sort order" aria-haspopup="menu" hidden>
+      <span class="pill-ico" aria-hidden="true">&#xE8CB;</span>
+      <span id="sortLabel">Name</span>
+      <span class="pill-chev" aria-hidden="true">&#xE70D;</span>
+    </button>
+    <div id="searchWrap" class="search" hidden>
+      <span class="search-ico" aria-hidden="true">&#xE721;</span>
+      <input id="search" type="text" placeholder="Filter books, authors, series…" aria-label="Filter library" autocomplete="off" spellcheck="false">
+      <button id="searchClear" class="search-clear" title="Clear filter (Esc)" aria-label="Clear filter" hidden>&#xE711;</button>
+    </div>
+    <button id="more" class="icon" title="Library options" aria-label="Library options" aria-haspopup="menu">&#xE712;</button>
   </div>
 </header>
 <div id="scan" hidden></div>
-<main id="main" tabindex="-1"></main>
+<div id="stage">
+  <main id="main" tabindex="-1"></main>
+  <nav id="az" class="az" aria-label="Jump to letter" hidden></nav>
+</div>
 <div id="menu" class="menu" role="menu" hidden></div>
 <script src="js/library.js"></script>
 </body>

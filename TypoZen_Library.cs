@@ -32,6 +32,9 @@ namespace TypoZen
         private bool _librarySurfaceVisible;
         private bool _libraryCreating;
         private bool _libraryPageReady;
+        private bool _libraryReturnWasPdf;
+        private bool _libraryReturnWasNative;
+        private int _libraryReturnCols;
         private string _libraryFolder;                 // null = not read from settings yet
         private List<LibraryBook> _libraryBooks;       // the last complete list
         private string _libraryBooksFolder;            // the folder that list came from
@@ -45,77 +48,126 @@ namespace TypoZen
             return tab != null && tab.Kind == DocKind.Library;
         }
 
-        /// <summary>File > Library, Ctrl+L: show the Library tab, opening it at the left end if needed.</summary>
+        /// <summary>Pinned Library icon, Ctrl+L, File > Library: toggle the Library surface.</summary>
+        private void ToggleLibrary()
+        {
+            if (_librarySurfaceVisible) CloseLibrary(disposeWebView: false);
+            else OpenLibrary();
+        }
+
+        /// <summary>Show the Library surface over the active document without adding a tab.</summary>
         private void OpenLibrary()
         {
             if (_tabOpInProgress) return;
-            int existing = _tabs.FindIndex(IsLibraryTab);
-            if (existing >= 0)
+            if (_librarySurfaceVisible)
             {
-                if (existing != _activeTabIndex) SwitchToTab(existing);
-                else ShowLibrarySurface();
+                ShowLibrarySurface();
                 return;
             }
             EnsureAtLeastOneTab();
-            if (!SyncActiveTabFromEditor(allowStaleIfClean: true, timeoutMs: 3000))
-            {
-                NotifyEditorSyncFailedForTabOp();
-                return;
-            }
-            SnapshotActiveTabView();
-            _tabOpInProgress = true;
-            try
-            {
-                // An empty Untitled left from launch would sit beside the Library doing
-                // nothing; the Library takes its place, as an opened file does.
-                if (_activeTabIndex >= 0 && _activeTabIndex < _tabs.Count
-                    && IsReusableEmptyUntitled(_tabs[_activeTabIndex]))
-                    _tabs.RemoveAt(_activeTabIndex);
-                var tab = new DocTab
-                {
-                    Id = _nextTabId++,
-                    FilePath = null,
-                    Content = "",
-                    IsDirty = false,
-                    Kind = DocKind.Library,
-                    NativeRole = NativeRole.Library
-                };
-                _tabs.Insert(0, tab);
-                _activeTabIndex = 0;
-                ApplyTabToEditor(tab);
-            }
-            finally { _tabOpInProgress = false; }
-        }
+            _libraryReturnWasPdf = _pdfSurfaceVisible;
+            _libraryReturnWasNative = _nativeSurfaceVisible && !_librarySurfaceVisible;
+            _libraryReturnCols = _viewColumns;
 
-        /// <summary>ApplyTabToEditor's branch for the Library tab.</summary>
-        private void ApplyLibraryTab(DocTab tab)
-        {
-            tab.NativeRole = NativeRole.Library;
-            tab.Content = "";
-            tab.IsDirty = false;
-            _currentFilePath = null;
-            _isDirty = false;
-            InvalidateEnginePageLoad();
             ShowLibrarySurface();
             PaintNativeChrome(NativeRole.Library);
             RefreshEditingAvailability();
-            RebuildTabStrip();
-            UpdateStatusDisplay();
             EnterLibraryChrome();
-            if (!_restoringTabs)
+            RebuildTabStrip();
+        }
+
+        /// <summary>
+        /// Prepare to leave Library for a tab switch / new tab / file open: hide Library and
+        /// restore the underlying surface flags so SyncActiveTabFromEditor sees the real tab.
+        /// </summary>
+        private void PrepareToLeaveLibraryForTabSwitch()
+        {
+            if (!_librarySurfaceVisible) return;
+            HideLibrarySurface();
+            _pdfSurfaceVisible = _libraryReturnWasPdf;
+            _nativeSurfaceVisible = _libraryReturnWasNative;
+            if (_libraryReturnCols == 2 && _viewColumns != 2)
             {
-                Dispatcher.BeginInvoke(new Action(() =>
-                {
-                    try { PersistTabSession(); } catch { }
-                }), DispatcherPriority.Background);
+                try { ApplyColumnWindowGeometry(2); } catch { }
+                _viewColumns = 2;
             }
+        }
+
+        /// <summary>Leave Library and return immediately to the underlying active document tab.</summary>
+        private void CloseLibrary(bool disposeWebView)
+        {
+            if (!_librarySurfaceVisible) return;
+            if (disposeWebView)
+            {
+                DiscardLibrarySurface();
+                LeaveLibraryChrome();
+            }
+            else
+            {
+                HideLibrarySurface();
+            }
+
+            DocTab tab = (_activeTabIndex >= 0 && _activeTabIndex < _tabs.Count) ? _tabs[_activeTabIndex] : null;
+            if (_libraryReturnWasPdf && tab != null && IsPdfTab(tab))
+            {
+                _pdfSurfaceVisible = true;
+                _nativeSurfaceVisible = false;
+                try
+                {
+                    if (_pdfWebView != null)
+                    {
+                        _pdfWebView.Visible = true;
+                        _pdfWebView.BringToFront();
+                        _pdfWebView.Focus();
+                        if (_pdfWebView.CoreWebView2 != null)
+                            _pdfWebView.CoreWebView2.ExecuteScriptAsync("window.__tzPdfShown=true;");
+                    }
+                }
+                catch { }
+                try { SetDocumentMenusEnabled(true, NativeRole.None); } catch { }
+                try { SetZoomMenusEnabled(true, NativeRole.None); } catch { }
+                var sideBtnBack = FindElement("btnToggleSidebar") as System.Windows.Controls.Button;
+                if (sideBtnBack != null)
+                {
+                    SetControlLocked(sideBtnBack, false);
+                    SetToolbarActive(sideBtnBack, _sidebarOpen);
+                }
+                RefreshEditingAvailability();
+                try { ApplyStatusLayout(DocType.Pdf); } catch { }
+                UpdateSearchModeStatus();
+            }
+            else if (_libraryReturnWasNative && tab != null && IsNativeTab(tab))
+            {
+                ShowNativeSurface();
+                PaintNativeChrome(tab.NativeRole);
+                RefreshEditingAvailability();
+            }
+            else
+            {
+                ShowEditorSurface();
+                RefreshEditingAvailability();
+                if (tab != null) try { ApplyStatusLayout(StatusTypeOf(tab)); } catch { }
+                if (_libraryReturnCols == 2 && _viewColumns != 2)
+                {
+                    try { ApplyColumnWindowGeometry(2); } catch { }
+                    _viewColumns = 2;
+                }
+                try { if (_webView != null) _webView.Focus(); } catch { }
+            }
+            RebuildTabStrip();
+        }
+
+        /// <summary>Legacy tab path (kept so older callers compile; redirects to OpenLibrary).</summary>
+        private void ApplyLibraryTab(DocTab tab)
+        {
+            OpenLibrary();
         }
 
         // ---- Surface ------------------------------------------------------------------
 
         private void ShowLibrarySurface()
         {
-            LeavePdfSurface();
+            HidePdfSurface();
             _librarySurfaceVisible = true;
             // Native as far as every guard is concerned: SendMsg keeps editor commands off
             // the hidden document, the Ctrl shortcuts that edit stand down.
@@ -140,6 +192,7 @@ namespace TypoZen
             }
             catch { }
             PushLibraryTheme();
+            PushLibraryProgress();
         }
 
         private void HideLibrarySurface()
@@ -164,10 +217,26 @@ namespace TypoZen
 
         private const string LibraryDefaultTheme = "Gruvbox";
         private static readonly string[] LibraryHiddenChrome =
-            { "commandRow", "statusIndicator", "lblStatus", "lblFilePath", "btnVoiceChip", "lblZoom" };
+            { "commandRow", "statusIndicator", "lblStatus", "lblFilePath", "btnVoiceChip",
+              "lblProgress", "lblWordCount", "lblLineCount", "lblCharCount", "lblReadingTime", "lblEncoding", "lblZoom" };
         private readonly Dictionary<string, Visibility> _libraryHiddenWas = new Dictionary<string, Visibility>();
         private string _libraryCounts = "";
         private string _libraryThemeName;   // null = not read from settings yet
+        private object _libraryChapterTipWas;
+        private System.Windows.Input.Cursor _libraryChapterCursorWas;
+        private bool _libraryChapterSaved;
+
+        private void ApplyLibraryCountsLabel()
+        {
+            if (_lblChapter == null) return;
+            try
+            {
+                _lblChapter.Text = _libraryCounts ?? "";
+                _lblChapter.Visibility = string.IsNullOrEmpty(_libraryCounts)
+                    ? Visibility.Collapsed : Visibility.Visible;
+            }
+            catch { }
+        }
 
         private void EnterLibraryChrome()
         {
@@ -178,7 +247,22 @@ namespace TypoZen
                 if (!_libraryHiddenWas.ContainsKey(n)) _libraryHiddenWas[n] = el.Visibility;
                 el.Visibility = Visibility.Collapsed;
             }
-            try { if (_lblChapter != null) _lblChapter.Text = _libraryCounts; } catch { }
+            try
+            {
+                if (_lblChapter != null)
+                {
+                    if (!_libraryChapterSaved)
+                    {
+                        _libraryChapterTipWas = _lblChapter.ToolTip;
+                        _libraryChapterCursorWas = _lblChapter.Cursor;
+                        _libraryChapterSaved = true;
+                    }
+                    _lblChapter.ToolTip = null;
+                    _lblChapter.Cursor = System.Windows.Input.Cursors.Arrow;
+                    ApplyLibraryCountsLabel();
+                }
+            }
+            catch { }
             Program.PerfMark("library chrome: cols=" + _viewColumns + " twoCol=" + _isTwoColumnMode
                 + " state=" + WindowState + " width=" + Width);
             if (_viewColumns == 2)
@@ -203,7 +287,21 @@ namespace TypoZen
                 if (el != null) el.Visibility = kv.Value;
             }
             _libraryHiddenWas.Clear();
-            try { if (_lblChapter != null) _lblChapter.Text = ""; } catch { }
+            try
+            {
+                if (_lblChapter != null)
+                {
+                    _lblChapter.Text = "";
+                    if (_libraryChapterSaved)
+                    {
+                        _lblChapter.ToolTip = _libraryChapterTipWas;
+                        _lblChapter.Cursor = _libraryChapterCursorWas;
+                        _libraryChapterSaved = false;
+                    }
+                }
+            }
+            catch { }
+            UpdateSearchModeStatus();
             // Back to the document's theme; the document then applies its full view profile.
             if (_currentThemeIndex >= 0 && _currentThemeIndex < _themesList.Count)
             {
@@ -214,8 +312,7 @@ namespace TypoZen
 
         private bool LibraryOnScreen()
         {
-            return _librarySurfaceVisible && _activeTabIndex >= 0 && _activeTabIndex < _tabs.Count
-                && IsLibraryTab(_tabs[_activeTabIndex]);
+            return _librarySurfaceVisible;
         }
 
         private int LibraryThemeIndex()
@@ -397,6 +494,124 @@ namespace TypoZen
             PostLibrary("lib_state:" + LibraryCatalog.ToJson(o));
         }
 
+        private void PushLibraryOpenTabs()
+        {
+            if (!_libraryPageReady) return;
+            var paths = new List<string>();
+            if (_tabs != null)
+            {
+                foreach (var t in _tabs)
+                    if (t != null && !string.IsNullOrEmpty(t.FilePath))
+                        paths.Add(t.FilePath);
+            }
+            PostLibrary("lib_open:" + LibraryCatalog.ToJson(paths));
+        }
+
+        // ---- Reading progress & recency for the Library --------------------------------
+        // Exact percentages (0..100) captured whenever a book reports progress:<pct>, kept in
+        // library_progress.txt ("<pct>\t<path>"). Combined with book_positions.txt's recency
+        // order so Recently read and cover progress bars work even for earlier books.
+
+        private Dictionary<string, int> _libraryProgress;
+
+        private string LibraryProgressPath() { return Path.Combine(CacheDir(), "library_progress.txt"); }
+
+        private void LoadLibraryProgress()
+        {
+            if (_libraryProgress != null) return;
+            _libraryProgress = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+            if (SuppressDocumentTraces()) return;
+            try
+            {
+                string p = LibraryProgressPath();
+                if (!File.Exists(p)) return;
+                foreach (string line in File.ReadAllLines(p))
+                {
+                    int tab = line.IndexOf('\t');
+                    if (tab <= 0) continue;
+                    int pct;
+                    if (!int.TryParse(line.Substring(0, tab), out pct)) continue;
+                    string bookPath = line.Substring(tab + 1);
+                    if (bookPath.Length == 0) continue;
+                    if (pct < 0) pct = 0; else if (pct > 100) pct = 100;
+                    _libraryProgress[bookPath] = pct;
+                }
+            }
+            catch { }
+        }
+
+        private void RecordLibraryProgress(string fullPath, int pct)
+        {
+            if (string.IsNullOrEmpty(fullPath)) return;
+            if (pct < 0) pct = 0; else if (pct > 100) pct = 100;
+            LoadLibraryProgress();
+            int prev;
+            if (_libraryProgress.TryGetValue(fullPath, out prev) && prev == pct) return;
+            _libraryProgress[fullPath] = pct;
+            if (!SuppressDocumentTraces())
+            {
+                try
+                {
+                    var sb = new System.Text.StringBuilder();
+                    foreach (var kv in _libraryProgress)
+                        sb.AppendLine(kv.Value + "\t" + kv.Key);
+                    WriteStateFileAtomic(LibraryProgressPath(), sb.ToString());
+                }
+                catch { }
+            }
+            if (_libraryPageReady) PushLibraryProgress();
+        }
+
+        private void OnLibraryPositionUpdated(string fullPath, int block)
+        {
+            if (_libraryPageReady) PushLibraryProgress();
+        }
+
+        private void PushLibraryProgress()
+        {
+            if (!_libraryPageReady) return;
+            LoadBookPositions();
+            LoadLibraryProgress();
+            var map = new Dictionary<string, object>(StringComparer.OrdinalIgnoreCase);
+            if (_bookPositions != null)
+            {
+                var ordered = _bookPositionsOrder.Newest(_bookPositions.Keys, MaxRememberedBooks);
+                for (int i = 0; i < ordered.Count; i++)
+                {
+                    string k = ordered[i];
+                    int blk;
+                    if (!_bookPositions.TryGetValue(k, out blk)) continue;
+                    int pct = -1;
+                    if (_libraryProgress != null)
+                    {
+                        int savedPct;
+                        if (_libraryProgress.TryGetValue(k, out savedPct)) pct = savedPct;
+                    }
+                    map[k.ToLowerInvariant()] = new Dictionary<string, object>
+                    {
+                        { "r", i },
+                        { "p", pct },
+                        { "s", blk > 0 ? 1 : 0 }
+                    };
+                }
+            }
+            if (_libraryProgress != null)
+            {
+                foreach (var kv in _libraryProgress)
+                {
+                    string lk = kv.Key.ToLowerInvariant();
+                    if (map.ContainsKey(lk)) continue;
+                    map[lk] = new Dictionary<string, object>
+                    {
+                        { "r", 99999 },
+                        { "p", kv.Value },
+                        { "s", kv.Value > 0 ? 1 : 0 }
+                    };
+                }
+            }
+            PostLibrary("lib_progress:" + LibraryCatalog.ToJson(map));
+        }
+
         // ---- Messages -----------------------------------------------------------------
 
         /// <summary>What the Library page may send beyond its own lib_* messages.</summary>
@@ -404,7 +619,7 @@ namespace TypoZen
         {
             if (string.IsNullOrEmpty(msg)) return false;
             if (msg == "tab:close" || msg == "tab:next" || msg == "tab:prev") return true;
-            if (msg == "shortcut:new" || msg == "shortcut:open" || msg == "shortcut:fullscreen") return true;
+            if (msg == "shortcut:new" || msg == "shortcut:open" || msg == "shortcut:fullscreen" || msg == "shortcut:library") return true;
             if (msg.StartsWith("menu_access:", StringComparison.Ordinal)) return true;
             if (msg.StartsWith("alt_cues:", StringComparison.Ordinal)) return true;
             return false;
@@ -420,6 +635,8 @@ namespace TypoZen
                 PushLibraryTheme();
                 if (_libraryBooks == null) LoadLibraryCatalog();
                 PushLibraryState();
+                PushLibraryOpenTabs();
+                PushLibraryProgress();
                 string folder = LibraryFolder();
                 if (_libraryBooks != null && string.Equals(_libraryBooksFolder, folder, StringComparison.OrdinalIgnoreCase))
                     PostLibrary("lib_books:" + LibraryCatalog.ToJson(_libraryBooks));
@@ -457,7 +674,7 @@ namespace TypoZen
             if (msg.StartsWith("lib_counts:", StringComparison.Ordinal))
             {
                 _libraryCounts = msg.Substring(11);
-                if (LibraryOnScreen()) try { if (_lblChapter != null) _lblChapter.Text = _libraryCounts; } catch { }
+                if (LibraryOnScreen()) ApplyLibraryCountsLabel();
                 return true;
             }
             return true;   // an unknown lib_ message goes nowhere else
@@ -548,7 +765,7 @@ namespace TypoZen
                 PostLibrary("lib_books:[]");
             }
             // From Tools, with the Library closed: open it, so the choice shows.
-            if (_tabs.FindIndex(IsLibraryTab) < 0 || !_librarySurfaceVisible)
+            if (!_librarySurfaceVisible)
             {
                 OpenLibrary();
                 if (!_libraryPageReady) return;     // lib_ready will scan

@@ -454,7 +454,7 @@
           active tab can paint over the line; a Border's stroke sits outside the child
           arrange rect and can never be covered.
         -->
-        <Border x:Name="tabBar" DockPanel.Dock="Top" Height="36" BorderThickness="0" Padding="8,0,0,0"
+        <Border x:Name="tabBar" DockPanel.Dock="Top" Height="36" BorderThickness="0" Padding="6,0,0,0"
                 ClipToBounds="False">
             <Grid ClipToBounds="False">
                 <Grid.ColumnDefinitions>
@@ -469,21 +469,39 @@
                 <Grid Grid.Column="0" Margin="0,0,4,0" ClipToBounds="False">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="Auto"/>
                         <ColumnDefinition Width="*"/>
                         <ColumnDefinition Width="Auto"/>
                     </Grid.ColumnDefinitions>
-                    <Button x:Name="btnTabScrollLeft" Grid.Column="0" Style="{StaticResource GhostToolbarButton}"
+                    <StackPanel x:Name="libraryPinHost" Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Stretch" Margin="0">
+                        <Border x:Name="btnLibraryPin" Width="30" Height="24" CornerRadius="5"
+                                Background="Transparent" BorderBrush="Transparent" BorderThickness="0"
+                                VerticalAlignment="Center" Margin="0,0,0,1" Cursor="Hand" SnapsToDevicePixels="True"
+                                ToolTip="Library (Ctrl+L)" AutomationProperties.Name="Library">
+                            <Grid>
+                                <Border x:Name="libraryPinAccent" Height="2" VerticalAlignment="Top"
+                                        CornerRadius="1" Margin="5,0,5,0" IsHitTestVisible="False"
+                                        Visibility="Collapsed"/>
+                                <TextBlock x:Name="libraryPinIcon" Text="&#xE8F1;"
+                                           FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="13"
+                                           HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                            </Grid>
+                        </Border>
+                        <Border x:Name="libraryPinDiv" Width="1" Height="16" Margin="6,0,6,1"
+                                VerticalAlignment="Center" IsHitTestVisible="False" SnapsToDevicePixels="True" Opacity="0.25"/>
+                    </StackPanel>
+                    <Button x:Name="btnTabScrollLeft" Grid.Column="1" Style="{StaticResource GhostToolbarButton}"
                             Content="&#xE76B;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="10"
                             Width="24" MinWidth="24" MinHeight="24" Height="24" Padding="0"
                             VerticalAlignment="Top" Margin="0,5,2,0"
                             ToolTip="Scroll tabs left" Visibility="Collapsed"/>
-                    <ScrollViewer x:Name="tabScroller" Grid.Column="1"
+                    <ScrollViewer x:Name="tabScroller" Grid.Column="2"
                                   HorizontalScrollBarVisibility="Hidden" VerticalScrollBarVisibility="Disabled"
                                   Focusable="False" VerticalAlignment="Stretch"
                                   ClipToBounds="False" PanningMode="HorizontalOnly">
                         <StackPanel x:Name="tabStrip" Orientation="Horizontal" VerticalAlignment="Top" Margin="0,5,0,0"/>
                     </ScrollViewer>
-                    <Button x:Name="btnTabScrollRight" Grid.Column="2" Style="{StaticResource GhostToolbarButton}"
+                    <Button x:Name="btnTabScrollRight" Grid.Column="3" Style="{StaticResource GhostToolbarButton}"
                             Content="&#xE76C;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="10"
                             Width="24" MinWidth="24" MinHeight="24" Height="24" Padding="0"
                             VerticalAlignment="Top" Margin="2,5,0,0"
@@ -511,7 +529,7 @@
                 <StackPanel x:Name="menuRow" Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center" HorizontalAlignment="Left">
                     <Button x:Name="btnToggleSidebar" Style="{StaticResource GhostToolbarButton}"
                             FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" Content="&#xE8A0;" FontSize="14"
-                            MinWidth="30" Padding="6,2" Margin="0"
+                            Width="30" MinWidth="30" Padding="6,2" Margin="0"
                             ToolTip="Toggle Outline and Search Sidebar (Alt+\)"/>
                     <Border Style="{StaticResource ToolbarDivider}"/>
                     <Menu x:Name="topMenu" Background="Transparent" Padding="0" VerticalAlignment="Center">
@@ -526,10 +544,7 @@
                                 <MenuItem x:Name="mRecentEnabled" Header="_Keep recent files list" IsCheckable="True" IsChecked="True"
                                           ToolTip="Off: TypoZen stops listing the files you open, and forgets the list. Privacy Mode turns it off too."/>
                             </MenuItem>
-                            <!-- Interim entry point (Ed, 2026-12-03): he will move it. Keep it a
-                                 thin command; everything else is in TypoZen_Library.cs. -->
-                            <MenuItem x:Name="mLibrary" Header="_Library" InputGestureText="Ctrl+L"
-                                      ToolTip="Your ePubs and PDFs, by author and series"/>
+                            <MenuItem x:Name="mLibrary" Header="_Library" InputGestureText="Ctrl+L"/>
                             <Separator/>
                             <MenuItem x:Name="mSave" Header="_Save" InputGestureText="Ctrl+S"/>
                             <MenuItem x:Name="mSaveAs" Header="Save _As..." InputGestureText="Ctrl+Shift+S"/>

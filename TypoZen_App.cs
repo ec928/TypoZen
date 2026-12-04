@@ -45,7 +45,7 @@ namespace TypoZen
         /// with it when the template is prepared for navigation, so a bump here reaches
         /// the file properties and the UI together. Nothing else may hold a copy.
         /// </remarks>
-        internal const string AppVersion = "0.27.0";
+        internal const string AppVersion = "0.27.1";
 
         /// <summary>
         /// Where "Report a problem or suggest a feature" in About goes.
@@ -1676,7 +1676,7 @@ namespace TypoZen
             // Bind Menu & Toolbar buttons
             BindClick("mNew", (s, e) => NewTab());
             BindClick("mOpen", (s, e) => OpenFile());
-            BindClick("mLibrary", (s, e) => OpenLibrary());
+            BindClick("mLibrary", (s, e) => ToggleLibrary());
             BindClick("mLibraryFolders", (s, e) => ChooseLibraryFolder());
             BindClick("btnNewTab", (s, e) => NewTab());
             _tabStrip = FindElement("tabStrip") as StackPanel;
@@ -1839,7 +1839,7 @@ namespace TypoZen
                 {
                     _lblChapter.MouseLeftButtonUp += (s, e) =>
                     {
-                        if (_chapterBlockIndex < 0) return;
+                        if (_librarySurfaceVisible || _chapterBlockIndex < 0) return;
                         try { if (_webView != null) _webView.Focus(); } catch { }
                         SendMsg("cmd:goto_chapter");
                     };
@@ -2142,6 +2142,19 @@ namespace TypoZen
 
         private void WireTabScrollButtons()
         {
+            var libPin = FindElement("btnLibraryPin") as Border;
+            if (libPin != null)
+            {
+                try { WindowChrome.SetIsHitTestVisibleInChrome(libPin, true); } catch { }
+                libPin.MouseLeftButtonDown -= LibraryPin_MouseDown;
+                libPin.MouseLeftButtonDown += LibraryPin_MouseDown;
+                libPin.MouseLeftButtonUp -= LibraryPin_MouseUp;
+                libPin.MouseLeftButtonUp += LibraryPin_MouseUp;
+                libPin.MouseEnter -= LibraryPin_MouseEnter;
+                libPin.MouseEnter += LibraryPin_MouseEnter;
+                libPin.MouseLeave -= LibraryPin_MouseLeave;
+                libPin.MouseLeave += LibraryPin_MouseLeave;
+            }
             var left = FindElement("btnTabScrollLeft") as Button;
             var right = FindElement("btnTabScrollRight") as Button;
             var scroller = FindElement("tabScroller") as ScrollViewer;
@@ -2163,6 +2176,86 @@ namespace TypoZen
                 scroller.PreviewMouseWheel += TabScroller_PreviewMouseWheel;
                 scroller.ScrollChanged -= TabScroller_ScrollChanged;
                 scroller.ScrollChanged += TabScroller_ScrollChanged;
+            }
+        }
+
+        private void LibraryPin_MouseDown(object sender, MouseButtonEventArgs e)
+        {
+            e.Handled = true;
+        }
+
+        private void LibraryPin_MouseUp(object sender, MouseButtonEventArgs e)
+        {
+            e.Handled = true;
+            ToggleLibrary();
+        }
+
+        private void LibraryPin_MouseEnter(object sender, MouseEventArgs e)
+        {
+            if (_librarySurfaceVisible) return;
+            var pin = sender as Border;
+            if (pin != null && _tabHoverBg != null) pin.Background = _tabHoverBg;
+        }
+
+        private void LibraryPin_MouseLeave(object sender, MouseEventArgs e)
+        {
+            if (_librarySurfaceVisible) return;
+            var pin = sender as Border;
+            if (pin != null) pin.Background = Brushes.Transparent;
+        }
+
+        private void UpdateLibraryPinVisibility()
+        {
+            var host = FindElement("libraryPinHost") as UIElement;
+            if (host != null)
+                host.Visibility = _chromeHidden ? Visibility.Collapsed : Visibility.Visible;
+
+            bool active = _librarySurfaceVisible;
+            var pin = FindElement("btnLibraryPin") as Border;
+            if (pin != null)
+            {
+                if (active)
+                {
+                    pin.ClearValue(FrameworkElement.HeightProperty);
+                    pin.VerticalAlignment = VerticalAlignment.Stretch;
+                    pin.Margin = new Thickness(0, 5, 0, 0);
+                    pin.CornerRadius = new CornerRadius(7, 7, 0, 0);
+                    pin.Background = _tabActiveBg ?? Brushes.Transparent;
+                    pin.BorderBrush = _tabActiveBorder ?? Brushes.Transparent;
+                    pin.BorderThickness = new Thickness(1, 1, 1, 0);
+                }
+                else
+                {
+                    pin.Height = 24;
+                    pin.VerticalAlignment = VerticalAlignment.Center;
+                    pin.Margin = new Thickness(0, 0, 0, 1);
+                    pin.CornerRadius = new CornerRadius(5);
+                    pin.Background = Brushes.Transparent;
+                    pin.BorderBrush = Brushes.Transparent;
+                    pin.BorderThickness = new Thickness(0);
+                }
+                pin.ToolTip = active ? "Back to document (Ctrl+L)" : "Library (Ctrl+L)";
+                Panel.SetZIndex(pin, active ? 2 : 0);
+            }
+            var accent = FindElement("libraryPinAccent") as Border;
+            if (accent != null)
+            {
+                accent.Visibility = active ? Visibility.Visible : Visibility.Collapsed;
+                if (_modeSourceBorder != null) accent.Background = _modeSourceBorder;
+            }
+            var ico = FindElement("libraryPinIcon") as TextBlock;
+            if (ico != null)
+            {
+                ico.Foreground = active ? (_tabText ?? Brushes.White) : (_tabTextMuted ?? Brushes.Gray);
+                ico.Opacity = active ? 0.95 : 0.72;
+                ico.Margin = active ? new Thickness(0, 0, 0, 2) : new Thickness(0);
+            }
+            var div = FindElement("libraryPinDiv") as Border;
+            if (div != null)
+            {
+                bool firstTabActive = !active && _activeTabIndex == 0;
+                div.Visibility = (active || firstTabActive) ? Visibility.Hidden : Visibility.Visible;
+                if (_tabTextMuted != null) div.Background = _tabTextMuted;
             }
         }
 
@@ -2368,9 +2461,9 @@ namespace TypoZen
                 while (d != null && d != sender)
                 {
                     if (d is Button) return;
-                    // Tab chips set Cursor=Hand and live under tabStrip
+                    // Tab chips set Cursor=Hand and live under tabStrip; btnLibraryPin is pinned beside it.
                     var p = d as FrameworkElement;
-                    if (p != null && p.Parent == _tabStrip) return;
+                    if (p != null && (p.Parent == _tabStrip || p.Name == "btnLibraryPin")) return;
                     d = System.Windows.Media.VisualTreeHelper.GetParent(d);
                 }
             }
@@ -3292,7 +3385,9 @@ namespace TypoZen
                 if (e.Key == Key.N) { NewTab(); e.Handled = true; }
                 else if (e.Key == Key.O) { OpenFile(); e.Handled = true; }
                 else if (e.Key == Key.L && (Keyboard.Modifiers & ModifierKeys.Shift) != ModifierKeys.Shift)
-                { OpenLibrary(); e.Handled = true; }
+                { ToggleLibrary(); e.Handled = true; }
+                else if (e.Key == Key.F && _librarySurfaceVisible)
+                { PostLibrary("lib_focus_search"); e.Handled = true; }
                 else if (e.Key == Key.S)
                 {
                     SaveFromShortcut((Keyboard.Modifiers & ModifierKeys.Shift) == ModifierKeys.Shift);
@@ -5624,18 +5719,10 @@ namespace TypoZen
                         ViewMode = NormalizeTabViewMode(modeTok),
                         BookTitle = bookTitle
                     };
-                    // The Library tab has no file: it comes back as itself, once.
+                    // Library is now a pinned toggle on the left of the tab strip, not a tab.
+                    // Ignore any legacy "library" lines from older sessions.
                     if (string.Equals(kindTok, "library", StringComparison.OrdinalIgnoreCase))
-                    {
-                        if (restored.Exists(IsLibraryTab)) continue;
-                        tab.FilePath = null;
-                        tab.Kind = DocKind.Library;
-                        tab.NativeRole = NativeRole.Library;
-                        tab.Content = "";
-                        tab.IsDirty = false;
-                        restored.Add(tab);
                         continue;
-                    }
                     ApplyDocKindFromSession(tab, kindTok);
 
                     // Book / native: path only — never ReadTextFileDetect (binary).
@@ -5750,12 +5837,22 @@ namespace TypoZen
 
         private void CloseActiveTab()
         {
+            if (_librarySurfaceVisible)
+            {
+                CloseLibrary(disposeWebView: true);
+                return;
+            }
             EnsureAtLeastOneTab();
             CloseTabAt(_activeTabIndex);
         }
 
         private void CycleTab(int delta)
         {
+            if (_librarySurfaceVisible)
+            {
+                CloseLibrary(disposeWebView: false);
+                return;
+            }
             EnsureAtLeastOneTab();
             if (_tabs.Count <= 1) return;
             int n = _tabs.Count;
@@ -6416,8 +6513,11 @@ namespace TypoZen
             if (want.ReadingPositions)
             {
                 try { File.Delete(BookPositionsPath()); } catch { }
+                try { File.Delete(LibraryProgressPath()); } catch { }
                 _bookPositions = null;              // drop the in-memory copy, or it is rewritten
+                _libraryProgress = null;
                 foreach (var t in _tabs) t.ResumeBlock = 0;
+                if (_libraryPageReady) PushLibraryProgress();
                 done.Add("reading positions");
             }
 
@@ -9020,7 +9120,13 @@ namespace TypoZen
                     string p = _currentFilePath;
                     if (!string.IsNullOrEmpty(p))
                     {
-                        try { RememberBookPosition(Path.GetFullPath(p), block); } catch { }
+                        try
+                        {
+                            string full = Path.GetFullPath(p);
+                            RememberBookPosition(full, block);
+                            OnLibraryPositionUpdated(full, block);
+                        }
+                        catch { }
                     }
                 }
             }
@@ -9117,6 +9223,11 @@ namespace TypoZen
             {
                 // "progress:24" -- how far through the book, by words. Books only.
                 string pct = msg.Substring(9);
+                int pctNum;
+                if (int.TryParse(pct, out pctNum) && !string.IsNullOrEmpty(_currentFilePath))
+                {
+                    try { RecordLibraryProgress(Path.GetFullPath(_currentFilePath), pctNum); } catch { }
+                }
                 Dispatcher.BeginInvoke(new Action(() =>
                 {
                     if (_lblProgress != null) _lblProgress.Text = string.IsNullOrEmpty(pct) ? "" : ("Progress: " + pct + "%");
@@ -9190,7 +9301,7 @@ namespace TypoZen
                     else if (which == "open") OpenFile();
                     else if (which == "print") ExportPdf();
                     else if (which == "fullscreen") ToggleFullscreen();
-                    else if (which == "library") OpenLibrary();
+                    else if (which == "library") ToggleLibrary();
                 }), DispatcherPriority.Normal);
             }
             else if (msg.StartsWith("alt_cues:", StringComparison.Ordinal))
@@ -11355,6 +11466,7 @@ namespace TypoZen
 
             var scroller = FindElement("tabScroller") as UIElement;
             if (scroller != null) scroller.Visibility = menuGone ? Visibility.Collapsed : Visibility.Visible;
+            UpdateLibraryPinVisibility();
             UpdateTabScrollButtons();
 
             var sbar = FindElement("statusBar") as UIElement;
@@ -11990,7 +12102,7 @@ namespace TypoZen
                 // The voice steps aside while search mode shows: on a PDF the bar is full, and
                 // Clear search is the part that must stay in reach. It is back once search ends.
                 var voice = (FindElement("btnVoiceChip") ?? FindElement("statusVoice")) as UIElement;
-                if (voice != null) voice.Visibility = line.Length > 0 ? Visibility.Collapsed : Visibility.Visible;
+                if (voice != null) voice.Visibility = (line.Length > 0 || _librarySurfaceVisible) ? Visibility.Collapsed : Visibility.Visible;
                 FitSearchModeLine();
                 Dispatcher.BeginInvoke(new Action(FitSearchModeLine), DispatcherPriority.Loaded);
             }
@@ -16938,6 +17050,8 @@ namespace TypoZen
             var tabScroller = FindElement("tabScroller") as UIElement;
             if (tabScroller != null)
                 tabScroller.Visibility = _chromeHidden ? Visibility.Collapsed : Visibility.Visible;
+            UpdateLibraryPinVisibility();
+            PushLibraryOpenTabs();
 
             // Layout (strip Margin top 5, tabBar height 36, seam at y=35):
             //   Inactive: height 24 → bottom at 29, gap above seam.
@@ -16952,7 +17066,7 @@ namespace TypoZen
             {
                 int idx = i;
                 var tab = _tabs[i];
-                bool active = (i == _activeTabIndex);
+                bool active = !_librarySurfaceVisible && (i == _activeTabIndex);
 
                 var border = new Border
                 {
@@ -17304,10 +17418,17 @@ namespace TypoZen
             if (index < 0 || index >= _tabs.Count) return;
             if (index == _activeTabIndex)
             {
+                if (_librarySurfaceVisible)
+                {
+                    CloseLibrary(disposeWebView: false);
+                    return;
+                }
                 RebuildTabStrip();
                 CheckEngineTabDisk(_tabs[_activeTabIndex], true);
                 return;
             }
+            if (_librarySurfaceVisible)
+                PrepareToLeaveLibraryForTabSwitch();
             Program.PerfMark("tab switch: begin (pulling editor state)");
             // In progress from here, BEFORE the pulls below: each waits on the page in a nested
             // message loop, and a Ctrl+Tab queued behind this one used to run inside that
@@ -17341,6 +17462,8 @@ namespace TypoZen
         private void NewTab()
         {
             if (_tabOpInProgress) return;
+            if (_librarySurfaceVisible)
+                PrepareToLeaveLibraryForTabSwitch();
             EnsureAtLeastOneTab();
             if (!SyncActiveTabFromEditor(allowStaleIfClean: true, timeoutMs: 3000))
             {
@@ -17678,6 +17801,17 @@ namespace TypoZen
                 {
                     EnqueuePendingOpen(path);
                     return;
+                }
+
+                if (_librarySurfaceVisible)
+                {
+                    int openAt = IndexOfTabPath(path);
+                    if (openAt >= 0 && openAt == _activeTabIndex)
+                    {
+                        CloseLibrary(disposeWebView: false);
+                        return;
+                    }
+                    PrepareToLeaveLibraryForTabSwitch();
                 }
 
                 if (IsBookPath(path))
@@ -19667,6 +19801,7 @@ namespace TypoZen
                 if (sideBtnBack != null)
                 {
                     SetControlLocked(sideBtnBack, false);
+                    SetToolbarActive(sideBtnBack, _sidebarOpen);
                     object sideTip;
                     try
                     {
@@ -19985,6 +20120,7 @@ namespace TypoZen
                         if (!_menuTipsBeforeNative.ContainsKey("btnToggleSidebar"))
                             _menuTipsBeforeNative["btnToggleSidebar"] = sideBtn.ToolTip;
                         SetControlLocked(sideBtn, true);
+                        SetToolbarActive(sideBtn, false);
                         sideBtn.ToolTip = "The outline, search and marks belong to a document. This tab is "
                             + (role == NativeRole.Library ? "the Library" : NativeRoleLabel(role)) + ".";
                     }
@@ -20514,7 +20650,7 @@ namespace TypoZen
 
         private void ExportPdf()
         {
-            if (_activeTabIndex >= 0 && _activeTabIndex < _tabs.Count && IsLibraryTab(_tabs[_activeTabIndex]))
+            if (_librarySurfaceVisible)
                 return;   // nothing to print: the Library is not a document
             if (_activeTabIndex >= 0 && _activeTabIndex < _tabs.Count && IsPdfTab(_tabs[_activeTabIndex]))
             {
