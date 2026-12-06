@@ -487,7 +487,7 @@ try {
             const r = document.createRange(); r.setStart(n, 5); r.collapse(true);
             const q = r.getBoundingClientRect(); return { x: q.left + 1, y: q.top + q.height / 2 };
         }, line);
-        for (const [label, cols, to] of [['1-Col, to line 2000', 1, 2000], ['2-Col, PageDown to line 1000', 2, 1000]]) {
+        for (const [label, cols, to] of [['1-Col, to line 2000', 1, 2000], ['2-Col, to line 1000', 2, 1000]]) {
             try {
                 await page.evaluate((c) => { handleCommand('view_set:mode:preview'); handleCommand('view_set:scroll:scroll'); handleCommand('view_set:columns:' + c); }, cols);
                 await sleep(2000);   // a column switch settles over the host's resize, as above
@@ -497,11 +497,12 @@ try {
                 await page.mouse.click(p.x, p.y); await sleep(150);
                 await page.mouse.move(500, 400);
                 // Paged when the layout is (2-Col always is); the earlier 2-Col section can
-                // leave 1-Col paged too, so ask the page rather than assume.
+                // leave 1-Col paged too, so ask the page rather than assume. The wheel, not
+                // PageDown: PageDown takes the caret with the page (Ed, 2026-11-24), and this
+                // case is about a caret left behind.
                 const pagedNow = await page.evaluate(() => editor.classList.contains('page-mode'));
                 for (let i = 0; i < 300 && !(p = await ptLine(to)); i++) {
-                    if (pagedNow) { await kb.press('PageDown'); await sleep(120); }
-                    else { await page.mouse.wheel({ deltaY: 400 }); await sleep(30); }
+                    await page.mouse.wheel({ deltaY: 400 }); await sleep(pagedNow ? 150 : 30);
                 }
                 if (!p) throw new Error('never reached line ' + to + ' ' + JSON.stringify(await page.evaluate(() => {
                     const idx = Array.from(editor.querySelectorAll('.block[data-model-index]')).map(b => +b.getAttribute('data-model-index'));
@@ -578,12 +579,20 @@ try {
                 await sleep(900);
                 await clickLine(2, 3);
                 for (let i = 0; i < 40; i++) { await kb.press('PageDown'); await sleep(110); }
-                await sleep(300);
+                await sleep(700);   // the caret lands once the page settles
+                // PageDown takes the caret with the page, as in Notepad (Ed, 2026-11-24): the
+                // letter goes in once, on the screen now being read, and nowhere else.
                 await kb.type('Q'); await sleep(400);
                 const after = await modelRaws();
                 const changed = after.map((r, i) => r === PL[i] ? -1 : i).filter(i => i >= 0);
-                check(changed.length === 1 && changed[0] === 2 && after[2] === PL[2].slice(0, 3) + 'Q' + PL[2].slice(3),
-                    label + ': PageDown x40 away, then a letter goes in at the caret', 'changed lines ' + JSON.stringify(changed.slice(0, 3)) + (changed.length ? ' first ' + JSON.stringify(String(after[changed[0]]).slice(0, 30)) : ''));
+                const onScreen = changed.length === 1 && await page.evaluate((i) => {
+                    const el = elementForModelIndex(i); if (!el) return false;
+                    const r = el.getBoundingClientRect();
+                    return r.bottom > 0 && r.top < innerHeight && r.right > 0 && r.left < innerWidth;
+                }, changed[0]);
+                const one = changed.length === 1 && after[changed[0]].replace('Q', '') === PL[changed[0]];
+                check(one && changed[0] > 40 && onScreen,
+                    label + ': PageDown x40 away, then a letter goes in once, at the caret on the page in view', 'changed lines ' + JSON.stringify(changed.slice(0, 3)) + (changed.length ? ' first ' + JSON.stringify(String(after[changed[0]]).slice(0, 30)) : '') + ' on screen ' + onScreen);
             } catch (e) { check(false, label + ' PageDown away (threw ' + e.message + ')'); }
         }
     }

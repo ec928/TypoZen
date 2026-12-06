@@ -31,7 +31,7 @@ console.log('=== engine modules ===');
     assert(names.indexOf('04b-format.js') >= 0, '04b-format.js listed');
     assert(names.indexOf('07-stats-host.js') >= 0, '07-stats-host.js listed');
     assert(names.indexOf('09-speech.js') >= 0, '09-speech.js listed');
-    assert(names[names.length - 1] === '10-pdf.js', 'last module is 10-pdf.js');
+    assert(names[names.length - 1] === '11-print-layout.js', 'last module is 11-print-layout.js');
 
     for (const p of engineModulePaths()) {
         assert(fs.existsSync(p), 'exists: ' + path.relative(appDir, p));
@@ -61,6 +61,11 @@ console.log('--- the split did not duplicate or shadow anything ---');
     const letHome = {};      // top-level let/const name -> [modules that declare it]
     for (const mod of order) {
         const text = fs.readFileSync(path.join(appDir, 'js', 'modules', mod), 'utf8');
+        // A module that is one IIFE of its own (10-pdf.js, 11-print-layout.js) declares
+        // nothing in the shared scope: its show() and firstVisibleBlock() are private and
+        // cannot clash with another module's. Only what it hangs on window is shared.
+        const firstCode = text.replace(/\/\*[\s\S]*?\*\//g, '').split('\n').map(l => l.replace(/\/\/.*$/, '').trim()).find(l => l);
+        if (/^\(function\s*\(\)\s*\{$/.test(firstCode || '') && /\}\)\(\);?\s*$/.test(text.replace(/\/\/[^\n]*|\s+$/g, ''))) continue;
         for (const m of text.matchAll(/^\s{0,12}function\s+([A-Za-z_$][\w$]*)\s*\(/gm)) {
             (fnHome[m[1]] = fnHome[m[1]] || []).push(mod);
         }
