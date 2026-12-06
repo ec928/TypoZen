@@ -2894,8 +2894,13 @@
                 .sort(function (a, b) { return a - b; });
             if (!keys.length) return {};
             const first = keys[0], last = keys[keys.length - 1];
+            // The freeze may run a line further than the selected lines: a selection that ends
+            // at the very start of a line (or starts at the very end of one) has that line in
+            // the freeze but nothing of it selected, so it is not among the lines here. The
+            // other end then still counts -- it marked the whole first line before (0.27.1).
             const fz = (typeof _mbSelFreeze !== 'undefined' && _mbSelFreeze
-                && _mbSelFreeze.fromIdx === first && _mbSelFreeze.toIdx === last) ? _mbSelFreeze : null;
+                && _mbSelFreeze.fromIdx <= first && _mbSelFreeze.toIdx >= last
+                && (_mbSelFreeze.fromIdx === first || _mbSelFreeze.toIdx === last)) ? _mbSelFreeze : null;
             const norm = function (s) { return String(s == null ? '' : s).replace(/[​﻿]/g, '').replace(/ /g, ' '); };
             const prefixRe = TZ_MARKER_PREFIX_RE;
             const lines = [];
@@ -2912,11 +2917,11 @@
                 const pm = plainAndMarksFromMarkdown(lineBody);
                 const len = pm.plain.length;
                 let a = 0, b = len;
-                if (fz && i === first) {
+                if (fz && i === fz.fromIdx) {
                     const p = norm(fz.prefix);
                     if (p.length <= len && norm(pm.plain.slice(0, p.length)) === p) a = p.length;
                 }
-                if (fz && i === last) {
+                if (fz && i === fz.toIdx) {
                     const s = norm(fz.suffix);
                     if (s.length <= len && norm(pm.plain.slice(len - s.length)) === s) b = Math.max(a, len - s.length);
                 }

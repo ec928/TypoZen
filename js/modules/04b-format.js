@@ -236,6 +236,31 @@
                     return { start: start, end: end, text: range.toString() };
                 } catch (e) {}
             }
+            // A selection that ends at the very start of the next line (a drag to the start of
+            // a nested item, a Shift+click before a word) has one end outside this line but no
+            // text there. It is this line's selection: clip it to the line. Without this the
+            // format fell back to marking the whole line, words before the selection too.
+            if (sel && sel.rangeCount > 0 && !sel.isCollapsed) {
+                try {
+                    const range = sel.getRangeAt(0);
+                    const inner = document.createRange();
+                    inner.selectNodeContents(block);
+                    if (range.compareBoundaryPoints(Range.END_TO_START, inner) < 0
+                        && range.compareBoundaryPoints(Range.START_TO_END, inner) > 0) {
+                        const clip = range.cloneRange();
+                        if (clip.compareBoundaryPoints(Range.START_TO_START, inner) < 0) clip.setStart(inner.startContainer, inner.startOffset);
+                        if (clip.compareBoundaryPoints(Range.END_TO_END, inner) > 0) clip.setEnd(inner.endContainer, inner.endOffset);
+                        const text = clip.toString();
+                        if (text && range.toString().replace(/\s+/g, '') === text.replace(/\s+/g, '')) {
+                            const pre = document.createRange();
+                            pre.selectNodeContents(block);
+                            pre.setEnd(clip.startContainer, clip.startOffset);
+                            const start = pre.toString().length;
+                            return { start: start, end: start + text.length, text: text };
+                        }
+                    }
+                } catch (eClip) {}
+            }
             if (_inlineSelCache && _inlineSelCache.block === block)
                 return { start: _inlineSelCache.start, end: _inlineSelCache.end, text: _inlineSelCache.text };
             return null;
