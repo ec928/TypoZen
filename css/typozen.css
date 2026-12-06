@@ -1344,6 +1344,12 @@
             color: var(--accent-tx, #111) !important;
             text-decoration: none !important;
         }
+        /* The text inside the current hit too: a heading's, a link's or a code span's own
+           colour sits on a span within the hit, and a hit in a heading came out as cream on
+           yellow (README, "Reader" in the title, 2026-12-06), where Preview reads dark. */
+        #source-cm .tz-src-hit.cur * {
+            color: var(--accent-tx, #111) !important;
+        }
 
         /* Document-scoped Find & Replace (not Chromium page-find) */
         #findBar {
@@ -1825,6 +1831,13 @@
         }
         .tz-link-panel { width: min(460px, 100%); }
         .tz-table-panel { width: min(360px, 100%); }
+        .tz-goto-panel { width: min(320px, 100%); }
+        .tz-goto-note {
+            margin: 8px 0 0;
+            font-family: var(--ui-font);
+            font-size: 12px;
+            color: var(--tx-muted, #A1A1AA);
+        }
         .tz-dialog-foot { justify-content: flex-end; gap: 10px; }
         .tz-foot-btn {
             appearance: none;

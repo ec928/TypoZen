@@ -912,6 +912,24 @@
          * looks exactly like a book with no TOC at all, which is why this is worth being
          * careful about rather than clever.
          */
+        /**
+         * Some converters leave a chapter's label as the URL of the file they converted
+         * (Children of Dune: "file:///F|/rah/Herbert,%20Frank/Dune%203%20-%20Children%20Of%20Dune.txt",
+         * shown in the Outline, the page footer and the status bar). Such a label reads as its
+         * file name, decoded, without the extension: "Dune 3 - Children Of Dune". Any other
+         * label is the book's own word and is kept as it is. Here and not in the host, so books
+         * whose payload is already cached are read the same way.
+         */
+        function bookReadableTocTitle(title) {
+            const t = String(title == null ? '' : title).trim();
+            if (!/^(?:file|https?):\/|^[A-Za-z]:[\\/]/i.test(t)) return title;
+            let name = t.split(/[?#]/)[0];
+            name = name.slice(Math.max(name.lastIndexOf('/'), name.lastIndexOf('\\'), name.lastIndexOf('|')) + 1);
+            try { name = decodeURIComponent(name); } catch (e) { }
+            name = name.replace(/\.[A-Za-z0-9]{1,5}$/, '').trim();
+            return name || title;
+        }
+
         function bookTocToBlockIndices(toc, docStart) {
             const out = [];
             if (!toc || !toc.length || !docStart) return out;
@@ -933,7 +951,7 @@
                 }
                 if (idx < 0) continue;
                 out.push({
-                    title: String(e.title).replace(/\s+/g, ' ').trim(),
+                    title: bookReadableTocTitle(String(e.title).replace(/\s+/g, ' ').trim()),
                     level: Math.max(1, Math.min(6, (e.level | 0) || 1)),
                     blockIndex: idx
                 });

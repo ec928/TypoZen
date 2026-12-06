@@ -206,7 +206,7 @@ console.log('\n=== a PDF\'s page: remembered normally, not in Privacy Mode ===')
 async function turnPdfPage(a) {
     const t0 = Date.now();
     while (Date.now() - t0 < 15000 && !(await a.eval(() => !!(window.tzPdfTextReady && window.tzPdfTextReady())))) await sleep(200);
-    await a.eval(() => { window.prompt = () => '3'; openGoToPageDialog(); });
+    await a.eval(() => { openGoToPageDialog(); document.getElementById('gotoModalPage').value = '3'; document.getElementById('gotoModalOk').click(); });
     await sleep(2500);   // past the position report
     return a.eval(() => window.tzPdfState ? window.tzPdfState().page : 0);
 }

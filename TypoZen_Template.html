@@ -344,6 +344,27 @@
         <button type="button" id="searchModeNoticeClear">Clear search</button>
     </div>
 
+    <!-- Go to page (Ctrl+G, Edit > Go to Page, the page number at the foot of a paged view, a
+         PDF's pages): the app's own panel. It was window.prompt, the one dialog in TypoZen drawn
+         by Chromium, untitled and in no theme (2026-12-06). openPageNumberDialog, 02-layout.js. -->
+    <div id="gotoModal" class="tz-help-overlay" hidden role="presentation">
+        <div class="tz-help-panel tz-goto-panel" role="dialog" aria-modal="true" aria-labelledby="gotoModalTitle" tabindex="-1">
+            <header class="tz-help-head">
+                <h2 id="gotoModalTitle">Go to page</h2>
+                <button type="button" id="gotoModalClose" class="tz-help-close" title="Close (Esc)" aria-label="Close">&#xE711;</button>
+            </header>
+            <div class="tz-help-body">
+                <label class="tz-link-label" for="gotoModalPage" id="gotoModalRange">Page</label>
+                <input type="number" id="gotoModalPage" class="tz-link-input" min="1" step="1" autocomplete="off">
+                <p id="gotoModalNote" class="tz-goto-note" hidden>The total is an estimate until the whole document has been laid out.</p>
+            </div>
+            <footer class="tz-help-foot tz-dialog-foot">
+                <button type="button" id="gotoModalCancel" class="tz-foot-btn">Cancel</button>
+                <button type="button" id="gotoModalOk" class="tz-help-ok">Go</button>
+            </footer>
+        </div>
+    </div>
+
     <!-- Notepad-style table size picker (hover grid) -->
     <div id="tableSizePicker" class="tz-table-picker" style="display:none;" role="dialog" aria-label="Insert table">
         <div class="tz-table-picker-inner">

@@ -38,7 +38,16 @@ try {
     await page.goto('file:///' + path.join(appDir, 'TypoZen_Template.html').split(path.sep).join('/'), { waitUntil: 'load' });
     await page.waitForFunction(() => typeof finishLoadContent === 'function', { timeout: 15000 });
     assert(await page.evaluate(() => !!document.querySelector('#source-cm .cm-editor')), 'Source is CodeMirror, mounted in #source-cm');
+    // A frame first, as in the app: CodeMirror learns it is hidden at its first measure, and
+    // a load before that is fitted by CodeMirror itself (the check below was blind without it).
+    await page.evaluate(() => new Promise(r => requestAnimationFrame(() => setTimeout(r, 50))));
     await page.evaluate((md) => { finishLoadContent(md, false, false); }, MD);
+    // Loaded in Preview, Source hidden: CodeMirror must hold a screenful, not the file. It drew
+    // all 4,582 lines while hidden, and the first switch to Source froze 888 ms laying them out
+    // (refitHidden, 01a-source.js, 2026-12-06).
+    await page.evaluate(() => new Promise(r => requestAnimationFrame(() => setTimeout(r, 50))));
+    const hiddenLines = await page.evaluate(() => document.querySelectorAll('#source-cm .cm-line').length);
+    assert(hiddenLines > 0 && hiddenLines < 400, 'hidden Source draws a screenful, not the file (' + hiddenLines + ' lines drawn)');
     await page.evaluate(() => handleCommand('view_set:mode:source'));
     await page.waitForFunction(() => state.mode === 'source', { timeout: 5000 });
     await page.evaluate(() => new Promise(r => requestAnimationFrame(() => setTimeout(r, 50))));

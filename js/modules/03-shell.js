@@ -881,18 +881,73 @@
                         focusBlock(newBlock, 0);
                         return;
                     }
-                    for (let i = 0; i < blocks.length; i++) {
-                        const bRect = blocks[i].getBoundingClientRect();
-                        if (e.clientY >= bRect.top && e.clientY <= bRect.bottom) {
-                            focusBlock(blocks[i]);
-                            return;
+                    // A click outside the text's own box -- the margins, or the pane under a
+                    // short document -- leaves no caret in the text, and focusBlock alone then
+                    // focused the editor with the caret at the very start of the document: a
+                    // writer clicking under their last line typed at the top (2026-12-06).
+                    // Put the caret where the click points, on that line, as a click inside
+                    // the box does. A click on the editor itself is the browser's to place.
+                    //
+                    // Which line: the one nearest the click, page by page. In 2 Col and Pages
+                    // both pages have a line at every height, so "the line at this height" put a
+                    // click in the right page's margin on the left page. First the column the
+                    // click is in or nearest to, then the nearest line in that column. A line's
+                    // boxes are taken one by one: a paragraph split over two pages has one on
+                    // each, and lines off screen (other spreads, the scroll window) are skipped.
+                    const nearestLine = () => {
+                        const view = mainContainer.getBoundingClientRect();
+                        // On screen means inside the editor's own box as well: in Pages the
+                        // pages either side are laid out against this one and clipped, and the
+                        // one to the left reached into the margin -- a click there went to a
+                        // line on a page nobody could see.
+                        const ed = editor.getBoundingClientRect();
+                        const lo = Math.max(view.left, ed.left) - 1, hi = Math.min(view.right, ed.right) + 1;
+                        const boxes = [];
+                        for (let i = 0; i < blocks.length; i++) {
+                            const rs = blocks[i].getClientRects();
+                            for (let j = 0; j < rs.length; j++) {
+                                const r = rs[j];
+                                if (r.width < 1 || r.height < 1) continue;
+                                const cx = (r.left + r.right) / 2;
+                                if (r.bottom < view.top || r.top > view.bottom || cx < lo || cx > hi) continue;
+                                const dx = e.clientX < r.left ? r.left - e.clientX : (e.clientX > r.right ? e.clientX - r.right : 0);
+                                const dy = e.clientY < r.top ? r.top - e.clientY : (e.clientY > r.bottom ? e.clientY - r.bottom : 0);
+                                boxes.push({ block: blocks[i], r, dx, dy });
+                            }
                         }
+                        if (!boxes.length) return null;
+                        let col = boxes[0];
+                        for (const b of boxes) if (b.dx < col.dx || (b.dx === col.dx && b.dy < col.dy)) col = b;
+                        let best = null;
+                        for (const b of boxes) {
+                            const mid = (b.r.left + b.r.right) / 2;
+                            if (mid < col.r.left || mid > col.r.right) continue;   // another page
+                            if (!best || b.dy < best.dy || (b.dy === best.dy && b.dx < best.dx)) best = b;
+                        }
+                        return best || col;
+                    };
+                    const hit = nearestLine();
+                    if (!hit) {
+                        focusBlock(blocks[blocks.length - 1]);
+                        return;
                     }
-                    const lastBlock = blocks[blocks.length - 1];
-                    const lastRect = lastBlock.getBoundingClientRect();
-                    if (e.clientY > lastRect.bottom) {
-                        focusBlock(lastBlock);
-                    }
+                    focusBlock(hit.block);
+                    if (e.target === editor || state.mode === 'source' || !editor.isContentEditable) return;
+                    try {
+                        const r = hit.r;
+                        const x = Math.min(Math.max(e.clientX, r.left + 1), r.right - 1);
+                        const y = Math.min(Math.max(e.clientY, r.top + 1), r.bottom - 2);
+                        let range = document.caretRangeFromPoint ? document.caretRangeFromPoint(x, y) : null;
+                        if (!range || !hit.block.contains(range.startContainer)) {
+                            range = document.createRange();
+                            range.selectNodeContents(hit.block);
+                            range.collapse(!(e.clientY > r.bottom || e.clientX > r.right));   // true = start
+                        }
+                        const s = window.getSelection();
+                        s.removeAllRanges();
+                        s.addRange(range);
+                        updateActiveBlock();
+                    } catch (eAt) {}
                 }
             });
 

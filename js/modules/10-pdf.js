@@ -650,11 +650,11 @@
     window.tzPdfGotoPrompt = function () {
         if (!S.viewer || !S.viewer.pagesCount) return;
         const n = S.viewer.pagesCount;
-        const raw = window.prompt('Go to page (1–' + n + '):', String(S.viewer.currentPageNumber));
-        if (raw == null) return;
-        const p = parseInt(String(raw).replace(/[^\d].*$/, '').trim(), 10);
-        if (!isFinite(p) || p < 1) return;
-        S.viewer.currentPageNumber = Math.min(p, n);
+        // The app's Go to page panel (02-layout.js), the same one a document gets.
+        openPageNumberDialog({
+            total: n, current: S.viewer.currentPageNumber, approx: false,
+            go: function (p) { if (S.viewer) S.viewer.currentPageNumber = Math.min(p, S.viewer.pagesCount); }
+        });
     };
 
     /** For tests and the status bar: what is on screen. */

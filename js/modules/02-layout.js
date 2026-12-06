@@ -657,8 +657,17 @@
                 const b = lineBoundsAt(haystack, idx);
                 let start = b.start;
                 let leading = '';
-                // Long line with the match far along it: keep the match visible.
-                if (idx - b.start > 48) { start = idx - 24; leading = '…'; }
+                // Match further along the line: keep it visible. The sidebar shows about 40
+                // characters of a row, and this was 48: a match 40 to 48 characters in sat
+                // behind the row's ellipsis, and two such matches on one line made two rows
+                // that read the same (README, "reader", line 167). Start a few words before
+                // the match, at a word rather than inside one.
+                if (idx - b.start > 24) {
+                    start = idx - 16;
+                    const word = haystack.substring(start, idx).search(/\s\S/);
+                    if (word >= 0) start += word + 1;
+                    leading = '…';
+                }
                 const end = Math.min(b.end, start + 160);
 
                 const before = haystack.substring(start, idx);
@@ -2531,7 +2540,7 @@
                 group.hidden = buttons.every(btn => btn.hidden || btn.style.display === 'none');
             });
 
-            // Near the top, popover below selection; near the bottom, popover above.
+            // Above the selection when there is room for it and a Look Up answer, else below.
             let hz = 1;
             if (typeof getComputedStyle !== 'undefined') {
                 hz = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--host-zoom')) || 1;
@@ -2545,8 +2554,12 @@
             const leftW = (leftGroup && !leftGroup.hidden) ? (leftGroup.offsetWidth / hz) : 0;
             let x = rect.left + rect.width / 2 - leftW - (w / 3) / 2; // Rough center of middle group
             
-            // Screen bisection for top/bottom placement
-            const isAbove = (rect.top >= window.innerHeight / 2);
+            // Above the selection, where it covers text already read, as selection bars
+            // usually sit; below only where the room above could not take the bar and a Look
+            // Up answer growing up from it (the body is up to 240px; 200 is enough to read
+            // one). It was above only in the window's lower half, so in the upper half --
+            // where most reading happens -- it covered the next lines (2026-12-06).
+            const isAbove = (rect.top - 8 >= h + 200);
             
             // Clamp X to window boundaries
             x = Math.max(6, Math.min(x, window.innerWidth - w - 6));
@@ -2803,6 +2816,11 @@
             try {
                 window.addEventListener('scroll', function(e) {
                     if (e.target && e.target.closest && e.target.closest('#selPop')) return;
+                    // The sidebar scrolling moves nothing under it. Its Outline glides to the
+                    // heading the selection is under, a scroll event every frame, and on a long
+                    // document the bar was closed 1 ms after it opened, every time the Outline
+                    // had to move (2026-12-06).
+                    if (e.target && e.target.closest && e.target.closest('#sidebar')) return;
                     hideSelPop();
                 }, { passive: true, capture: true });
                 
@@ -4336,26 +4354,132 @@
             if (!isPaginatedLayout() || !PageMap.ensure()) return;
             const twoCol = !!(editor && editor.classList.contains('two-col-layout'));
             const d = pageDisplayFromSpread(PageMap.current(), PageMap.count(), twoCol);
-            const raw = window.prompt(
-                pageTotalIsApproximate()
-                    ? 'Go to page (1\u2013' + d.totalLeaves + ', total is an estimate '
-                      + 'until the whole document has been laid out):'
-                    : 'Go to page (1\u2013' + d.totalLeaves + '):',
-                String(d.left));
-            if (raw == null) return;
-            const leaf = parseInt(String(raw).replace(/[^\d].*$/, '').trim(), 10);
-            if (!isFinite(leaf) || leaf < 1) return;
-            const clamped = Math.min(leaf, d.totalLeaves);
-            const spread0 = twoCol ? Math.floor((clamped - 1) / 2) : (clamped - 1);
-            try { if (typeof captureReturnJump === 'function') captureReturnJump(); } catch (eRj) {}
-            PageMap.goto(spread0);
-            try {
-                const t = topLeftModelIndexTwoCol();
-                if (t >= 0) _readingAnchor = t;
-            } catch (eA) {}
-            try { updatePageIndicator(); } catch (eI) {}
-            try { if (typeof postChapterLabel === 'function') postChapterLabel(); } catch (eC) {}
+            openPageNumberDialog({
+                total: d.totalLeaves, current: d.left, approx: pageTotalIsApproximate(),
+                go: function (leaf) {
+                    if (!isPaginatedLayout() || !PageMap.ensure()) return;
+                    const clamped = Math.min(leaf, d.totalLeaves);
+                    const spread0 = twoCol ? Math.floor((clamped - 1) / 2) : (clamped - 1);
+                    try { if (typeof captureReturnJump === 'function') captureReturnJump(); } catch (eRj) {}
+                    PageMap.goto(spread0);
+                    // The last page, or past it, means the end. The total shown is an estimate
+                    // until the last range is laid out, and going there corrects it: go again
+                    // until the end stops moving (it landed short of the end, 2026-12-06).
+                    if (leaf >= d.totalLeaves) {
+                        for (let i = 0; i < 4 && PageMap.current() < PageMap.count() - 1; i++) PageMap.goto(PageMap.count() - 1);
+                    }
+                    try {
+                        const t = topLeftModelIndexTwoCol();
+                        if (t >= 0) _readingAnchor = t;
+                    } catch (eA) {}
+                    try { updatePageIndicator(); } catch (eI) {}
+                    try { if (typeof postChapterLabel === 'function') postChapterLabel(); } catch (eC) {}
+                    caretToTopOfPageInView();
+                }
+            });
         }
+
+        /**
+         * After Go to page, where you can type: the caret at the start of the first line on the
+         * page in view, as Word's Go To puts it. It stayed where it was, pages away, so the
+         * first letter typed turned the view back there and landed there (2026-12-06). The
+         * first LINE in view, not the first block: a paragraph begun on the page before starts
+         * off screen.
+         */
+        function caretToTopOfPageInView() {
+            if (state.mode === 'source' || !editor || !editor.isContentEditable) return;
+            try {
+                const view = mainContainer.getBoundingClientRect();
+                const ed = editor.getBoundingClientRect();
+                const lo = Math.max(view.left, ed.left) - 1, hi = Math.min(view.right, ed.right) + 1;
+                let best = null;
+                for (const b of editor.querySelectorAll('.block')) {
+                    for (const r of b.getClientRects()) {
+                        if (r.width < 1 || r.height < 1 || r.left < lo || r.right > hi
+                            || r.bottom < view.top || r.top > view.bottom) continue;
+                        if (!best || r.left < best.r.left - 2 || (Math.abs(r.left - best.r.left) <= 2 && r.top < best.r.top)) best = { b, r };
+                    }
+                }
+                if (!best) return;
+                focusBlock(best.b);
+                let range = document.caretRangeFromPoint
+                    ? document.caretRangeFromPoint(best.r.left + 1, best.r.top + Math.min(4, best.r.height / 2)) : null;
+                if (!range || !best.b.contains(range.startContainer)) {
+                    range = document.createRange();
+                    range.selectNodeContents(best.b);
+                    range.collapse(true);
+                }
+                const s = window.getSelection();
+                s.removeAllRanges();
+                s.addRange(range);
+                updateActiveBlock();
+            } catch (eTop) {}
+        }
+
+        // --- Go to page dialog ---------------------------------------------------------
+        // One panel for a document's pages and a PDF's (tzPdfGotoPrompt). Focus goes back
+        // where it was before go() runs, as it did when this was window.prompt.
+        let _gotoPageGo = null;
+        function closeGoToPageModal() {
+            const m = document.getElementById('gotoModal');
+            if (!m || m.hidden) return;
+            m.hidden = true;
+            m.classList.remove('open');
+            _gotoPageGo = null;
+            try {
+                if (window.tzPdfActive) return;
+                if (state.mode === 'source' && typeof sourceEditor !== 'undefined' && sourceEditor) sourceEditor.focus();
+                else if (editor) focusEditorNoScroll();
+            } catch (e) {}
+        }
+
+        /** opts: { total, current, approx, go(page) }; page is 1-based and at least 1. */
+        function openPageNumberDialog(opts) {
+            const m = document.getElementById('gotoModal');
+            const input = document.getElementById('gotoModalPage');
+            if (!m || !input) return false;
+            const label = document.getElementById('gotoModalRange');
+            const note = document.getElementById('gotoModalNote');
+            if (label) label.textContent = 'Page number (1\u2013' + (opts.approx ? '~' : '') + opts.total + ')';
+            if (note) note.hidden = !opts.approx;
+            input.max = String(opts.total);
+            input.value = String(opts.current);
+            _gotoPageGo = opts.go;
+            try { hideSelPop(); } catch (e) {}
+            try { hideLinkPop(); } catch (e2) {}
+            m.hidden = false;
+            m.classList.add('open');
+            try { input.focus(); input.select(); } catch (e3) {}
+            return true;
+        }
+
+        (function wireGoToPageModal() {
+            const m = document.getElementById('gotoModal');
+            if (!m || m.__tzWired) return;
+            m.__tzWired = true;
+            const commit = function () {
+                const raw = (document.getElementById('gotoModalPage') || {}).value || '';
+                const page = parseInt(String(raw).replace(/[^\d].*$/, '').trim(), 10);
+                const go = _gotoPageGo;
+                closeGoToPageModal();
+                if (!go || !isFinite(page) || page < 1) return;
+                try { go(page); } catch (e) {}
+            };
+            const ok = document.getElementById('gotoModalOk');
+            const close = document.getElementById('gotoModalClose');
+            const cancel = document.getElementById('gotoModalCancel');
+            if (ok) ok.addEventListener('click', commit);
+            if (close) close.addEventListener('click', closeGoToPageModal);
+            if (cancel) cancel.addEventListener('click', closeGoToPageModal);
+            m.addEventListener('click', function (e) { if (e.target === m) closeGoToPageModal(); });
+            // Its own keys: Enter goes, Esc closes, and nothing reaches the page-turning and
+            // editing handlers behind it.
+            m.addEventListener('keydown', function (e) {
+                if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closeGoToPageModal(); }
+                else if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); commit(); }
+                else e.stopPropagation();
+            });
+        })();
 
         /**
          * Position in the whole book, in pages.
@@ -7835,9 +7959,13 @@
                         state.lastSavedContent = savedPrefs.lastContent;
                     }
                 }
-                if (savedPrefs.sidebarCollapsed) {
+                // Only when the prefs say: page load applies an empty set before the host's
+                // arrive, and reopening here undid a new install's closed sidebar (the host
+                // sends {"sidebarCollapsed":true} when it has no prefs yet, 2026-12-06).
+                if (savedPrefs.sidebarCollapsed === true) {
                     sidebar.classList.add('collapsed');
-                } else {
+                    try { postMsg('sidebar_state:0'); } catch (eSs) {}
+                } else if (savedPrefs.sidebarCollapsed === false) {
                     sidebar.classList.remove('collapsed');
                 }
                 state.focusMode = !!savedPrefs.focusMode;

@@ -500,6 +500,18 @@
                 return cachedText;
             };
             const clamp = (n) => Math.max(0, Math.min(view.state.doc.length, n | 0));
+            // A hidden editor keeps whatever viewport a change maps it to: CodeMirror fits
+            // the viewport to the screen only while the editor is in view. A load into the
+            // empty, hidden editor stretched its empty viewport over the whole text, so every
+            // line was drawn while hidden and the first switch to Source laid them all out at
+            // once (888 ms on a 4,582-line file, 2026-12-06; 33 ms on later switches). Start
+            // the view afresh on the same state, which fits it to a screenful again.
+            const refitHidden = () => {
+                if (view.inView) return;
+                const vp = view.viewport, d = view.state.doc;
+                if (d.lineAt(vp.to).number - d.lineAt(vp.from).number < 400) return;
+                try { view.setState(view.state); } catch (eFit) {}
+            };
             const selectRange = (a, b, dir) => {
                 a = clamp(a); b = clamp(b);
                 if (b < a) b = a;
@@ -560,6 +572,7 @@
                         selection: { anchor: v.length },
                         annotations: programmatic.of(true)
                     });
+                    refitHidden();
                 },
                 get selectionStart() { return view.state.selection.main.from; },
                 set selectionStart(n) {
@@ -602,6 +615,7 @@
                         selection: CM.EditorSelection.single(a, b),
                         annotations: programmatic.of(true)
                     });
+                    refitHidden();
                 },
                 get readOnly() { return !view.state.facet(CM.EditorView.editable); },
                 set readOnly(v) {

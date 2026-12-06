@@ -56,7 +56,7 @@ try {
 
     app = await launchApp({ file: A, settleMs: 8000 });
     await waitFor(app, () => window.tzPdfTextReady && window.tzPdfTextReady(), 15000);
-    await app.eval(() => { window.prompt = () => '3'; openGoToPageDialog(); });
+    await app.eval(() => { openGoToPageDialog(); document.getElementById('gotoModalPage').value = '3'; document.getElementById('gotoModalOk').click(); });
     await waitFor(app, () => window.tzPdfState().page === 3 && document.querySelector('#pdfView .page[data-page-number="3"] .textLayer span'), 5000);
 
     // Highlight the selected words (the highlight tool's "highlight selection").

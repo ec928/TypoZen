@@ -97,6 +97,12 @@ export function killSuiteApps() {
     return n;
 }
 
+// Nothing this run started outlives it, however it ends. On 2026-12-06 core-smoke's second
+// launch failed after the app had started, so the suite never held the app to close it: it
+// stayed open on the hidden desktop, and every app check after it refused to run ("TypoZen.exe
+// is already running"). Only the processes this run launched, by pid.
+process.on('exit', () => { try { killSuiteApps(); } catch (e) { } });
+
 /** A file inside this suite's throwaway profile (bookmarks.txt, book_positions.txt, …). */
 export function profileFile(name) {
     return path.join(profileDir, name);
@@ -296,6 +302,23 @@ function requestClose(pid, hidden) {
  *          env?:Record<string,string>, args?:string[]}} options
  */
 export async function launchApp(options) {
+    const before = new Set(_launched);
+    try {
+        return await launchAppOnce(options);
+    } catch (e) {
+        // The app started, then attaching to it failed: the caller never gets it to close, so
+        // end it here, and wait until it has gone so a second try is not refused.
+        for (const c of _launched) {
+            if (before.has(c)) continue;
+            killOwn(c);
+            const end = Date.now() + 5000;
+            while (Date.now() < end && c.pid && pidAlive(c.pid)) await sleep(100);
+        }
+        throw e;
+    }
+}
+
+async function launchAppOnce(options) {
     options = options || {};
     if (!fs.existsSync(EXE)) throw new Error('TypoZen.exe not found - run Build_TypoZen.ps1 first');
 

@@ -100,7 +100,7 @@ try {
     }, 6000);
     ok(side && side.includes('p. 1') && side.includes('p. 3'), 'the Search sidebar lists hits by page', JSON.stringify(side));
     await app.eval(() => { const inp = document.getElementById('sidebarSearchInput'); inp.value = ''; inp.dispatchEvent(new Event('input', { bubbles: true })); window.tzPdfState(); });
-    await app.eval(() => { window.prompt = () => '1'; openGoToPageDialog(); });
+    await app.eval(() => { openGoToPageDialog(); document.getElementById('gotoModalPage').value = '1'; document.getElementById('gotoModalOk').click(); });
     await sleep(800);
 
     await sleep(500);
@@ -115,7 +115,7 @@ try {
     const px = await cornerPixel(app);
     ok(near(px, bg.length === 7 ? bg : '#18181B'), 'with the option on, pages take the theme\'s colours', 'pixel ' + JSON.stringify(px) + ' vs --bg ' + bg);
 
-    await app.eval(() => { window.prompt = () => '3'; openGoToPageDialog(); });
+    await app.eval(() => { openGoToPageDialog(); document.getElementById('gotoModalPage').value = '3'; document.getElementById('gotoModalOk').click(); });
     const onThree = await waitFor(app, () => window.tzPdfState().page === 3, 3000);
     ok(onThree, 'Go to Page reaches page 3');
     // The status bar counts the PDF's own text and shows the page, not the emptied editor.
@@ -136,7 +136,7 @@ try {
     await sleep(300);
     await app.eval(() => { window.tzPdfState(); document.getElementById('pdfView').dispatchEvent(new WheelEvent('wheel', { deltaY: -100, bubbles: true, cancelable: true })); });
     ok(await waitFor(app, () => window.tzPdfState().page === 2, 2000), 'in Pages mode the wheel turns back a page');
-    await app.eval(() => { window.prompt = () => '3'; openGoToPageDialog(); });
+    await app.eval(() => { openGoToPageDialog(); document.getElementById('gotoModalPage').value = '3'; document.getElementById('gotoModalOk').click(); });
     await waitFor(app, () => window.tzPdfState().page === 3, 2000);
 
     // Zoom scales the PDF itself: Ctrl+wheel in the page, and the menu / Ctrl+plus via the host.

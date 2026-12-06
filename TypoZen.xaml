@@ -548,6 +548,7 @@
                             <Separator/>
                             <MenuItem x:Name="mSave" Header="_Save" InputGestureText="Ctrl+S"/>
                             <MenuItem x:Name="mSaveAs" Header="Save _As..." InputGestureText="Ctrl+Shift+S"/>
+                            <MenuItem x:Name="mCloseTab" Header="_Close Tab" InputGestureText="Ctrl+W"/>
                             <Separator/>
                             <MenuItem x:Name="mExportHtml" Header="Export as _HTML..."/>
                             <MenuItem x:Name="mExportPdf" Header="_Print / Export PDF..." InputGestureText="Ctrl+P"/>
@@ -602,29 +603,48 @@
                         <!-- Every formatting command; filled from the same definition as the
                              right-click menu (AddFormatItems), so the two cannot drift. -->
                         <MenuItem x:Name="menuFormat" Header="F_ormat"/>
-                        <MenuItem Header="_View">
+                        <!-- Grouped by job (2026-12-06): how the document is shown (the toolbar's Mode,
+                             Columns and Scroll/Pages, so they can be found and reached by keyboard), the
+                             panels around it, the distraction-free modes, how text looks, the options for
+                             one kind of file, and the reset. -->
+                        <MenuItem x:Name="menuView" Header="_View">
+                            <!-- Each mirrors its toolbar segment: a click presses that button and
+                                 the tick and the lock are read from it when the menu opens
+                                 (RefreshViewLayoutMenu), so the two cannot disagree. -->
+                            <MenuItem x:Name="mViewSource" Header="Sour_ce" IsCheckable="True"
+                                      ToolTip="The Markdown as written"/>
+                            <MenuItem x:Name="mViewPreview" Header="Pre_view" IsCheckable="True"
+                                      ToolTip="Formatted, and you can edit it"/>
+                            <MenuItem x:Name="mViewReader" Header="Rea_der" IsCheckable="True"
+                                      ToolTip="Formatted, for reading only"/>
+                            <MenuItem x:Name="menuViewLayout" Header="_Layout">
+                                <MenuItem x:Name="mViewColumn1" Header="_1 Column" IsCheckable="True"/>
+                                <MenuItem x:Name="mViewColumn2" Header="_2 Columns" IsCheckable="True"/>
+                                <Separator/>
+                                <MenuItem x:Name="mViewScroll" Header="_Scroll" IsCheckable="True"
+                                          ToolTip="One continuous page"/>
+                                <MenuItem x:Name="mViewPages" Header="_Pages" IsCheckable="True"
+                                          ToolTip="Page by page"/>
+                            </MenuItem>
+                            <Separator/>
+
                             <MenuItem x:Name="menuSidebarGroup" Header="_Sidebar" InputGestureText="Alt+\">
                                 <MenuItem x:Name="mSidebarOutline" Header="_Outline"/>
                                 <MenuItem x:Name="mSidebarSearch" Header="_Search" InputGestureText="Alt+S"/>
                                 <MenuItem x:Name="mSidebarMarks" Header="_Marks"/>
                             </MenuItem>
-                            <Separator/>
-
+                            <MenuItem x:Name="mSidebarAutoHide" Header="Sidebar Auto-_hide" IsCheckable="True" IsChecked="False"/>
                             <MenuItem x:Name="mScrubberToggle" Header="Scr_ubber" IsCheckable="True" IsChecked="True"/>
                             <MenuItem x:Name="mStatusBarToggle" Header="Status _Bar" IsCheckable="True" IsChecked="True"/>
-                            <MenuItem x:Name="mPdfThemeColours" Header="PDF Pages in Th_eme Colours" IsCheckable="True"
-                                      ToolTip="Draw PDF pages in the theme's colours. Good for text; pictures are recoloured too."/>
-                            <MenuItem x:Name="mPdfOcr" Header="Read Text in Scanned PDF Pa_ges" IsCheckable="True" IsChecked="True"
-                                      ToolTip="Recognise the words on scanned pages with Windows' own text recognition, on this computer, so they can be searched, selected and read aloud. Handwriting and poor scans read badly."/>
-                            <MenuItem x:Name="mDocxPrintLayout" Header="Word Documents in Print L_ayout" IsCheckable="True" IsChecked="True"
-                                      ToolTip="Show Word documents on their own pages, as Word lays them out: page size and margins, the document's fonts and colours, headers and footers. Off, they read like a book in your theme, with Read Aloud and marks."/>
-                            <MenuItem x:Name="mChromeAutoHide" Header="_ZenMode" IsCheckable="True"
-                                      ToolTip="Hide the menus, the tabs and the status bar. Move the pointer to the top of the window, or press Alt, to bring them back."/>
-                            <MenuItem x:Name="mSidebarAutoHide" Header="Sidebar Auto-_hide" IsCheckable="True" IsChecked="False"/>
                             <Separator/>
 
+                            <MenuItem x:Name="mChromeAutoHide" Header="_ZenMode" IsCheckable="True"
+                                      ToolTip="Hide the menus, the tabs and the status bar. Move the pointer to the top of the window, or press Alt, to bring them back."/>
                             <MenuItem x:Name="mToggleFocus" Header="_Focus Mode" InputGestureText="F8" IsCheckable="True"/>
                             <MenuItem x:Name="mToggleTypewriter" Header="T_ypewriter Scrolling" InputGestureText="F9" IsCheckable="True"/>
+                            <MenuItem x:Name="mFullscreen" Header="Fullscree_n" InputGestureText="F11"/>
+                            <Separator/>
+
                             <!-- Filled from the themes file in code. A View submenu since 2026-12-02 (Ed); it was
                                  a menu of its own on the menu bar. -->
                             <MenuItem x:Name="mThemesMenu" Header="_Theme"/>
@@ -662,18 +682,23 @@
                                     <MenuItem x:Name="mMarginWide" Header="_Wide Margins" IsCheckable="True"/>
                                 </MenuItem>
                             </MenuItem>
-                            <Separator/>
-
                             <MenuItem x:Name="mJustify" Header="_Justified" IsCheckable="True" IsChecked="False"/>
                             <MenuItem x:Name="mWordWrap" Header="_Word Wrap" IsCheckable="True" IsChecked="True"/>
-                            <Separator/>
-
                             <MenuItem x:Name="menuZoomGroup" Header="Zoo_m">
                                 <MenuItem x:Name="mZoomIn" Header="Zoom _In" InputGestureText="Ctrl++"/>
                                 <MenuItem x:Name="mZoomOut" Header="Zoom _Out" InputGestureText="Ctrl+-"/>
                                 <MenuItem x:Name="mZoomReset" Header="_Reset Zoom" InputGestureText="Ctrl+0"/>
                             </MenuItem>
-                            <MenuItem x:Name="mFullscreen" Header="Fu_llscreen" InputGestureText="F11"/>
+                            <Separator/>
+
+                            <!-- Options for one kind of file, together, so the everyday items above do not
+                                 have to be read past to find them. -->
+                            <MenuItem x:Name="mPdfThemeColours" Header="PDF Pages in Th_eme Colours" IsCheckable="True"
+                                      ToolTip="Draw PDF pages in the theme's colours. Good for text; pictures are recoloured too."/>
+                            <MenuItem x:Name="mPdfOcr" Header="Read Text in Scanned PDF Pa_ges" IsCheckable="True" IsChecked="True"
+                                      ToolTip="Recognise the words on scanned pages with Windows' own text recognition, on this computer, so they can be searched, selected and read aloud. Handwriting and poor scans read badly."/>
+                            <MenuItem x:Name="mDocxPrintLayout" Header="Word Documents in Print L_ayout" IsCheckable="True" IsChecked="True"
+                                      ToolTip="Show Word documents on their own pages, as Word lays them out: page size and margins, the document's fonts and colours, headers and footers. Off, they read like a book in your theme, with Read Aloud and marks."/>
                             <Separator/>
                             <MenuItem x:Name="mResetView" Header="_Reset View Settings"/>
                         </MenuItem>

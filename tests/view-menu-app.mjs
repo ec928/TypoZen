@@ -1,0 +1,147 @@
+/**
+ * View -> Source / Preview / Reader and View -> Layout, and File -> Close Tab (2026-12-06):
+ * each menu item does what its toolbar button does, its tick shows the view the page is
+ * really in, and it is greyed wherever the button is (a book has no Source or Preview; the
+ * Library has none of them).
+ *
+ * Driven through debug_menu (--debug only): it does what opening the View menu does, then
+ * clicks the item if it is enabled, as a pointer could. The menu popup itself is not drawn
+ * on the hidden desktop, so no window appears and the popup's look is not checked here.
+ *
+ * Large document, two pages first.
+ *
+ *   RUN_APP_E2E=1 node tests/view-menu-app.mjs
+ */
+import fs from 'fs';
+import path from 'path';
+import { fileURLToPath } from 'url';
+import { launchApp, profileFile } from './app-harness.mjs';
+import { settledApp, sleep } from './settle.mjs';
+
+if (process.env.RUN_APP_E2E !== '1') { console.log('skip: RUN_APP_E2E=1 to run'); process.exit(0); }
+const hardStop = setTimeout(() => { console.error('over the 75 s budget'); process.exit(2); }, 75000);
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+let passed = 0, failed = 0;
+function assert(cond, msg) {
+    if (cond) { passed++; console.log('  OK   ' + msg); }
+    else { failed++; console.error('  FAIL ' + msg); }
+}
+function info(msg) { console.log('  ..   ' + msg); }
+
+async function until(fn, ms) {
+    const end = Date.now() + ms;
+    while (Date.now() < end) {
+        try { const v = await fn(); if (v) return v; } catch (e) { }
+        await sleep(60);
+    }
+    return null;
+}
+
+let app, editorPage;
+// The host answers in the editor page, whichever surface is on screen. app.page follows the
+// surface (a PDF has its own), so the editor page is kept from the launch.
+async function menu(arg) {
+    await editorPage.evaluate(() => { window.__tzMenu = undefined; });
+    await editorPage.evaluate((a) => postMsg('debug_menu:' + a), arg);
+    return until(() => editorPage.evaluate(() => window.__tzMenu), 3000);
+}
+const view = () => app.eval(() => currentViewState());
+async function clickUntil(item, test, label) {
+    const r = await menu('click:' + item);
+    const v = await until(async () => { const s = await view(); return test(s) ? s : null; }, 4000);
+    assert(r && r.clicked === 'yes' && !!v, label + ' (clicked ' + (r && r.clicked) + ', view ' + JSON.stringify(v || await view()) + ')');
+    await sleep(150);   // view_state reaches the host
+    return menu('state');
+}
+const ticks = (m) => ['mViewSource', 'mViewPreview', 'mViewReader', 'mViewColumn1', 'mViewColumn2', 'mViewScroll', 'mViewPages']
+    .filter(n => m && m[n] && m[n].checked).join(' ');
+
+try {
+    const doc = profileFile('view-menu-large.md');
+    fs.copyFileSync(path.join(__dirname, 'large-scroll-mixed.md'), doc);
+    app = await launchApp({ file: doc });
+    editorPage = app.page;
+    await settledApp(app, 8000);
+    const premise = await menu('state');
+    assert(!!premise, 'debug_menu answers (' + JSON.stringify(premise) + ')');
+    info('opened: ' + JSON.stringify(await view()) + '; ticks ' + ticks(premise));
+
+    console.log('\n=== two pages, from the menu ===');
+    let m = await clickUntil('mViewColumn2', s => s.columns === 2, 'View > Layout > 2 Columns gives two columns');
+    // Two columns are always pages (the toolbar's "Two columns use pages"): Scroll and Pages
+    // lock, and the menu greys both with Pages ticked, as the buttons are.
+    assert((await view()).scroll === 'pagination', 'two columns are two pages');
+    assert(ticks(m) === 'mViewPreview mViewColumn2 mViewPages', 'ticks show Preview, 2 Columns, Pages (' + ticks(m) + ')');
+    assert(!m.mViewScroll.enabled && !m.mViewPages.enabled, 'Scroll and Pages are greyed while two columns hold them');
+    const locked = await menu('click:mViewScroll');
+    assert(locked.clicked === 'disabled' && (await view()).scroll === 'pagination', 'a greyed Scroll cannot be chosen');
+    assert(m.menuViewLayout.enabled && m.mViewSource.enabled && m.mViewReader.enabled, 'everything is live on a Markdown file');
+    assert(m.mGoToPage.enabled, 'Edit > Go to Page is live in pages');
+
+    console.log('\n=== modes ===');
+    m = await clickUntil('mViewSource', s => s.mode === 'source', 'View > Source gives Source');
+    assert(m.mViewSource.checked && !m.mViewPreview.checked, 'Source is ticked (' + ticks(m) + ')');
+    const v = await view();
+    assert(m.mViewColumn2.checked === (v.columns === 2) && m.mViewPages.checked === (v.scroll === 'pagination'),
+        'the Layout ticks follow what Source really shows (' + JSON.stringify(v) + ', ticks ' + ticks(m) + ')');
+    m = await clickUntil('mViewReader', s => s.mode === 'reader', 'View > Reader gives Reader');
+    assert(m.mViewReader.checked, 'Reader is ticked (' + ticks(m) + ')');
+    m = await clickUntil('mViewPreview', s => s.mode === 'preview', 'View > Preview gives Preview');
+    m = await clickUntil('mViewColumn1', s => s.columns === 1, 'View > Layout > 1 Column gives one column');
+    m = await clickUntil('mViewScroll', s => s.scroll === 'scroll', 'View > Layout > Scroll gives scrolling');
+    assert(ticks(m) === 'mViewPreview mViewColumn1 mViewScroll', 'and the ticks follow (' + ticks(m) + ')');
+    assert(!m.mGoToPage.enabled, 'Edit > Go to Page is greyed in Scroll, which has no pages');
+
+    console.log('\n=== a book: no Source, no Preview ===');
+    const books = fs.readdirSync(__dirname).filter(f => f.toLowerCase().endsWith('.epub'))
+        .map(f => ({ f, size: fs.statSync(path.join(__dirname, f)).size })).sort((a, b) => a.size - b.size);
+    await app.eval((p) => postMsg('open_file_path:' + p), path.join(__dirname, books[0].f));
+    await until(() => app.eval(() => currentViewState().mode === 'reader' && typeof DocumentModel !== 'undefined' && DocumentModel.blocks.length > 50), 15000);
+    await sleep(400);
+    m = await menu('state');
+    assert(m && m.tabs === 2, 'the book opened in a second tab (' + (m && m.tabs) + ')');
+    assert(m && !m.mViewSource.enabled && !m.mViewPreview.enabled && m.mViewReader.enabled && m.mViewReader.checked,
+        'Source and Preview are greyed, Reader ticked (' + JSON.stringify(m && { s: m.mViewSource, p: m.mViewPreview, r: m.mViewReader }) + ')');
+    const refused = await menu('click:mViewSource');
+    assert(refused && refused.clicked === 'disabled' && (await view()).mode === 'reader', 'a greyed Source cannot be chosen');
+
+    console.log('\n=== Close Tab, and the Library ===');
+    m = await menu('click:mCloseTab');
+    await until(async () => (await menu('state')).tabs === 1, 4000);
+    m = await menu('state');
+    assert(m.tabs === 1, 'File > Close Tab closed the book (' + m.tabs + ' tab left)');
+    m = await menu('click:mLibrary');
+    await until(async () => (await menu('state')).library, 6000);
+    m = await menu('state');
+    assert(m.library && !m.mViewSource.enabled && !m.mViewPreview.enabled && !m.mViewReader.enabled && !m.menuViewLayout.enabled && ticks(m) === '',
+        'over the Library every view item is greyed and unticked');
+    m = await menu('click:mCloseTab');
+    await until(async () => !(await menu('state')).library, 4000);
+    m = await menu('state');
+    assert(!m.library && m.tabs === 1 && m.mViewPreview.enabled, 'File > Close Tab leaves the Library and keeps the document');
+
+    console.log('\n=== a PDF: Go to page ===');
+    await app.eval((p) => postMsg('open_file_path:' + p), path.join(__dirname, 'pdf-sample.pdf'));
+    const pdf = await until(() => app.eval(() => window.tzPdfState && window.tzPdfState() && window.tzPdfState().pages ? window.tzPdfState() : null), 15000);
+    assert(!!pdf && pdf.pages >= 3, 'the PDF opened (' + JSON.stringify(pdf && { pages: pdf.pages, page: pdf.page }) + ')');
+    m = await until(async () => { const s = await menu('state'); return s && s.mGoToPage.enabled ? s : null; }, 3000) || await menu('state');
+    assert(m && m.mGoToPage.enabled, 'Edit > Go to Page is live on a PDF (' + JSON.stringify(m && { go: m.mGoToPage, edit: m.menuEdit, pages: m.mSavePdfPages }) + ')');
+    const kb = (await app.surface()).keyboard;
+    await kb.down('Control'); await kb.press('g'); await kb.up('Control');
+    const open = await until(() => app.eval(() => { const g = document.getElementById('gotoModal'); return g && !g.hidden && document.activeElement === document.getElementById('gotoModalPage'); }), 3000);
+    assert(!!open, 'Ctrl+G on a PDF opens the app\'s Go to page panel');
+    await kb.type('3');
+    await kb.press('Enter');
+    const p3 = await until(() => app.eval(() => window.tzPdfState().page === 3), 3000);
+    assert(!!p3, 'typing 3 and Enter shows page 3 (' + (await app.eval(() => window.tzPdfState().page)) + ')');
+} catch (e) {
+    failed++;
+    console.error('stopped: ' + (e && e.stack || e));
+} finally {
+    if (app) await app.close().catch(() => { });
+    clearTimeout(hardStop);
+}
+console.log('\npassed=' + passed + ' failed=' + failed);
+console.log(failed ? 'VIEW MENU FAILED' : 'VIEW MENU PASSED');
+process.exit(failed ? 1 : 0);

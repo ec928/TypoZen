@@ -45,7 +45,7 @@ namespace TypoZen
         /// with it when the template is prepared for navigation, so a bump here reaches
         /// the file properties and the UI together. Nothing else may hold a copy.
         /// </remarks>
-        internal const string AppVersion = "0.27.1";
+        internal const string AppVersion = "0.28.0";
 
         /// <summary>
         /// Where "Report a problem or suggest a feature" in About goes.
@@ -1708,6 +1708,7 @@ namespace TypoZen
             BindClick("mAnnStop", (s, e) => SetPdfEditMode("none"));
             BindClick("mSavePdfPages", (s, e) => AskPdfExport("pages"));
             BindClick("mSavePdfImages", (s, e) => AskPdfExport("images"));
+            BindClick("mCloseTab", (s, e) => CloseActiveTab());
             BindClick("mExit", (s, e) => this.Close());
 
             BindClick("mUndo", (s, e) => SendHistoryCmd("cmd:undo"));
@@ -1949,6 +1950,24 @@ namespace TypoZen
 
             _grpMode = FindElement("grpMode") as Border;
             RenderViewSelectors("preview", 1, "scroll", false, false);
+
+            // View > Source / Preview / Reader and Layout: the toolbar segments as menu items.
+            // Each presses its button, so every rule the segment keeps (a PDF's one mode, a
+            // book's locks, HTML's Source) holds here without a second copy.
+            foreach (var pair in ViewLayoutMenuItems)
+            {
+                string seg = pair.Value;
+                BindClick(pair.Key, (s, e) =>
+                {
+                    Button b;
+                    if (_segments.TryGetValue(seg, out b) && b != null && b.IsEnabled && !_librarySurfaceVisible)
+                        b.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+                    RefreshViewLayoutMenu();
+                });
+            }
+            var viewMenu = FindElement("menuView") as MenuItem;
+            if (viewMenu != null)
+                viewMenu.SubmenuOpened += (s, e) => RefreshViewLayoutMenu();
 
             _cmbThemes = (ComboBox)FindElement("cmbThemes");
             if (_cmbThemes != null)
@@ -7566,6 +7585,47 @@ namespace TypoZen
             c.Opacity = locked ? LockedOpacity : 1.0;
         }
 
+        /// <summary>View menu item -> the toolbar segment it stands for.</summary>
+        private static readonly KeyValuePair<string, string>[] ViewLayoutMenuItems = new[]
+        {
+            new KeyValuePair<string, string>("mViewSource", "btnModeSource"),
+            new KeyValuePair<string, string>("mViewPreview", "btnModePreview"),
+            new KeyValuePair<string, string>("mViewReader", "btnModeReader"),
+            new KeyValuePair<string, string>("mViewColumn1", "btnColumn1"),
+            new KeyValuePair<string, string>("mViewColumn2", "btnColumn2"),
+            new KeyValuePair<string, string>("mViewScroll", "btnScrollScroll"),
+            new KeyValuePair<string, string>("mViewPages", "btnScrollPages"),
+        };
+
+        /// <summary>
+        /// Tick and lock the View menu's layout items from their toolbar segments: the
+        /// segment's "active" tag is the tick, and a segment that is locked (or a Library,
+        /// which hides the toolbar) greys its item. Read when the menu opens, so nothing has
+        /// to keep the two in step.
+        /// </summary>
+        private void RefreshViewLayoutMenu()
+        {
+            foreach (var pair in ViewLayoutMenuItems)
+            {
+                var mi = FindElement(pair.Key) as MenuItem;
+                Button b;
+                if (mi == null || !_segments.TryGetValue(pair.Value, out b) || b == null) continue;
+                mi.IsChecked = !_librarySurfaceVisible && string.Equals(b.Tag as string, "active", StringComparison.Ordinal);
+                mi.IsEnabled = !_librarySurfaceVisible && b.IsEnabled;
+            }
+            var layout = FindElement("menuViewLayout") as MenuItem;
+            if (layout != null)
+            {
+                Button c1, c2, sc, pg;
+                bool any = !_librarySurfaceVisible
+                    && ((_segments.TryGetValue("btnColumn1", out c1) && c1.IsEnabled)
+                        || (_segments.TryGetValue("btnColumn2", out c2) && c2.IsEnabled)
+                        || (_segments.TryGetValue("btnScrollScroll", out sc) && sc.IsEnabled)
+                        || (_segments.TryGetValue("btnScrollPages", out pg) && pg.IsEnabled));
+                layout.IsEnabled = any;
+            }
+        }
+
         private void SelectSegment(string name, bool on)
         {
             Button b;
@@ -8167,6 +8227,26 @@ namespace TypoZen
                 }), DispatcherPriority.Normal);
                 return;
             }
+            // --debug only: tests/ux-tour-app.mjs asks for a picture of the whole window
+            // (TypoZen_DebugCapture.cs). A failure is written beside the target as .err.
+            else if (msg.StartsWith("debug_capture:", StringComparison.Ordinal))
+            {
+                if (!Program.DebugLogEnabled) return;
+                string target = msg.Substring("debug_capture:".Length);
+                Dispatcher.BeginInvoke(new Action(async () =>
+                {
+                    try { await DebugCaptureWindowAsync(target); }
+                    catch (Exception ex) { try { File.WriteAllText(target + ".err", ex.ToString()); } catch { } }
+                }), DispatcherPriority.Background);
+                return;
+            }
+            else if (msg.StartsWith("debug_menu:", StringComparison.Ordinal))
+            {
+                if (!Program.DebugLogEnabled) return;
+                string arg = msg.Substring("debug_menu:".Length);
+                Dispatcher.BeginInvoke(new Action(() => DebugMenu(arg)), DispatcherPriority.Normal);
+                return;
+            }
             else if (msg == "debug_save")
             {
                 if (!Program.DebugLogEnabled) return;
@@ -8766,6 +8846,10 @@ namespace TypoZen
                     {
                         if (!string.IsNullOrEmpty(prefsJson))
                             SendMsg("restore_prefs:" + StripLastContentFromPrefs(prefsJson));
+                        else
+                            // A new install has no prefs yet: its sidebar starts closed
+                            // (HostPrefs.SidebarCollapsed). The rest are the page's defaults.
+                            SendMsg("restore_prefs:{\"sidebarCollapsed\":true}");
 
                         Program.PerfMark("session restore: begin");
                         restoredSession = TryRestoreTabSession();
@@ -8924,7 +9008,7 @@ namespace TypoZen
                             ? (Grouped(selChars.ToString()) + " / " + Grouped(parts[1]) + " chars")
                             : (Grouped(parts[1]) + " chars");
                     }
-                    if (_lblReadingTime != null) _lblReadingTime.Text = Grouped(parts[2]) + " min read";
+                    if (_lblReadingTime != null) _lblReadingTime.Text = ReadingTimeText(parts[2]);
                     bool dirty = parts[3] == "true";
                     _isDirty = dirty;
                     if (dirty) ArmAutosave();
@@ -9577,7 +9661,12 @@ namespace TypoZen
             }
 
             public string Mode = "wysiwyg";
-            public bool SidebarCollapsed;
+            // A new install starts with the sidebar closed (2026-12-06): it opened on a blank
+            // Untitled page as a third of the window saying "No headings yet". Readers and
+            // word processors (Word's Navigation pane, Kindle, Edge, Apple Books) open theirs
+            // on request too. Every saved prefs file carries the key, so this changes no one's
+            // existing choice.
+            public bool SidebarCollapsed = true;
             public bool FocusMode;
             public bool TypewriterMode;
             public string LastFilePath = "";
@@ -11793,6 +11882,15 @@ namespace TypoZen
             return n ?? "";
         }
 
+        /// <summary>The status bar's reading time: "45 min read", and past the hour "12 h 6 min
+        /// read" -- a novel read "726 min read".</summary>
+        private static string ReadingTimeText(string minutes)
+        {
+            long m;
+            if (!long.TryParse((minutes ?? "").Trim(), out m) || m < 60) return Grouped(minutes) + " min read";
+            return (m / 60).ToString("N0") + " h" + (m % 60 > 0 ? " " + (m % 60) + " min" : "") + " read";
+        }
+
         private static bool IsEpubPath(string path)
         {
             return IsBookPath(path);
@@ -12041,6 +12139,10 @@ namespace TypoZen
                 LockWithTip("mExportHtml", native, why);
                 LockWithTip("mOpenExternal", string.IsNullOrEmpty(_currentFilePath) || !File.Exists(_currentFilePath),
                     "This document has not been saved to a file yet");
+                // Go to Page needs page numbers: a PDF's, or a document's in Pages. In Scroll and
+                // in a book it did nothing at all (a book moves by its Outline and scrubber).
+                LockWithTip("mGoToPage", !(pdfTab || (_isPageAdvanceMode && !book && !native)),
+                    book || native ? "This document has no page numbers to go to" : "Only in Pages: View > Layout > Pages");
                 LockWithTip("mSavePdfPages", !pdfTab, "Only for a PDF");
                 LockWithTip("mSavePdfImages", !pdfTab, "Only for a PDF");
                 var ann = FindElement("menuAnnotate") as UIElement;
@@ -20856,6 +20958,19 @@ namespace TypoZen
 
             if (_lblStatus != null)
             {
+                // "Saved" only where it is true: a text document that has a file. An untitled
+                // document has never been saved, and a book, PDF or picture is not written by
+                // TypoZen unless it is edited (a PDF's ink) -- all three said "Saved". The
+                // Library hides and gives back these two itself (LibraryHiddenChrome).
+                var curTab = (_activeTabIndex >= 0 && _activeTabIndex < _tabs.Count) ? _tabs[_activeTabIndex] : null;
+                bool hasSaveState = _isDirty || ActivePdfEdited()
+                    || (!string.IsNullOrEmpty(_currentFilePath) && (curTab == null || !IsReadOnlyTab(curTab)));
+                if (!_librarySurfaceVisible)
+                {
+                    var vis = hasSaveState ? Visibility.Visible : Visibility.Collapsed;
+                    _lblStatus.Visibility = vis;
+                    if (_statusIndicator != null) _statusIndicator.Visibility = vis;
+                }
                 if (_isDirty || ActivePdfEdited())
                 {
                     _lblStatus.Text = "Unsaved *";

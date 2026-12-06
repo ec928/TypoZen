@@ -53,7 +53,7 @@ try {
     await app.eval(() => {
         window.__spoken = [];
         window.sendTTSPlay = (t) => { window.__spoken.push(t); setTimeout(() => { if (isPlaying) nativeTTSFinished(); }, 400); };
-        window.prompt = () => '3'; openGoToPageDialog();
+        openGoToPageDialog(); document.getElementById('gotoModalPage').value = '3'; document.getElementById('gotoModalOk').click();
     });
     await waitFor(app, () => window.tzPdfState().page === 3, 3000);
     await sleep(600);
@@ -131,7 +131,7 @@ try {
     await app.eval(() => handleCommand('mark_toggle'));
     const lit = await waitFor(app, () => { const h = CSS.highlights.get('typozen-pdf-mark'); return h && h.size ? Array.from(h)[0].toString() : null; }, 2000);
     ok(lit === 'quiet at dawn', 'Highlight on a selection paints it on the page', JSON.stringify(lit));
-    await app.eval(() => { getSelection().removeAllRanges(); window.prompt = () => '1'; openGoToPageDialog(); });
+    await app.eval(() => { getSelection().removeAllRanges(); openGoToPageDialog(); document.getElementById('gotoModalPage').value = '1'; document.getElementById('gotoModalOk').click(); });
     await waitFor(app, () => window.tzPdfState().page === 1, 3000);
     await sleep(500);
     await app.eval(() => handleCommand('mark_toggle'));
