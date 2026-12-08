@@ -5500,11 +5500,18 @@
          * a position in the other; an edit inside the part they disagree on takes `after`.
          */
         function applyEditToRaw(raw, before, after) {
+            // A no-break space in the line comes back from the screen as a space (the rebuild
+            // turns them all to spaces, because Chromium puts them in as you type a run of
+            // spaces). One character for one, so positions still agree there: count it as the
+            // same character. Otherwise an edit between two of them saved the line "as shown",
+            // every no-break space in it a space (text pasted from Word or a web page; 190
+            // lines in 22 of a real user's files, 2026-12-08).
+            const sameCh = function (r, b) { return r === b || (r === '\u00A0' && b === ' '); };
             let same = 0;
-            while (same < raw.length && same < before.length && raw[same] === before[same]) same++;
+            while (same < raw.length && same < before.length && sameCh(raw[same], before[same])) same++;
             let sameEnd = 0;
             while (sameEnd < raw.length - same && sameEnd < before.length - same
-                && raw[raw.length - 1 - sameEnd] === before[before.length - 1 - sameEnd]) sameEnd++;
+                && sameCh(raw[raw.length - 1 - sameEnd], before[before.length - 1 - sameEnd])) sameEnd++;
             let from = 0;
             while (from < before.length && from < after.length && before[from] === after[from]) from++;
             let tail = 0;

@@ -2987,17 +2987,28 @@
             // data-mark records which marker the author typed so blockHtmlToMarkdown can
             // put the same one back. Without it every _italic_ in a file turned into
             // *italic* the first time the document was saved.
+            // A run of markers with nothing else between them is text, as in Markdown. A line of
+            // asterisks (a comment rule, "' *****") or underscores ("Signature: ______") drew as
+            // empty bold and italic, so it showed one character, and End + typing on that line
+            // saved two more asterisks than it had (found in real notes, 2026-12-08).
+            const onlyMarkers = /^[\s*_~]*$/;
+            const em = function (open, close) {
+                return function (m, content) { return onlyMarkers.test(content) ? m : open + content + close; };
+            };
+            const emAfter = function (open, close) {
+                return function (m, lead, content) { return onlyMarkers.test(content) ? m : lead + open + content + close; };
+            };
             // Strikethrough (GitHub flavoured) before emphasis, so ~~a *b* c~~ nests right.
-            res = res.replace(/~~(?=\S)(.*?\S)~~/g, '<del>$1</del>');
-            res = res.replace(/\*\*\*(?=\S)(.*?\S)\*\*\*/g, '<strong><em>$1</em></strong>');
+            res = res.replace(/~~(?=\S)(.*?\S)~~/g, em('<del>', '</del>'));
+            res = res.replace(/\*\*\*(?=\S)(.*?\S)\*\*\*/g, em('<strong><em>', '</em></strong>'));
             // NB: the marker value is "u", not "_". Emitting a literal underscore here
             // fed the underscore rules below their own output attributes.
             res = res.replace(/(^|[^\w])___(?=\S)(.*?\S)___(?!\w)/g,
-                '$1<strong data-mark="u"><em data-mark="u">$2</em></strong>');
-            res = res.replace(/\*\*(?=\S)(.*?\S)\*\*/g, '<strong>$1</strong>');
-            res = res.replace(/(^|[^\w])__(?=\S)(.*?\S)__(?!\w)/g, '$1<strong data-mark="u">$2</strong>');
-            res = res.replace(/\*(?=\S)(.*?\S)\*/g, '<em>$1</em>');
-            res = res.replace(/(^|[^\w])_(?=\S)(.*?\S)_(?!\w)/g, '$1<em data-mark="u">$2</em>');
+                emAfter('<strong data-mark="u"><em data-mark="u">', '</em></strong>'));
+            res = res.replace(/\*\*(?=\S)(.*?\S)\*\*/g, em('<strong>', '</strong>'));
+            res = res.replace(/(^|[^\w])__(?=\S)(.*?\S)__(?!\w)/g, emAfter('<strong data-mark="u">', '</strong>'));
+            res = res.replace(/\*(?=\S)(.*?\S)\*/g, em('<em>', '</em>'));
+            res = res.replace(/(^|[^\w])_(?=\S)(.*?\S)_(?!\w)/g, emAfter('<em data-mark="u">', '</em>'));
 
             // A tab shows at its width (Tab types one, typeTabAtCaret); plain HTML
             // collapses it to a space. The span serializes back to the tab itself.

@@ -36,7 +36,7 @@ const HOSTILE = [
     'alpha <https://e.com> omega', 'alpha https://e.com/a_b_c omega', 'alpha ![pic](a.png) omega', 'alpha ![pic](a.png "T") omega',
     'alpha ![pic](a%20b.png) omega', 'alpha ![p](javascript:x) omega', '![only](a.png)', 'alpha <u>under</u> omega',
     'alpha <span style="color:red">red</span> omega', 'alpha <br> omega', 'alpha &amp; &lt; omega', 'alpha \\*not\\* omega',
-    'alpha 2 * 3 * 4 omega', 'alpha snake_case_word omega', 'alpha [x] [ ] omega', 'alpha a|b omega', 'alpha [^1] omega',
+    'alpha 2 * 3 * 4 omega', "' *****************", 'Signature: ____________', 'alpha ~~~~~~ omega', 'alpha snake_case_word omega', 'alpha [x] [ ] omega', 'alpha a|b omega', 'alpha [^1] omega',
     'alpha H~2~O x^2^ omega', 'alpha $x_1$ omega', 'alpha {{tag}} omega', 'alpha [narrator] omega', 'alpha  two   spaces omega',
     'alpha \ttab omega', 'alpha 日本語 emoji 😀 omega', 'alpha trailing  ', '  leading space', '    four spaces', '\ttab first',
     '- bullet', '* bullet', '+ bullet', '*   wide bullet', '   * three spaces', '     - five spaces', '- [ ] task', '- [x] done',
