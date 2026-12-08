@@ -60,6 +60,34 @@
         window.xhtmlSelfClosingToHtml = xhtmlSelfClosingToHtml;
 
         /**
+         * SVG written with a namespace prefix -- <svg:svg><svg:image xlink:href="cover.jpg"/>
+         * -- is valid XHTML, and some publishers draw the cover that way. An HTML parse knows
+         * <svg> but no prefixes, so <svg:svg> became an unknown element: the cover was never
+         * requested and the book opened on an empty page (2 of 148 real books, 2026-12-08).
+         * Drop whichever prefix the chapter binds to the SVG namespace, once, before anything
+         * reads the markup. A prefix means SVG only where it is declared, so a chapter that
+         * never names the namespace costs one search and is returned as it is -- this runs on
+         * every chapter of every book as it opens.
+         */
+        const SVG_NS_PREFIX_RE = /xmlns:([A-Za-z_][\w.-]*)\s*=\s*["']http:\/\/www\.w3\.org\/2000\/svg["']/g;
+        function xhtmlPrefixedSvgToHtml(html) {
+            const s = String(html);
+            if (s.indexOf('www.w3.org/2000/svg') < 0) return s;
+            const prefixes = {};
+            SVG_NS_PREFIX_RE.lastIndex = 0;
+            let m;
+            while ((m = SVG_NS_PREFIX_RE.exec(s))) prefixes[m[1]] = 1;
+            let out = s;
+            for (const p in prefixes) {
+                if (out.indexOf('<' + p + ':') < 0 && out.indexOf('</' + p + ':') < 0) continue;
+                const re = new RegExp('<(/?)' + p.replace(/[.\-]/g, '\\$&') + ':(?=[A-Za-z])', 'g');
+                out = out.replace(re, '<$1');
+            }
+            return out;
+        }
+        window.xhtmlPrefixedSvgToHtml = xhtmlPrefixedSvgToHtml;
+
+        /**
          * Give the document area (#main-container) the size it is about to have, until the
          * window has been resized to match; then hand sizing back to the flex layout, which by
          * then produces the same numbers, so nothing is laid out again. The page shows the
@@ -190,7 +218,7 @@
             } catch (eVp) {}
 
             for (let i = 0; i < data.docs.length; i++) {
-                if (data.docs[i] && data.docs[i].html) data.docs[i].html = xhtmlSelfClosingToHtml(data.docs[i].html);
+                if (data.docs[i] && data.docs[i].html) data.docs[i].html = xhtmlPrefixedSvgToHtml(xhtmlSelfClosingToHtml(data.docs[i].html));
             }
             const split = bookBlocksFromDocs(data.docs);
             const toc = bookRepairTocByTitle(bookTocToBlockIndices(data.toc, split.docStart),
