@@ -47,7 +47,8 @@ const HOSTILE = [
     '> [!TIP]', '> [!UNKNOWN] x', '---', '-----', '- - -', '***', '___', '0.48s of spread', '3.14 is pi', '1.5 million', '2026.',
     '~~~', '\\# not heading', '1\\. not list', 'alpha # hash omega', '<div>html</div>', '<!-- comment -->', '|not a table',
     '| a | b |\n|---|---|\n| 1 | 2 |', '|a|b|\n|-|-|\n|1|2|', '| a | b |\n|:---|---:|\n| 1 | 2 |', '| a |\n|---|\n| x \\| y |',
-    '  | a | b |\n  |---|---|\n  | 1 | 2 |', '| a | b |\n|---|---|\n| 1 |', '```\ncode\n```', '```js\nlet a = 1;\n\n  b();\n```',
+    '  | a | b |\n  |---|---|\n  | 1 | 2 |', '| a | b |\n|---|---|\n| 1 |',
+    '   |-- save\n   |   |-- Europe\n   |-- source', '| a | b |\n| c | d |\n| e | f |', '| x\n| a | b |\n|---|---|\n| 1 | 2 |', '```\ncode\n```', '```js\nlet a = 1;\n\n  b();\n```',
     '````c++\n```\ninner\n```\n````', '```\nunclosed', '```\n| a | b |\n|---|---|\n```',
 ];
 

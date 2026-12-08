@@ -207,6 +207,33 @@
         }
 
         /**
+         * A table's separator row, "|---|:--:|": every cell dashes, with a colon at either end
+         * for alignment. The same test parseTableMarkdown (06-render-epub.js) draws a table by.
+         */
+        function tzTableSepRow(line) {
+            let s = String(line == null ? '' : line).trim();
+            if (s.indexOf('|') !== 0) return false;
+            s = s.slice(1);
+            if (s.charAt(s.length - 1) === '|') s = s.slice(0, -1);
+            return s.split('|').every(function (c) { return /^:?-+:?$/.test(c.trim()); });
+        }
+
+        /**
+         * Lines that start with "|", in a row: one block from the row that has a separator
+         * row under it to the end of the run, which Preview draws as a table. Every other
+         * line is a line of its own, as everywhere else (Ed approved, 2026-12-08). They used
+         * to be one block whatever they were: a folder tree drawn with "|--" showed as one
+         * paragraph, and typing in a middle line saved the whole run onto one line.
+         */
+        function pushPipeRun(out, run) {
+            let t = 0;
+            while (t < run.length - 1 && !tzTableSepRow(run[t + 1])) t++;
+            const tableAt = t < run.length - 1 ? t : run.length;
+            for (let i = 0; i < tableAt; i++) out.push(run[i]);
+            if (tableAt < run.length) out.push(run.slice(tableAt).join('\n'));
+        }
+
+        /**
          * Split markdown into block raw strings (code fences + tables grouped).
          * Pure string work — no DOM. Used so progressive create can batch-append.
          */
@@ -233,7 +260,7 @@
                 const open = tzFenceOpen(line);
                 if (open) {
                     if (currentTableBlock !== null) {
-                        out.push(currentTableBlock.join('\n'));
+                        pushPipeRun(out, currentTableBlock);
                         currentTableBlock = null;
                     }
                     currentCodeBlock = [line];
@@ -245,7 +272,7 @@
                     else currentTableBlock = [line];
                     continue;
                 } else if (currentTableBlock !== null) {
-                    out.push(currentTableBlock.join('\n'));
+                    pushPipeRun(out, currentTableBlock);
                     currentTableBlock = null;
                 }
                 // Quote lines stay one block each, callouts included: Enter, Backspace, the
@@ -254,7 +281,7 @@
                 out.push(line);
             }
             if (currentCodeBlock !== null) out.push(currentCodeBlock.join('\n'));
-            if (currentTableBlock !== null) out.push(currentTableBlock.join('\n'));
+            if (currentTableBlock !== null) pushPipeRun(out, currentTableBlock);
             if (out.length === 0) out.push('');
             return out;
         }
