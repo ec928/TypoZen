@@ -339,5 +339,5 @@ Opening and saving changes nothing. An edit changes only what was edited: other 
 
 - **One quote line is one block**, callouts included. Enter, Backspace, the quote toggle and Read Aloud all work line by line. 0.19.2 merged them and Backspace deleted a callout's body.
 - **Changing how lines become blocks, or how a block is saved, needs Ed's approval first**, as a table of what people write, what they see and what each key does. Then a test that presses the keys.
-- `tests/real-files-roundtrip-browser.mjs` puts every line of every real Markdown file on the machine through the save logic, with no exceptions, in the gate. If it fails, the code is wrong: never add an exception for a "harmless" difference.
+- `tests/real-files-roundtrip-browser.mjs` puts every line of every Markdown and text file in the development folder through the save logic, with no exceptions, in the gate. If it fails, the code is wrong: never add an exception for a "harmless" difference.
 - `tools/hooks/pre-commit` runs it and `edit-keeps-source-browser` when editor code is staged, for whoever commits. Set up once per clone: `git config core.hooksPath tools/hooks`. Do not use `--no-verify`.

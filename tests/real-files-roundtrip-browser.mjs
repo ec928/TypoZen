@@ -1,5 +1,7 @@
 /**
- * Every line of every real Markdown file on this machine, through the save logic.
+ * Every line of every Markdown and text file in the development folder, through the save logic.
+ * Not a user's own documents elsewhere on the machine: on 2026-12-08 those turned up two
+ * defects this had passed (no-break spaces, lines of asterisks); both lines are in HOSTILE now.
  *
  * Two checks on each line, with no exceptions for "harmless" differences:
  *   1. render it and serialize it: the result is the line, byte for byte.

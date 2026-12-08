@@ -3,7 +3,8 @@
  * failure. Checks that have earned their place, all at once:
  *
  *   - the built exe says the version the source says
- *   - real-files-roundtrip: every line of every real file through the save logic
+ *   - real-files-roundtrip: every line of every Markdown and text file in the development
+ *     folder through the save logic
  *   - real-files-properties, quick: whole files, Read Aloud, nothing in a file can run
  *   - key-smoke: the keys that have done the most damage, pressed for real
  *   - core-smoke-app: the real app opens a book, then edits and saves a document to disk
