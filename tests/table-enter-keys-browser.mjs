@@ -61,6 +61,16 @@ try {
     const press = async (k) => {
         if (k === 'Shift+Enter') { await kb.down('Shift'); await kb.press('Enter'); await kb.up('Shift'); }
         else if (k === 'UNDO') { await kb.down('Control'); await kb.press('z'); await kb.up('Control'); }
+        else if (k === 'BUTTON') {
+            // The table bar's "New line in cell", clicked with the mouse where it is on screen.
+            const b = await page.evaluate(() => {
+                const el = document.getElementById('tblPopLineBreak');
+                const r = el && el.getBoundingClientRect();
+                return r && r.width ? { x: r.left + r.width / 2, y: r.top + r.height / 2 } : null;
+            });
+            if (!b) throw new Error('the New line in cell button is not on screen');
+            await page.mouse.click(b.x, b.y);
+        }
         else if (k.length === 1) await kb.type(k);
         else await kb.press(k);
         await sleep(80);
@@ -82,6 +92,8 @@ try {
             [TABLE[0], TABLE[1], '| Wapple | Wred Kpicked<br>Y |', TABLE[3]]],
         ['Undo takes a Shift+Enter back', 'Kpicked', false, ['Shift+Enter', 'UNDO'], TABLE],
         ['Backspace after Shift+Enter takes the break back', 'Kpicked', false, ['Shift+Enter', 'Backspace'], TABLE],
+        ['the table bar\'s New line in cell does what Shift+Enter does', 'Kpicked', false, ['BUTTON', 'Y'],
+            [TABLE[0], TABLE[1], '| Wapple | Wred <br>YKpicked |', TABLE[3]]],
         ['typing beside a <br> already in the file keeps it', 'Wsoft', false, ['Z'],
             [TABLE[0], TABLE[1], TABLE[2], '| Wpear | Wgreen<br>ZWsoft |']]
     ];
@@ -125,6 +137,8 @@ try {
         });
         ok(/^Wred\s*\nKpicked$/.test(shown || ''), layout + ': Shift+Enter shows the cell on two lines (' + JSON.stringify(shown) + ')');
     }
+    const tip = await page.evaluate(() => { const b = document.getElementById('tblPopLineBreak'); return b ? b.title : null; });
+    ok(/Shift\+Enter/.test(tip || ''), 'the button\'s tooltip names the shortcut (' + JSON.stringify(tip) + ')');
     ok(errs.length === 0, 'no page errors ' + JSON.stringify(errs.slice(0, 2)));
 } catch (e) {
     failed++; console.error('stopped: ' + (e && e.stack || e));

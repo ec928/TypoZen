@@ -8142,6 +8142,30 @@ let _tablePopTimer = null;
                     });
                 }
             }
+
+            // New line in cell: what Shift+Enter does, on a button so it can be found
+            // (Ed, 2026-12-09). Selected text in the cell is replaced, as typing would.
+            const brBtn = document.getElementById('tblPopLineBreak');
+            if (brBtn) {
+                brBtn.addEventListener('mousedown', function (e) { e.preventDefault(); });
+                brBtn.addEventListener('click', function (e) {
+                    e.preventDefault();
+                    try {
+                        const sel = window.getSelection();
+                        if (!sel || !sel.rangeCount) return;
+                        const r = sel.getRangeAt(0);
+                        const cellOf = function (n) { const el = n && (n.nodeType === 1 ? n : n.parentElement); return el && el.closest ? el.closest('td, th') : null; };
+                        const cell = cellOf(r.startContainer);
+                        if (!cell || cellOf(r.endContainer) !== cell || !cell.closest('#editor')) return;
+                        const block = cell.closest('.block');
+                        if (!block) return;
+                        HistoryManager.beginEdit();
+                        if (!r.collapsed) { r.deleteContents(); r.collapse(true); sel.removeAllRanges(); sel.addRange(r); }
+                        tableCellLineBreak(block, sel, true);
+                        HistoryManager.commitEdit();
+                    } catch (err) {}
+                });
+            }
         }, 1000);
 
 
