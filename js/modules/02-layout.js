@@ -2988,21 +2988,31 @@
         const _spellRequests = new Map();     // request id -> { words, texts, dones }
         const _spellSuggs = new Map();        // word -> suggestions, once asked
 
+        // A block's text for spell checking, and the way back from an offset in it to the page.
+        // A line break counts as "\n": a table cell with "<br>" in it (0.29.0) has no space
+        // between its lines, and "green<br>pear" was checked as the one word "greenpear".
+        function plainTextWalker(el) {
+            return document.createTreeWalker(el, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT, {
+                acceptNode: function (n) { return n.nodeType === 3 || n.nodeName === 'BR' ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_SKIP; }
+            });
+        }
+
         function blockPlainText(el) {
             if (!el) return '';
             const parts = [];
-            const walk = document.createTreeWalker(el, NodeFilter.SHOW_TEXT, null);
+            const walk = plainTextWalker(el);
             let n;
-            while ((n = walk.nextNode())) parts.push(n.nodeValue || '');
+            while ((n = walk.nextNode())) parts.push(n.nodeType === 3 ? (n.nodeValue || '') : '\n');
             return parts.join('');
         }
 
         function rangeForPlainOffset(el, start, len) {
             if (!el || len <= 0 || start < 0) return null;
-            const walk = document.createTreeWalker(el, NodeFilter.SHOW_TEXT, null);
+            const walk = plainTextWalker(el);
             let off = 0, n, aNode = null, aOff = 0, bNode = null, bOff = 0;
             const end = start + len;
             while ((n = walk.nextNode())) {
+                if (n.nodeType !== 3) { off += 1; continue; }
                 const L = (n.nodeValue || '').length;
                 if (!aNode && start < off + L) { aNode = n; aOff = start - off; }
                 if (end <= off + L) { bNode = n; bOff = end - off; break; }

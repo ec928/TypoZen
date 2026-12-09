@@ -36,7 +36,7 @@ try {
             if (m.startsWith('spell_check:')) {
                 const nl = m.indexOf('\n'), id = m.slice(12, nl), body = m.slice(nl + 1);
                 let out = 'spell_hits:' + id + '\t1';
-                for (const bad of ['recieve', 'epbu']) {
+                for (const bad of ['recieve', 'epbu', 'greenpear']) {
                     let i = -1;
                     while ((i = body.indexOf(bad, i + 1)) >= 0) out += '\n' + i + '\t' + bad.length + '\t' + bad;
                 }
@@ -67,6 +67,22 @@ try {
     assert(prev.words.length === 1 && prev.words[0] === 'recieve',
         'Preview underlines the prose misspelling only (got ' + JSON.stringify(prev.words) + ')');
 
+    // A table cell with a line break: the checker gets the two lines as two words, and an
+    // underline after the break lands on its word (2026-12-09: "green<br>pear" went as "greenpear").
+    await page.evaluate(() => {
+        finishLoadContent('Top\n\n| a | b |\n|---|---|\n| x | green<br>pear<br>recieve |\n', false, false);
+        scheduleSpellCheck();
+    });
+    await wait(900);
+    const cell = await page.evaluate(() => {
+        const h = CSS.highlights.get('typozen-spell');
+        return h ? [...h].map(r => r.toString()) : [];
+    });
+    assert(cell.length === 1 && cell[0] === 'recieve',
+        'a table cell\'s lines are checked as separate words, underline on the word after the break (got ' + JSON.stringify(cell) + ')');
+
+    await page.evaluate((text) => { finishLoadContent(text, false, false); }, text);
+    await wait(300);
     await page.evaluate(() => handleCommand('view_set:mode:source'));
     await wait(1000);
     const src = await page.evaluate(() => {
