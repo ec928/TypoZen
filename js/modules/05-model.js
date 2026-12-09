@@ -3839,8 +3839,8 @@
                 const target = cells[Math.max(0, Math.min(col, cells.length - 1))];
                 let x = null;
                 try {
-                    const rs = sel.getRangeAt(0).getClientRects();
-                    if (rs && rs.length) x = rs[0].left;
+                    const rc = tableCaretRect(sel.getRangeAt(0));
+                    if (rc && rc.height) x = rc.left;
                 } catch (eX) {}
                 if (x == null) x = cell.getBoundingClientRect().left;
                 let placed = null;
@@ -5184,13 +5184,32 @@
             return target;
         }
 
+        /** Where a collapsed caret is on screen. On an empty line of a cell (between two
+         *  <br>s) the range has no box at all, and that read as "on the cell's edge", so Up
+         *  and Down jumped out of the cell (Ed, 2026-12-09); the <br> the line ends with
+         *  has the line's box. */
+        function tableCaretRect(range) {
+            const rs = range.getClientRects();
+            if (rs && rs.length && rs[0].height) return rs[0];
+            const b = range.getBoundingClientRect();
+            if (b && b.height) return b;
+            const c = range.startContainer, o = range.startOffset;
+            let br = null;
+            if (c.nodeType === 1) br = c.childNodes[o] || null;
+            else if (o >= (c.nodeValue || '').length) br = c.nextSibling;
+            if (br && br.nodeName === 'BR') {
+                const r = br.getBoundingClientRect();
+                if (r && r.height) return r;
+            }
+            return b;
+        }
+
         /** Caret on the first or last visual line of a cell. One line always is. */
         function caretOnTableEdgeLine(cell, downward) {
             try {
                 const sel = window.getSelection();
                 if (!sel || !sel.rangeCount) return true;
-                const rects = sel.getRangeAt(0).getClientRects();
-                const rect = rects && rects.length ? rects[0] : sel.getRangeAt(0).getBoundingClientRect();
+                const rect = tableCaretRect(sel.getRangeAt(0));
                 if (!rect || !rect.height) return true;
                 // Measured against the cell's own lines of text, not its box: a one-line cell
                 // beside a taller one is centred in a box taller than its text, and measuring

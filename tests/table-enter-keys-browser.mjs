@@ -27,6 +27,9 @@ const MID = (() => {
 const TABLE = ['| Witem | Wnotes |', '|---|---|', '| Wapple | Wred Kpicked |', '| Wpear | Wgreen<br>Wsoft |', '| Wplum | Wlast |'];
 const PIECE = ['', 'Q041 table below', ''].concat(TABLE, ['', 'Q042 after', '']);
 const DOC = LARGE.slice(0, MID).concat(PIECE, LARGE.slice(MID)).join('\n');
+// A cell with an empty line in it (Ed, 2026-12-09: Up and Down from the empty line left the cell).
+const GAP = '| Mone | Ma<br>Mb<br><br>Md<br>Me | Mtwo |';
+const DOC2 = DOC.replace(TABLE.join('\n'), ['| Mh | Mi | Mj |', '|---|---|---|', '| Mtop | Mup | Mx |', GAP, '| Mlow | Mdown | My |'].join('\n'));
 
 let passed = 0, failed = 0;
 const ok = (c, m) => { if (c) { passed++; console.log('  OK   ' + m); } else { failed++; console.error('  FAIL ' + m); } };
@@ -169,6 +172,24 @@ try {
             return td ? td.innerText.replace(/ /g, ' ') : null;
         });
         ok(/^Wred\s*\nKpicked$/.test(shown || ''), layout + ': Shift+Enter shows the cell on two lines (' + JSON.stringify(shown) + ')');
+        // Onto the empty line of a cell, then on: the next line of that cell, not the next cell.
+        for (const [name, word, keys, want] of [
+            ['Down from an empty line in a cell goes to the line below it', 'Mb', ['ArrowDown', 'ArrowDown', 'X'], '| Mone | Ma<br>Mb<br><br>XMd<br>Me | Mtwo |'],
+            ['Up from an empty line in a cell goes to the line above it', 'Md', ['ArrowUp', 'ArrowUp', 'X'], '| Mone | Ma<br>XMb<br><br>Md<br>Me | Mtwo |'],
+            ['typing on the empty line puts it there', 'Mb', ['ArrowDown', 'X'], '| Mone | Ma<br>Mb<br>X<br>Md<br>Me | Mtwo |']
+        ]) {
+            await open(DOC2);
+            const p = await pt(word, false);
+            if (!p) { ok(false, layout + ', ' + name + ' (premise: "' + word + '" on screen)'); continue; }
+            const was = (await lines()).filter(l => l.indexOf('Mone') < 0).join('\n');
+            await page.mouse.click(p.x, p.y); await sleep(60);
+            for (const k of keys) await press(k);
+            await sleep(300);
+            const all = await lines();
+            const row = all.find(l => l.indexOf('Mone') >= 0);
+            const rest = all.filter(l => l.indexOf('Mone') < 0).join('\n') === was;
+            ok(row === want && rest, layout + ', ' + name + (row === want ? '' : ' -- got ' + JSON.stringify(row)) + (rest ? '' : ' (and other lines changed)'));
+        }
     }
     const tip = await page.evaluate(() => { const b = document.getElementById('tblPopLineBreak'); return b ? b.title : null; });
     ok(/Shift\+Enter/.test(tip || ''), 'the button\'s tooltip names the shortcut (' + JSON.stringify(tip) + ')');
