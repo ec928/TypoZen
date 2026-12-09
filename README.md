@@ -107,7 +107,8 @@ The **Format** menu (`Alt+O`) lists every formatting command with its shortcut, 
   - A plain click still places the caret — this is an editor, and link text has to stay editable. `Ctrl+click` opens directly.
 - **Tables** — **Insert Table** on the right-click menu, or `Ctrl+T`, inserts one; inside a table, `Tab` moves between cells and grows the table at the end.
   - `Enter` goes to the same column of the next row, and in the last row adds a row first.
-  - `Shift+Enter`, or **New line in cell** on the table bar, starts a new line inside the cell. A table row is one line of the file, so the break is saved as `<br>`, the form GitHub and most Markdown apps show as a line break; a `<br>` already in a cell shows as one too.
+  - `Up` and `Down` go to the cell above and below (line by line in a cell of several lines); `Left` and `Right` run on into the next cell at the edge of one. From the header or the last row, they leave the table.
+  - `Shift+Enter`, `Ctrl+Enter` or `Alt+Enter`, or **New line in cell** on the table bar, starts a new line inside the cell. A table row is one line of the file, so the break is saved as `<br>`, the form GitHub and most Markdown apps show as a line break; a `<br>` already in a cell shows as one too.
 - **Tab types a tab**, in Preview and Source, as in Notepad; `Shift+Tab` takes one back. On a list item Tab nests the list instead, and in a table it moves between cells. A run of tabs wraps onto the next line like any other space, and a tab is saved as a tab.
 - **Spaces are kept as typed** in Preview as in Source — a double space, a space at the start of a line, a space or tab at the end of one — and each is its own step for Undo.
 - **Enter keeps your indentation in Source** — indented blocks (fences, YAML, nested lists) keep their indent, ordered lists advance their marker (`3.` becomes `4.`), and Enter on an empty bullet ends the list. A quote or callout line carries its `> ` on the same way (not inside a code fence), and Enter on an empty `> ` line ends it. Brackets and quote marks are deliberately not auto-closed.
@@ -135,7 +136,7 @@ The **Format** menu (`Alt+O`) lists every formatting command with its shortcut, 
 Bullet, ordered and task lists, with real nesting.
 
 - **`Tab` / `Shift+Tab`** indent and outdent list lines — 2 spaces per level, maximum depth 6, spaces only (tabs are normalised on parse)
-- Inside a table, `Tab` moves between cells instead and grows the table at the end (`Enter` and `Shift+Enter` in a table: see **Tables** above)
+- Inside a table, `Tab` moves between cells instead and grows the table at the end (the other keys in a table: see **Tables** above)
 - **Backspace at column 0** walks a ladder: outdent one level → strip the marker (including ordered `1.` and task `- [ ]`) → merge with the previous block
 - `Enter` continues the list at the same indent and kind, at the end or in the middle of an item; ordered numbering follows the previous item _at that level_
 - `Enter` on an empty item ends the list, as in Source
@@ -729,7 +730,7 @@ An ePub cannot be edited, so it has no instructions of yours:
 | Strikethrough | `Ctrl+Shift+X` |
 | Heading 1–6 (the same key again: normal text) | `Ctrl+1` … `Ctrl+6` |
 | Insert table | `Ctrl+T` |
-| In a table: next cell / next row / new line in the cell | `Tab` / `Enter` / `Shift+Enter` |
+| In a table: next cell / next row / new line in the cell | `Tab` / `Enter` / `Shift+Enter` or `Ctrl+Enter` |
 | Close tab (or exit Library & free its renderer) | `Ctrl+W` |
 | Toggle book Library | `Ctrl+L` |
 | Next / previous tab | `Ctrl+Tab` / `Ctrl+Shift+Tab` |

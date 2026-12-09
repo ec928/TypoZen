@@ -3776,7 +3776,9 @@
                     const blocks = editor.querySelectorAll('.block');
                     block = blocks.length ? blocks[blocks.length - 1] : createBlock('');
                 }
-                handleEnterAtBlock(block, !!e.shiftKey);
+                // Ctrl+Enter and Alt+Enter break the line in a table cell, as Shift+Enter does
+                // (Ed, 2026-12-09); outside a table they are Enter, as before.
+                handleEnterAtBlock(block, !!e.shiftKey, { cellBreak: !!(e.ctrlKey || e.altKey) });
             }, true);
 
             // Arrow Down off the last row, and Arrow Up off the header, leave the table.
@@ -3815,12 +3817,54 @@
                 const rows = block.querySelectorAll('tr');
                 const idx = Array.prototype.indexOf.call(rows, cell.parentElement);
                 const downward = key === 'ArrowDown';
-                const atEdge = downward ? idx === rows.length - 1 : idx === 0;
-                if (!atEdge || !caretOnTableEdgeLine(cell, downward)) return;
+                // Inside a cell of several lines the browser moves line by line, which is right.
+                if (!caretOnTableEdgeLine(cell, downward)) return;
                 e.preventDefault();
                 e.stopPropagation();
-                leaveTable(block, downward);
+                const atEdge = downward ? idx === rows.length - 1 : idx === 0;
+                if (atEdge) { leaveTable(block, downward); return; }
+                // Up and Down go to the cell above or below (Ed, 2026-12-09). The browser's own
+                // move went through the cells in reading order: Down from the first column
+                // went to the second column of the same row.
+                tableCaretToRow(cell, rows[idx + (downward ? 1 : -1)], downward);
             }, true);
+
+            /** The caret into the same column of `row`, as near its present x as the text
+             *  allows: on the first line going down, the last line going up. */
+            function tableCaretToRow(cell, row, downward) {
+                const sel = window.getSelection();
+                const cells = row ? row.children : [];
+                if (!cells.length) return;
+                const col = Array.prototype.indexOf.call(cell.parentElement.children, cell);
+                const target = cells[Math.max(0, Math.min(col, cells.length - 1))];
+                let x = null;
+                try {
+                    const rs = sel.getRangeAt(0).getClientRects();
+                    if (rs && rs.length) x = rs[0].left;
+                } catch (eX) {}
+                if (x == null) x = cell.getBoundingClientRect().left;
+                let placed = null;
+                try {
+                    const all = document.createRange();
+                    all.selectNodeContents(target);
+                    const lines = Array.prototype.filter.call(all.getClientRects(), function (r) { return r.height > 0; });
+                    const line = lines.length ? lines[downward ? 0 : lines.length - 1] : null;
+                    if (line && typeof document.caretRangeFromPoint === 'function') {
+                        const box = target.getBoundingClientRect();
+                        const px = Math.max(box.left + 1, Math.min(x, box.right - 1));
+                        const r = document.caretRangeFromPoint(px, line.top + line.height / 2);
+                        if (r && tableCellFromNode(r.startContainer) === target) placed = r;
+                    }
+                } catch (eP) {}
+                if (!placed) {
+                    placed = document.createRange();
+                    placed.selectNodeContents(target);
+                    placed.collapse(!!downward);
+                }
+                placed.collapse(true);
+                sel.removeAllRanges();
+                sel.addRange(placed);
+            }
 
             // A click on the table border, in the gap under it, or in the empty page
             // below the editor used to leave the caret in the block but outside every
@@ -5147,9 +5191,17 @@
                 if (!sel || !sel.rangeCount) return true;
                 const rects = sel.getRangeAt(0).getClientRects();
                 const rect = rects && rects.length ? rects[0] : sel.getRangeAt(0).getBoundingClientRect();
-                const box = cell.getBoundingClientRect();
-                if (!rect || !rect.height || !box.height) return true;
-                const gap = downward ? (box.bottom - rect.bottom) : (rect.top - box.top);
+                if (!rect || !rect.height) return true;
+                // Measured against the cell's own lines of text, not its box: a one-line cell
+                // beside a taller one is centred in a box taller than its text, and measuring
+                // against the box called its only line not the last (Down went sideways).
+                const all = document.createRange();
+                all.selectNodeContents(cell);
+                const lines = Array.prototype.filter.call(all.getClientRects(), function (r) { return r.height > 0; });
+                if (!lines.length) return true;
+                let top = lines[0].top, bottom = lines[0].bottom;
+                for (let i = 1; i < lines.length; i++) { top = Math.min(top, lines[i].top); bottom = Math.max(bottom, lines[i].bottom); }
+                const gap = downward ? (bottom - rect.bottom) : (rect.top - top);
                 return gap < rect.height * 0.75;
             } catch (e) { return true; }
         }
@@ -5245,9 +5297,23 @@
                     return;
                 }
                 // Enter goes to the same column of the next row, adding one after the last;
-                // Shift+Enter breaks the line inside the cell, saved as "<br>" (Ed, 2026-12-09).
-                if (wasCollapsed && !shiftKey) { tableEnterNavigate(); return; }
+                // Shift+Enter, Ctrl+Enter or Alt+Enter breaks the line inside the cell, saved
+                // as "<br>" (Ed, 2026-12-09). With text selected in one cell, the break replaces
+                // it, as the table bar's button does.
+                const cellBreak = shiftKey || !!(opts && opts.cellBreak);
+                if (wasCollapsed && !cellBreak) { tableEnterNavigate(); return; }
                 if (wasCollapsed) { tableCellLineBreak(block, sel, skipHistory); return; }
+                if (cellBreak && !rangeCrossesTableCells(sel.getRangeAt(0))) {
+                    if (!skipHistory) HistoryManager.beginEdit();
+                    try {
+                        const rb = sel.getRangeAt(0);
+                        rb.deleteContents(); rb.collapse(true);
+                        sel.removeAllRanges(); sel.addRange(rb);
+                        tableCellLineBreak(block, sel, true);
+                    } catch (eB) {}
+                    if (!skipHistory) HistoryManager.commitEdit();
+                    return;
+                }
                 if (!skipHistory) HistoryManager.beginEdit();
                 try {
                     const rt = sel.getRangeAt(0);

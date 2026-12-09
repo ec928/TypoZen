@@ -1,8 +1,10 @@
 /**
- * Enter and Shift+Enter in a table cell (Ed, 2026-12-09). Enter goes to the same column of the
- * next row, adding a row after the last; Shift+Enter is a line break inside the cell, saved as
- * "<br>" (a row is one line of the file). A "<br>" already in a cell shows as a break and saves as
- * written. Before this, Enter in a cell did nothing, and "<br>" showed as the text "<br>".
+ * Keys in a table cell (Ed, 2026-12-09). Enter goes to the same column of the next row, adding a
+ * row after the last; Shift+Enter, Ctrl+Enter and Alt+Enter are a line break inside the cell, saved
+ * as "<br>" (a row is one line of the file). Up and Down go to the cell above and below; Left and
+ * Right run through the cells and on to the next row. A "<br>" already in a cell shows as a break
+ * and saves as written. Before this, Enter in a cell did nothing, Up and Down went across the row,
+ * and "<br>" showed as the text "<br>".
  * Real clicks and keys, in the middle of a large document: two pages, 2-Col scroll, 1-column.
  *
  *   node tests/table-enter-keys-browser.mjs
@@ -22,7 +24,7 @@ const MID = (() => {
     }
     throw new Error('no blank line outside a fence');
 })();
-const TABLE = ['| Witem | Wnotes |', '|---|---|', '| Wapple | Wred Kpicked |', '| Wpear | Wgreen<br>Wsoft |'];
+const TABLE = ['| Witem | Wnotes |', '|---|---|', '| Wapple | Wred Kpicked |', '| Wpear | Wgreen<br>Wsoft |', '| Wplum | Wlast |'];
 const PIECE = ['', 'Q041 table below', ''].concat(TABLE, ['', 'Q042 after', '']);
 const DOC = LARGE.slice(0, MID).concat(PIECE, LARGE.slice(MID)).join('\n');
 
@@ -72,30 +74,61 @@ try {
             await page.mouse.click(b.x, b.y);
         }
         else if (k.length === 1) await kb.type(k);
+        else if (/^(Control|Alt|Shift)\+/.test(k)) {
+            const [mod, key] = k.split('+');
+            await kb.down(mod); await kb.press(key); await kb.up(mod);
+        }
         else await kb.press(k);
         await sleep(80);
     };
     const T0 = DOC.split('\n').indexOf(TABLE[0]);
     // [name, word, click at its end?, keys, the table it must become]
+    // The table with row i of it replaced.
+    const w = (i, s) => TABLE.map((l, k) => k === i ? s : l);
     const CASES = [
         ['Enter goes to the same column of the next row', 'Wred', false, ['Enter', 'X'],
-            [TABLE[0], TABLE[1], TABLE[2], '| Wpear | Wgreen<br>WsoftX |']],
+            w(3, '| Wpear | Wgreen<br>WsoftX |')],
         // "|  X |": a new row is written "|  |  |" and the letter goes after both spaces, as Tab's
         // new row has always done. Markdown trims a cell, so it shows and reads as "X".
-        ['Enter in the last row adds a row and goes to it', 'Wpear', false, ['Enter', 'X'],
+        ['Enter in the last row adds a row and goes to it', 'Wplum', false, ['Enter', 'X'],
             TABLE.concat(['|  X |  |'])],
         ['Enter in the header goes to the first row', 'Wnotes', false, ['Enter', 'X'],
-            [TABLE[0], TABLE[1], '| Wapple | Wred KpickedX |', TABLE[3]]],
+            w(2, '| Wapple | Wred KpickedX |')],
         ['Shift+Enter in the middle of a cell breaks the line there', 'Kpicked', false, ['Shift+Enter', 'Y'],
-            [TABLE[0], TABLE[1], '| Wapple | Wred <br>YKpicked |', TABLE[3]]],
+            w(2, '| Wapple | Wred <br>YKpicked |')],
         ['Shift+Enter at the end of a cell, then typing, goes on the new line', 'Kpicked', true, ['Shift+Enter', 'Y'],
-            [TABLE[0], TABLE[1], '| Wapple | Wred Kpicked<br>Y |', TABLE[3]]],
+            w(2, '| Wapple | Wred Kpicked<br>Y |')],
         ['Undo takes a Shift+Enter back', 'Kpicked', false, ['Shift+Enter', 'UNDO'], TABLE],
         ['Backspace after Shift+Enter takes the break back', 'Kpicked', false, ['Shift+Enter', 'Backspace'], TABLE],
         ['the table bar\'s New line in cell does what Shift+Enter does', 'Kpicked', false, ['BUTTON', 'Y'],
-            [TABLE[0], TABLE[1], '| Wapple | Wred <br>YKpicked |', TABLE[3]]],
+            w(2, '| Wapple | Wred <br>YKpicked |')],
         ['typing beside a <br> already in the file keeps it', 'Wsoft', false, ['Z'],
-            [TABLE[0], TABLE[1], TABLE[2], '| Wpear | Wgreen<br>ZWsoft |']]
+            w(3, '| Wpear | Wgreen<br>ZWsoft |')],
+        // Ctrl+Enter and Alt+Enter are line breaks too (Ed, 2026-12-09); they moved down before.
+        ['Ctrl+Enter breaks the line in the cell', 'Kpicked', false, ['Control+Enter', 'Y'],
+            w(2, '| Wapple | Wred <br>YKpicked |')],
+        ['Alt+Enter breaks the line in the cell', 'Wred', true, ['Alt+Enter', 'Y'],
+            w(2, '| Wapple | Wred<br>Y Kpicked |')],
+        ['Ctrl+Enter with text selected in a cell puts the break in its place', 'Kpicked', false, ['Shift+End', 'Control+Enter', 'Y'],
+            w(2, '| Wapple | Wred <br>Y |')],
+        // Up and Down go to the cell above and below (Ed, 2026-12-09). Before, Down from the first
+        // column went across to the second, and Up from a row went to the end of the row above.
+        ['Down goes to the cell below, not across', 'Witem', false, ['ArrowDown', 'X'],
+            w(2, '| XWapple | Wred Kpicked |')],
+        ['Up goes to the cell above', 'Wpear', false, ['ArrowUp', 'X'],
+            w(2, '| XWapple | Wred Kpicked |')],
+        ['Down from a one-line cell beside a two-line one', 'Wpear', false, ['ArrowDown', 'X'],
+            w(4, '| XWplum | Wlast |')],
+        ['Down in a two-line cell goes to its second line', 'Wgreen', false, ['ArrowDown', 'X'],
+            w(3, '| Wpear | Wgreen<br>XWsoft |')],
+        ['Down from the last line of a two-line cell goes to the cell below', 'Wsoft', false, ['ArrowDown', 'X'],
+            w(4, '| Wplum | XWlast |')],
+        ['Up from the first line of a two-line cell goes to the cell above', 'Wgreen', false, ['ArrowUp', 'X'],
+            w(2, '| Wapple | XWred Kpicked |')],
+        ['Right at the end of a row goes to the start of the next', 'Kpicked', true, ['ArrowRight', 'X'],
+            w(3, '| XWpear | Wgreen<br>Wsoft |')],
+        ['Left at the start of a row goes to the end of the one above', 'Wpear', false, ['ArrowLeft', 'X'],
+            w(2, '| Wapple | Wred KpickedX |')]
     ];
     for (const [layout, cols, scroll] of [['two pages', 2, 'pagination'], ['2-Col scroll', 2, 'scroll'], ['1-column', 1, 'scroll']]) {
         await page.evaluate((c, s) => {
