@@ -5175,6 +5175,51 @@
             return p.split('>').slice(1).map(function () { return '>'; }).join(' ') + ' ';
         }
 
+        /**
+         * Shift+Enter in a table cell: a line break at the caret, saved as "<br>". A break at the
+         * very end of a cell shows no new line until something follows it, so a placeholder
+         * <br> (the browser's own kind, saved as nothing) holds the empty line for the caret.
+         */
+        function tableCellLineBreak(block, sel, skipHistory) {
+            if (!skipHistory) HistoryManager.beginEdit();
+            try {
+                const range = sel.getRangeAt(0);
+                // A space beside a line break is one the browser does not show, and Backspace
+                // over the break took it too ("Wred Kpicked" came back "WredKpicked"). As a
+                // no-break space it shows, and it saves as the space it was.
+                const tn = range.startContainer;
+                if (tn && tn.nodeType === 3) {
+                    const v = tn.nodeValue, o = range.startOffset;
+                    const keep = function (i) { return v.charAt(i) === ' ' ? ' ' : v.charAt(i); };
+                    if ((o > 0 && v.charAt(o - 1) === ' ') || v.charAt(o) === ' ') {
+                        tn.nodeValue = v.slice(0, Math.max(0, o - 1)) + (o > 0 ? keep(o - 1) : '') + (o < v.length ? keep(o) : '') + v.slice(o + 1);
+                        range.setStart(tn, o);
+                        range.collapse(true);
+                    }
+                }
+                const br = document.createElement('br');
+                br.setAttribute('data-md-br', '<br>');
+                range.insertNode(br);
+                const cell = br.parentElement && br.parentElement.closest('td, th');
+                let after = br.nextSibling;
+                while (after && after.nodeType === 3 && !after.nodeValue) after = after.nextSibling;
+                if (!after && cell) { after = document.createElement('br'); br.parentNode.appendChild(after); }
+                const r = document.createRange();
+                r.setStartAfter(br);
+                r.collapse(true);
+                sel.removeAllRanges();
+                sel.addRange(r);
+                const tRaw = blockHtmlToMarkdown(block);
+                if (tRaw != null) {
+                    block.setAttribute('data-raw', tRaw);
+                    const ti = DocumentModel.modelIndexOfEl(block);
+                    if (ti >= 0) DocumentModel.setBlockRaw(ti, tRaw);
+                }
+            } catch (eBr) {}
+            if (!skipHistory) HistoryManager.commitEdit();
+            updateStats();
+        }
+
         function handleEnterAtBlock(block, shiftKey, opts) {
             if (!block) return;
             const skipHistory = !!(opts && opts.skipHistory);
@@ -5199,7 +5244,10 @@
                     leaveTable(block, true);
                     return;
                 }
-                if (wasCollapsed) return;
+                // Enter goes to the same column of the next row, adding one after the last;
+                // Shift+Enter breaks the line inside the cell, saved as "<br>" (Ed, 2026-12-09).
+                if (wasCollapsed && !shiftKey) { tableEnterNavigate(); return; }
+                if (wasCollapsed) { tableCellLineBreak(block, sel, skipHistory); return; }
                 if (!skipHistory) HistoryManager.beginEdit();
                 try {
                     const rt = sel.getRangeAt(0);
@@ -5618,6 +5666,9 @@
                 }
                 if (node.nodeType !== 1) return '';
                 const tag = (node.tagName || '').toLowerCase();
+                // A line break in a table cell (tableCellInline, Shift+Enter) saves as the tag it
+                // was written as. Other <br>s are the browser's own placeholders.
+                if (tag === 'br' && node.getAttribute && node.getAttribute('data-md-br')) return node.getAttribute('data-md-br');
                 if (tag === 'br') return keepBr ? '\n' : ' ';
                 let inner = '';
                 const kids = node.childNodes;

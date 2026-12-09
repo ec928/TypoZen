@@ -98,7 +98,9 @@ try {
 
     console.log('\n=== tables ===');
     const TABLE = 'A\n\n| h1 | h2 |\n|---|---|\n| c1 | c2 |\n\nZ';
-    await edit(TABLE, 'c1', true, ['Enter'], TABLE, 'Enter in a cell leaves the table alone');
+    // Enter goes to the next row and never splits the table (Ed, 2026-12-09; it did nothing before).
+    await edit(TABLE, 'c1', true, ['Enter'], 'A\n\n| h1 | h2 |\n|---|---|\n| c1 | c2 |\n|  |  |\n\nZ', 'Enter in the last row adds a row, the table whole');
+    await edit(TABLE, 'h1', true, ['Enter'], TABLE, 'Enter in a row above another moves down and changes nothing');
     await edit('A\n\n| h |\n|---|\n| a \\| b |\n\nZ', 'a', true, ['x'], 'A\n\n| h |\n|---|\n| ax \\| b |\n\nZ', 'an escaped pipe stays in its cell');
     await load('A\n\n| h |\n|---|\n| a \\| b |');
     same(await page.evaluate(() => document.querySelectorAll('#editor td').length), 1, 'and is not a second column');

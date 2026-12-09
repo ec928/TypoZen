@@ -48,6 +48,7 @@ const HOSTILE = [
     '~~~', '\\# not heading', '1\\. not list', 'alpha # hash omega', '<div>html</div>', '<!-- comment -->', '|not a table',
     '| a | b |\n|---|---|\n| 1 | 2 |', '|a|b|\n|-|-|\n|1|2|', '| a | b |\n|:---|---:|\n| 1 | 2 |', '| a |\n|---|\n| x \\| y |',
     '  | a | b |\n  |---|---|\n  | 1 | 2 |', '| a | b |\n|---|---|\n| 1 |',
+    '| a | b |\n|---|---|\n| x<br>y | `<br>` z<BR/>w |',
     '   |-- save\n   |   |-- Europe\n   |-- source', '| a | b |\n| c | d |\n| e | f |', '| x\n| a | b |\n|---|---|\n| 1 | 2 |', '```\ncode\n```', '```js\nlet a = 1;\n\n  b();\n```',
     '````c++\n```\ninner\n```\n````', '```\nunclosed', '```\n| a | b |\n|---|---|\n```',
 ];

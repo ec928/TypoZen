@@ -29,7 +29,9 @@ const CASES = [
     // Since 0.21.0 the new line stays in the quote, as in a list (Ed, 2026-11-21).
     ['Enter in a quote keeps the next line', 'A\n\n> one\n> two', 'one', true, ['Enter', 'Y'], 'A\n\n> one\n> Y\n> two'],
     ['Enter in code is a line of code', CODE, 'line1', true, ['Enter', 'Y'], 'A\n\n```js\nline1\nY\nline2\n```\n\nZ'],
-    ['Enter in a table does nothing', TABLE, 'c1', true, ['Enter'], TABLE],
+    // Enter goes down a column and never splits the table (Ed, 2026-12-09; it did nothing before).
+    ['Enter in a table goes down, the table whole', TABLE.replace('| c1 | c2 |', '| c1 | c2 |\n| c3 | c4 |'), 'c1', true, ['Enter', 'Y'],
+        TABLE.replace('| c1 | c2 |', '| c1 | c2 |\n| c3Y | c4 |')],
     ['Enter renumbers the list', OL, 'one', true, ['Enter', 'Y'], 'A\n\n1. one\n2. Y\n3. two\n4. three'],
     ['Enter at a task start: next letter lands', 'A\n\n- [x] Item', 'Item', false, ['Enter', 'Y'], 'A\n\n- [ ] \n- [x] YItem'],
     ['Backspace twice keeps a callout body', 'A\n\n> [!NOTE]\n> Body text.', 'Body', false, ['Home', 'Backspace', 'Backspace'], 'A\n\n> [!NOTE]Body text.'],

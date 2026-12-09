@@ -2818,6 +2818,38 @@
         }
 
         /**
+         * Enter in a cell: the same column of the next row, as in a spreadsheet. In the last
+         * row it adds a row first (Ed, 2026-12-09). A row is one line of the file, so Enter
+         * can never break a cell; Shift+Enter is the line break inside one.
+         */
+        function tableEnterNavigate() {
+            const ctx = getTableContext();
+            if (!ctx) return false;
+            const lastRow = ctx.model.rows.length - 1;
+            const r = ctx.rowIndex + 1;
+            const c = ctx.colIndex;
+            if (r > lastRow) {
+                HistoryManager.beginEdit();
+                const grown = tableOp(ctx.model, 'row_below', lastRow, 0, null);
+                writeBlockRaw(ctx.block, formatTableKeeping(grown, ctx.block.getAttribute('data-raw')));
+                updateStats();
+                HistoryManager.commitEdit();
+            }
+            const block = ctx.block;
+            window.isProgrammaticFocus = true;
+            focusBlock(block);
+            // At once, not on a timer: a letter typed straight after Enter went into the cell
+            // it was pressed in. Again after focus settles, only if the caret is not there.
+            putCaretInTableCell(block, r, c);
+            setTimeout(function () {
+                const want = tableCellAt(block, r, c), s = window.getSelection();
+                const at = s && s.anchorNode ? tableCellFromNode(s.anchorNode) : null;
+                if (want && at !== want) putCaretInTableCell(block, r, c);
+            }, 0);
+            return true;
+        }
+
+        /**
          * Render a markdown table, INCLUDING its column alignment.
          *
          * The separator row used to be parsed only to be skipped, so ":---:" and "---:"
@@ -2826,6 +2858,18 @@
          * alignments, and emit them per cell. Inline styles beat .zen-table's
          * "text-align: left" (no !important), so they actually take effect.
          */
+        /**
+         * A cell's text, with "<br>" drawn as a line break. A table row is one line of the
+         * file, so a cell can hold a break only as the tag (as on GitHub); Shift+Enter in a
+         * cell types one (Ed, 2026-12-09). The break keeps the tag as written in data-md-br,
+         * so the cell saves back byte for byte. Not inside a code span, which stays literal.
+         */
+        function tableCellInline(cell) {
+            return parseInline(cell).split(/(<code[^>]*>[\s\S]*?<\/code>)/).map(function (part, i) {
+                return i % 2 ? part : part.replace(/&lt;br\s*\/?&gt;/gi, function (m) { return '<br data-md-br="' + m + '">'; });
+            }).join('');
+        }
+
         function renderMarkdownTable(markdown) {
             const model = parseTableMarkdown(markdown);
             if (!model) return null;
@@ -2836,7 +2880,7 @@
 
             let html = '<div class="table-wrapper"><table class="zen-table"><thead><tr>\n';
             model.header.forEach(function (cell, i) {
-                html += '<th' + alignStyle(model.align[i]) + '>' + parseInline(cell) + '</th>\n';
+                html += '<th' + alignStyle(model.align[i]) + '>' + tableCellInline(cell) + '</th>\n';
             });
             html += '</tr></thead>\n';
 
@@ -2845,7 +2889,7 @@
                 model.rows.forEach(function (row) {
                     html += '<tr>\n';
                     row.forEach(function (cell, i) {
-                        html += '<td' + alignStyle(model.align[i]) + '>' + parseInline(cell) + '</td>\n';
+                        html += '<td' + alignStyle(model.align[i]) + '>' + tableCellInline(cell) + '</td>\n';
                     });
                     html += '</tr>\n';
                 });
