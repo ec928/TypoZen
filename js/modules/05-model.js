@@ -4595,6 +4595,101 @@
                     stepOffRule(block, !_caretGoingBack);
                 } catch (eRule) {}
             });
+            // An arrow off the first or last line of what is mounted. In scrolling Preview of a
+            // long file the lines sit between two .virt-spacer elements, and the browser's own
+            // move off the last line put the caret on the editor itself, after the bottom spacer:
+            // no caret drawn, and the next letter went nowhere. Up from there put it before the
+            // top spacer, the view scrolled to the top of the file and the window was rebuilt
+            // there, caret at the start -- Down from the last line and Up again looped between
+            // the two (2026-12-12). Left, Right and Ctrl+arrows did the same at either end.
+            // At the end (or start) of the file the caret stays on the line: Down and Ctrl+Down go
+            // to its end and Up and Ctrl+Up to its start, as in other editors; Shift extends to
+            // there. At a window edge inside the file the next line is mounted first, then the
+            // caret goes there.
+            const caretLineEdge = function (block, node, off, down) {
+                // Is the point on the block's last (down) or first visual line?
+                const lines = (function () {
+                    const all = document.createRange();
+                    all.selectNodeContents(block);
+                    return Array.prototype.filter.call(all.getClientRects(), function (r) { return r.height > 0; });
+                })();
+                if (!lines.length) return true;
+                const at = document.createRange();
+                at.setStart(node, off); at.collapse(true);
+                const rs = at.getClientRects();
+                const c = rs.length ? rs[rs.length - 1] : at.getBoundingClientRect();
+                if (!c || !c.height) return true;
+                const mid = (c.top + c.bottom) / 2;
+                if (down) {
+                    let lastTop = -Infinity;
+                    for (let i = 0; i < lines.length; i++) lastTop = Math.max(lastTop, lines[i].top);
+                    return mid >= lastTop;
+                }
+                let firstBottom = Infinity;
+                for (let i = 0; i < lines.length; i++) firstBottom = Math.min(firstBottom, lines[i].bottom);
+                return mid <= firstBottom;
+            };
+            editor.addEventListener('keydown', function onArrowOffMountedEdge(e) {
+                try {
+                    if (state.mode === 'source' || e.altKey || e.metaKey || e.defaultPrevented) return;
+                    if (window.isComposing || e.isComposing || e.keyCode === 229) return;
+                    const key = e.key;
+                    const vertical = key === 'ArrowDown' || key === 'ArrowUp';
+                    if (!vertical && key !== 'ArrowLeft' && key !== 'ArrowRight') return;
+                    const down = key === 'ArrowDown' || key === 'ArrowRight';
+                    const sel = window.getSelection();
+                    if (!sel || !sel.rangeCount || !sel.focusNode || !editor.contains(sel.focusNode)) return;
+                    if (!e.shiftKey && !sel.isCollapsed) return;   // the browser collapses a range to its end
+                    const block = getAncestorBlock(sel.focusNode);
+                    if (!block || block.parentElement !== editor) return;
+                    // Only where the browser has no line to go to: the next element is a spacer or nothing.
+                    const next = down ? block.nextElementSibling : block.previousElementSibling;
+                    if (next && !(next.hasAttribute && next.hasAttribute('data-virt-spacer'))) return;
+                    const focusNode = sel.focusNode, focusOff = sel.focusOffset;
+                    let leaving;
+                    if (vertical && e.ctrlKey) leaving = true;
+                    else if (vertical) leaving = caretLineEdge(block, focusNode, focusOff, down);
+                    else {
+                        const side = document.createRange();
+                        side.selectNodeContents(block);
+                        if (down) side.setStart(focusNode, focusOff); else side.setEnd(focusNode, focusOff);
+                        leaving = side.toString().replace(/[​﻿]/g, '') === '';
+                    }
+                    if (!leaving) return;
+                    const mi = DocumentModel.modelIndexOfEl(block);
+                    const n = DocumentModel.blocks.length;
+                    const fileEdge = mi < 0 || (down ? mi >= n - 1 : mi <= 0);
+                    // A selection across the window edge is left to the browser, as before.
+                    if (!fileEdge && (e.shiftKey || !DocumentModel.virtEnabled)) return;
+                    e.preventDefault();
+                    if (fileEdge) {
+                        // Stay on the line: to its end (or start), or stay put if already there.
+                        if (e.shiftKey) {
+                            const tw = document.createTreeWalker(block, NodeFilter.SHOW_TEXT);
+                            let first = null, last = null;
+                            for (let t = tw.nextNode(); t; t = tw.nextNode()) { if (!first) first = t; last = t; }
+                            if (down && last) sel.extend(last, last.nodeValue.length);
+                            else if (!down && first) sel.extend(first, 0);
+                        } else if (!vertical && !e.ctrlKey) {
+                            // Left at the start / Right at the end: nowhere to go.
+                        } else {
+                            landCaretInBlock(block, down);
+                        }
+                        return;
+                    }
+                    // Inside the file, past the mounted lines: mount the next one, then go there.
+                    const target = mi + (down ? 1 : -1);
+                    try { goToModelBlock(target); } catch (eGo) {}
+                    try { focusEditorNoScroll(); } catch (eFo) {}
+                    let tries = 0;
+                    const attempt = function () {
+                        const el = elementForModelIndex(target);
+                        if ((el && el.isConnected && landCaretInBlock(el, !down)) || ++tries > 30) return;
+                        requestAnimationFrame(attempt);
+                    };
+                    attempt();
+                } catch (eEdgeArrow) {}
+            }, true);
             // Shift+Ctrl+End / Shift+Ctrl+Home select to the end / start of the FILE. In a long
             // document only a window of it is in the page, and the browser's own selection stopped
             // at that window's edge: Delete then removed nothing (scrolling) or the rest of one

@@ -651,6 +651,46 @@ try {
         check(joined.startsWith(before.slice(0, words) + ' typZ') && (await page.evaluate(() => DocumentModel.blocks.length)) === n0 - 1,
             name + ': Backspace at line start joins the lines', joined);
     }
+    // An arrow off the last / first line of the file keeps the caret on it. In scrolling
+    // 1-Col the browser's own move put it after the window's bottom spacer: no caret, the next
+    // letter went nowhere, and Up from there jumped to the top of the file (2026-12-12).
+    for (const [lname, cmds] of [['large document, 1-Col scroll', ['view_set:columns:1', 'view_set:scroll:scroll']],
+                                 ['large document, 2-Col scroll', ['view_set:columns:2', 'view_set:scroll:scroll']],
+                                 ['large document, two pages', ['view_set:columns:2', 'view_set:scroll:pagination']]]) {
+        if (only && only !== 'large') break;
+        console.log('\n=== ' + lname + ': arrows at the ends of the file ===');
+        await page.evaluate((c) => { handleCommand('view_set:mode:preview'); for (const x of c) handleCommand(x); }, cmds);
+        await page.evaluate((m) => loadMarkdownContent(m), big);
+        await sleep(1200);
+        await page.evaluate(() => editor.focus());
+        const md = () => page.evaluate(() => getMarkdownContent(false));
+        const lines0 = (await md()).split('\n');
+        await kb.down('Control'); await kb.press('End'); await kb.up('Control');
+        await sleep(400);
+        await kb.press('ArrowDown'); await sleep(250);
+        await kb.press('ArrowDown'); await sleep(250);
+        await kb.press('ArrowUp'); await sleep(400);
+        const nearEnd = await page.evaluate(() => {
+            const n = getSelection().focusNode, b = n && editor.contains(n) ? getAncestorBlock(n) : null;
+            return b ? DocumentModel.modelIndexOfEl(b) : -1;
+        });
+        const nBlocks = await page.evaluate(() => DocumentModel.blocks.length);
+        check(nearEnd >= nBlocks - 3, lname + ': Down past the last line, then Up, stays at the end of the file', nearEnd + ' of ' + nBlocks);
+        await kb.down('Control'); await kb.press('End'); await kb.up('Control');
+        await sleep(400);
+        await kb.press('ArrowRight'); await kb.press('ArrowDown'); await sleep(250);
+        await kb.type('Q'); await sleep(300);
+        const endLines = (await md()).split('\n');
+        check(endLines.slice(-3).some(l => l.includes('Q')) && endLines.slice(0, -3).join('\n') === lines0.slice(0, endLines.length - 3).join('\n'),
+            lname + ': Right and Down at the end of the file, then a letter, types on the last line', endLines.slice(-3));
+        await kb.press('Backspace'); await sleep(250);
+        await kb.down('Control'); await kb.press('Home'); await kb.up('Control');
+        await sleep(400);
+        await kb.press('ArrowUp'); await kb.press('ArrowLeft'); await sleep(250);
+        await kb.type('Q'); await sleep(300);
+        check((await md()).split('\n')[0].includes('Q'), lname + ': Up and Left at the start of the file, then a letter, types on the first line', (await md()).split('\n')[0]);
+        await kb.press('Backspace'); await sleep(250);
+    }
 } finally {
     await browser.close();
 }
