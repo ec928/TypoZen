@@ -1,9 +1,11 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Interop;
+using System.Windows.Threading;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using Microsoft.Web.WebView2.Core;
@@ -63,6 +65,7 @@ namespace TypoZen
         /// </summary>
         private void DebugMenu(string arg)
         {
+            if (arg == "recent" || arg.StartsWith("recent_x:", StringComparison.Ordinal)) { DebugRecentMenu(arg); return; }
             RefreshViewLayoutMenu();
             string clicked = "";
             if (arg.StartsWith("click:", StringComparison.Ordinal))
@@ -91,6 +94,77 @@ namespace TypoZen
             sb.Append("\"tabs\":").Append(_tabs.Count).Append(',');
             sb.Append("\"library\":").Append(_librarySurfaceVisible ? "true" : "false").Append('}');
             try { _webView.CoreWebView2.ExecuteScriptAsync("window.__tzMenu = " + sb + ";"); } catch { }
+        }
+
+        /// <summary>
+        /// --debug only: "recent" lists File > Open Recent's rows; "recent_x:&lt;path&gt;" first
+        /// presses that row's x through its Click, as a keyboard or screen reader does, then
+        /// lists. Into window.__tzMenu as { clicked, rows: [{ path, star, x }] }, where star and
+        /// x are the buttons' tags ("on"/"off", "x") and tooltips say what they are for
+        /// (tests/recent-remove-app.mjs).
+        /// </summary>
+        private void DebugRecentMenu(string arg)
+        {
+            string clicked = "";
+            var js = new System.Web.Script.Serialization.JavaScriptSerializer();
+            if (arg.StartsWith("recent_x:", StringComparison.Ordinal))
+            {
+                string want = arg.Substring("recent_x:".Length);
+                clicked = "missing";
+                foreach (object o in _mRecentMenu.Items)
+                {
+                    var row = o as System.Windows.Controls.MenuItem;
+                    if (row == null || !string.Equals(row.Tag as string, want, StringComparison.OrdinalIgnoreCase)) continue;
+                    var x = DebugRowButton(row, "x");
+                    if (x == null) { clicked = "no x"; break; }
+                    x.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+                    clicked = "yes";
+                    break;
+                }
+                // The rebuild runs on the dispatcher after the click: list once it has.
+                Dispatcher.BeginInvoke(new Action(() => DebugRecentReport(clicked, js)), DispatcherPriority.Background);
+                return;
+            }
+            DebugRecentReport(clicked, js);
+        }
+
+        private void DebugRecentReport(string clicked, System.Web.Script.Serialization.JavaScriptSerializer js)
+        {
+            var rows = new List<object>();
+            foreach (object o in _mRecentMenu.Items)
+            {
+                var row = o as System.Windows.Controls.MenuItem;
+                string p = row != null ? row.Tag as string : null;
+                if (p == null) continue;
+                var star = DebugRowButton(row, "on") ?? DebugRowButton(row, "off");
+                var x = DebugRowButton(row, "x");
+                rows.Add(new Dictionary<string, object> {
+                    { "path", p },
+                    { "star", star != null ? star.Tag as string : null },
+                    { "x", x != null ? Convert.ToString(x.ToolTip) : null },
+                    { "xFirst", x != null && star != null && System.Windows.Controls.Grid.GetColumn(VisualParentBorder(x)) > System.Windows.Controls.Grid.GetColumn(VisualParentBorder(star)) }
+                });
+            }
+            string json = js.Serialize(new Dictionary<string, object> { { "clicked", clicked }, { "rows", rows } });
+            try { _webView.CoreWebView2.ExecuteScriptAsync("window.__tzMenu = " + json + ";"); } catch { }
+        }
+
+        private static System.Windows.Controls.Button DebugRowButton(System.Windows.Controls.MenuItem row, string tag)
+        {
+            var grid = row.Header as System.Windows.Controls.Grid;
+            if (grid == null) return null;
+            foreach (UIElement c in grid.Children)
+            {
+                var hit = c as System.Windows.Controls.Border;
+                var b = hit != null ? hit.Child as System.Windows.Controls.Button : null;
+                if (b != null && string.Equals(b.Tag as string, tag, StringComparison.Ordinal)) return b;
+            }
+            return null;
+        }
+
+        private static UIElement VisualParentBorder(System.Windows.Controls.Button b)
+        {
+            return (b.Parent as UIElement) ?? b;
         }
 
         private static System.Drawing.Bitmap RenderToGdi(Visual v, int pxW, int pxH, DpiScale dpi)

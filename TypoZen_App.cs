@@ -6021,12 +6021,50 @@ namespace TypoZen
                 _favouriteFiles.Add(path);
             }
             SavePathList(FavouriteFilesPath(), _favouriteFiles);
+            RebuildRecentMenuKeepingOpen(path, keyboard);
+        }
+
+        /// <summary>
+        /// Take a file off File > Open Recent: out of the recent list and, for a favourite, out of
+        /// the favourites too. The file itself is not touched. Always allowed, Privacy Mode or not.
+        /// keyboard: the highlight goes to the row that takes its place.
+        /// </summary>
+        private void RemoveRecentFile(string path, bool keyboard)
+        {
+            // The row the highlight moves to: the next one down, else the one above.
+            string neighbour = null;
+            if (keyboard && _mRecentMenu != null)
+            {
+                var rows = new List<string>();
+                foreach (object o in _mRecentMenu.Items)
+                {
+                    var row = o as MenuItem;
+                    string p = row != null ? row.Tag as string : null;
+                    if (p != null) rows.Add(p);
+                }
+                int at = rows.FindIndex(p => string.Equals(p, path, StringComparison.OrdinalIgnoreCase));
+                if (at >= 0) neighbour = at + 1 < rows.Count ? rows[at + 1] : (at > 0 ? rows[at - 1] : null);
+            }
+            bool wasFavourite = ContainsPath(_favouriteFiles, path);
+            _favouriteFiles.RemoveAll(p => string.Equals(p, path, StringComparison.OrdinalIgnoreCase));
+            _recentFiles.RemoveAll(p => string.Equals(p, path, StringComparison.OrdinalIgnoreCase));
+            if (wasFavourite) SavePathList(FavouriteFilesPath(), _favouriteFiles);
+            SaveRecentFiles();
+            RebuildRecentMenuKeepingOpen(neighbour, keyboard);
+        }
+
+        /// <summary>
+        /// Rebuild Open Recent after a change made from inside it (a star, an x), keeping the menu
+        /// open. keyboard: highlight the row for focusPath afterwards.
+        /// </summary>
+        private void RebuildRecentMenuKeepingOpen(string focusPath, bool keyboard)
+        {
             // Not from inside the click that is running on one of the rows being replaced.
             Dispatcher.BeginInvoke((Action)(() =>
             {
                 if (_mRecentMenu == null) { RebuildRecentFilesMenu(); return; }
                 // Removing the row a menu has selected closes the menu, and a mouse on a star
-                // has selected its row. So the selection goes to the parent first. The star's
+                // or an x has selected its row. So the selection goes to the parent first. Their
                 // promise is that the menu stays open, so it is reopened if that was not enough.
                 bool wasOpen = _mRecentMenu.IsSubmenuOpen;
                 if (wasOpen) _mRecentMenu.Focus();
@@ -6038,11 +6076,11 @@ namespace TypoZen
                     _mRecentMenu.Focus();
                     _mRecentMenu.IsSubmenuOpen = true;
                 }
-                if (!keyboard) return;
+                if (!keyboard || focusPath == null) return;
                 foreach (object o in _mRecentMenu.Items)
                 {
                     var row = o as MenuItem;
-                    if (row != null && string.Equals(row.Tag as string, path, StringComparison.OrdinalIgnoreCase))
+                    if (row != null && string.Equals(row.Tag as string, focusPath, StringComparison.OrdinalIgnoreCase))
                     {
                         row.Focus();
                         break;
@@ -6778,17 +6816,19 @@ namespace TypoZen
 
         private bool _recentMenuKeysBound;
 
-        /// <summary>F on the highlighted row stars or unstars it, for the keyboard.</summary>
+        /// <summary>F on the highlighted row stars or unstars it, Delete takes it off the list; for the keyboard.</summary>
         private void RecentMenu_PreviewKeyDown(object sender, System.Windows.Input.KeyEventArgs e)
         {
-            if (e.Key != System.Windows.Input.Key.F || System.Windows.Input.Keyboard.Modifiers != System.Windows.Input.ModifierKeys.None) return;
+            bool star = e.Key == System.Windows.Input.Key.F, remove = e.Key == System.Windows.Input.Key.Delete;
+            if ((!star && !remove) || System.Windows.Input.Keyboard.Modifiers != System.Windows.Input.ModifierKeys.None) return;
             foreach (object o in _mRecentMenu.Items)
             {
                 var row = o as MenuItem;
                 string path = row != null ? row.Tag as string : null;
                 if (path == null || !row.IsHighlighted) continue;
                 e.Handled = true;
-                ToggleFavouriteFile(path, true);
+                if (remove) RemoveRecentFile(path, true);
+                else ToggleFavouriteFile(path, true);
                 return;
             }
         }
@@ -6869,12 +6909,42 @@ namespace TypoZen
                 ToggleFavouriteFile(full, false);
             };
 
+            // The x takes the file off the list (Ed, 2026-12-14), at the far right as in other
+            // apps' recent lists, and like the star shown only on the highlighted row.
+            var remove = new Button
+            {
+                Content = "\uE711",
+                Tag = "x",
+                ToolTip = "Remove from list (Delete)"
+            };
+            if (starStyle != null) remove.Style = starStyle;
+            star.Margin = new Thickness(10, -3, 0, -3);
+            remove.Margin = new Thickness(0, -3, -12, -3);
+            remove.FontSize = 11;
+            System.Windows.Automation.AutomationProperties.SetName(remove, "Remove from list: " + full.Replace("_", "__"));
+            var removeHit = new Border { Background = Brushes.Transparent, Child = remove };
+            // Taken before the button sees the mouse, for the same reasons as the star's.
+            removeHit.PreviewMouseLeftButtonDown += (s, e) => { e.Handled = true; };
+            removeHit.PreviewMouseLeftButtonUp += (s, e) =>
+            {
+                e.Handled = true;
+                RemoveRecentFile(full, false);
+            };
+            remove.Click += (s, e) =>
+            {
+                e.Handled = true;
+                RemoveRecentFile(full, false);
+            };
+
             var grid = new Grid();
             grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             Grid.SetColumn(starHit, 1);
+            Grid.SetColumn(removeHit, 2);
             grid.Children.Add(text);
             grid.Children.Add(starHit);
+            grid.Children.Add(removeHit);
 
             var item = new MenuItem { Header = grid, ToolTip = full, Tag = full };
             // The header is a grid, so a screen reader has nothing to read without this.
@@ -6887,7 +6957,7 @@ namespace TypoZen
                     bool kept = ContainsPath(_favouriteFiles, openPath);
                     WinForms.MessageBox.Show(
                         kept ? "This file is not available right now:\n" + openPath +
-                               "\n\nIt stays in your favourites, in case its drive is unplugged. Click its star to remove it."
+                               "\n\nIt stays in your favourites, in case its drive is unplugged. Click its \u00D7 to remove it."
                              : "This file no longer exists:\n" + openPath,
                         "Open Recent",
                         WinForms.MessageBoxButtons.OK,
