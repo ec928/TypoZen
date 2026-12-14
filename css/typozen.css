@@ -1343,11 +1343,6 @@
         #source-cm .tz-src-hit.cur {
             background-color: var(--accent-bg, rgba(245, 158, 11, 0.28)) !important;
         }
-        #source-cm .tz-src-hit.cur,
-        #source-cm .tz-src-hit.cur * {
-            color: var(--tx, #F4F4F5) !important;
-            text-shadow: 0.45px 0 0 var(--tx, #F4F4F5);
-        }
 
         /* Document-scoped Find & Replace (not Chromium page-find) */
         #findBar {
@@ -1532,18 +1527,19 @@
            a matched word is in a sidebar row, drawn heavier as the sidebar's bold is -- a
            highlight cannot change the weight, so a hairline shadow thickens the strokes,
            which also keeps a match inside a link (accent too) apart from the rest of it.
-           The match you are on is the sidebar's current row: the text colour, heavier, on
-           its wash, --accent-bg. Not accent on that wash, which fell under 3:1 on seven
-           light themes. The fill and underline under every match, and the solid accent
-           block for the current one, went. */
+           The match you are on is the sidebar's current row: the same accent word on its
+           wash, --accent-bg. (0.30.0 drew the current match in the text colour, and the
+           match lost the accent that is the whole likeness -- Ed, 2026-12-14.) The fill and
+           underline under every match, and the solid accent block for the current one,
+           went. */
         ::highlight(typozen-find) {
             color: var(--accent, #f59e0b);
             text-shadow: 0.45px 0 0 var(--accent, #f59e0b);
         }
         ::highlight(typozen-find-current) {
             background-color: var(--accent-bg, rgba(245, 158, 11, 0.28));
-            color: var(--tx, #F4F4F5);
-            text-shadow: 0.45px 0 0 var(--tx, #F4F4F5);
+            color: var(--accent, #f59e0b);
+            text-shadow: 0.45px 0 0 var(--accent, #f59e0b);
         }
         /* On a PDF the highlight lands on PDF.js's text layer: invisible text laid over the
            page image. Colouring that text drew a second, misaligned copy of the word, and a

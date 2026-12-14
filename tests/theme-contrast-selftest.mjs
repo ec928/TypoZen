@@ -121,14 +121,14 @@ console.log('--- 3. search highlighting is theme-derived and visible in every th
     // arbitrary on the other twenty-five. Same lesson as the accents themselves -- the
     // colour belongs to the palette, not to a literal in a stylesheet.
     // Since 2026-12-14 the editor draws matches as the Search sidebar does (Ed): every match
-    // is the word in the accent, the match you are on is the text colour on the sidebar's
+    // is the word in the accent, and the match you are on is that word on the sidebar's
     // current-row wash (--accent-bg).
     const findRule = (css.match(/::highlight\(typozen-find\)\s*\{([^}]*)\}/) || [])[1] || '';
     const curRule = (css.match(/::highlight\(typozen-find-current\)\s*\{([^}]*)\}/) || [])[1] || '';
     assert(/color:\s*var\(--accent/.test(findRule) && !/background/.test(findRule) && !/text-decoration/.test(findRule),
         'every match is the word in the accent, with no fill or underline, as in the sidebar');
-    assert(/background-color:\s*var\(--accent-bg/.test(curRule) && /color:\s*var\(--tx/.test(curRule),
-        'the current match is the text colour on the sidebar\'s current-row wash');
+    assert(/background-color:\s*var\(--accent-bg/.test(curRule) && /(^|[^-])color:\s*var\(--accent[,)]/.test(curRule),
+        'the current match is the accent word on the sidebar\'s current-row wash');
     assert(/--accent-bg/.test(js), 'the theme code actually sets --accent-bg');
 
     // An accent word must read against the page. Section 1 holds the accent to FG_MIN as a
@@ -138,16 +138,17 @@ console.log('--- 3. search highlighting is theme-derived and visible in every th
     assert(accentLow.length === 0, 'a match in the accent clears ' + FG_MIN + ' against the page' +
         (accentLow.length ? ' -- short: ' + accentLow.join(', ') : ''));
 
-    // The current match: text on the wash (the accent at 0.282, as applyTheme makes
-    // --accent-bg). Solarized Light's own text is 4.13 on its page and comes out at 2.99
-    // here, which sets the floor; accent text on the same wash was 2.40 at worst.
-    const CUR_MIN = 2.9;
+    // The current match: the accent on its own wash (0.282, as applyTheme makes
+    // --accent-bg) -- the pair the sidebar's current row already shows. Below FG_MIN on the
+    // light themes whose accent is pale (Ayu Light 2.40 is the lowest, 2026-12-14); the floor
+    // keeps it from getting any worse.
+    const CUR_MIN = 2.35;
     const cur = themes.map(t => {
         const w = blend(hex(t.Hi), hex(t.Bg), 0.282);
-        return { n: t.Name, r: ratio(hex(t.Tx), w), wash: ratio(w, hex(t.Bg)) };
+        return { n: t.Name, r: ratio(hex(t.Hi), w), wash: ratio(w, hex(t.Bg)) };
     });
     const curLow = cur.filter(x => x.r < CUR_MIN).map(x => x.n + ' (' + x.r.toFixed(2) + ')');
-    assert(curLow.length === 0, 'text on the current-match wash clears ' + CUR_MIN +
+    assert(curLow.length === 0, 'the accent on the current-match wash clears ' + CUR_MIN +
         (curLow.length ? ' -- short: ' + curLow.join(', ') : ' (' + themes.length + ' themes)'));
     const washLow = cur.filter(x => x.wash < FILL_MIN).map(x => x.n + ' (' + x.wash.toFixed(3) + ')');
     assert(washLow.length === 0, 'the current-match wash shows against every page (' + FILL_MIN + ')' +
