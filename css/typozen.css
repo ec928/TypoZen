@@ -1335,6 +1335,9 @@
            and -current below). */
         /* The text inside a hit too: a heading's, a link's or a code span's own colour sits
            on a span within the hit, and would otherwise win over the hit's. */
+        #source-cm .tz-src-hit {
+            background-color: var(--find-soft, rgba(245, 158, 11, 0.16));
+        }
         #source-cm .tz-src-hit,
         #source-cm .tz-src-hit * {
             color: var(--accent, #f59e0b) !important;
@@ -1529,10 +1532,14 @@
            which also keeps a match inside a link (accent too) apart from the rest of it.
            The match you are on is the sidebar's current row: the same accent word on its
            wash, --accent-bg. (0.30.0 drew the current match in the text colour, and the
-           match lost the accent that is the whole likeness -- Ed, 2026-12-14.) The fill and
-           underline under every match, and the solid accent block for the current one,
-           went. */
+           match lost the accent that is the whole likeness -- Ed, 2026-12-14.) The solid
+           accent block for the current one went.
+           Every match keeps the faint wash it had before 0.30.0, --find-soft: accent text
+           alone cannot be seen inside a link, inline code or a Source keyword, which are
+           accent already, and a box is what lets the eye find matches down a page. 0.30.0
+           dropped it; 0.30.2 put it back (Ed, 2026-12-14). The underline stays gone. */
         ::highlight(typozen-find) {
+            background-color: var(--find-soft, rgba(245, 158, 11, 0.16));
             color: var(--accent, #f59e0b);
             text-shadow: 0.45px 0 0 var(--accent, #f59e0b);
         }

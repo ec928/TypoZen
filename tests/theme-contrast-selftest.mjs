@@ -122,11 +122,17 @@ console.log('--- 3. search highlighting is theme-derived and visible in every th
     // colour belongs to the palette, not to a literal in a stylesheet.
     // Since 2026-12-14 the editor draws matches as the Search sidebar does (Ed): every match
     // is the word in the accent, and the match you are on is that word on the sidebar's
-    // current-row wash (--accent-bg).
+    // current-row wash (--accent-bg). Every match also keeps the faint wash, --find-soft, it
+    // had before 0.30.0: without it a match inside a link or a Source keyword (accent text
+    // already) did not show at all.
     const findRule = (css.match(/::highlight\(typozen-find\)\s*\{([^}]*)\}/) || [])[1] || '';
     const curRule = (css.match(/::highlight\(typozen-find-current\)\s*\{([^}]*)\}/) || [])[1] || '';
-    assert(/color:\s*var\(--accent/.test(findRule) && !/background/.test(findRule) && !/text-decoration/.test(findRule),
-        'every match is the word in the accent, with no fill or underline, as in the sidebar');
+    assert(/(^|[^-])color:\s*var\(--accent[,)]/.test(findRule) && /background-color:\s*var\(--find-soft/.test(findRule)
+        && !/text-decoration/.test(findRule),
+        'every match is the word in the accent on the faint --find-soft wash, with no underline');
+    const srcHit = (css.match(/#source-cm \.tz-src-hit\s*\{([^}]*)\}/) || [])[1] || '';
+    assert(/background-color:\s*var\(--find-soft/.test(srcHit), 'Source hits get the same wash');
+    assert(/--find-soft/.test(js), 'the theme code actually sets --find-soft');
     assert(/background-color:\s*var\(--accent-bg/.test(curRule) && /(^|[^-])color:\s*var\(--accent[,)]/.test(curRule),
         'the current match is the accent word on the sidebar\'s current-row wash');
     assert(/--accent-bg/.test(js), 'the theme code actually sets --accent-bg');
@@ -150,6 +156,20 @@ console.log('--- 3. search highlighting is theme-derived and visible in every th
     const curLow = cur.filter(x => x.r < CUR_MIN).map(x => x.n + ' (' + x.r.toFixed(2) + ')');
     assert(curLow.length === 0, 'the accent on the current-match wash clears ' + CUR_MIN +
         (curLow.length ? ' -- short: ' + curLow.join(', ') : ' (' + themes.length + ' themes)'));
+    // Every other match: the accent on --find-soft (applyTheme: 0.14 on light themes, 0.18 on
+    // dark). Lowest 2.82 (Ayu Light, 2026-12-14). The wash must show (lowest about 1.15 on
+    // light themes, faint on purpose) and stay fainter than the current match's.
+    const isLightBg = ([r, g, b]) => (r * 0.299 + g * 0.587 + b * 0.114) > 130;   // as applyTheme decides
+    const soft = themes.map(t => {
+        const w = blend(hex(t.Hi), hex(t.Bg), isLightBg(hex(t.Bg)) ? 0.14 : 0.18);
+        return { n: t.Name, r: ratio(hex(t.Hi), w), wash: ratio(w, hex(t.Bg)) };
+    });
+    const softLow = soft.filter(x => x.r < 2.75).map(x => x.n + ' (' + x.r.toFixed(2) + ')');
+    assert(softLow.length === 0, 'the accent on the every-match wash clears 2.75' +
+        (softLow.length ? ' -- short: ' + softLow.join(', ') : ''));
+    const softFaint = soft.filter((x, i) => x.wash < 1.1 || x.wash >= cur[i].wash).map(x => x.n + ' (' + x.wash.toFixed(3) + ')');
+    assert(softFaint.length === 0, 'the every-match wash shows (1.1) and is fainter than the current match\'s' +
+        (softFaint.length ? ' -- wrong: ' + softFaint.join(', ') : ''));
     const washLow = cur.filter(x => x.wash < FILL_MIN).map(x => x.n + ' (' + x.wash.toFixed(3) + ')');
     assert(washLow.length === 0, 'the current-match wash shows against every page (' + FILL_MIN + ')' +
         (washLow.length ? ' -- too faint: ' + washLow.join(', ') : ''));

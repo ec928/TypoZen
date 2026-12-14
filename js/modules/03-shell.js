@@ -1644,8 +1644,9 @@
             // It used to be hardcoded #f59e0b over rgba(255,180,0,.45), which happened to
             // look deliberate on one or two light themes and arbitrary everywhere else --
             // the same "fix it in the palette, not around it" point the theme contrast work
-            // settled. --find-soft, the accent at low alpha, is the fill under a match on a
-            // PDF, whose text layer is invisible and so cannot take the accent as text colour.
+            // settled. --find-soft, the accent at low alpha, is the faint wash under every
+            // match (the current one has --accent-bg), and the only mark on a PDF, whose text
+            // layer is invisible and so cannot take the accent as text colour.
             (function () {
                 let rr = 0, gg = 0, bb = 0;
                 if (/^#[0-9a-f]{6}$/i.test(accent)) {
@@ -1655,8 +1656,8 @@
                 }
                 // A touch stronger on dark themes: the same alpha reads fainter against a
                 // dark background than a light one.
-                // Faint: every match is also underlined in the accent, and selection
-                // (the accent at 32%) must stay the stronger fill of the two.
+                // Faint: the match text is the accent too, and both the current match's
+                // wash (28%) and selection (32%) must stay stronger than this.
                 const a = isLight ? 0.14 : 0.18;
                 root.setProperty('--find-soft', 'rgba(' + rr + ',' + gg + ',' + bb + ',' + a + ')');
             })();
