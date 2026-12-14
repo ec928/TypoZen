@@ -6918,8 +6918,10 @@ namespace TypoZen
                 ToolTip = "Remove from list (Delete)"
             };
             if (starStyle != null) remove.Style = starStyle;
+            // The x at the row's own right edge: the -14 takes back most of the header's
+            // 16px right margin in the menu template, which sits between it and the edge.
             star.Margin = new Thickness(10, -3, 0, -3);
-            remove.Margin = new Thickness(0, -3, -12, -3);
+            remove.Margin = new Thickness(0, -3, -14, -3);
             remove.FontSize = 11;
             System.Windows.Automation.AutomationProperties.SetName(remove, "Remove from list: " + full.Replace("_", "__"));
             var removeHit = new Border { Background = Brushes.Transparent, Child = remove };

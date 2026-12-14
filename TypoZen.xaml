@@ -79,13 +79,11 @@
                 <Trigger Property="Role" Value="SubmenuHeader">
                     <Setter TargetName="subMenuArrow" Property="Visibility" Value="Visible"/>
                 </Trigger>
-                <MultiTrigger>
-                    <MultiTrigger.Conditions>
-                        <Condition Property="Role" Value="SubmenuHeader"/>
-                        <Condition Property="InputGestureText" Value=""/>
-                    </MultiTrigger.Conditions>
+                <!-- No shortcut, no shortcut column: its 20px margin stood empty at the right
+                     of every row without one (Open Recent's x sat well in from the edge). -->
+                <Trigger Property="InputGestureText" Value="">
                     <Setter TargetName="gestureText" Property="Visibility" Value="Collapsed"/>
-                </MultiTrigger>
+                </Trigger>
                 <Trigger Property="IsHighlighted" Value="True">
                     <Setter TargetName="templateRoot" Property="Background" Value="{DynamicResource TzAccentHoverBrush}"/>
                     <Setter TargetName="gestureText" Property="Opacity" Value="0.85"/>
