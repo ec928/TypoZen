@@ -80,6 +80,15 @@ try {
         }
         return last;
     };
+    // The caret is exactly where the click aimed: at the word's start, or just after it. Being
+    // somewhere in its text node is not enough -- on 2026-12-14 a click landed after the space
+    // that follows "alpha", passed that looser check, and Enter split the line one character late.
+    const caretAt = (w, e) => {
+        const s = getSelection();
+        if (!s || !s.isCollapsed || !s.anchorNode || s.anchorNode.nodeType !== 3) return false;
+        const i = s.anchorNode.nodeValue.indexOf(w);
+        return i >= 0 && s.anchorOffset === i + (e ? w.length : 0);
+    };
     for (const [name, doc, word, after, keys, want] of CASES) {
         await page.evaluate((d) => { localStorage.clear(); handleCommand('view_set:mode:preview'); loadMarkdownContent(d); }, doc);
         // The app's deferred focus after a load can take the caret back from a click made too
@@ -98,16 +107,10 @@ try {
             if (!pt) break;
             await page.mouse.click(pt.x, pt.y);
             await sleep(60);
-            inWord = await page.evaluate((w) => {
-                const s = getSelection();
-                return !!(s && s.anchorNode && s.anchorNode.nodeType === 3 && s.anchorNode.nodeValue.indexOf(w) >= 0);
-            }, word);
+            inWord = await page.evaluate(caretAt, word, after);
             if (inWord) {
                 await sleep(40);
-                inWord = await page.evaluate((w) => {
-                    const s = getSelection();
-                    return !!(s && s.anchorNode && s.anchorNode.nodeType === 3 && s.anchorNode.nodeValue.indexOf(w) >= 0);
-                }, word);
+                inWord = await page.evaluate(caretAt, word, after);
             }
         }
         if (!inWord) { failed++; console.error('  FAIL ' + name + ': could not put the caret in "' + word + '"'); continue; }
