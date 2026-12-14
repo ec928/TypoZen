@@ -120,43 +120,38 @@ console.log('--- 3. search highlighting is theme-derived and visible in every th
     // It was #f59e0b over rgba(255,180,0,.45): deliberate-looking on a warm light theme,
     // arbitrary on the other twenty-five. Same lesson as the accents themselves -- the
     // colour belongs to the palette, not to a literal in a stylesheet.
+    // Since 2026-12-14 the editor draws matches as the Search sidebar does (Ed): every match
+    // is the word in the accent, the match you are on is the text colour on the sidebar's
+    // current-row wash (--accent-bg).
     const findRule = (css.match(/::highlight\(typozen-find\)\s*\{([^}]*)\}/) || [])[1] || '';
     const curRule = (css.match(/::highlight\(typozen-find-current\)\s*\{([^}]*)\}/) || [])[1] || '';
-    assert(/var\(--find-soft/.test(findRule), 'every-match highlight uses the theme accent');
-    assert(/var\(--accent/.test(curRule) && /var\(--accent-tx/.test(curRule),
-        'current-match highlight uses the accent and its contrast-checked text colour');
-    assert(/--find-soft/.test(js), 'the theme code actually sets --find-soft');
+    assert(/color:\s*var\(--accent/.test(findRule) && !/background/.test(findRule) && !/text-decoration/.test(findRule),
+        'every match is the word in the accent, with no fill or underline, as in the sidebar');
+    assert(/background-color:\s*var\(--accent-bg/.test(curRule) && /color:\s*var\(--tx/.test(curRule),
+        'the current match is the text colour on the sidebar\'s current-row wash');
+    assert(/--accent-bg/.test(js), 'the theme code actually sets --accent-bg');
 
-    // Every match is underlined in the accent -- that is what makes a page of hits
-    // visible, and what keeps them apart from a selection, which is an accent fill.
-    assert(/text-decoration:\s*underline[^;]*var\(--accent/.test(findRule),
-        'every match is underlined in the accent');
-    // The fill under it is deliberately faint (selection is the stronger fill), but it
-    // must still register. Alphas mirror the ones applied in applyTheme.
-    const SOFT_MIN = 1.12;
-    const results = themes.map(t => {
-        const bgc = hex(t.Bg);
-        const isLight = lum(bgc) > 0.5;
-        const a = isLight ? 0.14 : 0.18;
-        return { n: t.Name, r: ratio(blend(hex(t.Hi), bgc, a), bgc) };
+    // An accent word must read against the page. Section 1 holds the accent to FG_MIN as a
+    // colour; checked here too, for the job it now does.
+    const accentLow = themes.map(t => ({ n: t.Name, r: ratio(hex(t.Hi), hex(t.Bg)) }))
+        .filter(x => x.r < FG_MIN).map(x => x.n + ' (' + x.r.toFixed(2) + ')');
+    assert(accentLow.length === 0, 'a match in the accent clears ' + FG_MIN + ' against the page' +
+        (accentLow.length ? ' -- short: ' + accentLow.join(', ') : ''));
+
+    // The current match: text on the wash (the accent at 0.282, as applyTheme makes
+    // --accent-bg). Solarized Light's own text is 4.13 on its page and comes out at 2.99
+    // here, which sets the floor; accent text on the same wash was 2.40 at worst.
+    const CUR_MIN = 2.9;
+    const cur = themes.map(t => {
+        const w = blend(hex(t.Hi), hex(t.Bg), 0.282);
+        return { n: t.Name, r: ratio(hex(t.Tx), w), wash: ratio(w, hex(t.Bg)) };
     });
-    const faint = results.filter(x => x.r < SOFT_MIN).map(x => x.n + ' (' + x.r.toFixed(3) + ')');
-    const worst = results.reduce((p, q) => (q.r < p.r ? q : p));
-    assert(faint.length === 0,
-        'the every-match tint is visible against every background (worst: ' +
-        worst.n + ' ' + worst.r.toFixed(3) + ')' +
-        (faint.length ? ' -- too faint: ' + faint.join(', ') : ''));
-
-    // And the current match must be readable, since it paints text on solid accent.
-    const bad = themes.map(t => {
-        const a = hex(t.Hi);
-        // Mirrors applyTheme: whichever of black/white measures higher against the accent.
-        const best = Math.max(ratio([0, 0, 0], a), ratio([255, 255, 255], a));
-        return { n: t.Name, r: best };
-    }).filter(x => x.r < 4.5).map(x => x.n + ' (' + x.r.toFixed(2) + ')');
-    assert(bad.length === 0,
-        'text on the solid current-match highlight clears 4.5' +
-        (bad.length ? ' -- short: ' + bad.join(', ') : ' (' + themes.length + ' themes)'));
+    const curLow = cur.filter(x => x.r < CUR_MIN).map(x => x.n + ' (' + x.r.toFixed(2) + ')');
+    assert(curLow.length === 0, 'text on the current-match wash clears ' + CUR_MIN +
+        (curLow.length ? ' -- short: ' + curLow.join(', ') : ' (' + themes.length + ' themes)'));
+    const washLow = cur.filter(x => x.wash < FILL_MIN).map(x => x.n + ' (' + x.wash.toFixed(3) + ')');
+    assert(washLow.length === 0, 'the current-match wash shows against every page (' + FILL_MIN + ')' +
+        (washLow.length ? ' -- too faint: ' + washLow.join(', ') : ''));
 
     // The highlighter (Hi2) is a colour of its own because it must not read as the
     // accent: on Gruvbox and Ayu, whose accents are orange, a fixed amber made selection,

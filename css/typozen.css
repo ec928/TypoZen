@@ -1332,23 +1332,21 @@
         #source-cm .cm-line.tzmd-fence .tzmd-code { background: none; font-weight: normal; font-size: 1em; }
 
         /* Find in Source on CodeMirror: Preview's marks exactly (::highlight(typozen-find)
-           and -current above). Unlike the textarea's mirror, the text here is the marks'
-           own, so the current hit can be solid accent with --accent-tx like Preview's. */
-        #source-cm .tz-src-hit {
-            background-color: var(--find-soft, rgba(255, 180, 0, 0.30));
+           and -current below). */
+        /* The text inside a hit too: a heading's, a link's or a code span's own colour sits
+           on a span within the hit, and would otherwise win over the hit's. */
+        #source-cm .tz-src-hit,
+        #source-cm .tz-src-hit * {
+            color: var(--accent, #f59e0b) !important;
+            text-shadow: 0.45px 0 0 var(--accent, #f59e0b);
+        }
+        #source-cm .tz-src-hit.cur {
+            background-color: var(--accent-bg, rgba(245, 158, 11, 0.28)) !important;
         }
         #source-cm .tz-src-hit.cur,
-        #source-cm .tz-src-hit.cur::selection,
-        #source-cm .tz-src-hit.cur *::selection {
-            background-color: var(--accent, #f59e0b) !important;
-            color: var(--accent-tx, #111) !important;
-            text-decoration: none !important;
-        }
-        /* The text inside the current hit too: a heading's, a link's or a code span's own
-           colour sits on a span within the hit, and a hit in a heading came out as cream on
-           yellow (README, "Reader" in the title, 2026-12-06), where Preview reads dark. */
         #source-cm .tz-src-hit.cur * {
-            color: var(--accent-tx, #111) !important;
+            color: var(--tx, #F4F4F5) !important;
+            text-shadow: 0.45px 0 0 var(--tx, #F4F4F5);
         }
 
         /* Document-scoped Find & Replace (not Chromium page-find) */
@@ -1528,21 +1526,24 @@
         #searchModeNoticeClear:hover {
             filter: brightness(1.08);
         }
-        /* Search highlighting follows the theme accent.
-           It was a hardcoded amber over a hardcoded translucent amber, which reads as
-           deliberate on a warm light theme and as an accident on the other twenty-five.
-           Every match gets the accent at low alpha and keeps its own text colour, so a
-           page of hits stays readable; the current match gets the accent solid with
-           --accent-tx, which the theme code already picks for contrast against it. */
+        /* Search highlighting follows the theme accent, never a fixed amber, which read as
+           deliberate on a warm light theme and as an accident on the other twenty-five. */
+        /* The Search sidebar's look (Ed, 2026-12-14). A match is the word in the accent, as
+           a matched word is in a sidebar row, drawn heavier as the sidebar's bold is -- a
+           highlight cannot change the weight, so a hairline shadow thickens the strokes,
+           which also keeps a match inside a link (accent too) apart from the rest of it.
+           The match you are on is the sidebar's current row: the text colour, heavier, on
+           its wash, --accent-bg. Not accent on that wash, which fell under 3:1 on seven
+           light themes. The fill and underline under every match, and the solid accent
+           block for the current one, went. */
         ::highlight(typozen-find) {
-            background-color: var(--find-soft, rgba(255, 180, 0, 0.30));
-            text-decoration: underline 2px var(--accent, #f59e0b);
-            text-underline-offset: 2px;
-            color: inherit;
+            color: var(--accent, #f59e0b);
+            text-shadow: 0.45px 0 0 var(--accent, #f59e0b);
         }
         ::highlight(typozen-find-current) {
-            background-color: var(--accent, #f59e0b);
-            color: var(--accent-tx, #111);
+            background-color: var(--accent-bg, rgba(245, 158, 11, 0.28));
+            color: var(--tx, #F4F4F5);
+            text-shadow: 0.45px 0 0 var(--tx, #F4F4F5);
         }
         /* On a PDF the highlight lands on PDF.js's text layer: invisible text laid over the
            page image. Colouring that text drew a second, misaligned copy of the word, and a

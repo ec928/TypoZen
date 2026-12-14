@@ -1644,9 +1644,8 @@
             // It used to be hardcoded #f59e0b over rgba(255,180,0,.45), which happened to
             // look deliberate on one or two light themes and arbitrary everywhere else --
             // the same "fix it in the palette, not around it" point the theme contrast work
-            // settled. --find-soft is the accent at low alpha for every match; the current
-            // match uses the accent solid with --accent-tx, which is already chosen for
-            // contrast against it.
+            // settled. --find-soft, the accent at low alpha, is the fill under a match on a
+            // PDF, whose text layer is invisible and so cannot take the accent as text colour.
             (function () {
                 let rr = 0, gg = 0, bb = 0;
                 if (/^#[0-9a-f]{6}$/i.test(accent)) {
