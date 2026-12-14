@@ -45,6 +45,21 @@ const jobs = [
 if (open) console.log('  SKIP core-smoke-app: a TypoZen is open. THE REAL APP WAS NOT TESTED.');
 else jobs.push(['core-smoke-app.mjs', { RUN_APP_E2E: '1' }]);
 
+// The app a check started is on a hidden desktop, outside the check's process tree, so killing
+// the check does not end it. The harness records its pid in the check's throwaway profile. Only
+// that pid: a TypoZen someone has open is never touched. Returns the pid ended, if any.
+function endAppOf(checkPid) {
+    const dir = path.join(os.tmpdir(), 'typozen-e2e-' + checkPid);
+    let ended = null;
+    try {
+        const app = fs.readFileSync(path.join(dir, 'app.pid'), 'utf8').trim();
+        const alive = app && spawnSync('tasklist', ['/FI', 'PID eq ' + app, '/NH'], { encoding: 'utf8' }).stdout.indexOf(app) >= 0;
+        if (alive) { spawnSync('taskkill', ['/PID', app, '/T', '/F'], { stdio: 'ignore' }); ended = app; }
+    } catch (e) {}
+    try { fs.rmSync(dir, { recursive: true, force: true }); } catch (e) {}
+    return ended;
+}
+
 // One try: every check at once, killed at the deadline. A check killed there has no result.
 async function attempt() {
     const t0 = Date.now();
@@ -54,12 +69,7 @@ async function attempt() {
         hit = true;
         children.forEach(p => {
             try { spawnSync('taskkill', ['/PID', String(p.pid), '/T', '/F'], { stdio: 'ignore' }); } catch (e) {}
-            // The app it started is on a hidden desktop, outside that tree. Only that one pid: a
-            // TypoZen someone has open is never touched.
-            try {
-                const app = fs.readFileSync(path.join(os.tmpdir(), 'typozen-e2e-' + p.pid, 'app.pid'), 'utf8').trim();
-                if (app) spawnSync('taskkill', ['/PID', app, '/T', '/F'], { stdio: 'ignore' });
-            } catch (e) {}
+            endAppOf(p.pid);
         });
     }, BUDGET_MS);
     const results = await Promise.all(jobs.map(([name, env]) => new Promise(res => {
@@ -69,17 +79,40 @@ async function attempt() {
         let out = '';
         p.stdout.on('data', d => { out += d; });
         p.stderr.on('data', d => { out += d; });
-        p.on('exit', code => res({ name, ok: code === 0, ms: Date.now() - j0, out, killed: hit }));
+        p.on('exit', (code, signal) => {
+            // A check that dies before its own exit handlers run leaves its app open on the hidden
+            // desktop, and every app check after it refuses ("already running"). On 2026-12-14
+            // core-smoke was ended from outside twice, about a second after launching the app,
+            // and both times the app was left running. End it, whatever stopped the check.
+            const left = code === 0 ? null : endAppOf(p.pid);
+            res({ name, ok: code === 0, ms: Date.now() - j0, out, killed: hit, code, signal, left });
+        });
     })));
     clearTimeout(deadline);
     return { results, took: Date.now() - t0, hit };
 }
 
+// The lines of a check's output that say why it failed. A check that fails by itself always has
+// one: an assertion prints FAIL, an exception prints its Error.
+const whyOf = r => r.out.split('\n').map(l => l.trim()).filter(Boolean)
+    .filter(l => /FAIL|REFUSED|Error|got  |want /.test(l)).slice(0, 8);
+// Not ok, not killed at the deadline, and no reason of its own: the process was ended from
+// outside before its exit handlers ran (core-smoke, twice on 2026-12-14, ~1 s after launching
+// the app, with no crash record). Nothing in the check failed.
+const stoppedOutside = r => !r.ok && !r.killed && !whyOf(r).length;
+
 let run = await attempt();
-// A machine that stalled is not a bug: everything slows together and nothing has failed. One more
-// try, once. A check that failed by itself is a real failure and is never retried.
-if (run.hit && run.results.every(r => r.ok || r.killed)) {
-    console.log('  ...   over budget with no check failing: the machine is busy. One more try.');
+// A machine that stalled, or a check ended from outside, is not a bug: nothing has failed. One
+// more try, once. A check that failed by itself is a real failure and is never retried.
+if (run.results.every(r => r.ok || r.killed || stoppedOutside(r))
+        && (run.hit || run.results.some(stoppedOutside))) {
+    for (const r of run.results.filter(stoppedOutside)) {
+        console.log(`  ...   ${r.name} was ended from outside after ${secs(r.ms)}, with no failure of its own `
+            + `(exit code ${r.code == null ? 'none' : r.code}${r.signal ? ', signal ' + r.signal : ''})`
+            + (r.left ? `; ended the app it had left running, pid ${r.left}` : '') + '.');
+    }
+    console.log(run.hit ? '  ...   over budget with no check failing: the machine is busy. One more try.'
+        : '  ...   One more try.');
     run = await attempt();
 }
 for (const r of run.results) {
@@ -93,8 +126,14 @@ for (const r of run.results) {
         failed.push(r.killed ? r.name + ' did not finish in time' : r.name);
         console.error(`  FAIL ${secs(r.ms)}  ${r.name}`);
         const lines = r.out.split('\n').map(l => l.trim()).filter(Boolean);
-        const why = lines.filter(l => /FAIL|REFUSED|Error|got  |want /.test(l)).slice(0, 8);
+        const why = whyOf(r);
         console.error((why.length ? why : lines.slice(-6)).map(l => '       ' + l.slice(0, 170)).join('\n'));
+        // Say how it ended. No failure of its own, no error, an exit code of 1 or none: it was
+        // stopped from outside (taskkill /F gives 1), not failed -- run it again.
+        const how = 'exit code ' + (r.code == null ? 'none' : r.code) + (r.signal ? ', signal ' + r.signal : '');
+        if (!r.killed && !why.length) console.error('       ended with no failure or error of its own (' + how + '): something outside it stopped it. Run again.');
+        else console.error('       ' + how);
+        if (r.left) console.error('       it left its app running on the hidden desktop: ended pid ' + r.left);
     }
 }
 if (run.took > BUDGET_MS) failed.push(`over budget: ${secs(run.took)} against ${secs(BUDGET_MS)}. Going over is a failure: make it faster, do not raise the number`);
