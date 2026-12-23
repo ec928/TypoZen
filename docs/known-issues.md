@@ -74,6 +74,14 @@ Books, PDFs and Reader are not checked.
 
 ## Fixed / mitigated (kept briefly so regressions are recognized)
 
+### A new tab could open out of sight — **fixed** (0.32.1)
+
+Once the tabs no longer fitted the strip, it never scrolled to the active one, so a new tab
+sat past the right end until the arrows or the wheel brought it in. `ScrollActiveTabIntoView`
+found the chip by its shape, and the accent line added in 0.12.7 changed that shape. It now
+uses the list of chips, and scrolls only when the active tab, the tab count or the width
+changes, so a save does not pull the strip back while other tabs are being looked through.
+`tests/tab-strip-paint-app.mjs` opens 24 tabs and looks for the last.
 ### Saving a long file as it opened could drop spaces — **fixed** (0.32.0)
 
 A file of 800 lines or more is shown as plain text first and formatted a moment later. A save in that

@@ -98,7 +98,7 @@ function Get-TabElements($root) {
 # File > Save and wrote to the test fixture, which then travelled into a commit. A driver
 # that can reach every menu can reach the destructive ones, and a test has no business
 # saving, closing or deleting anything. Pass -Force to override deliberately.
-$script:Dangerous = 'save|close|delete|remove|exit|quit|new|overwrite|export'
+$script:Dangerous = 'save|close|delete|remove|exit|quit|\bnew\b|overwrite|export'
 
 function Assert-Safe($name) {
     if ($Force) { return }
@@ -165,12 +165,16 @@ switch ($Command) {
         for ($lvl = 1; $target -and $lvl -lt $parts.Count; $lvl++) {
             $pec = $null
             if ($target.TryGetCurrentPattern([System.Windows.Automation.ExpandCollapsePattern]::Pattern, [ref]$pec)) { $pec.Expand() }
-            Start-Sleep -Milliseconds 400
+            # Looked for up to three times, for the slow frame described below: one early
+            # look reported the Theme menu empty once in nine reads (2026-12-23).
             $next = $null
-            foreach ($c in $target.FindAll($TS::Children,
-                (New-Object System.Windows.Automation.PropertyCondition(
-                    $AE::ControlTypeProperty, [System.Windows.Automation.ControlType]::MenuItem)))) {
-                if ($c.Current.Name -eq $parts[$lvl]) { $next = $c; break }
+            for ($look = 0; $look -lt 3 -and -not $next; $look++) {
+                Start-Sleep -Milliseconds 400
+                foreach ($c in $target.FindAll($TS::Children,
+                    (New-Object System.Windows.Automation.PropertyCondition(
+                        $AE::ControlTypeProperty, [System.Windows.Automation.ControlType]::MenuItem)))) {
+                    if ($c.Current.Name -eq $parts[$lvl]) { $next = $c; break }
+                }
             }
             $target = $next
         }
@@ -292,7 +296,12 @@ switch ($Command) {
             $r = $t.Current.BoundingRectangle
             $out += @{ name = $t.Current.Name; x = [int]$r.X; y = [int]$r.Y; w = [int]$r.Width }
         }
-        Out-Json @{ tabs = $out; count = $out.Count }
+        # Every chip, in view or scrolled past either end ("total"). A chip's icon is one character.
+        $total = 0
+        $strip = $root.FindFirst($TS::Descendants,
+            (New-Object System.Windows.Automation.PropertyCondition($AE::AutomationIdProperty, 'tabScroller')))
+        if ($strip) { foreach ($t in (Find-ByType $strip 'Text')) { if ($t.Current.Name.Length -ge 2) { $total++ } } }
+        Out-Json @{ tabs = $out; count = $out.Count; total = $total }
     }
 
     'click-tab' {

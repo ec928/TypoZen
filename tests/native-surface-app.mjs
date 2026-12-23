@@ -125,8 +125,9 @@ try {
         info('status: ' + JSON.stringify(status.status));
         assert((status.status || []).indexOf(nat.label) >= 0,
             nat.file + ': the shell reports it as ' + nat.label);
-        assert((status.status || []).indexOf('Saved') >= 0,
-            nat.file + ': never dirty -- there is nothing to save');
+        // TypoZen does not write this file, so the bar claims neither state (UpdateStatusBar).
+        assert(!(status.status || []).some(x => /^(Saved|Unsaved)/.test(String(x))),
+            nat.file + ': never dirty -- there is nothing to save, and it says neither Saved nor Unsaved');
 
         // The editor WebView is still alive and still holding the document. A native tab
         // is a second surface, not a replacement: if this fails, coming back from a PDF
@@ -223,9 +224,11 @@ try {
         // Bookmark Gutter Hover left the View menu in 0.7.4 (2bf8356): the gutter click it
         // previewed was gone, so there is nothing for it to grey.
         // Reveal Markdown left the View menu in 0.21.30 (F7 removed).
-        const mustBeOff = ['Sidebar', 'Focus Mode', 'Typewriter',
-                           'Font Appearance', 'Spacing', 'Justified'];
-        const mustBeOn = ['Scrubber', 'Status Bar', 'Fullscreen', 'Reset View']
+        // 0.31.0 renamed Font Appearance to Font, gave size, spacing and margins a row each,
+        // and moved Scrubber and Status Bar to Settings.
+        const mustBeOff = ['Sidebar', 'Focus Mode', 'Typewriter', 'Font', 'Text Size',
+                           'Line Spacing', 'Paragraph Spacing', 'Margins', 'Justified'];
+        const mustBeOn = ['Theme', 'ZenMode', 'Fullscreen', 'Reset View']
             .concat(nat.zooms === false ? [] : ['Zoom']);
         const wrongOff = mustBeOff.filter(f => find(f) !== false);
         const wrongOn = mustBeOn.filter(f => find(f) !== true);

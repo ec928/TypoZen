@@ -53,10 +53,10 @@ function putSessionBack() {
 }
 
 /** A session of N untitled tabs with no bodies -- exactly the shape that failed. */
-function writeUntitledSession(n) {
+function writeUntitledSession(n, lastPath) {
     let s = 'TZTABS1\nactive=' + (n - 1) + '\ncount=' + n + '\n\n';
     for (let i = 0; i < n; i++) {
-        s += '[tab ' + i + ']\npath=\ndirty=0\nle=lf\ntrail=lf\nresume=0\ncols=0\nbody=\n\n';
+        s += '[tab ' + i + ']\npath=' + (lastPath && i === n - 1 ? lastPath : '') + '\ndirty=0\nle=lf\ntrail=lf\nresume=0\ncols=0\nbody=\n\n';
     }
     fs.writeFileSync(SESSION, s);
 }
@@ -96,16 +96,31 @@ try {
     execFileSync('powershell', [
         '-NoProfile', '-ExecutionPolicy', 'Bypass',
         '-File', path.join(appDir, 'tests', 'shell-ui.ps1'),
-        '-Command', 'invoke', '-Arg', 'File>New'
+        '-Command', 'invoke', '-Arg', 'File>New', '-Force'
     ], { encoding: 'utf8', cwd: appDir });
     await sleep(2500);
 
     const after = paintedTabs();
-    info('after File > New: session ' + sessionCount() + ', strip ' + after.count);
-    assert(after.count === N + 1,
-        'the new tab is on the strip (' + after.count + ', was ' + strip.count + ')');
+    // All the chips, not only those in view: on a small screen seven do not fit.
+    info('after File > New: session ' + sessionCount() + ', strip ' + after.total + ', in view ' + after.count);
+    assert(after.total === N + 1,
+        'the new tab is on the strip (' + after.total + ', was ' + strip.total + ')');
     assert(sessionCount() === N + 1,
         'and the model agrees it exists (' + sessionCount() + ')');
+
+    await app.close();
+
+    // As many tabs as a session brings back. From 0.12.7 to 0.32.0 the strip never scrolled to the
+    // active tab: it looked for chips by a shape they no longer had, so a new tab, or the one
+    // you were reading, sat out of sight past the end.
+    console.log('\n=== with more tabs than fit, the active one is in view ===');
+    writeUntitledSession(24, path.join(appDir, 'tests', 'short-note.txt'));
+    app = await launchApp({ settleMs: 6000, visible: true });
+    const many = paintedTabs();
+    const names = (many.tabs || []).map(t => t.name);
+    info(many.total + ' tabs; in view: ' + names.length + ', last ' + names[names.length - 1]);
+    assert(many.total === 24 && names.length < 24, 'control: they do not all fit');
+    assert(names.indexOf('short-note.txt') >= 0, 'the active tab, the last, is in view');
 } finally {
     await app.close();
     putSessionBack();

@@ -45,7 +45,7 @@ namespace TypoZen
         /// with it when the template is prepared for navigation, so a bump here reaches
         /// the file properties and the UI together. Nothing else may hold a copy.
         /// </remarks>
-        internal const string AppVersion = "0.32.0";
+        internal const string AppVersion = "0.32.1";
 
         /// <summary>
         /// Where "Report a problem or suggest a feature" in About goes.
@@ -2444,32 +2444,36 @@ namespace TypoZen
             return 56;
         }
 
+        // The active tab, tab count and title width the strip was last scrolled for. The strip is
+        // also rebuilt when a save changes the dirty mark, and scrolling then would pull it back
+        // from under someone looking through their other tabs.
+        private object _tabShown;
+        private int _tabShownCount;
+        private double _tabShownWidth;
+
         private void ScrollActiveTabIntoView()
         {
             try
             {
                 var scroller = FindElement("tabScroller") as ScrollViewer;
-                if (scroller == null || _tabStrip == null) return;
-                if (_activeTabIndex < 0 || _activeTabIndex >= _tabs.Count) return;
-                // Find the border for the active tab (dividers interleave; match by scanning).
-                FrameworkElement chip = null;
-                int tabI = 0;
-                foreach (UIElement child in _tabStrip.Children)
-                {
-                    var b = child as Border;
-                    if (b == null || !(b.Child is StackPanel)) continue; // skip thin dividers
-                    if (tabI == _activeTabIndex) { chip = b; break; }
-                    tabI++;
-                }
-                if (chip == null) return;
-                // Bring into view within the horizontal scroller.
-                var transform = chip.TransformToAncestor(scroller);
-                var left = transform.Transform(new Point(0, 0)).X;
-                var right = left + chip.ActualWidth;
+                if (scroller == null || _chromeHidden) return;
+                if (_activeTabIndex < 0 || _activeTabIndex >= _tabs.Count || _activeTabIndex >= _tabChips.Count) return;
+                object tab = _tabs[_activeTabIndex];
+                if (tab == _tabShown && _tabs.Count == _tabShownCount && _tabTitleWidthBuilt == _tabShownWidth) return;
+                // ‹ › may have just appeared and taken some of the strip's room.
+                scroller.UpdateLayout();
+                FrameworkElement chip = _tabChips[_activeTabIndex];
+                double left = chip.TransformToAncestor(scroller).Transform(new Point(0, 0)).X;
+                double right = left + chip.ActualWidth;
+                // After the last tab comes +, which should stay in reach too.
+                double after = _activeTabIndex == _tabs.Count - 1 ? 34 : 8;
                 if (left < 0)
                     scroller.ScrollToHorizontalOffset(scroller.HorizontalOffset + left - 8);
-                else if (right > scroller.ViewportWidth)
-                    scroller.ScrollToHorizontalOffset(scroller.HorizontalOffset + (right - scroller.ViewportWidth) + 8);
+                else if (right + after > scroller.ViewportWidth)
+                    scroller.ScrollToHorizontalOffset(scroller.HorizontalOffset + (right - scroller.ViewportWidth) + after);
+                _tabShown = tab;
+                _tabShownCount = _tabs.Count;
+                _tabShownWidth = _tabTitleWidthBuilt;
                 UpdateTabScrollButtons();
             }
             catch { }
@@ -11854,6 +11858,8 @@ namespace TypoZen
             if (scroller != null) scroller.Visibility = menuGone ? Visibility.Collapsed : Visibility.Visible;
             UpdateLibraryPinVisibility();
             UpdateTabScrollButtons();
+            // A tab opened while the strip was hidden has not been scrolled to yet.
+            if (!_chromeHidden) Dispatcher.BeginInvoke(new Action(ScrollActiveTabIntoView), DispatcherPriority.Loaded);
 
             var sbar = FindElement("statusBar") as UIElement;
             if (sbar != null) sbar.Visibility = statusGone ? Visibility.Collapsed : Visibility.Visible;

@@ -17,7 +17,7 @@ The Store package starts with Windows through a startup task in its manifest (`t
 because a package's Run entry is private to it.
 
 **Worth knowing for Store updates:** Windows may hold an update back while a package is running, and a
-waiting copy is running. If so the update goes in at the next restart. Watch the first one after 0.32.0.
+waiting copy is running. If so the update goes in at the next restart. Watch the first one after 0.32.1.
 **To look at on the main PC:** sign-in with it on, and memory there.
 
 ## Defect: Justified does not hyphenate in the real app (2026-12-23) -- **open**
