@@ -299,6 +299,20 @@ runs, never at launch, on a lookup or while reading. `Extensions.cs` owns all of
 
 ## Formatting: where it lives (Ed, 2026-11-21)
 
+**Fast Start: the TypoZen in memory may be one nobody has opened** (`TypoZen_FastStart.cs`, 0.32.0). Closing
+leaves a new process waiting, hidden, with the page loaded; the next launch shows it. Rules:
+
+- **While `_waiting` it writes nothing.** It has no tabs, so any save would put an empty session over the
+  real one. Closing it is `LeaveWaiting`, never the `Closing`/`Closed` path, and page messages are dropped.
+- Anything read at startup is read when it is *shown* if it can change meanwhile (`Wake`).
+- It only answers the build it loaded (`WaitingKey`). Another folder, changed files or `--debug` makes it leave.
+- It holds the exe and the page files open. Scripts call `tools\Unload-Waiting.ps1` before copying over them;
+  the installer runs `TypoZen.exe --unload`.
+- The Store package starts with Windows through its manifest's startup task, not the Run entry (`StoreTask`).
+  Windows passes it no arguments, so Main asks what started it.
+- A run with a throwaway profile or `--debug` has no Fast Start unless `TYPOZEN_FAST_START=1`, so suites
+  still find TypoZen gone after a close. Test: `tests/fast-start-app.mjs`.
+
 **The menu bar holds the commands, Settings holds what is set once, right-click shows what applies where you are.** File, Edit, Format, View, Help (`topMenu`, always there except in ZenMode). A switch somebody sets and leaves alone goes in `TypoZen_Settings.cs`, not on the bar. View's rows (submenus that say what they are set to, minus and plus) are `TypoZen_ViewMenu.cs`: a setting shown there calls `SyncViewMenu` when it changes. A ☰ quick menu with a command search was built and removed in December 2026 (`docs/backlog.md`). Each surface has one job; do not add another route to a formatting command.
 
 | Surface | Job | Holds |

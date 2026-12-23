@@ -82,6 +82,12 @@ namespace TypoZen
             SettingsButton(win, saving, "Stored data", () => "Choose what TypoZen should forget. Your documents are not touched.",
                 "Clear...", "Clear Stored Data", ClearStoredData);
 
+            var starting = SettingsGroup(win, page, "Starting");
+            SettingsSwitch(win, starting, "Fast Start", null, () => _fastStart, SetFastStart, false,
+                () => _fastStart && FastStart.BlockedByWindows()
+                    ? "Waits in memory after you close it. Windows' Startup apps list stops it starting with Windows."
+                    : "Stays ready in memory, also after Windows starts. Off, closing it unloads it.");
+
             var window = SettingsGroup(win, page, "Window");
             SettingsSwitch(win, window, "Status bar", null, () => _statusBarVisible, SetStatusBarVisible, false);
             SettingsSwitch(win, window, "Scrubber", "The bar along the bottom that shows how far you have read, and moves you.",
@@ -168,9 +174,11 @@ namespace TypoZen
         }
 
         /// <param name="holdsTraces">Privacy Mode overrides it: shown off and locked, with the reason.</param>
-        private void SettingsSwitch(Window win, StackPanel group, string title, string about, Func<bool> get, Action<bool> set, bool holdsTraces)
+        private void SettingsSwitch(Window win, StackPanel group, string title, string about, Func<bool> get, Action<bool> set, bool holdsTraces,
+            Func<string> aboutNow = null)
         {
             TextBlock note;
+            if (aboutNow != null) about = aboutNow();
             var box = new CheckBox { Content = SettingsText(win, title, about, out note), Style = win.TryFindResource("TzSettingSwitch") as Style };
             AutomationProperties.SetName(box, title);
             if (!string.IsNullOrEmpty(about)) AutomationProperties.SetHelpText(box, about);
@@ -181,6 +189,7 @@ namespace TypoZen
                 box.IsChecked = get() && !locked;
                 box.IsEnabled = !locked;
                 if (holdsTraces) note.Text = locked ? "Off while Privacy Mode is on." : about;
+                else if (aboutNow != null) note.Text = aboutNow();
             });
             SettingsAdd(win, group, box);
         }

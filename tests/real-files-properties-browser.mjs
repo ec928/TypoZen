@@ -113,6 +113,22 @@ try {
         if (wrong >= 0) { const back = trimEnd(reads[wrong]); const i = firstDiff(back, text); fail('Source and back', path.relative(repo, f), 'read ' + wrong + ': ' + back.split('\n').length + ' lines of ' + text.split('\n').length + ' near ' + JSON.stringify(text.slice(Math.max(0, i - 40), i + 40))); }
     }
 
+    // 1a. Saved the moment a long file opens, while its lines are still plain text: every
+    // line as written, an edited one with only its edit (2026-12-23: leading spaces were lost).
+    const EARLY = Array.from({ length: 1000 }, (_, i) => i % 4 ? '  ' + ['`- **b**` x `**![a](p)**` y', '**bold** end', '`- x`  two  spaces'][i % 4 - 1] : '- item ' + i).join('\n');
+    const early = await page.evaluate((t) => {
+        handleCommand('view_set:mode:preview');
+        loadMarkdownContent(t);
+        const saved = getMarkdownContent(false).replace(/\n+$/, '');
+        const b = [...document.querySelectorAll('#editor .block')][1];
+        const plain = b.hasAttribute('data-tz-paint') && !b.firstElementChild;
+        b.firstChild.appendData('Z');
+        return { saved, plain, edited: blockHtmlToMarkdown(b), raw: b.getAttribute('data-raw') };
+    }, EARLY);
+    if (!early.plain) fail('saved while opening', 'setup', 'the lines were already formatted, so this proves nothing');
+    if (early.saved !== EARLY) fail('saved while opening', 'save', JSON.stringify(early.saved.slice(Math.max(0, firstDiff(early.saved, EARLY) - 40)).slice(0, 80)));
+    if (early.edited !== early.raw + 'Z') fail('saved while opening', 'edit', JSON.stringify(early.raw) + ' became ' + JSON.stringify(early.edited));
+
     // 1b. Hard-wrapped bold: shown bold with no asterisks, and every line still saves as written.
     const WRAPPED = 'Top.\n\nThis is **very important\nand it goes on\nand continues here** in the sentence.\n\n- **a list item\n  that wraps** here\n\nA lone ** stays as written.\n\nAnd 2 ** 3\nis ** not bold? it is.';
     const wrapped = await page.evaluate(async (t) => {

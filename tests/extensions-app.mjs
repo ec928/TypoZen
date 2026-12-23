@@ -40,6 +40,8 @@ async function main() {
     const profile = installed || path.join(os.tmpdir(), 'typozen-ext-' + process.pid);
     if (!installed) fs.mkdirSync(profile, { recursive: true });
 
+    // A copy waiting unseen (Fast Start) is asked to go; an open window is not.
+    execSync('powershell -NoProfile -ExecutionPolicy Bypass -File "' + path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'tools', 'Unload-Waiting.ps1') + '"');
     if (running()) {
         console.log('TypoZen is already open - close it first; these tests drive the app directly.');
         process.exit(2);

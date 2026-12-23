@@ -5741,7 +5741,10 @@
                 const raw = block.getAttribute('data-raw');
                 if (!raw || raw === out) return out;
                 if (typeof DocumentModel !== 'undefined' && DocumentModel.kind === 'epub') return out;
-                const before = blockDomToMarkdown(createPreviewBlockEl(raw, false));
+                // A long file is on screen as plain text before it is formatted; compare like with like.
+                // Against the formatted line, a save in that moment lost a line's leading spaces.
+                const plain = block.hasAttribute('data-tz-paint') && !block.firstElementChild;
+                const before = blockDomToMarkdown(createPreviewBlockEl(raw, plain));
                 if (before === raw) return out;     // the screen holds the whole line: nothing to keep
                 if (before === out) return raw;     // the screen did not change
                 return applyEditToRaw(raw, before, out);

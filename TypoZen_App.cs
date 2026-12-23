@@ -45,7 +45,7 @@ namespace TypoZen
         /// with it when the template is prepared for navigation, so a bump here reaches
         /// the file properties and the UI together. Nothing else may hold a copy.
         /// </remarks>
-        internal const string AppVersion = "0.31.0";
+        internal const string AppVersion = "0.32.0";
 
         /// <summary>
         /// Where "Report a problem or suggest a feature" in About goes.
@@ -185,6 +185,9 @@ namespace TypoZen
         private static readonly string SingleInstanceMutexName = @"Local\TypoZen_SingleInstance_v1_" + System.Security.Principal.WindowsIdentity.GetCurrent().User.Value + InstallDiscriminator;
         internal static readonly string OpenPipeName = "TypoZen_Open_v1_" + System.Security.Principal.WindowsIdentity.GetCurrent().User.Value + InstallDiscriminator;
 
+        /// <summary>There while a copy waits unseen (TypoZen_FastStart.cs).</summary>
+        internal static readonly string WaitingEventName = @"Local\TypoZen_Waiting_v1_" + System.Security.Principal.WindowsIdentity.GetCurrent().User.Value + InstallDiscriminator;
+
         // Telemetry log. Off unless --debug is passed (or TYPOZEN_DEBUG is set), so an
         // ordinary run never writes debug.log next to the executable. TypoZen_Debug.bat
         // launches with the flag for column/pagination work.
@@ -307,6 +310,8 @@ namespace TypoZen
                 DocumentStateSuspect = true;
                 e.Handled = true;
                 ShowSuspectIndicator();
+                // Nobody is looking at a copy that only waits, and it has nothing to lose.
+                if (FastStart.WaitingNow) EndProcess();
                 if (SuppressFaultUi) return;
                 try
                 {
@@ -472,6 +477,30 @@ namespace TypoZen
             catch { }   // a failed migration is an empty profile, not a failed launch
         }
 
+        /// <summary>
+        /// The page's version: the newest change to the template, the stylesheet and the
+        /// script modules. It goes on their URLs as ?v= so an edited module is never served
+        /// stale -- using only the HTML's time left WebView serving old 02-layout / 03-shell
+        /// after search fixes -- and it decides when the compiled-script cache is retired.
+        /// </summary>
+        internal static long PageAssetStamp(string appDir)
+        {
+            long ticks = 0;
+            try
+            {
+                string htmlPath = Path.Combine(appDir, "TypoZen_Template.html");
+                if (File.Exists(htmlPath)) ticks = File.GetLastWriteTimeUtc(htmlPath).Ticks;
+                string cssPath = Path.Combine(appDir, "css", "typozen.css");
+                if (File.Exists(cssPath)) ticks = Math.Max(ticks, File.GetLastWriteTimeUtc(cssPath).Ticks);
+                string modDir = Path.Combine(appDir, "js", "modules");
+                if (Directory.Exists(modDir))
+                    foreach (string f in Directory.GetFiles(modDir, "*.js"))
+                        ticks = Math.Max(ticks, File.GetLastWriteTimeUtc(f).Ticks);
+            }
+            catch { }
+            return ticks;
+        }
+
         [STAThread]
         public static void Main(string[] args)
         {
@@ -502,6 +531,12 @@ namespace TypoZen
 
             // Automated tests may run multiple processes against throwaway profiles.
             bool e2e = TabE2EActive();
+            if (!e2e && FastStart.IsUnload(args)) { FastStart.UnloadWaiting(); return; }
+            FastStart.AtSignIn = !e2e && (FastStart.IsSignIn(args) || (args.Length == 0 && FastStart.StartedByWindows()));
+            bool waiting = !e2e && (FastStart.IsWait(args) || FastStart.AtSignIn);
+            if (waiting && (!FastStart.Available()
+                || (FastStart.AtSignIn && !FastStart.WaitForQuiet(SingleInstanceMutexName, Path.Combine(DefaultCacheDir(), "settings.json")))))
+                return;
             if (!e2e)
             {
                 bool createdNew;
@@ -524,17 +559,25 @@ namespace TypoZen
                     mutex = null;
                 }
 
+                if (!createdNew && waiting)
+                {
+                    // The TypoZen that left us is still on its way out. If it is another one, a
+                    // window is open, and that one leaves its own copy when it closes.
+                    try { createdNew = mutex.WaitOne(10000); }
+                    catch (AbandonedMutexException) { createdNew = true; }
+                    if (!createdNew) return;
+                }
                 if (!createdNew)
                 {
                     // Another TypoZen is running — open the file there as a tab and exit.
                     try { if (mutex != null) mutex.Dispose(); } catch { }
-                    if (HandoffToRunningInstance(launch))
+                    if (HandOff(launch))
                         return;
                     // Pipe not ready yet (race on cold start): few quick retries only.
                     for (int i = 0; i < 8; i++)
                     {
                         Thread.Sleep(50);
-                        if (HandoffToRunningInstance(launch))
+                        if (HandOff(launch))
                             return;
                     }
                     // No pipe, but the mutex is held: the other TypoZen is closing (it stops
@@ -550,7 +593,7 @@ namespace TypoZen
                         {
                             try { got = wait.WaitOne(100); }
                             catch (AbandonedMutexException) { got = true; }   // it exited holding it
-                            if (!got && HandoffToRunningInstance(launch)) { wait.Dispose(); return; }
+                            if (!got && HandOff(launch)) { wait.Dispose(); return; }
                         }
                         if (got) { mutex = wait; createdNew = true; }
                         else wait.Dispose();
@@ -563,10 +606,8 @@ namespace TypoZen
                 {
                     try
                     {
-                        var app = CreateWpfApp();
-                        var win = new TypoZenWindow(launch);
-                        win.StartSingleInstanceOpenServer();
-                        app.Run(win);
+                        if (waiting) FastStart.NoteWaiting();
+                        RunApp(launch, true, waiting);
                     }
                     finally
                     {
@@ -580,12 +621,33 @@ namespace TypoZen
                 }
             }
 
-            {
-                var app = CreateWpfApp();
-                var win = new TypoZenWindow(launch);
-                if (!e2e) win.StartSingleInstanceOpenServer();
-                app.Run(win);
-            }
+            RunApp(launch, !e2e, false);
+        }
+
+        /// <summary>
+        /// Apart from Main, so a launch that only hands a file over never loads WPF.
+        /// </summary>
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+        private static void RunApp(LaunchRequest launch, bool openServer, bool waiting)
+        {
+            var app = CreateWpfApp();
+            app.SessionEnding += (s, e) => FastStart.SessionEnding = true;
+            var win = new TypoZenWindow(waiting ? new LaunchRequest() : launch, waiting);
+            if (openServer) win.StartSingleInstanceOpenServer();
+            app.Run(win);
+        }
+
+        /// <summary>
+        /// Give the request to the TypoZen that is running. False: nobody took it, so go on to
+        /// start one. A copy waiting unseen (TypoZen_FastStart.cs) has to show itself first, and
+        /// one that loaded another build is asked to go instead.
+        /// </summary>
+        private static bool HandOff(LaunchRequest launch)
+        {
+            bool waiting = FastStart.AnyWaiting();
+            if (waiting && !FastStart.MineWaiting()) { FastStart.SendLine(FastStart.UnloadLine); return false; }
+            if (!HandoffToRunningInstance(launch)) return false;
+            return !waiting || FastStart.WaitUntilAwake(SingleInstanceMutexName);
         }
 
         /// <summary>
@@ -596,6 +658,9 @@ namespace TypoZen
         {
             try
             {
+                // We are the foreground process (Explorer or ZenSeek launched us). Let the running
+                // one take the foreground -- before it is told, or it can ask too early.
+                try { AllowSetForegroundWindow(unchecked((uint)-1)); } catch { }
                 using (var client = new NamedPipeClientStream(".", OpenPipeName, PipeDirection.Out))
                 {
                     // Short connect: running instance answers immediately; long timeout
@@ -607,11 +672,6 @@ namespace TypoZen
                         writer.WriteLine(req != null ? req.ToPipeLine() : "");
                     }
                 }
-                
-                // We are the foreground process (ZenSeek launched us). Give the OS permission
-                // for the existing background process to take the foreground when it receives this pipe message.
-                try { AllowSetForegroundWindow(unchecked((uint)-1)); } catch { }
-                
                 return true;
             }
             catch
@@ -634,6 +694,7 @@ namespace TypoZen
                 source.AddHook(WndProc);
             }
             DialogTheme.ApplyDwmWindowChrome(this, true);
+            if (_waiting) SetCloaked(true);
         }
 
         private IntPtr WndProc(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
@@ -1348,8 +1409,9 @@ namespace TypoZen
         private string BookmarksPath() { return Path.Combine(CacheDir(), "bookmarks.txt"); }
         private string TabSessionBodiesDir() { return Path.Combine(CacheDir(), "session_bodies"); }
 
-        public TypoZenWindow(LaunchRequest launch = null)
+        public TypoZenWindow(LaunchRequest launch = null, bool waiting = false)
         {
+            _waiting = waiting;
             string e2e = Environment.GetEnvironmentVariable("TYPOZEN_TAB_E2E");
             _e2eMode = Program.TabE2EActive();
             _e2eDir = _e2eMode ? e2e.Trim() : null;
@@ -1367,7 +1429,7 @@ namespace TypoZen
                 _launchHintPasses = 0;
             }
             _appDir = AppDomain.CurrentDomain.BaseDirectory.TrimEnd('\\', '/');
-            StartLexiconLoad();
+            if (!waiting) StartLexiconLoad();   // else by Wake: it is most of the memory
             try
             {
                 // The checker lives on its own thread (SpellCheck.cs); so does its setup.
@@ -1381,6 +1443,7 @@ namespace TypoZen
             PurgePendingWebStorage(); // must precede WebView2: it locks the store
             Program.PerfMark("storage purged");
             LoadXamlLayout();
+            if (waiting) PrepareToWait();
             
             var menuDropAlignmentField = typeof(System.Windows.SystemParameters).GetField("_menuDropAlignment", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static);
             Action setAlignmentValue = () =>
@@ -1477,6 +1540,21 @@ namespace TypoZen
                             try { line = reader.ReadLine(); }
                             catch { line = null; }
                         }
+                        if (line == FastStart.UnloadLine)
+                        {
+                            if (!_waiting) continue;
+                            Dispatcher.BeginInvoke(new Action(LeaveWaiting), DispatcherPriority.Send);
+                            Thread.Sleep(2000);
+                            Program.EndProcess();         // it did not answer; it has nothing to lose
+                        }
+                        if (_waiting)
+                            // Asked to show itself. If it cannot, it ends, and the launch that asked
+                            // starts normally (Program.HandOff).
+                            Task.Run(() =>
+                            {
+                                Thread.Sleep(FastStart.WakeTimeoutMs);
+                                if (_waiting) Program.EndProcess();
+                            });
                         LaunchRequest req = LaunchRequest.FromPipeLine(line);
                         try
                         {
@@ -1522,6 +1600,7 @@ namespace TypoZen
         /// </summary>
         private void HandleExternalOpenRequest(LaunchRequest req)
         {
+            if (_waiting) { Wake(req); return; }
             try { BringToFrontForHandoff(); } catch { }
             if (req == null) return;
             string path = req.FilePath;
@@ -1795,6 +1874,7 @@ namespace TypoZen
             BindClick("mStopAtChapter", (s, e) => SetStopAtChapter(!_stopAtChapter));
             var initialPrefs = LoadHostPrefs();
             _stopAtChapter = initialPrefs.StopAtChapter;
+            _fastStart = initialPrefs.FastStart;
             SetMenuChecked("mStopAtChapter", _stopAtChapter);
             _enableOnlineVoices = initialPrefs.EnableOnlineVoices;
             TypoZen_TTS.EnableOnlineVoices = OnlineVoicesUsable;
@@ -2020,6 +2100,7 @@ namespace TypoZen
                 try { if (_privateLoadDir != null && Directory.Exists(_privateLoadDir))
                           Directory.Delete(_privateLoadDir, true); } catch { }
                 Program.PerfMark("close: private folders removed; exiting");
+                if (_fastStart && FastStart.Available() && !FastStart.SessionEnding) FastStart.StartWaitingCopy();
                 Application.Current.Shutdown();
                 // EndProcess, not Environment.Exit: everything above is written, and the
                 // runtime's own shutdown after this point took 2.6 s while the window was
@@ -3513,6 +3594,8 @@ namespace TypoZen
 
         private void TypoZenWindow_Closing(object sender, System.ComponentModel.CancelEventArgs e)
         {
+            // No tabs, no settings changed: saving now would write an empty session over the real one.
+            if (_waiting) LeaveWaiting();
             Program.PerfMark("close: Closing handler");
             _closeClickCount++;
 
@@ -7924,29 +8007,7 @@ namespace TypoZen
         /// </remarks>
         private Task<CoreWebView2Environment> _envTask;
 
-        /// <summary>
-        /// The page's version: the newest change to the template, the stylesheet and the
-        /// script modules. It goes on their URLs as ?v= so an edited module is never served
-        /// stale -- using only the HTML's time left WebView serving old 02-layout / 03-shell
-        /// after search fixes -- and it decides when the compiled-script cache is retired.
-        /// </summary>
-        internal static long PageAssetStamp(string appDir)
-        {
-            long ticks = 0;
-            try
-            {
-                string htmlPath = Path.Combine(appDir, "TypoZen_Template.html");
-                if (File.Exists(htmlPath)) ticks = File.GetLastWriteTimeUtc(htmlPath).Ticks;
-                string cssPath = Path.Combine(appDir, "css", "typozen.css");
-                if (File.Exists(cssPath)) ticks = Math.Max(ticks, File.GetLastWriteTimeUtc(cssPath).Ticks);
-                string modDir = Path.Combine(appDir, "js", "modules");
-                if (Directory.Exists(modDir))
-                    foreach (string f in Directory.GetFiles(modDir, "*.js"))
-                        ticks = Math.Max(ticks, File.GetLastWriteTimeUtc(f).Ticks);
-            }
-            catch { }
-            return ticks;
-        }
+        internal static long PageAssetStamp(string appDir) { return Program.PageAssetStamp(appDir); }
 
         /// <summary>
         /// Retire WebView2's compiled-script cache when the page's scripts change.
@@ -8229,12 +8290,13 @@ namespace TypoZen
                     Program.PerfMark("template navigation completed");
                     if (!e.IsSuccess)
                     {
+                        if (_waiting) { LogFault("fast start: page " + e.WebErrorStatus, null); LeaveWaiting(); }
                         WinForms.MessageBox.Show("WebView navigation failed: " + e.WebErrorStatus, "Error", WinForms.MessageBoxButtons.OK, WinForms.MessageBoxIcon.Error);
                     }
                     // Navigation can reset zoom on some runtimes — re-apply
                     ApplyZoomToWebView();
                     UpdateZoomLabel();
-                    _webView.Focus();
+                    if (!_waiting) _webView.Focus();
 
                     // The page starts with no speech engine and is told here whether one is
                     // installed. It loads nothing until a Kokoro voice is actually chosen.
@@ -8333,6 +8395,7 @@ namespace TypoZen
             }
             catch (Exception ex)
             {
+                if (_waiting) { LogFault("fast start: WebView2", ex); LeaveWaiting(); }
                 WinForms.MessageBox.Show("Failed to initialize WebView2: " + ex.Message, "Error", WinForms.MessageBoxButtons.OK, WinForms.MessageBoxIcon.Error);
             }
         }
@@ -8341,7 +8404,14 @@ namespace TypoZen
         {
             string msg = e.TryGetWebMessageAsString();
             if (string.IsNullOrEmpty(msg)) return;
+            // Waiting unseen: the page has loaded, and nothing else it says may reach the settings.
+            if (_waiting) { if (msg.StartsWith("ready", StringComparison.Ordinal)) HoldPageReady(); return; }
+            OnPageMessage(sender, msg, e);
+        }
 
+        /// <param name="e">Null for the "ready" Wake held back.</param>
+        private void OnPageMessage(object sender, string msg, CoreWebView2WebMessageReceivedEventArgs e)
+        {
             // The PDF reader is a second copy of the template. Its own ready, prefs and
             // typing belong to an empty editor, and acting on them restores the session
             // twice or writes the empty page over the document that is open.
@@ -9159,6 +9229,8 @@ namespace TypoZen
                     _editorReady = true;
                     ShowRecoveryNotice();
                     FlushPendingHandoffPaths();
+                    bool fastStart = _fastStart;
+                    Task.Run(() => FastStart.SyncSignInEntry(fastStart));
                 }
             }
             // Ctrl+W / Ctrl+Tab from the page. Deferred like open_file_path and the save
@@ -9891,6 +9963,8 @@ namespace TypoZen
             public bool EnableOnlineVoices;
             /// <summary>File &gt; Read Aloud &gt; Stop at end of chapter.</summary>
             public bool StopAtChapter;
+            /// <summary>Settings &gt; Fast Start (TypoZen_FastStart.cs).</summary>
+            public bool FastStart = true;
             /// <summary>The folder the Library shows ("" = not chosen yet).</summary>
             public string LibraryFolder = "";
             /// <summary>The Library's own theme, by name ("" = the default, Gruvbox).</summary>
@@ -10074,6 +10148,7 @@ namespace TypoZen
                 s = ExtractJsonString(json, "ttsSpeed"); if (s != null && double.TryParse(s, System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, out double speed)) { p.TtsSpeed = speed; }
                 b = ExtractJsonBool(json, "enableOnlineVoices"); if (b.HasValue) p.EnableOnlineVoices = b.Value;
                 b = ExtractJsonBool(json, "stopAtChapter"); if (b.HasValue) p.StopAtChapter = b.Value;
+                b = ExtractJsonBool(json, "fastStart"); if (b.HasValue) p.FastStart = b.Value;
                 s = ExtractJsonString(json, "libraryFolder"); if (s != null) p.LibraryFolder = s;
                 s = ExtractJsonString(json, "libraryTheme"); if (s != null) p.LibraryTheme = s;
             }
@@ -10117,6 +10192,7 @@ namespace TypoZen
                 + "\"ttsSpeed\":\"" + p.TtsSpeed.ToString(System.Globalization.CultureInfo.InvariantCulture) + "\","
                 + "\"enableOnlineVoices\":" + (p.EnableOnlineVoices ? "true" : "false") + ","
                 + "\"stopAtChapter\":" + (p.StopAtChapter ? "true" : "false") + ","
+                + "\"fastStart\":" + (p.FastStart ? "true" : "false") + ","
                 + "\"libraryFolder\":\"" + JsonEscape(p.LibraryFolder ?? "") + "\","
                 + "\"libraryTheme\":\"" + JsonEscape(p.LibraryTheme ?? "") + "\","
                 + "\"lastContent\":\"\""

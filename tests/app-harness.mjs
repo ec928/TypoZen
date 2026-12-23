@@ -139,6 +139,14 @@ function isAppRunning() {
     } catch (e) { return false; }
 }
 
+/** Ask a waiting Fast Start copy to leave, the way the installer does. An open window stays. */
+export function unloadWaiting() {
+    try {
+        execFileSync(POWERSHELL, ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File',
+            path.join(appDir, 'tools', 'Unload-Waiting.ps1')], { stdio: 'ignore' });
+    } catch (e) { }
+}
+
 /** Is this process still there? */
 function pidAlive(pid) {
     try {
@@ -324,6 +332,8 @@ async function launchAppOnce(options) {
 
     // Never kill a session we did not start. Single-instance means we genuinely cannot
     // attach while one is open, so say so and stop rather than take the window away.
+    // A copy waiting unseen (Fast Start) has no window and nothing to lose: it is asked to go.
+    if (isAppRunning()) unloadWaiting();
     if (isAppRunning()) {
         if (process.env.TYPOZEN_E2E_KILL === '1') {
             try { execSync('taskkill /IM TypoZen.exe /F', { stdio: 'ignore' }); } catch (e) { }

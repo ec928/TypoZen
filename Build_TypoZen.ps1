@@ -36,6 +36,8 @@ function Test-ExeWritable {
 # So: match on the executable's own path, ask with CloseMainWindow (the same request the
 # X button sends, so a dirty buffer still gets its prompt), and force only what is left
 # after the grace period -- by then it is a wedged dev instance, not someone's notes.
+# A copy waiting unseen (Fast Start) holds the exe too, and closing a window leaves one.
+& (Join-Path $appDir "tools\Unload-Waiting.ps1")
 $running = @(Get-Process -Name "TypoZen" -ErrorAction SilentlyContinue | Where-Object {
     try { $_.MainModule.FileName -eq $exePath } catch { $false }   # denied = not ours
 })
@@ -53,6 +55,8 @@ if ($running.Count -gt 0) {
         $stubborn | Stop-Process -Force -ErrorAction SilentlyContinue
     }
 }
+
+& (Join-Path $appDir "tools\Unload-Waiting.ps1")
 
 # Wait for this exe to be released, not for every TypoZen to exit: the user's own copy
 # stays open and holds nothing here, so waiting on it only added 15s to every build.

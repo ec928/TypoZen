@@ -36,6 +36,8 @@ let failed = [];
 if (built.indexOf(wanted) !== 0) failed.push(`the exe is ${built || 'missing'}, the source says ${wanted}: build it first`);
 else console.log(`  OK   ${secs(Date.now() - started)}  exe is ${wanted}`);
 
+// A copy waiting unseen (Fast Start) is not an open TypoZen: it is asked to go.
+spawnSync('powershell', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', fileURLToPath(new URL('../tools/Unload-Waiting.ps1', import.meta.url))]);
 const open = spawnSync('tasklist', ['/FI', 'IMAGENAME eq TypoZen.exe', '/NH'], { encoding: 'utf8' }).stdout.indexOf('TypoZen.exe') >= 0;
 const jobs = [
     ['real-files-roundtrip-browser.mjs', {}],

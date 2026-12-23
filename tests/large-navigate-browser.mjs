@@ -40,6 +40,13 @@ try {
         return { mi, raw: mi >= 0 ? String(DocumentModel.blocks[mi].raw) : null };
     });
     const O = TEXT.split('\n');
+    // The caret lands once the page has settled. A fixed 700 ms was too short on a busy PC, and
+    // the check read the caret before it had moved (2026-12-23).
+    const pageSettled = async () => {
+        await new Promise(r => setTimeout(r, 700));
+        await page.waitForFunction(() => typeof _pageSelectBusy === 'undefined' || !_pageSelectBusy, { timeout: 15000 });
+        await quiet();
+    };
     // The caret's line is inside the view the reader sees.
     const caretOnScreen = () => page.evaluate(() => {
         const s = getSelection(); if (!s || !s.rangeCount || !s.anchorNode) return false;
@@ -62,7 +69,7 @@ try {
             });
             await page.mouse.click(at.x, at.y); await quiet();
             const y0 = await caretY();
-            await page.keyboard.press('PageDown'); await new Promise(r => setTimeout(r, 700));
+            await page.keyboard.press('PageDown'); await pageSettled();
             const y1 = await caretY();
             // Scrolling: the same place on the screen. Pages: on the new page -- under that point, or
             // the nearest line to it when the new page's text ends higher up.
@@ -73,7 +80,7 @@ try {
             const end = await page.evaluate(() => { const els = [...document.querySelectorAll('#editor .block[data-model-index]')]; const b = els[els.length - 1]; const r = b.getBoundingClientRect(); return { x: r.left + 4, y: r.top + Math.min(r.height / 2, 10) }; });
             await page.mouse.click(end.x, end.y); await quiet();
             for (let i = 0; i < 4; i++) { await page.keyboard.press('PageDown'); await new Promise(r => setTimeout(r, 300)); }
-            await new Promise(r => setTimeout(r, 500));
+            await pageSettled();
             await page.keyboard.type('Q'); await quiet();
             ok((await doc()).endsWith(O[O.length - 1] + 'Q'), layout + ': PageDown at the end of the file puts the caret at the end of the last line');
         }
@@ -93,7 +100,7 @@ try {
             if (withCtrl) await page.keyboard.up('Control');
             await quiet(); await quiet();
             const paging = key === 'PageDown' || key === 'PageUp';
-            if (paging) await new Promise(r => setTimeout(r, 700));   // the caret lands once the page settles
+            if (paging) await pageSettled();
             const before = await caretAt();
             ok(!!before, layout + ', ' + name + ': the caret is still in the page');
             if (!before) continue;

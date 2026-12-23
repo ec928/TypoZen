@@ -19,7 +19,7 @@ import { spawn, execSync } from 'child_process';
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
-import { launchApp, profileDir } from './app-harness.mjs';
+import { launchApp, profileDir, unloadWaiting } from './app-harness.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const appDir = path.join(__dirname, '..');
@@ -53,6 +53,7 @@ const paras = ['# Contents\n\nPrologue\n\nOne\n\nTwo\n\nThree'];
 for (let i = 0; i < 24; i++) paras.push('Paragraph ' + (i + 1) + '. ' + PARA);
 fs.writeFileSync(doc, paras.join('\n\n') + '\n');
 
+unloadWaiting();
 if (execSync('tasklist /FI "IMAGENAME eq TypoZen.exe" /NH', { encoding: 'utf8' }).includes('TypoZen.exe')) {
     console.log('TypoZen is open - close it first.');
     process.exit(2);

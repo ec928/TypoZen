@@ -1,6 +1,6 @@
 # TypoZen Privacy Policy
 
-_Last updated: 14 November 2026._
+_Last updated: 23 December 2026._
 
 **Short version: TypoZen sends nothing anywhere unless you turn on its one optional online
 feature: Smart Cast with your own Google Gemini key (see [Network activity](#network-activity)). Everything it remembers stays on your
@@ -135,6 +135,14 @@ The following can also cause network traffic, and you should know about all of t
   component that is part of Windows. WebView2 may contact Microsoft for its own updating
   and diagnostics, independently of TypoZen and outside the app's control. That traffic is
   governed by [Microsoft's privacy statement](https://privacy.microsoft.com/privacystatement).
+
+## Fast Start
+
+With Fast Start on (File > Settings), an empty copy of TypoZen waits in memory after you close it and after
+Windows starts. It has no document open, reads your session only when you open TypoZen, and writes nothing
+while it waits. To start with Windows, TypoZen adds one entry, naming its own program file, to your list of
+startup apps; turning Fast Start off removes it. The Microsoft Store version uses the startup setting Windows
+keeps for its package instead, which the same switch turns off.
 
 ## Children
 

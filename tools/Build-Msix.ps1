@@ -160,6 +160,10 @@ $manifest = @"
         <uap:SplashScreen Image="Assets\Square310x310Logo.png" />
       </uap:VisualElements>
       <Extensions>
+        <!-- Fast Start (TypoZen_FastStart.cs): the setting switches this on and off. -->
+        <desktop:Extension Category="windows.startupTask" Executable="TypoZen.exe" EntryPoint="Windows.FullTrustApplication">
+          <desktop:StartupTask TaskId="TypoZenFastStart" Enabled="true" DisplayName="TypoZen" />
+        </desktop:Extension>
         <uap:Extension Category="windows.fileTypeAssociation">
           <uap:FileTypeAssociation Name="typozen.documents">
             <uap:DisplayName>TypoZen Document</uap:DisplayName>
@@ -256,9 +260,9 @@ if ($Register) {
     return
 }
 
-$makeappx = Get-ChildItem "C:\Program Files (x86)\Windows Kits\10\bin" -Recurse -Filter makeappx.exe -ErrorAction SilentlyContinue |
+$makeappx = Get-ChildItem (@("C:\Program Files (x86)\Windows Kits\10\bin", $env:TYPOZEN_SDK_BIN) | Where-Object { $_ }) -Recurse -Filter makeappx.exe -ErrorAction SilentlyContinue |
             Where-Object { $_.FullName -match '\\x64\\' } | Sort-Object FullName -Descending | Select-Object -First 1
-if (-not $makeappx) { throw "makeappx.exe not found. Install the Windows 10/11 SDK." }
+if (-not $makeappx) { throw "makeappx.exe not found. Install the Windows 10/11 SDK, or set TYPOZEN_SDK_BIN to a folder that holds it." }
 
 $msix = Join-Path $outDir 'TypoZen.msix'
 if (Test-Path $msix) { Remove-Item $msix -Force }

@@ -390,6 +390,7 @@ From the project folder:
 | Source | Holds |
 | --- | --- |
 | `TypoZen_App.cs` | `Program` (entry point, single-instance pipe, CLI), `TypoZenWindow` (the whole shell: tabs, session, menus, themes, file I/O, host↔page bridge), `ThemeInfo`, `ThemeCustomizeWindow` |
+| `TypoZen_FastStart.cs` | Fast Start: the copy that waits unseen after closing or sign-in, how a launch wakes it, the entry that starts it with Windows |
 | `EpubReader.cs` | `EpubReader` — unzip, `container.xml` → OPF → spine, and the cached JSON payload. No HTML processing (see [Books](#books)) |
 | `TypoZen_Launch.cs` | `LaunchRequest` — how a document was asked for: path plus ZenSeek's `--reader` / `--search` / `--line` / `--match-index` hints |
 

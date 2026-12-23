@@ -20,7 +20,7 @@ if ($Remove) {
     return
 }
 
-$makeappx = Get-ChildItem "C:\Program Files (x86)\Windows Kits\10\bin" -Recurse -Filter makeappx.exe -ErrorAction SilentlyContinue |
+$makeappx = Get-ChildItem (@("C:\Program Files (x86)\Windows Kits\10\bin", $env:TYPOZEN_SDK_BIN) | Where-Object { $_ }) -Recurse -Filter makeappx.exe -ErrorAction SilentlyContinue |
     Where-Object { $_.FullName -match '\\x64\\' } | Sort-Object FullName -Descending | Select-Object -First 1
 if (-not $makeappx) { throw "makeappx.exe not found. Install the Windows 10/11 SDK." }
 if (Test-Path $dir) { Remove-Item $dir -Recurse -Force }

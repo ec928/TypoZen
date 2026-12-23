@@ -45,7 +45,14 @@ const row = (r, name) => r.rows.find(x => x.name === name) || {};
 const STATE = 'typozen_window_state.json';
 const stateFile = () => [profileFile(STATE), ...fs.readdirSync(path.dirname(profileFile('x'))).map(f => profileFile(f))]
     .find(f => { try { return /"wordPrintLayout"/.test(fs.readFileSync(f, 'utf8')); } catch (e) { return false; } });
-const saved = () => { try { return JSON.parse(fs.readFileSync(stateFile(), 'utf8')); } catch (e) { return {}; } };
+const saved = () => {
+    try {
+        const s = JSON.parse(fs.readFileSync(stateFile(), 'utf8'));
+        // Fast Start is with the other prefs in settings.json; the rest are in the window state.
+        s.fastStart = !/"fastStart":false/.test(fs.readFileSync(profileFile('settings.json'), 'utf8'));
+        return s;
+    } catch (e) { return {}; }
+};
 async function open() {
     await ask('settings_open');
     return until(async () => { const r = await ask('settings'); return r.open && r.rows.length ? r : null; }, 6000);
@@ -53,7 +60,7 @@ async function open() {
 
 const SWITCHES = [
     ['Autosave', 'autosave'], ['Remember unsaved documents', 'sessionBodies'], ['Keep a recent files list', 'recentFiles'],
-    ['Status bar', 'statusBar'], ['Scrubber', 'scrubber'], ['Open the sidebar from the left edge', 'sidebarAutoHide'],
+    ['Fast Start', 'fastStart'], ['Status bar', 'statusBar'], ['Scrubber', 'scrubber'], ['Open the sidebar from the left edge', 'sidebarAutoHide'],
     ['PDF pages in theme colours', 'pdfThemeColours'], ['Read text in scanned PDF pages', 'pdfOcr'], ['Word documents in print layout', 'wordPrintLayout'],
 ];
 
@@ -104,7 +111,7 @@ try {
     await ask('click:mPrivacyMode');
     r = await open();
     assert(locked.every(n => row(r, n).locked && !row(r, n).on), 'the three it overrides are off and locked');
-    assert(SWITCHES.filter(([n]) => !locked.includes(n)).every(([n]) => !row(r, n).locked), 'the other six are not');
+    assert(SWITCHES.filter(([n]) => !locked.includes(n)).every(([n]) => !row(r, n).locked), 'the others are not');
     assert((await ask('settings_press:Autosave')).clicked === 'locked', 'a locked one cannot be switched');
     await ask('settings_close');
     await ask('click:mPrivacyMode');

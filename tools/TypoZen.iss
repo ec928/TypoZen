@@ -151,9 +151,32 @@ Root: HKA; Subkey: "Software\Classes\Applications\{#AppExe}\SupportedTypes"; Val
 Root: HKA; Subkey: "Software\Classes\Applications\{#AppExe}\SupportedTypes"; ValueType: string; ValueName: ".toml"; ValueData: ""; Tasks: assocmd or assocepub
 Root: HKA; Subkey: "Software\Classes\Applications\{#AppExe}\SupportedTypes"; ValueType: string; ValueName: ".env"; ValueData: ""; Tasks: assocmd or assocepub
 
+; Fast Start: TypoZen writes this itself (TypoZen_FastStart.cs); uninstalling takes it away.
+Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: none; ValueName: "TypoZen"; Flags: uninsdeletevalue
+
 [Run]
 Filename: "{app}\{#AppExe}"; Description: "Start TypoZen"; Flags: nowait postinstall skipifsilent
 
 ; No [UninstallDelete]. Settings, themes, bookmarks and reading positions live in
 ; %LocalAppData%\TypoZen_Cache_Portable and are deliberately left behind: uninstalling
 ; to reinstall must not throw away where somebody was in a book.
+
+[UninstallRun]
+; A copy waiting unseen would keep the files in use.
+Filename: "{app}\{#AppExe}"; Parameters: "--unload"; RunOnceId: "UnloadWaiting"; Flags: runhidden
+
+[Code]
+{ An update cannot replace files a waiting copy has open. Versions before 0.32 have no waiting
+  copy, and would take --unload for an ordinary start. }
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+var
+  Exe: String;
+  Major, Minor, Rev, Build: Word;
+  Code: Integer;
+begin
+  Exe := ExpandConstant('{app}\{#AppExe}');
+  if FileExists(Exe) and GetVersionComponents(Exe, Major, Minor, Rev, Build) then
+    if (Major > 0) or (Minor >= 32) then
+      Exec(Exe, '--unload', '', SW_HIDE, ewWaitUntilTerminated, Code);
+  Result := '';
+end;

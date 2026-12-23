@@ -74,6 +74,13 @@ Books, PDFs and Reader are not checked.
 
 ## Fixed / mitigated (kept briefly so regressions are recognized)
 
+### Saving a long file as it opened could drop spaces — **fixed** (0.32.0)
+
+A file of 800 lines or more is shown as plain text first and formatted a moment later. A save in that
+moment compared a line with its formatted self and wrote it without its leading spaces, if it began
+with code. There since at least 0.29.2; found by the full gate reading this file. The save now compares
+like with like (`blockHtmlToMarkdown`); checked in `real-files-properties-browser`.
+
 ### The cursor moved when the view changed — **fixed** (0.31.0)
 
 A click after "Scanned pages are read." on line 209 of the README, then Source, put the cursor on

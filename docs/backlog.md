@@ -3,34 +3,22 @@
 Work agreed but not built, and open defects, newest decisions first. Product limits and fixed
 defects live in `known-issues.md`; this file is what is still to do.
 
-Open: Fast start, hyphenation, and resuming Read Aloud. Everything else is built or decided, kept so it is not redone.
+Open: hyphenation, and resuming Read Aloud. Everything else is built or decided, kept so it is not redone.
 
-## Fast start: a copy of TypoZen waiting in the background (2026-12-23) -- **next**
+## Fast Start (2026-12-23) -- **built** in 0.32.0
 
-Deferred: the gain can only be measured in the real app on the main PC.
+A fresh copy waits in memory after TypoZen closes, and from Windows start-up. `TypoZen_FastStart.cs` says
+how; the rules are in `for-agents.md`. On by default, with a switch in Settings (Ed).
 
-**Wanted (Ed):** a setting, on by default, that also starts with Windows, without slowing Windows
-start-up for the user.
+Measured on the laptop, launch to document on screen, README.md: 1.4 to 1.7 s normally, 0.32 to 0.41 s with
+a copy waiting. It uses about 260 MB while it waits, a third of it WebView2's graphics process.
 
-**Why:** of the ~2.1 s to show a document (2026-10-07), ~1.5 s is WebView2 starting. It cannot be
-made faster, only done beforehand. This turns most cold starts into warm ones; it is not the
-dropped work on making warm starts faster.
+The Store package starts with Windows through a startup task in its manifest (`tools/Build-Msix.ps1`),
+because a package's Run entry is private to it.
 
-**Design (proposed):**
-- Closing stays exactly as it is: prompts, Privacy Mode clean-up, process exit. Then a fresh, empty
-  copy starts hidden, loads the editor and waits. Never the old window hidden: that would keep the
-  last documents and any built-up memory alive.
-- The hidden copy holds the single-instance mutex and the open pipe. A file, or a plain launch,
-  shows it. Session and crash recovery are restored when it is shown, not before.
-- At sign-in: wait at least a minute and until the PC is idle, then load at low priority. A file
-  opened before that starts TypoZen normally. Skip it on battery saver or when memory is short.
-- Suspend WebView2 while hidden to give memory back.
-- If the hidden copy does not answer, start normally. The installer closes it before an update.
-- Setting: "Fast Start", on the Settings page. Off removes the start-up entry and the
-  hidden copy. Switching it off in Windows' own Startup apps list is respected.
-
-**To check first:** memory in use while waiting; the real gain for a document and a big book; that
-sign-in is no slower with it on; how a Store package registers a start-up app.
+**Worth knowing for Store updates:** Windows may hold an update back while a package is running, and a
+waiting copy is running. If so the update goes in at the next restart. Watch the first one after 0.32.0.
+**To look at on the main PC:** sign-in with it on, and memory there.
 
 ## Defect: Justified does not hyphenate in the real app (2026-12-23) -- **open**
 
@@ -52,7 +40,7 @@ eight. So: remove items, do not rearrange them.
   Print, Privacy Mode and Settings are in File (Ed).
 - **Settings** (`TypoZen_Settings.cs`) has what is set once: autosave, recent files, unsaved
   documents, stored data, status bar, scrubber, sidebar edge, PDF and Word options, dictionary,
-  Library folder, extensions. Fast Start joins it when built.
+  Library folder, extensions, Fast Start.
 - **View** (`TypoZen_ViewMenu.cs`) is in groups: the page (Mode, Layout, Zoom); its type (Theme, Font,
   Text Size); its spacing (Line Spacing, Paragraph Spacing, Margins, Justified, Word Wrap); the window
   (Sidebar, ZenMode, Fullscreen, Focus Mode, Typewriter Scrolling); Reset View Settings.

@@ -52,9 +52,10 @@ Free, open-source, and yours to keep.
 
 ## What's new in this version
 
-_Limit 1,500 characters. For the 0.31.0 package, written against 0.28.1, the version live in the
+_Limit 1,500 characters. For the 0.32.0 package, written against 0.28.1, the version live in the
 Store on 2026-12-23. Replace it for each package; the older texts are in git._
 
+- Fast Start: after you close TypoZen, a fresh copy waits in memory, so your next file opens at once. You can turn it off in Settings.
 - The cursor stays where you put it when you switch between Preview, Source and Reader, or change columns or Pages.
 - Simpler menus. What you set once is now in File > Settings. View shows what each option is set to, and changes size, spacing and margins with - and +. F12 turns ZenMode on and off.
 - Unsaved typing comes back after a crash.
@@ -78,9 +79,9 @@ Every item is changed or confirmed before Submit; nothing is left for a second p
 | # | Where in Partner Center | What |
 | --- | --- | --- |
 | 1 | Product identity | "TypoZen: ePub & PDF Reader, Markdown Editor" reserved |
-| 2 | Packages | the newest MSIX (0.31.0.0); every other package removed from the submission |
+| 2 | Packages | the newest MSIX (0.32.0.0); every other package removed from the submission |
 | 3 | Store listing: Product name | the new name selected |
-| 4 | Store listing: Description, What's new, Features, Short descriptions, Search terms | this file, as it stands. Feature 20 changed for 0.31.0. Description, Features, Short descriptions and Search terms were last synced on 2026-09-30 |
+| 4 | Store listing: Description, What's new, Features, Short descriptions, Search terms | this file, as it stands. Feature 20 changed for 0.32.0. Description, Features, Short descriptions and Search terms were last synced on 2026-09-30 |
 | 5 | Store listing: Screenshots | Ed's six, in the order of the captions, with the captions |
 | 6 | Store listing: artwork | the redrawn 16:9 hero from `dist-storeart\` (no text); Poster and Box art are for games -- remove them if uploaded |
 | 7 | Properties: Category | Books & reference (see Category below) -- confirm, do not assume |

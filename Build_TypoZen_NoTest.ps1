@@ -29,6 +29,8 @@ function Test-ExeWritable {
 # force-killed the user's own TypoZen (the installed copy, which holds no lock on this
 # exe) in the middle of a session: Stop-Process -Force on every TypoZen process, no
 # WM_CLOSE, no save prompt.
+# A copy waiting unseen (Fast Start) holds the exe too, and closing a window leaves one.
+& (Join-Path $appDir "tools\Unload-Waiting.ps1")
 $running = @(Get-Process -Name "TypoZen" -ErrorAction SilentlyContinue | Where-Object {
     try { $_.MainModule.FileName -eq $exePath } catch { $false }   # denied = not ours
 })
@@ -46,6 +48,8 @@ if ($running.Count -gt 0) {
         $stubborn | Stop-Process -Force -ErrorAction SilentlyContinue
     }
 }
+
+& (Join-Path $appDir "tools\Unload-Waiting.ps1")
 
 # Wait for this exe to be released, not for every TypoZen to exit: the user's own copy
 # stays open and holds nothing here.
