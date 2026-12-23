@@ -11,7 +11,13 @@ A fresh copy waits in memory after TypoZen closes, and from Windows start-up. `T
 how; the rules are in `for-agents.md`. On by default, with a switch in Settings (Ed).
 
 Measured on the laptop, launch to document on screen, README.md: 1.4 to 1.7 s normally, 0.32 to 0.41 s with
-a copy waiting. It uses about 260 MB while it waits, a third of it WebView2's graphics process.
+a copy waiting. In RAM it uses 90 to 100 MB at first and 25 to 35 MB after about a minute; the 250 MB some
+tools show is reserved, not used. Installing Kokoro does not add to it.
+
+**Kokoro loads at every start, on purpose. Closed (Ed, 2026-12-23).** With a Kokoro voice chosen, the model
+loads about 2 s after the page (`setKokoroExtension`, `09-speech.js`), so Read Aloud starts at once. It takes
+about 1.5 GB while TypoZen is open and one freeze of about 0.25 s, 6 s in; opening is no slower. Loading it on
+the first Read Aloud instead was offered and turned down, because the cost is only while TypoZen is open.
 
 The Store package starts with Windows through a startup task in its manifest (`tools/Build-Msix.ps1`),
 because a package's Run entry is private to it.
