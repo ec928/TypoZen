@@ -196,8 +196,8 @@ try {
     fs.writeFileSync(profileFile('favourite_files.json'), JSON.stringify([doc('beta.md')]));
     app = await launchApp({ file: doc('beta.md'), visible: true });
     await settledApp(app);
-    await ui('open-privacy');
-    await ui('invoke-row', 'Clear Stored Data');
+    await ui('open-settings');
+    await ui('dialog-click', 'Clear Stored Data');
     await ui('dialog-click', 'Clear');
     await sleep(800);
     check(!fs.existsSync(profileFile('favourite_files.json')), 'the favourites file is gone');

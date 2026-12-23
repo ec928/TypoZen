@@ -154,10 +154,11 @@ try {
             Open-Menu
             $result.menu = Rows
         }
-        'open-privacy' {
+        'open-settings' {
             Expand 'File'
-            Expand 'Privacy'
-            $result.menu = Rows
+            $e = Wait-Named 'MenuItem' 'Settings...'
+            $e.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+            Start-Sleep -Milliseconds 500
         }
         'invoke-row' {
             $e = Wait-Named 'MenuItem' $Arg
