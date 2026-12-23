@@ -117,6 +117,10 @@ function report(name, r) {
     for (const l of (r.out + '\n' + r.err).split(/\r?\n/)) if (l.trim()) console.log('      ' + l);
 }
 
+// On battery Windows runs a program with no window at a third of the speed (Full-Speed.ps1).
+spawn('powershell', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', path.join(root, 'tools', 'Full-Speed.ps1'),
+    '-RootPid', String(process.pid)], { stdio: 'ignore', windowsHide: true }).unref();
+
 const t0 = Date.now();
 const queue = headless.slice();
 await Promise.all(Array.from({ length: Math.min(jobs, queue.length) }, async () => {

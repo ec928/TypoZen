@@ -50,7 +50,7 @@ function setFlag(name, on) {
     fs.writeFileSync(STATE, j);
 }
 const read = (f) => { try { return fs.readFileSync(path.join(CACHE, f), 'utf8'); } catch (e) { return ''; } };
-const wipe = () => ['tabs_session.txt', 'bookmarks.txt', 'book_positions.txt', 'recent_files.json', 'debug.log']
+const wipe = () => ['tabs_session.txt', 'bookmarks.txt', 'book_positions.txt', 'pdf_zoom.txt', 'recent_files.json', 'debug.log']
     .forEach(f => { try { fs.unlinkSync(path.join(CACHE, f)); } catch (e) {} });
 
 /** Do the things that normally leave traces. */
@@ -207,6 +207,7 @@ async function turnPdfPage(a) {
     const t0 = Date.now();
     while (Date.now() - t0 < 15000 && !(await a.eval(() => !!(window.tzPdfTextReady && window.tzPdfTextReady())))) await sleep(200);
     await a.eval(() => { openGoToPageDialog(); document.getElementById('gotoModalPage').value = '3'; document.getElementById('gotoModalOk').click(); });
+    await a.eval(() => window.tzPdfZoom('in'));
     await sleep(2500);   // past the position report
     return a.eval(() => window.tzPdfState ? window.tzPdfState().page : 0);
 }
@@ -217,6 +218,7 @@ try { pdfPage = await turnPdfPage(app); } finally { await app.closeGracefully();
 await sleep(1200);
 assert(pdfPage === 3, 'control: the PDF turns to page 3');
 assert(/pdf-sample\.pdf/i.test(read('book_positions.txt')), 'control: its page is remembered by path');
+assert(/pdf-sample\.pdf/i.test(read('pdf_zoom.txt')), 'control: and the zoom set on it');
 assert(/pdf-sample\.pdf/i.test(read('recent_files.json')), 'control: and it reaches recent files');
 
 wipe(); setFlag('privacyMode', true);
@@ -225,6 +227,7 @@ try { pdfPage = await turnPdfPage(app); } finally { await app.closeGracefully();
 await sleep(1200);
 assert(pdfPage === 3, 'the PDF still turns to page 3');
 assert(!/pdf-sample\.pdf/i.test(read('book_positions.txt')), 'no remembered page for it');
+assert(!/pdf-sample\.pdf/i.test(read('pdf_zoom.txt')), 'no remembered zoom for it');
 assert(!/pdf-sample\.pdf/i.test(read('recent_files.json')), 'no recent-files entry for it');
 
 try { fs.unlinkSync(DOC); } catch (e) {}

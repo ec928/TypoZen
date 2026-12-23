@@ -45,7 +45,7 @@ namespace TypoZen
         /// with it when the template is prepared for navigation, so a bump here reaches
         /// the file properties and the UI together. Nothing else may hold a copy.
         /// </remarks>
-        internal const string AppVersion = "0.32.1";
+        internal const string AppVersion = "0.33.0";
 
         /// <summary>
         /// Where "Report a problem or suggest a feature" in About goes.
@@ -460,7 +460,7 @@ namespace TypoZen
                 Directory.CreateDirectory(mine);
                 string[] carry = {
                     "settings.json", "recent_files.json", "favourite_files.json", "tabs_session.txt",
-                    "bookmarks.txt", "book_positions.txt", "user_words.txt",
+                    "bookmarks.txt", "book_positions.txt", "pdf_zoom.txt", "user_words.txt",
                     "window_state.json", "TypoZen_Themes.json", "typozen_user.lex"
                 };
                 foreach (string name in carry)
@@ -822,6 +822,9 @@ namespace TypoZen
             /// </summary>
             public string Scroll = "";
 
+            /// <summary>A PDF's zoom set by hand; 0 = the fit, -1 = not chosen in this tab (TypoZen_PdfZoom.cs).</summary>
+            public double PdfZoom = -1;
+
             /// <summary>
             /// Mode for THIS tab: "source", "preview", "reader", or "" = never chosen
             /// (path defaults: PreferSourceMode → source; books always Reader).
@@ -943,6 +946,18 @@ namespace TypoZen
         private string _viewMode = "preview";
         private bool _viewColumnsLocked, _viewScrollLocked;
         private bool _sidebarOpen = true;
+        /// <summary>Each page has its own sidebar, and reports it only when it changes. Kept for
+        /// both, or the button stayed lit over a document after a PDF with its outline open.</summary>
+        private bool? _editorPageSidebar, _pdfPageSidebar;
+
+        /// <summary>The sidebar button and edge hover follow the page now on screen.</summary>
+        private void FollowPageSidebar(bool? open)
+        {
+            if (!open.HasValue || open.Value == _sidebarOpen) return;
+            _sidebarOpen = _sidebarPinned = open.Value;
+            UpdateChromeWatch();
+            SetToolbarActive(FindElement("btnToggleSidebar") as Button, _sidebarOpen);
+        }
         /// <summary>Opacity of a selected control's fill, over the theme accent.
         /// Smallest value at which all 27 themes stay visible; see the comment in
         /// ApplyTheme and tests/theme-contrast-selftest.mjs.</summary>
@@ -1832,6 +1847,7 @@ namespace TypoZen
             BindClick("mZoomIn", (s, e) => ZoomBy(+ZoomStep));
             BindClick("mZoomOut", (s, e) => ZoomBy(-ZoomStep));
             BindClick("mZoomReset", (s, e) => ResetZoom());
+            BindClick("mLibrary", (s, e) => ToggleLibrary());
             BindClick("mFullscreen", (s, e) => ToggleFullscreen());
 
             // Chrome visibility, word wrap, status bar, print
@@ -1941,6 +1957,8 @@ namespace TypoZen
                 if (themeChip != null) themeChip.Click += (s, e) => OpenThemeChipMenu(themeChip);
                 var voiceChip = FindElement("btnVoiceChip") as Button;
                 if (voiceChip != null) voiceChip.Click += (s, e) => ShowReadAloudMenu(voiceChip);
+                var zoomChip = FindElement("btnZoomChip") as Button;
+                if (zoomChip != null) zoomChip.Click += (s, e) => ShowZoomMenu(zoomChip);
             }
             catch { }
 
@@ -1952,6 +1970,7 @@ namespace TypoZen
                 var menuRow = FindElement("menuRow") as FrameworkElement;
                 if (bar != null) bar.SizeChanged += (s, e) => FitCommandRow();
                 if (menuRow != null) menuRow.SizeChanged += (s, e) => FitCommandRow();
+                HookStatusFit();
             }
             catch { }
 
@@ -6513,7 +6532,7 @@ namespace TypoZen
             // The words read from scanned PDF pages: document text, so it is offered here.
             var cbOcr      = add("ocr", "Text read from scanned PDF pages", HumanSize(SizeOfDir(Path.Combine(cache, "ocr"))), true);
             var cbWeb      = add("web", "Saved web storage and browsing history", "cleared on next launch", true);
-            var cbPos      = add("positions", "Reading positions", CountLines(BookPositionsPath()) + " remembered", true);
+            var cbPos      = add("positions", "Reading positions, and zoom set on PDFs", CountLines(BookPositionsPath()) + " remembered", true);
             var cbBooks    = add("books", "Extracted book data",
                                  bookCount > 0 ? bookCount + (bookCount == 1 ? " book, " : " books, ") + HumanSize(bookBytes)
                                                : "none unpacked", false);
@@ -6721,6 +6740,7 @@ namespace TypoZen
             {
                 try { File.Delete(BookPositionsPath()); } catch { }
                 try { File.Delete(LibraryProgressPath()); } catch { }
+                ForgetPdfZooms();
                 _bookPositions = null;              // drop the in-memory copy, or it is rewritten
                 _libraryProgress = null;
                 foreach (var t in _tabs) t.ResumeBlock = 0;
@@ -7133,6 +7153,7 @@ namespace TypoZen
 
         private void SaveWindowState()
         {
+            SavePdfZooms();
             try
             {
                 if (this.WindowStyle == WindowStyle.None) return; // Do not overwrite state with fullscreen dimensions
@@ -7870,6 +7891,7 @@ namespace TypoZen
                 mi.IsChecked = !_librarySurfaceVisible && string.Equals(b.Tag as string, "active", StringComparison.Ordinal);
                 mi.IsEnabled = !_librarySurfaceVisible && b.IsEnabled;
             }
+            SetMenuChecked("mLibrary", _librarySurfaceVisible);
             var layout = FindElement("menuViewLayout") as MenuItem;
             if (layout != null)
             {
@@ -7920,17 +7942,20 @@ namespace TypoZen
 
         private void ApplyZoomToWebView()
         {
+            var active = ActiveSurfaceView();
+            // A PDF scales itself (ZoomBy). The documents' zoom on top magnified its sidebar and
+            // made the percentage in the status bar wrong.
+            double factor = active != null && active == _pdfWebView ? 1.0 : _zoomFactor;
             try
             {
-                var active = ActiveSurfaceView();
                 // The Library is laid out at its own size; the document's zoom is not its.
-                if (active != null && active != _libraryWebView) active.ZoomFactor = _zoomFactor;
+                if (active != null && active != _libraryWebView) active.ZoomFactor = factor;
             }
             catch { }
             // ZoomFactor scales the whole page, chrome included, while the WPF menus never
             // scale. Tell the page the factor so the sidebar can divide it back out and
             // keep sitting at menu size at any zoom.
-            try { SendMsg("cmd:host_zoom:" + _zoomFactor.ToString("0.####", System.Globalization.CultureInfo.InvariantCulture)); }
+            try { SendMsg("cmd:host_zoom:" + factor.ToString("0.####", System.Globalization.CultureInfo.InvariantCulture)); }
             catch { }
         }
 
@@ -7977,6 +8002,8 @@ namespace TypoZen
                 var active = ActiveSurfaceView();
                 if (active == null) return;
                 if (src != null && !ReferenceEquals(src, active)) return;
+                // Always 1 for a PDF, and never the documents' zoom (ApplyZoomToWebView).
+                if (active == _pdfWebView) return;
                 double raw = active.ZoomFactor;
                 double z = ClampZoom(raw);
                 // Chromium's own Ctrl+wheel runs to 500%; ours says 50-300%. Left alone,
@@ -8424,6 +8451,19 @@ namespace TypoZen
                 || (_pdfCoreDying != null && ReferenceEquals(sender, _pdfCoreDying));
             if (fromPdf && !PdfSurfaceMessageAllowed(msg))
                 return;
+            // Counts and headings describe the tab on screen, and each page sends them in its own
+            // time: a long PDF is counted seconds after it opens. Late ones put the PDF's counts
+            // on the document switched to, and its "not edited" with them, so unsaved changes
+            // there were marked saved (2026-12-23).
+            if (fromPdf != ActiveIsPdf() && (msg.StartsWith("stats:", StringComparison.Ordinal)
+                    || msg.StartsWith("chapter:", StringComparison.Ordinal) || msg.StartsWith("progress:", StringComparison.Ordinal)))
+                return;
+            if (msg.StartsWith("sidebar_state:", StringComparison.Ordinal))
+            {
+                bool open = msg.Substring(14) == "1";
+                if (fromPdf) _pdfPageSidebar = open; else _editorPageSidebar = open;
+                if (fromPdf != ActiveIsPdf()) return;
+            }
             // The Library page: its own lib_* messages, plus the shared tab and menu keys.
             if (_libraryWebView != null && _libraryWebView.CoreWebView2 != null
                 && ReferenceEquals(sender, _libraryWebView.CoreWebView2))
@@ -8879,6 +8919,11 @@ namespace TypoZen
                 Dispatcher.BeginInvoke(new Action(() => PdfExportDone(done)));
                 return;
             }
+            if (msg.StartsWith("pdf_zoom_kept:", StringComparison.Ordinal))
+            {
+                KeepPdfZoom(msg.Substring(14));
+                return;
+            }
             if (msg.StartsWith("pdf_zoom:", StringComparison.Ordinal))
             {
                 // "<pct>" or "<pct>,fit" while the page is fitted to the window.
@@ -9074,7 +9119,7 @@ namespace TypoZen
                             _enableOnlineVoices = prefs.EnableOnlineVoices;
                             TypoZen_TTS.EnableOnlineVoices = OnlineVoicesUsable;
                             var tp = GetCurrentTypePrefs(prefs);
-                            if (tp.ThemeIndex >= 0) SendMsg("set_theme:" + tp.ThemeIndex);
+                            if (ThemeIndexOf(tp) >= 0) SendMsg("set_theme:" + ThemeIndexOf(tp));
                             if (!string.IsNullOrEmpty(prefs.TtsVoiceId)) 
                             {
                                 // Validate that the saved voice still exists (it may have been
@@ -9294,7 +9339,7 @@ namespace TypoZen
                     {
                         _lblWordCount.Text = selWords > 0 || selChars > 0
                             ? (Grouped(selWords.ToString()) + " / " + Grouped(parts[0]) + " words")
-                            : (Grouped(parts[0]) + " words");
+                            : parts[0].Length == 0 ? "" : (Grouped(parts[0]) + " words");   // a PDF not counted yet
                     }
                     if (_lblCharCount != null)
                     {
@@ -10223,19 +10268,14 @@ namespace TypoZen
 
             if (!string.IsNullOrEmpty(pageJson))
             {
-                var tp = GetCurrentTypePrefs(prefs);
-                int? ti = ExtractJsonInt(pageJson, "themeIndex");
-                if (ti.HasValue && ti.Value >= 0) tp.ThemeIndex = ti.Value;
-
-                string s = ExtractJsonString(pageJson, "themeName");
-                if (s != null) tp.ThemeName = s;
-
-                s = ExtractJsonString(pageJson, "mode");
+                string s = ExtractJsonString(pageJson, "mode");
                 if (s == "source" || s == "wysiwyg") prefs.Mode = s;
 
-                // Not "margin": the host owns it and saves it when chosen (SetMarginChoice). A
-                // save_prefs sent just before a tab switch arrives after it, and filed the old
-                // tab's margins under the new tab's document type.
+                // Not the theme or "margin": the host owns them and saves them when chosen
+                // (SaveThemeChoice, SetMarginChoice). A save_prefs sent just before a tab switch
+                // arrives after it, and filed the old tab's margins under the new tab's document
+                // type; one from the PDF page is not taken at all, so a theme chosen on a PDF was
+                // lost at the next tab switch (from 2026-11-18 to Ed's report, 2026-12-23).
 
                 bool? b;
                 b = ExtractJsonBool(pageJson, "sidebarCollapsed"); if (b.HasValue) prefs.SidebarCollapsed = b.Value;
@@ -10252,7 +10292,7 @@ namespace TypoZen
                 // lastContent from page is ignored (document text does not belong in settings).
             }
 
-            // Host authority for path + theme name alignment with live UI.
+            // Host authority for the path.
             if (!string.IsNullOrEmpty(_currentFilePath) && !priv)
                 prefs.LastFilePath = _currentFilePath;
             // Belt and braces: in privacy mode the fields that name a document are cleared
@@ -10265,14 +10305,6 @@ namespace TypoZen
                 prefs.LastSearchQuery = "";
                 prefs.SearchHistory = new List<string>();
             }
-            if (_currentThemeIndex >= 0 && _currentThemeIndex < _themesList.Count)
-            {
-                var tp = GetCurrentTypePrefs(prefs);
-                tp.ThemeIndex = _currentThemeIndex;
-                if (!string.IsNullOrEmpty(_themesList[_currentThemeIndex].Name))
-                    tp.ThemeName = _themesList[_currentThemeIndex].Name;
-            }
-
             prefs.LastContent = "";
             WriteHostPrefs(prefs);
         }
@@ -10505,8 +10537,11 @@ namespace TypoZen
             catch {}
         }
 
-        private bool _modeInWords = true;
-        private double _commandRowWordsWidth;
+        // 0: all in words. 1: the mode in icons. 2: and without Scroll / Pages. 3: and without the
+        // columns. Both are in View > Layout too; cut off at the window's edge they were no use.
+        private int _commandRowShort;
+        private readonly double[] _commandRowWidths = new double[4];
+        private bool _commandRowSettling;
 
         private void FitCommandRow()
         {
@@ -10517,14 +10552,21 @@ namespace TypoZen
                 var cmd = FindElement("commandRow") as FrameworkElement;
                 if (bar == null || menuRow == null || cmd == null || bar.ActualWidth <= 0) return;
                 // The row sits in an Auto column, so its desired width is its whole width even
-                // when the window clips it. Remember it while it is in words.
-                if (_modeInWords && cmd.DesiredSize.Width > 0) _commandRowWordsWidth = cmd.DesiredSize.Width;
+                // when the window clips it. Remember it for each way of showing it.
+                if (_commandRowSettling) return;       // changed, not laid out yet: called again then
+                if (cmd.DesiredSize.Width > 0) _commandRowWidths[_commandRowShort] = cmd.DesiredSize.Width;
                 double room = bar.ActualWidth - bar.Padding.Left - bar.Padding.Right - menuRow.ActualWidth - 8;
-                bool words = _commandRowWordsWidth <= 0 || room >= _commandRowWordsWidth;
-                if (words == _modeInWords) return;
-                _modeInWords = words;
+                int to = 0;
+                while (to < 3 && _commandRowWidths[to] > room) to++;
+                if (to == _commandRowShort) return;
+                _commandRowShort = to;
+                bool words = to == 0;
                 SetModeCaption("btnModeSource", "Source", "", words);
                 SetModeCaption("btnModePreview", "Preview", "", words);
+                ((UIElement)FindElement("grpScroll")).Visibility = to < 2 ? Visibility.Visible : Visibility.Collapsed;
+                ((UIElement)FindElement("grpColumns")).Visibility = to < 3 ? Visibility.Visible : Visibility.Collapsed;
+                _commandRowSettling = true;
+                Dispatcher.BeginInvoke(new Action(() => { _commandRowSettling = false; FitCommandRow(); }), DispatcherPriority.Loaded);
                 SetModeCaption("btnModeReader", "Reader", "", words);
             }
             catch { }
@@ -10534,6 +10576,7 @@ namespace TypoZen
         {
             var b = FindElement(name) as Button;
             if (b == null) return;
+            System.Windows.Automation.AutomationProperties.SetName(b, word);
             if (words)
             {
                 b.Content = word;
@@ -10568,15 +10611,7 @@ namespace TypoZen
                 viewTheme.Items.Remove(item);
                 var cm = NewPointerMenu();
                 cm.Items.Add(item);
-                cm.PlacementTarget = chip;
-                // Above the status bar, right edges lined up: the chip is at the window's right
-                // edge and the panel is three columns wide, so it grows leftwards into the window.
-                cm.Placement = System.Windows.Controls.Primitives.PlacementMode.Custom;
-                cm.CustomPopupPlacementCallback = (popupSize, targetSize, offset) => new[] {
-                    new System.Windows.Controls.Primitives.CustomPopupPlacement(
-                        new Point(targetSize.Width - popupSize.Width + MenuShadowRoom * VisualTreeHelper.GetDpi(chip).DpiScaleX,
-                                  -popupSize.Height - 4 + MenuShadowRoom * VisualTreeHelper.GetDpi(chip).DpiScaleY),
-                        System.Windows.Controls.Primitives.PopupPrimaryAxis.Horizontal) };
+                PlaceAboveChip(cm, chip);
                 cm.Closed += (s, e) =>
                 {
                     cm.Items.Remove(item);
@@ -10592,6 +10627,42 @@ namespace TypoZen
                 cm.IsOpen = true;
             }
             catch { }
+        }
+
+        /// <summary>
+        /// Above the status bar, right edges lined up: the theme and the zoom are at the window's
+        /// right edge, so their menus grow leftwards into the window.
+        /// </summary>
+        private static void PlaceAboveChip(ContextMenu cm, FrameworkElement chip)
+        {
+            cm.PlacementTarget = chip;
+            cm.Placement = System.Windows.Controls.Primitives.PlacementMode.Custom;
+            cm.CustomPopupPlacementCallback = (popupSize, targetSize, offset) => new[] {
+                new System.Windows.Controls.Primitives.CustomPopupPlacement(
+                    new Point(targetSize.Width - popupSize.Width + MenuShadowRoom * VisualTreeHelper.GetDpi(chip).DpiScaleX,
+                              -popupSize.Height - 4 + MenuShadowRoom * VisualTreeHelper.GetDpi(chip).DpiScaleY),
+                    System.Windows.Controls.Primitives.PopupPrimaryAxis.Horizontal) };
+        }
+
+        /// <summary>The zoom menu last opened from the status bar.</summary>
+        private ContextMenu _zoomChipMenu;
+
+        /// <summary>
+        /// A copy of View > Zoom above the percentage in the status bar (Ed, 2026-12-23). It stays
+        /// open while zooming, as that menu does, with the percentage changing below it.
+        /// </summary>
+        private void ShowZoomMenu(FrameworkElement chip)
+        {
+            var cm = NewPointerMenu();
+            MirrorMenuItems((MenuItem)FindElement("menuZoomGroup"), cm.Items);
+            PlaceAboveChip(cm, chip);
+            cm.Closed += (s, e) =>
+            {
+                _returnEditorFocusPending = true;
+                Dispatcher.BeginInvoke(new Action(TryReturnEditorFocus), DispatcherPriority.ContextIdle);
+            };
+            _zoomChipMenu = cm;
+            cm.IsOpen = true;
         }
 
         private void CloseThemeChipMenu()
@@ -10723,8 +10794,9 @@ namespace TypoZen
 
                 int newIdx = _themesList.Count - 1;
                 PopulateThemeDropdown(json, newIdx, t.Name);
-                SendMsg("init_themes:" + json);
+                SendToAllPages("init_themes:" + json);
                 ApplyTheme(newIdx);
+                SaveThemeChoice();
                 return true;
             }
             catch (Exception ex)
@@ -10816,8 +10888,9 @@ namespace TypoZen
                 File.WriteAllText(themesPath, json, new UTF8Encoding(false));
 
                 PopulateThemeDropdown(json, next, _themesList[next].Name);
-                SendMsg("init_themes:" + json);
+                SendToAllPages("init_themes:" + json);
                 ApplyTheme(next);
+                SaveThemeChoice();
                 return true;
             }
             catch (Exception ex)
@@ -10934,15 +11007,8 @@ namespace TypoZen
             // profile below. The window chrome follows when the page reports it has applied
             // them (view_profile_applied), so the toolbar and the page change together.
             int themeIdx = -1;
-            if (tp.ThemeIndex >= 0 && tp.ThemeIndex < _themesList.Count) {
-                _currentThemeIndex = tp.ThemeIndex;
-                if (!string.IsNullOrEmpty(tp.ThemeName)) {
-                    // try match by name if index shifted
-                    for (int i=0; i<_themesList.Count; i++) {
-                        if (_themesList[i].Name == tp.ThemeName) { _currentThemeIndex = i; break; }
-                    }
-                }
-                themeIdx = _currentThemeIndex;
+            if (ThemeIndexOf(tp) >= 0) {
+                themeIdx = _currentThemeIndex = ThemeIndexOf(tp);
                 if (_cmbThemes != null && _cmbThemes.SelectedIndex != themeIdx)
                 {
                     _themeComboSilent = true;
@@ -10985,11 +11051,33 @@ namespace TypoZen
             SetMenuChecked("mWordWrap", _wordWrap);
         }
 
+        /// <summary>A document type's theme in the list now: by name, as places shift; -1 if none.</summary>
+        private int ThemeIndexOf(TypePrefs tp)
+        {
+            int at = string.IsNullOrEmpty(tp.ThemeName) ? -1 : _themesList.FindIndex(x => x.Name == tp.ThemeName);
+            return at >= 0 ? at : tp.ThemeIndex >= 0 && tp.ThemeIndex < _themesList.Count ? tp.ThemeIndex : -1;
+        }
+
+        /// <summary>Keep the theme just chosen, for the kind of document on screen.</summary>
+        private void SaveThemeChoice()
+        {
+            try
+            {
+                var prefs = LoadHostPrefs();
+                var tp = GetCurrentTypePrefs(prefs);
+                tp.ThemeIndex = _currentThemeIndex;
+                tp.ThemeName = _themesList[_currentThemeIndex].Name;
+                WriteHostPrefs(prefs);
+            }
+            catch (Exception ex) { LogFault("theme choice", ex); }
+        }
+
         private void ApplyTheme(int idx)
         {
             if (idx < 0 || idx >= _themesList.Count) return;
             if (LibraryTakesThemePick(idx)) return;   // the Library's own theme
             _currentThemeIndex = idx;
+            if (_themePickByUser) SaveThemeChoice();
             SendMsg("set_theme:" + idx);
             var t = _themesList[idx];
 
@@ -11878,7 +11966,7 @@ namespace TypoZen
             if (scrubGone != _scrubberSuppressed)
             {
                 _scrubberSuppressed = scrubGone;
-                SendMsg(scrubGone ? "cmd:scrubber_off" : "cmd:scrubber_on");
+                SendToAllPages(scrubGone ? "cmd:scrubber_off" : "cmd:scrubber_on");
             }
 
             bool hidden = menuGone;
@@ -12076,60 +12164,69 @@ namespace TypoZen
             _chromeHideAfter = DateTime.MaxValue;
         }
 
+        /// <summary>
+        /// View > Reset View Settings: everything about how documents look and are laid out goes
+        /// back to its default, for every kind of document and every open tab, whichever tab is
+        /// showing (Ed, 2026-12-23). It used to reach only the kind on screen, and only that page.
+        /// </summary>
         private void ResetViewSettings()
         {
-            var defaults = new HostPrefs();
-            TypePrefs tp = defaults.PrefsDocuments;
-            if (_currentFilePath != null)
+            if (WindowStyle == WindowStyle.None) ToggleFullscreen();
+            if (WindowState != WindowState.Normal) WindowState = WindowState.Normal;
+
+            var prefs = LoadHostPrefs();
+            var fresh = new HostPrefs();
+            foreach (var tp in new[] { fresh.PrefsDocuments, fresh.PrefsCode, fresh.PrefsEPub, fresh.PrefsPdf })
+                tp.ThemeIndex = Math.Max(0, _themesList.FindIndex(x => x.Name == tp.ThemeName));
+            prefs.PrefsDocuments = fresh.PrefsDocuments;
+            prefs.PrefsCode = fresh.PrefsCode;
+            prefs.PrefsEPub = fresh.PrefsEPub;
+            prefs.PrefsPdf = fresh.PrefsPdf;
+            prefs.LibraryTheme = fresh.LibraryTheme;
+            WriteHostPrefs(prefs);
+            _libraryThemeName = null;
+
+            ForgetPdfZooms();
+            foreach (var t in _tabs)
             {
-                DocType dt = GetDocType(_currentFilePath);
-                if (dt == DocType.Code) tp = defaults.PrefsCode;
-                else if (dt == DocType.EPub) tp = defaults.PrefsEPub;
-                else if (dt == DocType.Pdf) tp = defaults.PrefsPdf;
+                bool book = IsBookTab(t);
+                t.ViewMode = "";
+                t.Columns = book ? fresh.PrefsEPub.Columns : 1;
+                t.Scroll = book ? "" : "scroll";
             }
 
-            if (!string.IsNullOrEmpty(tp.ThemeName))
-            {
-                for (int i = 0; i < _themesList.Count; i++)
-                {
-                    if (_themesList[i].Name == tp.ThemeName)
-                    {
-                        ApplyTheme(i);
-                        break;
-                    }
-                }
-            }
-
-            SetParaSpacing(tp.ParaSpacing);
-            SetLineSpacing(tp.LineSpacing);
-            SetBlockHover(1);
-            SetFontType(0);
-            SetFontSizeOverride(tp.FontSize);
-            SetJustified(tp.Justified);
-            SetWordWrap(tp.WordWrap);
-            
-            string m = string.IsNullOrEmpty(tp.Margin) ? "narrow" : tp.Margin;
-            // Through the setter: sent straight to the page, the old margin stayed in _margin
-            // and was saved again for this kind of file.
-            SetMarginChoice(m);
-            
             try { File.Delete(WindowStatePath()); } catch { }
             ApplyDefaultWindowBounds();
             ApplyColumnWindowGeometry(_viewColumns);
-            
-            SetZoom(1.0);
-            
-            SetChromeAutoHide(false);
-            SetSidebarAutoHide(false);
-            SetStatusBarVisible(true);
-            SetScrubberVisible(true);
-            
-            var mFocus = (MenuItem)FindElement("mToggleFocus");
-            if (mFocus != null && mFocus.IsChecked) SendMsg("cmd:toggle_focus");
-            
-            var mType = (MenuItem)FindElement("mToggleTypewriter");
-            if (mType != null && mType.IsChecked) SendMsg("cmd:toggle_typewriter");
-            
+
+            if (_activeTabIndex >= 0 && _activeTabIndex < _tabs.Count) ApplyTabView(_tabs[_activeTabIndex]);
+            // As at startup: the setters show each value, and must not save it as the choice for
+            // the kind of document on screen.
+            bool applying = _applyingRestoredSettings;
+            _applyingRestoredSettings = true;
+            try
+            {
+                SetBlockHover(1);
+                SetFontType(0);
+                SetZoom(1.0);
+                SetChromeAutoHide(false);
+                SetSidebarAutoHide(false);
+                SetStatusBarVisible(true);
+                SetScrubberVisible(true);
+                SetPdfThemeColours(false);
+                SetDocxPrintLayout(true);
+            }
+            finally { _applyingRestoredSettings = applying; }
+            // Typeface, Focus Mode, Typewriter Scrolling, the sidebar, and the PDF viewer's layout
+            // and zoom are each page's own.
+            SendToAllPages("cmd:view_defaults");
+            if (LibraryOnScreen())
+            {
+                int lib = LibraryThemeIndex();
+                ShowThemeAsChosen(lib);
+                ApplyThemeChrome(_themesList[lib]);
+                PushLibraryTheme();
+            }
             SaveWindowState();
         }
 
@@ -13197,7 +13294,8 @@ namespace TypoZen
                     var m = new MenuItem
                     {
                         Header = mi.Header, IsCheckable = mi.IsCheckable, IsChecked = mi.IsChecked,
-                        IsEnabled = mi.IsEnabled, ToolTip = mi.ToolTip, InputGestureText = mi.InputGestureText
+                        IsEnabled = mi.IsEnabled, ToolTip = mi.ToolTip, InputGestureText = mi.InputGestureText,
+                        StaysOpenOnClick = mi.StaysOpenOnClick
                     };
                     if (mi.Items.Count > 0) MirrorMenuItems(mi, m.Items);
                     else
@@ -14271,7 +14369,7 @@ namespace TypoZen
         private void SetPdfThemeColours(bool on)
         {
             _pdfThemeColours = on;
-            SendMsg("pdf_theme_colours:" + (on ? "1" : "0"));
+            SendToAllPages("pdf_theme_colours:" + (on ? "1" : "0"));
             if (!_applyingRestoredSettings) SaveWindowState();
         }
         private bool _applyingRestoredSettings;
@@ -14290,7 +14388,7 @@ namespace TypoZen
         private void SetDocxPrintLayout(bool on)
         {
             _docxPrintLayout = on;
-            SendMsg("docx_print_layout:" + (on ? "1" : "0"));
+            SendToAllPages("docx_print_layout:" + (on ? "1" : "0"));
             if (!_applyingRestoredSettings) SaveWindowState();
         }
 
@@ -14470,6 +14568,16 @@ namespace TypoZen
             {
                 try { core.PostWebMessageAsString(msg); } catch { }
             }
+        }
+
+        /// <summary>
+        /// The editor's page and the PDF reader's, whichever is on screen: for a setting both
+        /// keep, which SendMsg would leave stale on the one behind.
+        /// </summary>
+        private void SendToAllPages(string msg)
+        {
+            foreach (var view in new[] { _webView, _pdfWebView })
+                try { if (view != null && view.CoreWebView2 != null) view.CoreWebView2.PostWebMessageAsString(msg); } catch { }
         }
 
         // Below this, ship text inline via postMessage. Above: stage file + async fetch
@@ -17339,19 +17447,21 @@ namespace TypoZen
         {
             var panel = FindElement("statusCounts") as Panel;
             if (panel == null) return;
-            TextBlock[] order;
+            var zoom = FindElement("btnZoomChip") as FrameworkElement;
+            FrameworkElement[] order;
             switch (dt)
             {
-                case DocType.EPub: order = new[] { _lblChapter, _lblProgress, _lblWordCount, _lblReadingTime, _lblEncoding, _lblZoom }; break;
-                case DocType.Pdf: order = new[] { _lblChapter, _lblLineCount, _lblWordCount, _lblEncoding, _lblZoom }; break;
-                default: order = new[] { _lblChapter, _lblWordCount, _lblCharCount, _lblLineCount, _lblEncoding, _lblZoom }; break;
+                case DocType.EPub: order = new[] { _lblChapter, _lblProgress, _lblWordCount, _lblReadingTime, _lblEncoding, zoom }; break;
+                case DocType.Pdf: order = new[] { _lblChapter, _lblLineCount, _lblWordCount, _lblEncoding, zoom }; break;
+                default: order = new[] { _lblChapter, _lblWordCount, _lblCharCount, _lblLineCount, _lblEncoding, zoom }; break;
             }
-            var all = new[] { _lblChapter, _lblProgress, _lblWordCount, _lblLineCount, _lblCharCount, _lblReadingTime, _lblEncoding, _lblZoom };
+            var all = new[] { _lblChapter, _lblProgress, _lblWordCount, _lblLineCount, _lblCharCount, _lblReadingTime, _lblEncoding, zoom };
             foreach (var t in all) if (t != null && t.Parent == panel) panel.Children.Remove(t);
             foreach (var t in order) if (t != null) { panel.Children.Add(t); if (t != _lblEncoding) t.Visibility = Visibility.Visible; }
             foreach (var t in all) if (t != null && Array.IndexOf(order, t) < 0) { panel.Children.Add(t); t.Visibility = Visibility.Collapsed; }
             // The last one shown carries no trailing gap before the theme.
-            foreach (var t in all) if (t != null) t.Margin = new Thickness(0, 0, t == _lblZoom ? 0 : 12, 0);
+            foreach (var t in all) if (t != null) t.Margin = new Thickness(0, 0, t == zoom ? 0 : 12, 0);
+            FitStatusBar();
         }
 
         /// <summary>Apply this tab's mode + columns to the page (does not write the bag).</summary>
@@ -17430,6 +17540,12 @@ namespace TypoZen
         {
             if (tab == null || tab.Columns <= 0) return;
             SendMsg("cmd:view_set:columns:" + (tab.Columns == 2 ? "2" : "1"));
+            // Scroll is the page's own for a document; ResetViewSettings asks for the default once.
+            if (tab.Scroll == "scroll" && !IsBookTab(tab) && !IsPdfTab(tab))
+            {
+                tab.Scroll = "";
+                SendMsg("cmd:view_set:scroll:scroll");
+            }
         }
 
         /// <summary>Windows' own icon font: Fluent on Windows 11, MDL2 on Windows 10.</summary>
@@ -18626,6 +18742,8 @@ namespace TypoZen
                 RefreshEditingAvailability();
 
                 RebuildTabStrip();
+                ClearStatusFigures();
+                UpdateStatusDisplay();
                 // With a Qwen voice reading, start the narrator while the book opens.
                 WarmNarrator();
 
@@ -19127,7 +19245,7 @@ namespace TypoZen
         private void SetPdfOcr(bool on)
         {
             _pdfOcr = on;
-            SendMsg("pdf_ocr:" + (on ? "1" : "0"));
+            SendToAllPages("pdf_ocr:" + (on ? "1" : "0"));
             if (!_applyingRestoredSettings) SaveWindowState();
         }
 
@@ -19945,6 +20063,8 @@ namespace TypoZen
                 _isDirty = false;
                 RefreshEditingAvailability();
                 RebuildTabStrip();
+                ClearStatusFigures();
+                UpdateStatusDisplay();
 
                 // Opens 1-5 share one renderer. Leaving the fifth destroys it (see
                 // LeavePdfSurface). Opening another while the fifth is still up destroys
@@ -19979,7 +20099,8 @@ namespace TypoZen
                     // way a PDF tab's columns and Pages setting reach the viewer.
                     SendMsg("load_pdf:" + PdfUrlFor(serve) + (page > 1 ? "|page=" + page : "")
                         + (tab.Columns > 0 ? "|cols=" + tab.Columns : "")
-                        + (!string.IsNullOrEmpty(tab.Scroll) ? "|scroll=" + tab.Scroll : ""));
+                        + (!string.IsNullOrEmpty(tab.Scroll) ? "|scroll=" + tab.Scroll : "")
+                        + "|zoom=" + RememberedPdfZoom(tab).ToString("0.####", System.Globalization.CultureInfo.InvariantCulture));
                     SendMsg("pdf_edit_mode:none");
                     SetAnnotateChecks("none");
                     // Its bookmarks and highlights, made on its paragraphs (10-pdf.js); the page
@@ -20055,6 +20176,8 @@ namespace TypoZen
                     _isDirty = false;
 
                     ShowNativeSurface();
+                    // Its own look, the documents': it kept whichever the last tab had.
+                    ApplyTabView(tab);
                     NavigateNative(path, role);
                     PaintNativeChrome(role);
                     RefreshEditingAvailability();
@@ -20212,11 +20335,34 @@ namespace TypoZen
             }
         }
 
+        /// <summary>
+        /// The keyboard goes to the editor before the view holding it is hidden. Hiding a view that
+        /// has the focus makes Windows pass it on as Tab would: out of a web page it landed beside
+        /// Source or on the outline, out of a PDF nowhere, and typing was lost until a click.
+        /// </summary>
+        private void TakeFocusFromOtherViews()
+        {
+            try
+            {
+                if (_webView == null) return;
+                bool other = false;
+                foreach (WebView2 v in new[] { _pdfWebView, _nativeWebView, _libraryWebView })
+                    if (v != null && v.Visible && v.ContainsFocus) other = true;
+                if (!other) return;
+                _webView.Visible = true;
+                _webView.BringToFront();
+                _webView.Focus();
+            }
+            catch { }
+        }
+
         private void ShowEditorSurface()
         {
+            TakeFocusFromOtherViews();
             LeavePdfSurface();
             HideLibrarySurface();
             _nativeSurfaceVisible = false;
+            FollowPageSidebar(_editorPageSidebar);
             UpdateSearchModeStatus();
             try
             {
@@ -20303,6 +20449,7 @@ namespace TypoZen
             HideLibrarySurface();
             _pdfSurfaceVisible = true;
             _nativeSurfaceVisible = false;
+            FollowPageSidebar(_pdfPageSidebar);
             UpdateSearchModeStatus();
             try
             {
@@ -20373,12 +20520,16 @@ namespace TypoZen
                 var core = _pdfWebView.CoreWebView2;
                 string json = ReadThemesJson();
                 if (json != null) core.PostWebMessageAsString("init_themes:" + json);
+                // Settings made before this page existed.
+                core.PostWebMessageAsString("pdf_theme_colours:" + (_pdfThemeColours ? "1" : "0"));
+                core.PostWebMessageAsString("pdf_ocr:" + (_pdfOcr ? "1" : "0"));
+                if (_scrubberSuppressed) core.PostWebMessageAsString("cmd:scrubber_off");
                 var prefs = LoadHostPrefs();
                 if (prefs != null)
                 {
                     var tp = GetCurrentTypePrefs(prefs);
-                    if (tp != null && tp.ThemeIndex >= 0)
-                        core.PostWebMessageAsString("set_theme:" + tp.ThemeIndex);
+                    if (tp != null && ThemeIndexOf(tp) >= 0)
+                        core.PostWebMessageAsString("set_theme:" + ThemeIndexOf(tp));
                 }
             }
             catch { }
@@ -20563,13 +20714,20 @@ namespace TypoZen
             catch { }
             try
             {
+                ClearStatusFigures();
                 if (_lblChapter != null) _lblChapter.Text = NativeRoleLabel(role);
-                if (_lblWordCount != null) _lblWordCount.Text = "";
-                if (_lblLineCount != null) _lblLineCount.Text = "";
-                if (_lblCharCount != null) _lblCharCount.Text = "";
-                if (_lblReadingTime != null) _lblReadingTime.Text = "";
             }
             catch { }
+        }
+
+        /// <summary>
+        /// Nothing where the last tab's counts were, until this one's arrive: a book or a PDF
+        /// takes a moment, and showed the last document's name and counts meanwhile.
+        /// </summary>
+        private void ClearStatusFigures()
+        {
+            foreach (var t in new[] { _lblChapter, _lblProgress, _lblWordCount, _lblLineCount, _lblCharCount, _lblReadingTime })
+                if (t != null) t.Text = "";
         }
 
         private async void EnsureNativeWebViewAsync()

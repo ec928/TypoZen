@@ -100,7 +100,7 @@ namespace TypoZen
             var sb = new System.Text.StringBuilder("{");
             sb.Append("\"clicked\":\"").Append(clicked).Append("\",");
             foreach (var n in new[] { "mViewSource", "mViewPreview", "mViewReader", "menuViewLayout",
-                                      "mViewColumn1", "mViewColumn2", "mViewScroll", "mViewPages", "mCloseTab", "mGoToPage", "menuEdit", "mSavePdfPages" })
+                                      "mViewColumn1", "mViewColumn2", "mViewScroll", "mViewPages", "mLibrary", "mCloseTab", "mGoToPage", "menuEdit", "mSavePdfPages" })
             {
                 var mi = FindElement(n) as System.Windows.Controls.MenuItem;
                 sb.Append('"').Append(n).Append("\":");
@@ -257,7 +257,9 @@ namespace TypoZen
         /// --debug only: the menu bar. "bar_browse:&lt;View&gt;Layout&gt;" opens the menus named, one inside
         /// the other, and lists the last one's items; "|&lt;png&gt;" after them draws it. "bar_press:&lt;name&gt;"
         /// clicks an item of the View menu, or a row's minus or plus, by its words; "bar_close" closes
-        /// the menus; "bar_state" only answers. Into window.__tzMenu, always with what is on screen
+        /// the menus; "bar_zoom" clicks the zoom in the status bar and lists its menu, "bar_zoom:&lt;name&gt;"
+        /// clicks an item of that menu; "bar_theme:&lt;name&gt;" picks a theme; "bar_width:&lt;n&gt;" sets the
+        /// window's width; "bar_state" only answers. Into window.__tzMenu, always with what is on screen
         /// (tests/menu-bar-app.mjs). On the hidden desktop no menu stays open.
         /// </summary>
         private void DebugMenuBar(string arg)
@@ -269,6 +271,25 @@ namespace TypoZen
             {
                 if (arg == "bar_close")
                     foreach (object o in bar.Items) ((System.Windows.Controls.MenuItem)o).IsSubmenuOpen = false;
+                else if (arg == "bar_zoom")
+                {
+                    var chip = (System.Windows.Controls.Button)FindElement("btnZoomChip");
+                    chip.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent, chip));
+                    foreach (System.Windows.Controls.MenuItem mi in _zoomChipMenu.Items)
+                        rows.Add(new Dictionary<string, object> { { "name", MenuWords(mi.Header) }, { "value", mi.InputGestureText }, { "enabled", mi.IsEnabled }, { "stays", mi.StaysOpenOnClick } });
+                }
+                else if (arg.StartsWith("bar_zoom:", StringComparison.Ordinal))
+                    clicked = DebugMenuPress(_zoomChipMenu, arg.Substring("bar_zoom:".Length));
+                else if (arg.StartsWith("bar_theme:", StringComparison.Ordinal))
+                {
+                    int at = _themesList.FindIndex(x => x.Name == arg.Substring("bar_theme:".Length));
+                    _themeMenuItems[at].RaiseEvent(new RoutedEventArgs(System.Windows.Controls.MenuItem.ClickEvent, _themeMenuItems[at]));
+                }
+                else if (arg.StartsWith("bar_width:", StringComparison.Ordinal))
+                {
+                    Width = double.Parse(arg.Substring("bar_width:".Length), System.Globalization.CultureInfo.InvariantCulture);
+                    UpdateLayout();
+                }
                 else if (arg.StartsWith("bar_press:", StringComparison.Ordinal))
                     clicked = DebugMenuPress((System.Windows.Controls.MenuItem)FindElement("menuView"), arg.Substring("bar_press:".Length));
                 else if (arg.StartsWith("bar_browse:", StringComparison.Ordinal))
@@ -317,11 +338,35 @@ namespace TypoZen
             catch (Exception ex) { failed = ex.ToString(); }
             foreach (object o in bar.Items)
                 if (((System.Windows.Controls.MenuItem)o).IsSubmenuOpen) openMenu = MenuWords(((System.Windows.Controls.MenuItem)o).Header);
+            // The status bar: each item's text and its edges, against the bar's.
+            var status = new List<object>();
+            var strip = (FrameworkElement)FindElement("statusBar");
+            strip.UpdateLayout();
+            foreach (var t in DebugFind<System.Windows.Controls.TextBlock>(strip))
+            {
+                if (!t.IsVisible || t.ActualWidth <= 0 || t.MaxWidth == 0) continue;   // 0: stepped out (FitStatusBar)
+                double x = t.TranslatePoint(new Point(0, 0), strip).X;
+                status.Add(new Dictionary<string, object> { { "name", t.Name }, { "text", t.Text }, { "left", Math.Round(x, 1) }, { "right", Math.Round(x + t.ActualWidth, 1) }, { "whole", WholeWidth(t) } });
+            }
             var voice = FindElement("lblVoice") as System.Windows.Controls.TextBlock;
             string json = new System.Web.Script.Serialization.JavaScriptSerializer().Serialize(new Dictionary<string, object> {
                 { "clicked", clicked }, { "failed", failed }, { "rows", rows }, { "openMenu", openMenu },
-                { "zen", _chromeAutoHide }, { "chromeHidden", _chromeHidden }, { "voice", voice != null ? voice.Text : "" }, { "settings", _settingsWindow != null } });
+                { "zen", _chromeAutoHide }, { "chromeHidden", _chromeHidden }, { "voice", voice != null ? voice.Text : "" }, { "zoom", _lblZoom.Text }, { "settings", _settingsWindow != null },
+                { "theme", _chromeTheme != null ? _chromeTheme.Name : "" }, { "status", status }, { "barWidth", strip.ActualWidth },
+                { "rowEnd", RowEnd(strip) }, { "sidebar", _sidebarOpen } });
             try { _webView.CoreWebView2.ExecuteScriptAsync("window.__tzMenu = " + json + ";"); } catch { }
+        }
+
+        /// <summary>Where the last button on the command row ends, against the status bar's edges.</summary>
+        private double RowEnd(UIElement strip)
+        {
+            double end = 0;
+            foreach (string n in new[] { "grpMode", "grpColumns", "grpScroll" })
+            {
+                var g = (FrameworkElement)FindElement(n);
+                if (g.IsVisible) end = Math.Max(end, g.TranslatePoint(new Point(g.ActualWidth, 0), strip).X);
+            }
+            return end;
         }
 
         private static string DebugMenuPress(System.Windows.Controls.ItemsControl menu, string name)

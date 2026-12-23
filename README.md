@@ -36,7 +36,7 @@ Just unzip and run. Nothing is installed, and it leaves no trace outside your us
 - **Save, export, print:** saves that never leave a half-written file, standalone HTML export, and Print / PDF.
 
 ### Reading
-- **Your book library (`Ctrl+L`):** a pinned Library button at the far left of the tab strip opens a cover-art browser of your ePub and PDF folder—grouped by **Authors**, **Series**, or **Books**—with live multi-word filtering (`Ctrl+F`), **Sort by** (name, count, recently read, recently added), A–Z quick jump, cover density options, and subtle reading progress bars on book covers. Books that are online-only in OneDrive show a drawn cover until **Get missing covers** reads them. Your files stay untouched on disk.
+- **Your book library (`Ctrl+L`):** a pinned Library button at the far left of the tab strip, or **View → Library**, opens a cover-art browser of your ePub and PDF folder—grouped by **Authors**, **Series**, or **Books**—with live multi-word filtering (`Ctrl+F`), **Sort by** (name, count, recently read, recently added), A–Z quick jump, cover density options, and subtle reading progress bars on book covers. Books that are online-only in OneDrive show a drawn cover until **Get missing covers** reads them. Your files stay untouched on disk.
 - **A proper ePub reader:** turning pages or a true two-page spread, with the book's own styling and contents, and your place remembered.
 - **Word documents (`.docx`), natively:** opens modern Word documents read-only without Office installed—on pages laid out as Word lays them out (Print Layout), or read like a book in your theme (Reader mode)—preserving headings, lists, tables, images, links and footnotes, with clean copy-and-paste, search, outline navigation and Read Aloud in Reader mode.
 - **A full PDF reader:** spreads, selectable text, Find and Search, forms, highlights and notes, plus local text recognition (OCR) that makes scanned pages selectable and searchable on your own computer.
@@ -158,7 +158,7 @@ The checker uses **WPF’s built-in dictionaries** — English, French, German a
 *Not to be confused with the bundled dictionary:* `dictionary.tsv` is WordNet, used for **Look up** (definitions and synonyms) below. It is not a spell list — it does not know `teh` from `the`, and using it as one would underline every inflection.
 
 ### Live statistics
-The status bar updates continuously with word count, character count (both grouped — `40,772 words` is read, `40772` is counted; line numbers stay ungrouped, being coordinates the search gutter prints raw), estimated reading time (~200 wpm), total lines, **current line** (caret in Source/Preview — same document-line coordinate as Search result gutters after a jump), **current chapter** (click to jump to its start), zoom, and — when text is selected — **selected** word and character counts. Serialization is debounced so counters stay responsive on very large documents.
+The status bar updates continuously with word count, character count (both grouped — `40,772 words` is read, `40772` is counted; line numbers stay ungrouped, being coordinates the search gutter prints raw), estimated reading time (~200 wpm), total lines, **current line** (caret in Source/Preview — same document-line coordinate as Search result gutters after a jump), **current chapter** (click to jump to its start), zoom (click for Zoom In, Zoom Out and Reset Zoom), and — when text is selected — **selected** word and character counts. Serialization is debounced so counters stay responsive on very large documents.
 
 ### Supported Markdown (practical)
 **Yes:** headings, bold/italic/strike, inline code, fenced code (with strict monospace alignment for ASCII art), links, images (stored beside the document after save), blockquotes, GFM callouts / alerts (`[!NOTE]`, `[!TIP]`, `[!IMPORTANT]`, `[!WARNING]`, `[!CAUTION]`), bullet/ordered/task lists with basic indent, tables, thematic breaks (`---`, `- - -`, and friends).
@@ -190,7 +190,7 @@ A PDF opens in the reader itself, drawn by **PDF.js** (bundled, nothing download
 
 - **Real text:** select and copy it; **Find** (`Ctrl+F`) and the **Search** sidebar work across every page, with hits listed by page.
 - **The PDF's own outline** fills the sidebar; click an entry to turn to it. **Go to Page** (`Ctrl+G`, or a click on the page indicator) asks for a page of the PDF.
-- **The view buttons apply:** **2 Columns** shows a two-page spread; **Pages** shows one page at a time (wheel and arrow keys turn it), fitted to the window with no scroll bar, and the **scrubber** at the foot seeks through the PDF's pages. The corner page indicator shows the PDF's own page numbers (both pages of a spread); click it for Go to Page. Source and Preview do not apply to a PDF and are greyed. `Ctrl`+wheel zooms and redraws the page sharp; Reset Zoom (`Ctrl+0`) returns to the fit, and the status bar says so ("99% (fit)") while the page is fitted to the window.
+- **The view buttons apply:** **2 Columns** shows a two-page spread; **Pages** shows one page at a time (wheel and arrow keys turn it), fitted to the window with no scroll bar, and the **scrubber** at the foot seeks through the PDF's pages. The corner page indicator shows the PDF's own page numbers (both pages of a spread); click it for Go to Page. Source and Preview do not apply to a PDF and are greyed. `Ctrl`+wheel zooms and redraws the page sharp, and that zoom is kept for that PDF, across tabs and restarts (other PDFs stay fitted, and the zoom of your documents and books does not affect PDFs); Reset Zoom (`Ctrl+0`) and **View → Reset View Settings** return to the fit, which is to the page on screen even when a PDF mixes page sizes, and the status bar says so ("99% (fit)") while the page is fitted to the window.
 - **Your place is remembered** and the PDF reopens on the page you left. Each PDF tab also keeps its own **2 Columns** and **Pages** setting, across restarts.
 - **File → Settings → PDF pages in theme colours** redraws pages in the theme's colours. It is off by default because it recolours pictures too.
 - The status bar shows the PDF's word count and **Page N/M**.
@@ -224,8 +224,8 @@ Open these **read-only** on a Chromium surface (same tab strip). No document scr
 **Menus that cannot apply are greyed, not left looking live.** A native tab is not a
 document, so **Edit** greys out whole — every item in it acts on the editor —
 and **View** loses only its document-shaped half: the Sidebar group, Focus Mode, Typewriter
-Scrolling, Font Appearance, Spacing & Margins, Bookmark Gutter
-Hover and Justified (Source, Preview and Layout follow the toolbar's buttons). Scrubber, Status Bar, Auto-hide, Fullscreen and Reset View Settings
+Scrolling, Font, Text Size, Line and Paragraph Spacing, Margins
+and Justified (Mode and Layout follow the toolbar's buttons). Library, Theme, ZenMode, Fullscreen and Reset View Settings
 stay, because they are the window's and still mean something over a picture. They were all
 still live once, and pressing Toggle Sidebar on a native tab collapsed the sidebar of the document
 you were *not* looking at, silently, so you found it shut when you switched back. **Help**
@@ -431,7 +431,7 @@ from a read-only or protected location.
 - **Narration audio (`\extensions\<Engine>\narration\`):** Speech rendered by Breeze or Qwen. Saved as `.wav` chunks for instant, replayable reading without re-running the GPU. Automatically capped at 1 GB per engine (oldest recordings are automatically evicted when new speech is rendered).
 - **Voice profiles (`\extensions\<Engine>\voices\`):** Cloned and custom voice profiles, metadata, and reference audio. Kept safe even if an extension is uninstalled.
 - **AI Extensions (`\extensions\`):** Python runtimes, model weights, and inference sidecars for Breeze, Qwen, or Kokoro.
-- **Settings & books:** `settings.json` (preferences), `TypoZen_Themes.json` (custom themes), `book_positions.txt` (reading progress), unzipped ePub caches, staged document payloads and `debug.log`.
+- **Settings & books:** `settings.json` (preferences), `TypoZen_Themes.json` (custom themes), `book_positions.txt` (reading progress), `pdf_zoom.txt` (zoom set on a PDF), unzipped ePub caches, staged document payloads and `debug.log`.
 - **Privacy Mode (`%TEMP%\TypoZen_Private_*`):** When Privacy Mode is active, all narration, logs, and temporary document traces are routed to an ephemeral directory deleted immediately upon closing the window.
 
 Themes are shipped and saved separately. `TypoZen_Themes.json` beside the app is the read-only

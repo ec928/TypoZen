@@ -48,6 +48,7 @@ At runtime, the executable (`TypoZen.exe`) expects to find its frontend assets i
 The current repository layout follows a hybrid Native-Web structure:
 
 *   **`TypoZen_App.cs`** - The monolithic C# backend (currently ~18,600 lines) handling WPF windowing, WebView2 initialization, File I/O, IPC bridging, and Native UI events.
+*   **`TypoZen_*.cs`** - Parts of the same window class, one job each: `Library`, `ViewMenu`, `Settings`, `PdfZoom` (zoom kept per PDF), `StatusBar` (fits the status bar to the window), `DebugCapture` (what the app tests ask the window).
 *   **`js/modules/`** - Frontend logic, broken into distinct domains:
     *   `01-core.js` & `01a-source.js` - Initialization and CodeMirror 6 (Source mode) logic.
     *   `02-layout.js` - Pagination and column logic.
@@ -186,6 +187,7 @@ The app folder holds `TypoZen.exe`, the `WebView2` DLLs, `TypoZen_Template.html`
 | `library.json`, `library_covers\` | The Library's list of books and their covers |
 | `recent_files.json` | File → Open Recent |
 | `book_positions.txt` | Reading position per document |
+| `pdf_zoom.txt` | Zoom set by hand, per PDF; a fitted PDF has no line |
 | `bookmarks.txt` | Bookmarks |
 | `user_words.txt`, `typozen_user.lex` | User dictionary / lexicon |
 | `TypoZen_Themes.json` | User's custom themes (the shipped copy stays in the app folder) |

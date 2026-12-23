@@ -40,6 +40,18 @@ if (-not $Version) {
 }
 # MSIX versions are four-part and the REVISION must be 0 for Store submission.
 $pkgVersion = "$Version.0"
+# Ed uploads the package by hand, so it is only ever made from the release itself: 0.32.1's was
+# obsolete the day it was built (2026-12-23). Everything else is done first; this is last.
+if (-not $Register) {
+    $exe = Join-Path $bin 'TypoZen.exe'
+    $exeVersion = (Get-Item $exe).VersionInfo.FileVersion
+    if ($exeVersion -ne $pkgVersion) { throw "bin\TypoZen.exe is $exeVersion, the source is $pkgVersion. Build first." }
+    if ((Get-FileHash $exe).Hash -ne (Get-FileHash (Join-Path $root 'TypoZen.exe')).Hash) { throw "bin\TypoZen.exe is not the build in the project root. Build first." }
+    $changed = @(git -C $root status --porcelain --untracked-files=no)
+    if ($LASTEXITCODE -ne 0) { throw "git is needed here, to check that this is the released version." }
+    if ($changed.Count) { throw "Uncommitted changes, so this is not the released version: $($changed -join ', ')" }
+    if (@(git -C $root tag --points-at HEAD) -notcontains "v$Version") { throw "v$Version is not released yet, or there are commits after it. Release first; the MSIX is last." }
+}
 Write-Host "Packaging TypoZen $pkgVersion" -ForegroundColor Cyan
 
 # ---- Stage -----------------------------------------------------------------------------

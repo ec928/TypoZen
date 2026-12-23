@@ -220,6 +220,7 @@ namespace TypoZen
         private string _libraryCounts = "";
         private string _libraryThemeName;   // null = not read from settings yet
         private object _libraryChapterTipWas;
+        private string _libraryChapterTextWas;
         private System.Windows.Input.Cursor _libraryChapterCursorWas;
         private bool _libraryChapterSaved;
 
@@ -251,6 +252,7 @@ namespace TypoZen
                     if (!_libraryChapterSaved)
                     {
                         _libraryChapterTipWas = _lblChapter.ToolTip;
+                        _libraryChapterTextWas = _lblChapter.Text;
                         _libraryChapterCursorWas = _lblChapter.Cursor;
                         _libraryChapterSaved = true;
                     }
@@ -288,7 +290,9 @@ namespace TypoZen
             {
                 if (_lblChapter != null)
                 {
-                    _lblChapter.Text = "";
+                    // Back as it was: the page sends the heading only when it changes.
+                    _lblChapter.Text = _libraryChapterSaved ? _libraryChapterTextWas : "";
+                    _lblChapter.Visibility = Visibility.Visible;
                     if (_libraryChapterSaved)
                     {
                         _lblChapter.ToolTip = _libraryChapterTipWas;

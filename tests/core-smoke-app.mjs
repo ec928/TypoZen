@@ -164,7 +164,10 @@ try {
 
     await waitIdle(app, 8000);
     const midText = await paintedText(app);
-    const viewAfter = await visibleText(app);
+    // Until the view shows something else: a short book is mounted whole, so the wait above is
+    // over before the jump has been drawn.
+    let viewAfter = await visibleText(app);
+    for (const end = Date.now() + 5000; viewAfter === viewBefore && Date.now() < end;) { await sleep(50); viewAfter = await visibleText(app); }
     info('in view: ' + viewBefore.length + ' characters before the seek, ' + viewAfter.length + ' after');
     info('painted ' + midText.length + ' characters after the seek');
     assert(midText.length > 200, 'there is real text at the new position too');
@@ -184,7 +187,11 @@ try {
     // profile directory, never in the repository.
     await app.close();
     app = null;
-    await sleep(900);
+    // close() has seen the process go; the port must be free too.
+    for (const end = Date.now() + 3000; Date.now() < end;) {
+        try { await fetch('http://127.0.0.1:9333/json/version'); } catch (e) { break; }
+        await sleep(50);
+    }
 
     console.log('\n=== it opens a document, edits it and saves it ===');
     const MARKER = 'SmokeFixture-' + Date.now();

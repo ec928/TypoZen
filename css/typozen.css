@@ -3044,6 +3044,8 @@
             background: var(--bg, #18181B);
         }
         #pdfView[hidden] { display: none; }
+        /* As wide as the pages in view (syncPdfWidth, 10-pdf.js), not the file's widest page. */
+        #pdfView .pdfViewer.tz-pdf-clip { overflow-x: clip; }
         /* Pages mode, fitted: nothing to scroll to, so no scroll bar pretending otherwise --
            the page scrubber along the bottom moves through the PDF (10-pdf.js). */
         #pdfView.tz-pdf-pages-fitted { scrollbar-width: none; }

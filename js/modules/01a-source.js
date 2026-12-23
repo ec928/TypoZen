@@ -737,6 +737,18 @@
             } catch (e) {}
         }
 
+        /**
+         * Source with the keyboard on nothing at all takes it: coming back from a web page or a
+         * PDF, the page has the focus but the element that held it is hidden, and typing was lost.
+         */
+        function focusSourceIfNothing() {
+            try {
+                const at = document.activeElement;
+                if (state.mode === 'source' && sourceEditor && document.hasFocus() && (!at || at === document.body)) sourceEditor.focus();
+            } catch (e) {}
+        }
+        window.addEventListener('focus', () => setTimeout(focusSourceIfNothing, 0));
+
         /** True for Source's editing surface and anything inside it. */
         function isSourceNode(node) {
             if (!node || typeof sourceEditor === 'undefined' || !sourceEditor) return false;

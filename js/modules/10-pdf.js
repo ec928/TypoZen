@@ -208,7 +208,8 @@
             S.statsWords = words;
         }
         return {
-            words: S.statsWords || 0,
+            // Not known until every page's text is in, seconds after a long PDF opens.
+            words: S.haystack || (S.pageTexts && S.pageTexts.every(t => t != null)) ? S.statsWords || 0 : null,
             // The page texts, not the search haystack: its page separators are not the
             // PDF's characters (a PDF with no text showed "22 chars" -- 11 separators).
             chars: (S.pageTexts || []).reduce((n, t) => n + (t ? t.length : 0), 0),
@@ -247,9 +248,38 @@
     function syncPdfScrollbar() {
         const host = document.getElementById('pdfView');
         if (!host || !S.viewer) return;
-        let fitted = false;
-        try { const m = S.viewer.currentScaleValue; fitted = m === 'page-fit' || m === 'page-width' || m === 'auto'; } catch (e) { }
-        host.classList.toggle('tz-pdf-pages-fitted', S.scroll === 'pagination' && fitted);
+        host.classList.toggle('tz-pdf-pages-fitted', S.scroll === 'pagination' && S.fitted);
+        syncPdfWidth();
+    }
+
+    /**
+     * Scroll sideways only as far as the pages in view reach. PDF.js's scroll area is as wide as
+     * the widest page in the file, so one wide map at the back of a book put a scroll bar under
+     * every fitted page and let it be pushed out of the window (Ed, 2026-12-23). The page being
+     * read stays where it is when a wider one comes into view.
+     */
+    function syncPdfWidth() {
+        const v = S.viewer, host = document.getElementById('pdfView'), pages = v && v.viewer;
+        if (!host || !pages || !v.pagesCount) return;
+        let need = 0;
+        for (const { view } of v._getVisiblePages().views) {
+            const spread = view.div.closest('.spread');
+            const shown = spread ? [...spread.children] : [view.div];
+            const last = shown[shown.length - 1];
+            need = Math.max(need, last.offsetLeft + last.offsetWidth - shown[0].offsetLeft + (spread ? 7 : 0));   // 7: its margins
+        }
+        const width = need > host.clientWidth ? need + 'px' : '';
+        if (pages.style.width === width && pages.classList.contains('tz-pdf-clip')) return;
+        const current = v.getPageView(v.currentPageNumber - 1), left = () => current.div.getBoundingClientRect().left;
+        const was = left();
+        pages.style.width = width;
+        pages.classList.add('tz-pdf-clip');
+        host.scrollLeft += left() - was;
+    }
+    /** Before a change of scale, so PDF.js can scroll to where the reader was at the new size. */
+    function freePdfWidth() {
+        const pages = S.viewer && S.viewer.viewer;
+        if (pages) { pages.classList.remove('tz-pdf-clip'); pages.style.width = ''; }
     }
 
     /** Where the reader is, for the host to reopen the PDF there. Debounced like books. */
@@ -304,8 +334,9 @@
 
     /**
      * view: the tab's own layout, { cols, scroll }, either may be absent. Absent means the
-     * tab never chose one, and the viewer keeps what it last showed. A redraw in place (a
-     * theme change) passes none and keeps the layout on screen.
+     * tab never chose one, and the viewer keeps what it last showed; and zoom, the scale set
+     * by hand on this PDF, 0 or absent for the fit. A redraw in place (a theme change) passes
+     * no view and keeps the layout and zoom on screen.
      */
     window.tzOpenPdf = async function (url, page, view) {
         const seq = ++S.seq;
@@ -335,6 +366,7 @@
             // time rather than drawing 1-column scroll and switching.
             if (view && (view.cols === 1 || view.cols === 2)) S.cols = view.cols;
             if (view && (view.scroll === 'scroll' || view.scroll === 'pagination')) S.scroll = view.scroll;
+            if (view) S.zoom = view.zoom || 0;
             S.password = knownPassword;
             S.editedCopy = !!keepBytes;
             // Empty the editor's document first. It stays in the page, hidden, and without
@@ -372,7 +404,7 @@
             linkService.setViewer(viewer);
             Object.assign(S, { eventBus, linkService, findController, viewer, viewerAbort, url });
 
-            eventBus.on('scalechanging', (ev) => { if (seq === S.seq) { postZoom(ev && ev.scale, ev && ev.presetValue); syncPdfScrollbar(); } });
+            eventBus.on('scalechanging', (ev) => { if (seq === S.seq) { postZoom(ev && ev.scale); syncPdfScrollbar(); } });
             // PDF.js's editor asks for a change of tool itself (highlighting a selection from
             // reading mode, say); in its own app the app answers, so here the page does.
             // (PDF.js 6 asks with showannotationeditorui; older builds with switchannotationeditormode.)
@@ -386,12 +418,15 @@
                 window.tzPdfEditing = name !== 'none';
                 try { postMsg('pdf_edit_mode:' + name); } catch (e) { }
             });
+            for (const name of ['updateviewarea', 'pagerendered']) eventBus.on(name, () => { if (seq === S.seq) syncPdfWidth(); });
+            let at = 1, sized = [];
             eventBus.on('pagesinit', () => {
-                applyView();
-                if (page > 1) viewer.currentPageNumber = Math.min(page, viewer.pagesCount);
+                for (const [n, p] of sized) { const pv = viewer.getPageView(n - 1); if (pv && !pv.pdfPage) pv.setPdfPage(p); }
+                applyView(at);
                 postView();
+                refreshStats();
             });
-            eventBus.on('pagechanging', (e) => { if (seq === S.seq) reportPage(e.pageNumber); });
+            eventBus.on('pagechanging', (e) => { if (seq === S.seq) { reportPage(e.pageNumber); fitPageTurn(e.pageNumber); } });
             eventBus.on('textlayerrendered', (ev) => {
                 if (seq !== S.seq) return;
                 // A scanned page's words go back on before anything paints over them.
@@ -437,6 +472,14 @@
             }
             if (seq !== S.seq) { dropTask(task); return; }
             S.doc = doc;
+            // The page to show, read before the viewer lays anything out: until PDF.js reads a
+            // page it gives it page 1's size, and the fit would be a small cover's.
+            at = Math.max(1, Math.min(doc.numPages, page | 0));
+            sized = (await Promise.all(shownWith(at, doc.numPages)
+                .map(n => doc.getPage(n).then(p => [n, p], () => null)))).filter(Boolean);
+            const usual = await usualPageSize(doc);
+            if (seq !== S.seq) { dropTask(task); return; }
+            S.usual = usual;
             watchEdits(doc);
             viewer.setDocument(doc);
             linkService.setDocument(doc, null);
@@ -539,19 +582,83 @@
 
     S.cols = 1;
     S.scroll = 'scroll';
+    /** The scale set by hand, kept for this PDF by the host; 0 is fitted to the window. */
+    S.zoom = 0;
+    S.fitted = true;
+    /** The page size it is fitted to. */
+    S.fitKey = '';
 
-    function applyView() {
+    /** Page n and, in two columns, the other page of its spread (1-2, 3-4). */
+    function shownWith(n, pages) {
+        const other = n % 2 ? n + 1 : n - 1;
+        return S.cols === 2 && other <= pages ? [n, other] : [n];
+    }
+    /**
+     * The size most of the PDF is, for the fit in Scroll: the middle one of five pages through
+     * it. A cover, a map or a small picture is often the page on screen, and fitting that one
+     * left the text after it cut off or tiny.
+     */
+    async function usualPageSize(doc) {
+        const at = [...new Set([0.1, 0.3, 0.5, 0.7, 0.9].map(f => Math.max(1, Math.round(doc.numPages * f))))];
+        const sizes = (await Promise.all(at.map(n => doc.getPage(n).then((p) => {
+            const v = p.getViewport({ scale: 96 / 72 });      // the viewer's own unit at 100%
+            return { w: v.width, h: v.height };
+        }, () => null)))).filter(Boolean).sort((a, b) => a.w - b.w);
+        return sizes[sizes.length >> 1] || null;
+    }
+    /** Page n's own size, taking in the other page of its spread: the larger of the two. */
+    function sizeToFit(n) {
+        const views = shownWith(n, S.viewer.pagesCount).map(p => S.viewer.getPageView(p - 1)).filter(Boolean);
+        const size = pv => ({ w: pv.width / pv.scale, h: pv.height / pv.scale });
+        const own = size(views[0]);
+        const w = Math.max(...views.map(pv => size(pv).w)), h = Math.max(...views.map(pv => size(pv).h));
+        return { w, h, larger: w > own.w + 1 || h > own.h + 1, key: Math.round(w) + 'x' + Math.round(h) };
+    }
+    /**
+     * Fit the page on screen to the window. PDF.js fits the current page alone, so beside a
+     * larger one (a small cover and page 2) the spread is fitted to the larger here, with
+     * PDF.js's own margins (40 across, 5 down). Scrolling, many pages pass at one scale, so it
+     * is the PDF's usual page that is fitted, whichever is on screen.
+     */
+    function fitView() {
+        const v = S.viewer, host = hostEl(), size = sizeToFit(v.currentPageNumber || 1);
+        S.fitted = true;
+        S.fitKey = size.key;
+        freePdfWidth();
+        const across = host.clientWidth - 40, down = host.clientHeight - 5, usual = S.scroll === 'scroll' && S.usual;
+        const scale = usual ? (S.cols === 2 ? Math.min(across / (2 * usual.w), (host.offsetHeight - 5) / usual.h) : across / usual.w)
+            : size.larger ? Math.min(across / (2 * size.w), down / size.h) : 0;
+        if (scale > 0) v.currentScale = scale;
+        else v.currentScaleValue = (S.scroll === 'pagination' || S.cols === 2) ? 'page-fit' : 'page-width';
+    }
+    /** Pages mode turned to page n: refit if it is another size, once its own size is known. */
+    function fitPageTurn(n) {
+        const v = S.viewer, doc = S.doc, seq = S.seq;
+        if (!v || !doc || !S.fitted || S.scroll !== 'pagination') return;
+        Promise.all(shownWith(n, v.pagesCount).map(async (p) => {
+            const pv = v.getPageView(p - 1);
+            if (!pv || pv.pdfPage) return;
+            const read = await doc.getPage(p);
+            if (seq === S.seq && !pv.pdfPage) pv.setPdfPage(read);
+        })).then(() => {
+            if (seq !== S.seq || !S.fitted || v.currentPageNumber !== n) return;
+            if (sizeToFit(n).key !== S.fitKey) fitView();
+        }).catch(() => { });
+    }
+
+    function applyView(to) {
         const v = S.viewer, ui = S.ui;
         if (!v || !ui) return;
         // Keep the page. PDF.js 6.3 jumps to page 1 when spreads are switched on while
         // scrolling vertically at page width (measured: page 3 -> 1 on the spread setter
         // alone; scroll mode or scale alone keep it), so 2 Columns on page 3 of a PDF showed
-        // page 1 (pdf-reader-app). Put the page back after the three changes.
-        const page = v.currentPageNumber || 1;
+        // page 1 (pdf-reader-app). Put the page back before the fit, which is to its size.
+        const page = to || v.currentPageNumber || 1;
         try {
             v.spreadMode = S.cols === 2 ? ui.SpreadMode.ODD : ui.SpreadMode.NONE;
             v.scrollMode = S.scroll === 'pagination' ? ui.ScrollMode.PAGE : ui.ScrollMode.VERTICAL;
-            v.currentScaleValue = (S.scroll === 'pagination' || S.cols === 2) ? 'page-fit' : 'page-width';
+            if (v.currentPageNumber !== page) v.currentPageNumber = page;
+            if (S.zoom) { S.fitted = false; freePdfWidth(); v.currentScale = S.zoom; } else fitView();
             if (v.currentPageNumber !== page) v.currentPageNumber = page;
         } catch (e) { }
         syncPdfScrollbar();
@@ -563,11 +670,29 @@
     }
 
     window.tzPdfViewSet = function (which, value) {
+        const was = S.cols + S.scroll;
         if (which === 'columns') S.cols = parseInt(value, 10) === 2 ? 2 : 1;
         else if (which === 'scroll') S.scroll = value === 'pagination' ? 'pagination' : 'scroll';
+        if (S.zoom && S.cols + S.scroll !== was) keepZoom(0);      // another layout is fitted afresh
         applyView();
         postView();
     };
+
+    /** Reset View Settings: one column, scrolling, fitted. Behind another tab, for the next PDF opened. */
+    window.tzPdfViewDefaults = function () {
+        S.cols = 1;
+        S.scroll = 'scroll';
+        S.zoom = 0;
+        if (!S.active || !window.__tzPdfShown) return;
+        applyView();
+        postView();
+    };
+
+    /** The zoom to come back to on this PDF: a scale set by hand, or 0 for the fit. */
+    function keepZoom(scale) {
+        S.zoom = scale;
+        try { postMsg('pdf_zoom_kept:' + (+scale.toFixed(4)) + '|gen=' + (window.__docGen || 0)); } catch (e) { }
+    }
 
     /**
      * Zoom on a PDF scales the PDF itself, so pages are drawn again sharp rather than
@@ -577,16 +702,21 @@
     window.tzPdfZoom = function (how) {
         const v = S.viewer;
         if (!S.active || !v) return;
-        if (how === 'reset') { applyView(); return; }
+        if (how === 'reset') { keepZoom(0); applyView(); return; }
+        // Where the reader is now: PDF.js notes it on the next scroll event, so a zoom straight
+        // after a jump went back to where it had been.
+        try { v.update(); } catch (e) { }
         const s = v.currentScale || 1;
-        v.currentScale = Math.max(0.25, Math.min(8, how === 'in' ? s * 1.1 : s / 1.1));
+        S.fitted = false;
+        keepZoom(Math.max(0.25, Math.min(8, how === 'in' ? s * 1.1 : s / 1.1)));
+        freePdfWidth();
+        v.currentScale = S.zoom;
+        syncPdfWidth();
     };
     // With ",fit" while the page is fitted to the window: Reset returns to the fit, which at a
     // given window size is 99% or 104%, and a bare number there read as a rounding error.
-    function postZoom(scale, preset) {
-        let fit = false;
-        try { const m = preset || (S.viewer && S.viewer.currentScaleValue); fit = m === 'page-width' || m === 'page-fit' || m === 'auto'; } catch (e) { }
-        try { postMsg('pdf_zoom:' + Math.round((scale || 1) * 100) + (fit ? ',fit' : '')); } catch (e) { }
+    function postZoom(scale) {
+        try { postMsg('pdf_zoom:' + Math.round((scale || 1) * 100) + (S.fitted ? ',fit' : '')); } catch (e) { }
     }
 
     /** Pages mode turns with the wheel and the keys; Scroll mode scrolls natively. */
@@ -628,16 +758,18 @@
     let refitQueued = false;
     function refitIfFitted() {
         refitQueued = false;
-        const v = S.viewer;
-        if (!S.active || !v) return;
-        const mode = v.currentScaleValue;
-        if (mode === 'page-width' || mode === 'page-fit' || mode === 'auto') v.currentScaleValue = mode;
+        if (S.active && S.viewer && S.viewer.pagesCount) { if (S.fitted) fitView(); syncPdfWidth(); }
     }
     /** Called by hostEl() when it creates #pdfView, which does not exist at load. */
     function watchSize(host) {
         try {
             if (typeof ResizeObserver !== 'function') return;
+            let was = '';
             new ResizeObserver(() => {
+                // Not for the sideways scroll bar coming and going (syncPdfWidth): that takes height.
+                const room = host.clientWidth + 'x' + host.offsetHeight;
+                if (room === was) return;
+                was = room;
                 if (!refitQueued) { refitQueued = true; requestAnimationFrame(refitIfFitted); }
             }).observe(host);
         } catch (e) { }
@@ -669,6 +801,7 @@
             outline: S.outline ? S.outline.length : 0,
             // The layout, as asked for and as the viewer is actually showing it.
             cols: S.cols, scroll: S.scroll,
+            scale: S.viewer.currentScale, fitted: S.fitted,
             spread: S.viewer.spreadMode, scrollMode: S.viewer.scrollMode
         } : null;
     };

@@ -680,6 +680,10 @@
                              and the reset. Submenus show what they are set to (HookViewMenu,
                              TypoZen_ViewMenu.cs). What is set once is in File > Settings. -->
                         <MenuItem x:Name="menuView" Header="_View">
+                            <!-- First, because its icon beside the tabs is easy to miss (Ed, 2026-12-23). -->
+                            <MenuItem x:Name="mLibrary" Header="Li_brary" InputGestureText="Ctrl+L" IsCheckable="True"
+                                      ToolTip="Your ePub and PDF books, by author, series or title"/>
+                            <Separator/>
                             <!-- Mode and Layout mirror their toolbar segments: a click presses that button and
                                  the tick and the lock are read from it when the menu opens
                                  (RefreshViewLayoutMenu), so the two cannot disagree. -->
@@ -837,6 +841,7 @@
                          autosave and session restore off (Program.DocumentStateSuspect). -->
                     <TextBlock x:Name="lblAutosaveOff" Text="&#x26A0; Autosave and session restore are off after an error"
                                FontSize="11" Margin="12,0,0,0" VerticalAlignment="Center" Visibility="Collapsed"
+                               TextTrimming="CharacterEllipsis"
                                ToolTip="An unexpected error stopped TypoZen trusting what is in memory to overwrite your files. Save anything you need with File &gt; Save As, then restart TypoZen."/>
                 </StackPanel>
 
@@ -898,7 +903,14 @@
                     <TextBlock x:Name="lblEncoding" Text="" FontSize="11" FontWeight="Normal" Margin="0,0,12,0"
                                Visibility="Collapsed"
                                ToolTip="This file is not plain UTF-8. Each time you save it, TypoZen asks whether to convert it, until you do."/>
-                    <TextBlock x:Name="lblZoom" Text="100%" FontSize="11" FontWeight="Normal" Typography.NumeralAlignment="Tabular" ToolTip="Editor zoom (Ctrl++ / Ctrl+- / Ctrl+0, or Ctrl+scroll)"/>
+                    <!-- A button, like the voice and the theme: it opens View > Zoom above itself. -->
+                    <Button x:Name="btnZoomChip" Focusable="False" Cursor="Hand" VerticalAlignment="Center"
+                            ToolTip="Zoom. Click to change it, or use Ctrl+scroll." AutomationProperties.Name="Zoom">
+                        <Button.Template>
+                            <ControlTemplate TargetType="Button"><Border Background="Transparent"><ContentPresenter/></Border></ControlTemplate>
+                        </Button.Template>
+                        <TextBlock x:Name="lblZoom" Text="100%" FontSize="11" FontWeight="Normal" Typography.NumeralAlignment="Tabular"/>
+                    </Button>
                 </StackPanel>
 
                 <StackPanel Grid.Column="3" Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,2,0">

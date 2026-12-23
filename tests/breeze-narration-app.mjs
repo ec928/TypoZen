@@ -34,6 +34,7 @@ const rig = process.env.BREEZE_RIG || 'C:\\Users\\chan_\\BreezeTest';
 const breezeSrc = fs.existsSync(path.join(installed, 'BreezeTTS', 'model', 'config.json'))
     ? { venv: path.join(installed, 'BreezeTTS', 'venv'), model: path.join(installed, 'BreezeTTS', 'model'), code: path.join(installed, 'BreezeTTS', 'breeze-tts') }
     : { venv: path.join(rig, 'venv'), model: path.join(rig, 'model'), code: path.join(rig, 'code') };
+if (!fs.existsSync(path.join(breezeSrc.model, 'config.json'))) { console.log('skipped: the Breeze narrator is not installed (' + breezeSrc.model + ')'); process.exit(0); }
 const qwenSrc = path.join(installed, 'QwenTTS');
 // Compiled kernels outlive the throwaway profile, so a run does not pay the first compile (2 min).
 const compiled = path.join(process.env.LOCALAPPDATA, 'Temp', 'typozen-breeze-test-compiled');

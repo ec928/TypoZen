@@ -14,7 +14,7 @@ import { launchApp, profileFile, sleep } from './app-harness.mjs';
 if (process.env.RUN_APP_E2E !== '1') { console.log('skip: RUN_APP_E2E=1 to run'); process.exit(0); }
 const hardStop = setTimeout(() => { console.error('over the 90 s budget'); process.exit(2); }, 90000);
 const FILE = process.env.PROBE_FILE;
-if (!FILE || !fs.existsSync(FILE)) { console.error('PROBE_FILE missing: ' + FILE); process.exit(1); }
+if (!FILE || !fs.existsSync(FILE)) { console.log('skip: PROBE_FILE=<path> to measure (' + FILE + ')'); process.exit(FILE ? 1 : 0); }
 
 async function until(fn, ms, step) {
     const end = Date.now() + ms;

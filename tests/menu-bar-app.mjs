@@ -106,7 +106,7 @@ try {
 
     console.log('\n=== View: two pages, a long file ===');
     r = await browse('View', 'view.png');
-    assert(names(r) === 'Mode | Layout | Zoom | Theme | Font | Text Size: Normal | Line Spacing: Normal | Paragraph Spacing: Normal | Margins: Narrow | Justified | Word Wrap'
+    assert(names(r) === 'Library | Mode | Layout | Zoom | Theme | Font | Text Size: Normal | Line Spacing: Normal | Paragraph Spacing: Normal | Margins: Narrow | Justified | Word Wrap'
         + ' | Sidebar | ZenMode | Fullscreen | Focus Mode | Typewriter Scrolling | Reset View Settings', 'View, in its groups (' + names(r) + ')');
     const values = ['Mode', 'Layout', 'Zoom', 'Theme', 'Font'].map(n => row(r, n).value).join(' | ');
     assert(values === 'Preview | 2 Columns, Pages | 100% | Gruvbox | Theme', 'with what each is set to (' + values + ')');

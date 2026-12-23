@@ -94,8 +94,8 @@
             if (window.tzPdfActive && typeof window.tzPdfStats === 'function') {
                 const p = window.tzPdfStats();
                 if (p) {
-                    const rt = p.words === 0 ? 0 : Math.max(1, Math.ceil(p.words / 200));
-                    postMsg(`stats:${p.words},${p.chars},${rt},false,${p.pages},${p.page},0,0,pdf`);
+                    const rt = !p.words ? 0 : Math.max(1, Math.ceil(p.words / 200));
+                    postMsg(`stats:${p.words == null ? '' : p.words},${p.chars},${rt},false,${p.pages},${p.page},0,0,pdf`);
                     return;
                 }
             }

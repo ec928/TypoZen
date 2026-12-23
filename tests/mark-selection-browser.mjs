@@ -62,8 +62,11 @@ async function main() {
 
         console.log('\n=== with nothing selected the button still marks the paragraph ===');
         await page.evaluate(() => { window.getSelection().removeAllRanges(); });
-        const p = await page.$$('#editor .block');
-        await p[p.length - 1].click();
+        // Found afresh each try: a long document redraws its lines as it scrolls, and one held was gone.
+        for (let tries = 0; ; tries++) {
+            const p = await page.$$('#editor .block');
+            try { await p[p.length - 1].click(); break; } catch (e) { if (tries === 9) throw e; await settled(page); }
+        }
         await settled(page);
         const before = await page.evaluate(() => _marks.length);
         await page.click('#markAddBtn');

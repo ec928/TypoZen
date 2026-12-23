@@ -105,6 +105,8 @@
     <Compile Include="TypoZen_Recovery.cs" />
     <Compile Include="TypoZen_DebugCapture.cs" />
     <Compile Include="TypoZen_ViewMenu.cs" />
+    <Compile Include="TypoZen_PdfZoom.cs" />
+    <Compile Include="TypoZen_StatusBar.cs" />
     <Compile Include="TypoZen_Settings.cs" />
     <Compile Include="TypoZen_FastStart.cs" />
     <Compile Include="PdfPictures.cs" />

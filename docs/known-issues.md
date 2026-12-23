@@ -74,6 +74,80 @@ Books, PDFs and Reader are not checked.
 
 ## Fixed / mitigated (kept briefly so regressions are recognized)
 
+### A PDF came back from a tab switch too large, "121% (fit)" — **fixed** (0.33.0)
+
+The fit was worked out on page 1 before the page being read was shown, and PDF.js gives every
+page page 1's size until it has read it. A PDF with a small cover and larger text pages was cut
+off, until the window was resized or the zoom reset. `10-pdf.js` now reads the page first, fits
+to the pages on screen (the larger of a spread), and refits in Pages mode when the size changes.
+Reset View Settings returns every PDF to the fit; it changed only the editor's zoom.
+`tests/pdf-fit-app.mjs`, with `pdf-mixed-sizes.pdf`.
+
+### A PDF's zoom was lost on every tab switch — **fixed** (0.33.0)
+
+A zoom set by hand went back to the fit whenever the PDF was opened again, and a tab switch opens
+it again. It is now kept per PDF (`TypoZen_PdfZoom.cs`, `pdf_zoom.txt`) until Reset or another
+layout; Privacy Mode writes nothing. The documents' zoom also magnified the PDF view and its
+sidebar, so the percentage shown was wrong; it no longer reaches a PDF.
+`tests/pdf-zoom-kept-app.mjs`.
+
+### A fitted PDF could be scrolled sideways, off the window — **fixed** (0.33.0)
+
+PDF.js's scroll area is as wide as the widest page in the file, so one wide map at the back put a
+scroll bar under every fitted page. It is now as wide as the pages in view (`syncPdfWidth`,
+`10-pdf.js`): no bar when they fit, and zoomed in, it stops at the page's edge. In Scroll the fit was
+also to the page on screen, so opened on a small cover the text after it was cut off; it is now to
+the size most of the PDF is (`usualPageSize`). `tests/pdf-fit-app.mjs`.
+
+### What Reset View Settings reset depended on the tab — **fixed** (0.33.0)
+
+It reset the look of the kind of document on screen only, and typeface, Focus Mode, Typewriter
+Scrolling and the sidebar only on the page on screen, which left them on in the documents behind a
+PDF. It now puts everything back to default for every kind of document and every open tab: theme,
+spacing, margins, size, typeface, justification, wrap, mode, layout, zoom, sidebar, ZenMode,
+Fullscreen, the window's size, the Library's theme, PDF theme colours and Word print layout.
+Nothing else in Settings changes. `tests/reset-view-app.mjs`.
+
+"PDF pages in theme colours" and "Read text in scanned PDF pages" had the same gap: saved, but never
+told to the PDF page when it was created, so after a restart PDFs ignored them.
+
+### Typing was lost after leaving a web page or a PDF — **fixed** (0.33.0)
+
+Back in Source from a web page's Reader, or in a document from a PDF or an image, the keyboard was on
+nothing until a click. It happened every time, in 0.32.1 too. Hiding a view that has the focus makes
+Windows pass it on as the Tab key would, which lands on whatever comes next, once on the outline.
+`TakeFocusFromOtherViews` gives it to the editor first, and `focusSourceIfNothing` (`01a-source.js`)
+puts it in Source if the page has it on nothing. `tests/focus-handover-app.mjs`; `html-source-app`
+had failed now and then for the same reason.
+
+### Zooming straight after a page jump went back to the old page — **fixed** (0.33.0)
+
+PDF.js notes where the reader is on the next scroll event, and a zoom returns to what it noted.
+`tzPdfZoom` now has it note the place first.
+
+### The status bar ran off the right of a one-column window — **fixed** (0.33.0)
+
+Nothing on it had a length limit, so a long file name or heading pushed the zoom and the theme past
+the edge. `FitStatusBar` (`TypoZen_StatusBar.cs`) shares the width: names shorten first, the longest
+first; when they would be under 84 px, the counts step out. The file name, line, zoom and theme
+always stay. The Scroll / Pages and column buttons were cut off the same way below about 600 px; they
+now leave the row, and are in View > Layout. `tests/status-theme-app.mjs`.
+
+### A theme chosen on a PDF was lost on a tab switch — **fixed** (0.33.0)
+
+Since 2026-11-18 (`4659f0d`): the choice was saved only when the page sent its settings, and a PDF
+page's settings are ignored. The window now saves the theme itself when it is picked
+(`SaveThemeChoice`), for every kind of tab. An image kept whichever theme the last tab had; it now
+uses the documents'. `tests/status-theme-app.mjs`.
+
+### One tab's figures could land on another — **fixed** (0.33.0)
+
+Each page sends its counts in its own time. A long PDF, counted seconds after it opened, put its words
+and pages on the document switched to meanwhile, **and marked that document's unsaved changes as
+saved**. `OnPageMessage` now drops counts, headings and progress from a page that is not on screen, and
+opening a PDF or a book clears the last tab's figures. The sidebar button had the same fault: it stayed
+lit over a document after a PDF with its outline open. `tests/status-theme-app.mjs`.
+
 ### A new tab could open out of sight — **fixed** (0.32.1)
 
 Once the tabs no longer fitted the strip, it never scrolled to the active one, so a new tab

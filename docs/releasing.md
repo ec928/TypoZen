@@ -21,17 +21,26 @@ One version number, one gate, one deploy target. In order:
 | Bump | edit `AppVersion` in `TypoZen_App.cs` | the single authority; everything else derives from it |
 | Build + gate | `.\Build_TypoZen.ps1` | runs the headless suites, compiles, stages assets to `bin/` |
 | Portable | `.\tools\Build-Portable.ps1` | assembles `dist/` |
-| Package | `.\tools\Build-Msix.ps1` | writes `dist-msix\TypoZen.msix`, unsigned |
 | Installer | `.\tools\Build-Installer.ps1` | writes `dist-installer\TypoZen-Setup-X.Y.Z.exe` |
 | Verify it | `.\tools\Test-Installer.ps1` | ~15s; installs, hash-checks, uninstalls |
 | Deploy | run the setup exe silently | see **Deploying a build** below |
 | Zip | `Compress-Archive -Path dist\* …` | archive it; shipped zips are never deleted |
 | Release | `gh release create vX.Y.Z <zip> <setup.exe> --notes-file …` | |
+| Package, **last** | `.\tools\Build-Msix.ps1`, then `.\tools\Test-Packaged.ps1` | writes `dist-msix\TypoZen.msix`, unsigned |
+
+**The MSIX is built last, once everything else has passed and nothing is left to fix.** Ed uploads it
+by hand, and 0.32.1's was obsolete the same day: the faults were found after it was built. Before
+it, look at the app itself in a narrow and a wide window, on a document, a book, a PDF and an image,
+switching between them -- that is where all of 0.33.0's faults were, behind a green gate. `Build-Msix.ps1`
+refuses unless `bin\` is the committed, tagged release.
 
 **Every build also runs `tests/version-smoke.mjs`:** `Build_TypoZen_NoTest.ps1` after compiling, `tools/hooks/pre-commit` when `AppVersion` changes, and `Build-Installer.ps1` before it packages. The exe's version, the real-files checks, the worst keys pressed for real, and the real app on a hidden desktop, all at once. 20 seconds, and going over is a failure: make it faster rather than raise the number.
+On a laptop on battery Windows runs windowless programs at about a third of full speed, so
+`version-smoke` and `run-gate` start `tools/Full-Speed.ps1`, which asks for full speed for the
+run's own processes only and changes no setting.
 
-**Do not skip the gate to save time.** It is 100 headless suites run four at a time by
-`tests/run-gate.mjs`; for 0.19.0 (2026-10-18) it took 294 s, about five minutes.
+**Do not skip the gate to save time.** It is 156 headless suites run four at a time by
+`tests/run-gate.mjs`; for 0.33.0 (2026-12-23) it took 776 s on the laptop, 13 minutes.
 
 **`bin/` is staging, not disposable.** It exists so a build can be proven before it
 reaches the run location. `obj/` is the disposable one.
@@ -143,7 +152,7 @@ must not be shipped; a zip containing it is shipping a stale artefact.
 
 Two tiers (plus a fast `--tier fast` core mode — see [testing-strategy.md](testing-strategy.md)), and the distinction matters more than the count.
 
-**The gate** — 100 suites, headless, invisible, run by `tests/run-gate.mjs` four at a time
+**The gate** — 156 suites, headless, invisible, run by `tests/run-gate.mjs` four at a time
 (`TZ_GATE_JOBS` to change it): 294 s for 0.19.0 on 2026-10-18. With 83 suites it was about
 two minutes four at a time, and 453 s one at a time (2026-10-06).
 Runs inside `Build_TypoZen.ps1` and `tests/run-tests.ps1`, which share the runner.

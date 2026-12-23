@@ -1151,8 +1151,9 @@
                 }
                 else if (msg.startsWith("load_pdf:")) {
                     // A PDF, read here by PDF.js (10-pdf.js).
-                    // "<url>[|page=<n>][|cols=<1|2>][|scroll=<scroll|pagination>]": where the
-                    // reader was, and the tab's own layout (host DocTab.Columns / .Scroll).
+                    // "<url>[|page=<n>][|cols=<1|2>][|scroll=<scroll|pagination>][|zoom=<scale>]": where the
+                    // reader was, the tab's own layout (host DocTab.Columns / .Scroll), and a zoom
+                    // set by hand on this PDF, 0 for the fit.
                     try { cancelPositionReport(); } catch (eCP) {}
                     try { cancelResumeAt(); } catch (eCR) {}
                     const parts = msg.substring(9).split('|');
@@ -1165,6 +1166,7 @@
                         if (k === 'page') page = parseInt(v, 10) || 1;
                         else if (k === 'cols') view.cols = parseInt(v, 10) === 2 ? 2 : 1;
                         else if (k === 'scroll') view.scroll = v === 'pagination' ? 'pagination' : 'scroll';
+                        else if (k === 'zoom') view.zoom = parseFloat(v) || 0;
                     });
                     if (typeof window.tzOpenPdf === 'function') window.tzOpenPdf(spec, page, view);
                     return;
@@ -2281,6 +2283,7 @@
             }
 
             if (cmd.startsWith("view_set:")) {
+                setTimeout(focusSourceIfNothing, 50);     // once the page has drawn the new mode
                 // "view_set:<selector>:<value>" from one of the segmented controls.
                 const bits = cmd.substring(9).split(':');
                 const which = bits[0], value = bits[1];
@@ -2865,6 +2868,15 @@
                     if (ww) ww.checked = false;
                     if (typeof syncSearchOptionButtons === 'function') syncSearchOptionButtons();
                 } catch (eFo) {}
+            }
+            else if (cmd === "view_defaults") {
+                // Reset View Settings, sent to both pages: what each of them keeps for itself.
+                if (state.focusMode) handleCommand('toggle_focus');
+                if (state.typewriterMode) handleCommand('toggle_typewriter');
+                if (sidebar && !sidebar.classList.contains('collapsed') && !_sidebarEdgeOnly) handleCommand('toggle_sidebar');
+                handleCommand('set_font_family:');
+                if (typeof window.tzPdfViewDefaults === 'function') window.tzPdfViewDefaults();
+                return;
             }
             else if (cmd === "toggle_focus") {
                 state.focusMode = !state.focusMode;

@@ -41,13 +41,13 @@ eight. So: remove items, do not rearrange them.
 - **Settings** (`TypoZen_Settings.cs`) has what is set once: autosave, recent files, unsaved
   documents, stored data, status bar, scrubber, sidebar edge, PDF and Word options, dictionary,
   Library folder, extensions, Fast Start.
-- **View** (`TypoZen_ViewMenu.cs`) is in groups: the page (Mode, Layout, Zoom); its type (Theme, Font,
+- **View** (`TypoZen_ViewMenu.cs`) is in groups: the Library, first because its icon is easy to miss (Ed, 0.33.0); the page (Mode, Layout, Zoom); its type (Theme, Font,
   Text Size); its spacing (Line Spacing, Paragraph Spacing, Margins, Justified, Word Wrap); the window
   (Sidebar, ZenMode, Fullscreen, Focus Mode, Typewriter Scrolling); Reset View Settings.
   Submenus say what they are set to, and size, spacing and margins are minus and plus. The menu stays
   open while the look of the text is changed.
 - **Status bar** names the voice in words ("Voice: George (Windows)"), without a second Read Aloud
-  symbol. The theme and voice names still open their menus.
+  symbol. The theme and voice names still open their menus, and the zoom opens View > Zoom's (Ed, 0.33.0).
 
 Tests: `menu-bar-app`, `view-menu-app`, `settings-app`.
 

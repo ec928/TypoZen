@@ -28,6 +28,10 @@ const BUDGET_MS = 20000;
 const started = Date.now();
 const secs = (ms) => (ms / 1000).toFixed(1) + 's';
 
+// On battery Windows runs a program with no window at a third of the speed (Full-Speed.ps1).
+spawn('powershell', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', path.join(repo, 'tools', 'Full-Speed.ps1'),
+    '-RootPid', String(process.pid)], { stdio: 'ignore', windowsHide: true }).unref();
+
 const src = fs.readFileSync(path.join(repo, 'TypoZen_App.cs'), 'utf8').match(/AppVersion = "([\d.]+)"/);
 const wanted = src ? src[1] : '?';
 const exePath = process.env.TYPOZEN_EXE || path.join(repo, 'TypoZen.exe');
