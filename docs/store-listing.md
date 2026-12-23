@@ -52,90 +52,22 @@ Free, open-source, and yours to keep.
 
 ## What's new in this version
 
-_Limit 1,500 characters. For the 0.22.12 package, written against 0.22.11 (submitted 2026-11-22). If 0.22.11 was never accepted, add the 0.22.11 text below and stay under the limit._
+_Limit 1,500 characters. For the 0.31.0 package, written against 0.28.1, the version live in the
+Store on 2026-12-23. Replace it for each package; the older texts are in git._
 
-- Fixed: after Find, pressing Esc could leave the keyboard nowhere, so the next letters typed were lost (always in Source, sometimes in two-column or two-page view). Esc now returns you to the text with the match selected.
-- Fixed: Undo of an edit made in Source, after switching to Preview, put the cursor past the change; in a long document the next letter went into the next paragraph.
-
-_The 0.22.11 package text:_
-
-_Limit 1,500 characters. For the 0.22.11 package (0.22.9, 0.22.10 and 0.22.11 together), written against 0.22.8 (submitted 2026-11-22). If 0.22.8 was never accepted, add the 0.22.8 text below and stay under the limit._
-
-- Fixed: in a long document, Delete or Backspace on an empty line, or at the start or end of a line, could leave no cursor, so the next key went astray. The cursor now stays where you are.
-- Fixed: text typed with the cursor beside a horizontal rule was not saved. The cursor now steps over a rule line, and nothing typed is lost.
-- Fixed: Delete on an empty line above a table puts the cursor in the table's first cell, and above a picture, on the picture's line.
-- Fixed: a code block or table pasted into a line was flattened into one line. It now keeps its lines.
-- Fixed: in a long document, Select All then typing a letter did nothing; it now replaces the document with that letter.
-- Fixed: in a long document, Shift+Ctrl+End and Shift+Ctrl+Home selected only part of the file, so Delete removed only part. They now select to the true end or start.
-- Fixed: in a long document, Ctrl+End and Ctrl+Home lost the cursor, so the next letter went nowhere or back where the cursor had been. They now go to the true end or start.
-- Fixed: Select All then Paste did nothing. The paste now replaces the document, and one Undo brings it back.
-- Fixed: pasting over a selection that included a picture did nothing. A picture selected on its own is still left alone.
-
-_The 0.22.8 package text:_
-
-_Limit 1,500 characters. For the 0.22.8 package, written against 0.22.1 (submitted 2026-11-22). If 0.22.1 was never accepted, use the 0.22.1 text below with these added, and stay under the limit._
-
-- Fixed: Print and Export PDF from Source printed one page of a long document. Every line now prints.
-- Fixed: Export to HTML from Source could leave out text typed in Source.
-- Fixed: a code block inside a list item, indented, shows as code in Preview, and a closing fence indented by up to three spaces ends its block.
-- Fixed: one Undo takes back typing over a selection that spans lines.
-- Fixed: in Source, formatting a line after a "~~~" scene break did nothing.
-- Fixed: pasting a table followed by a code block put the code first.
-
-_The 0.22.1 package text:_
-
-_Limit 1,500 characters. For the 0.22.1 package (0.22.0 plus the last bullet), written against 0.21.5. If 0.21.5 was never accepted, merge in the 0.20.24 text below and stay under the limit._
-
-- Formatting leaves the caret where you expect, the same in Preview and Source, and Undo and Redo put it back in the same place.
-- Paste as Plain Text in the Edit and right-click menus (Ctrl+Shift+V). The menus' Copy, Cut and Paste do exactly what the keys do.
-- Every menu access key is unique; the right-click menu and the Menu key take the keyboard. The Syntax & Shortcuts help is redesigned.
-- Numbered lists renumber themselves when an item stops being numbered or is outdented.
-- In Source, one Backspace removes an empty list or quote marker.
-- Reveal Markdown on Focus (F7) is removed; use Source to edit the Markdown.
-- A book's page count shows "~" while its pictures are still loading.
-- Fixed: typing at the end of a line ending in spaces lost the spaces.
-- Fixed: files with old Mac line breaks were saved as one line.
-- Fixed: saving a read-only file wrote over it. Save now points to Save As.
-- Opening a file that is already open switches to its tab, unsaved edits kept. It asks only if the file changed on disk.
-
-_The 0.20.24 package text:_
-
-_Limit 1,500 characters. For the 0.20.24 package. Written against the published 0.20.16 package. If 0.20.16 was never accepted, merge this with the 0.20.16 and 0.20.0 text below and stay under the limit._
-
-- Fluent window chrome, rounded corners, and an updated About window. Dialogs follow the theme, and single-line fields are centered. Toolbar layout controls are segments.
-- One reading speed, from ×0.5 to ×2. A SAPI voice speaks the current paragraph again from the start at the new speed.
-- Leave a table with Arrow Up, Arrow Down, or a click below it. A short table's frame sits on its last column.
-- Shift+Down at the end of a paragraph selects the next paragraph.
-- The PDF reader is released after five opens, so opening PDFs no longer keeps a renderer for each one. One PDF stays open for the whole reading.
-- Deleting a selection that runs into a table leaves the caret in that cell, so the next letter is typed there.
-
-_The 0.20.16 package text, written against 0.20.0. Merge it in if that package was never accepted:_
-
-- Shift+PageUp and Shift+PageDown select a page at a time.
-- Bold, italic and strikethrough across lines mark exactly what is selected.
-- Several lines pasted into a list item or quote become items of the same kind.
-- Copying part of a line keeps its bold, italics, links and code, so a cut and paste puts it back exactly.
-- A notice shows when Up and Down are stepping through search matches, with Clear search.
-- Lists: Enter in the middle of an item starts the next one; Enter on an empty item ends the list.
-- Fixed: Delete, Enter, typing and paste over a selection across lines, tables, callouts or code blocks work cleanly and undo in one step.
-- Fixed: bold, heading, quote and list formats no longer damage code blocks, tables, rules or callouts.
-- Fixed: text typed or pasted after clearing a code block was lost on save.
-- Fixed: pasting into a table or code block keeps it intact, and table cells stay in their columns.
-- Fixed in long files: Shift+click or a held Shift+Down after scrolling selected the wrong lines, and a key pressed after Page Down was lost.
-- Fixed: saving from the menu took the cursor away; File > Save now confirms the file was written.
-- PDFs share one reader worker and free closed PDFs, cutting memory growth. (Microsoft Online voices are disabled; local Windows, Kokoro, Breeze and Qwen voices remain.)
-
-_The 0.20.0 package text, written against 0.18.0:_
-
-- Favourite files: star a file in File > Open Recent to keep it at the top, up to 10. Favourites stay until you remove them.
-- One reading speed for every voice, from x0.5 to x2, and a voice picker for large narrator libraries: favourites, recent voices, search and samples.
-- Smart Cast scripts up to 200 dialogue paragraphs a chapter, and can script upcoming chapters in the background (off by default).
-- A moved or copied ePub or PDF keeps its reading position, bookmarks and cast.
-- GitHub-style callouts in Markdown (> [!NOTE], [!TIP], [!WARNING] and others). A bold that wraps onto the next line is shown bold.
-- Fixed, and worth having: saving straight after switching a long file from Source to Preview could cut the end off the file.
-- Fixed: Enter before a link, a picture or bold text lost it; Enter in a code block or table damaged it; Backspace and Delete beside one flattened it.
-- Fixed: a line starting with a number such as 0.48s was treated as a list; links and pictures with titles were lost; an edit now changes only what you edited.
-- Fixed: new numbered items renumber the list below them; a click just after startup no longer loses the cursor.
+- The cursor stays where you put it when you switch between Preview, Source and Reader, or change columns or Pages.
+- Simpler menus. What you set once is now in File > Settings. View shows what each option is set to, and changes size, spacing and margins with - and +. F12 turns ZenMode on and off.
+- Unsaved typing comes back after a crash.
+- Files that are not UTF-8 are no longer changed without asking: TypoZen asks when you save.
+- Tables: Enter goes to the next row, Shift+Enter starts a new line in the cell, and Up and Down move between rows.
+- Open Recent: remove one file with its x. Search matches in the text look like those in the sidebar.
+- Library: covers and titles are kept when a book is online-only or you change folders, and Get missing covers fetches the rest.
+- Fixed: changes to a web page made in Source could not be saved.
+- Fixed: saving could send a picture the document still used to the Recycle Bin.
+- Fixed: the mouse wheel did not scroll a PDF's outline in Pages.
+- Fixed: a heading could be cut across two printed pages.
+- Fixed: Up at the top or Down at the end of a long document could lose the cursor.
+- The Kokoro voices take half the disk space, and TypoZen closes at once.
 
 ---
 
@@ -146,9 +78,9 @@ Every item is changed or confirmed before Submit; nothing is left for a second p
 | # | Where in Partner Center | What |
 | --- | --- | --- |
 | 1 | Product identity | "TypoZen: ePub & PDF Reader, Markdown Editor" reserved |
-| 2 | Packages | the newest MSIX (0.20.24.0); every other package removed from the submission |
+| 2 | Packages | the newest MSIX (0.31.0.0); every other package removed from the submission |
 | 3 | Store listing: Product name | the new name selected |
-| 4 | Store listing: Description, What's new, Features, Short descriptions, Search terms | this file, as it stands. What's new is the 0.22.9 text above (merged with the 0.20.24 text if 0.21.5 was never accepted). Description, Features, Short descriptions and Search terms were last synced on 2026-09-30 |
+| 4 | Store listing: Description, What's new, Features, Short descriptions, Search terms | this file, as it stands. Feature 20 changed for 0.31.0. Description, Features, Short descriptions and Search terms were last synced on 2026-09-30 |
 | 5 | Store listing: Screenshots | Ed's six, in the order of the captions, with the captions |
 | 6 | Store listing: artwork | the redrawn 16:9 hero from `dist-storeart\` (no text); Poster and Box art are for games -- remove them if uploaded |
 | 7 | Properties: Category | Books & reference (see Category below) -- confirm, do not assume |
@@ -180,7 +112,7 @@ _Up to 20 bullets, 200 characters each._
 17. Bundled typefaces — Inter, Literata, Merriweather and Source Sans 3 — with no network requests
 18. Private by design: no telemetry, nothing sent unless you turn on an online feature, and a Privacy Mode that stores no history
 19. Images, videos and web pages open read-only in their own tabs, so nothing is edited by accident
-20. Export to HTML, print or save as PDF; text saved as UTF-8 with its line endings preserved
+20. Export to HTML, print or save as PDF; a file keeps its line endings, and its text format is never changed without asking
 
 ---
 

@@ -29,6 +29,8 @@ const browser = await puppeteer.launch({ headless: 'new' });
 try {
     const page = await browser.newPage();
     await page.setViewport({ width: 1280, height: 800 });
+    // The app's side of the page: its messages arrive through __host.
+    await page.evaluateOnNewDocument(() => { window.chrome = { webview: { postMessage() { }, addEventListener: (t, f) => { window.__host = (m) => f({ data: m }); } } }; });
     await page.goto('file:///' + path.join(appDir, 'TypoZen_Template.html').split(path.sep).join('/'), { waitUntil: 'load' });
     await page.waitForFunction(() => typeof finishLoadContent === 'function', { timeout: 15000 });
     const dialogs = [];
@@ -115,6 +117,18 @@ try {
         await settle();
         w = await where();
         assert(w.spread === (await page.evaluate(() => PageMap.count())) - 1, name + ': past the end goes to the last page (spread ' + w.spread + ')');
+
+        // Return from Jump: back to where the jump left from, and never into another document.
+        const back = async () => { await page.keyboard.down('Control'); await page.keyboard.down('Shift'); await page.keyboard.press('J'); await page.keyboard.up('Shift'); await page.keyboard.up('Control'); await settle(); return where(); };
+        w = await back();
+        assert(w.left === want, name + ': Ctrl+Shift+J goes back to where the jump left from (' + w.left + ', want ' + want + ')');
+        await page.click('#page-indicator'); await frame();
+        await page.keyboard.type('5'); await page.click('#gotoModalOk'); await settle();
+        await page.evaluate((m) => window.__host('load_content:' + m), 'Another document.\n\n' + LARGE);
+        await settle();
+        const fresh = await where();
+        w = await back();
+        assert(w.spread === fresh.spread, name + ': in a document opened since, it stays put (' + w.left + ', was ' + fresh.left + ')');
     }
 
     console.log('\n##### scroll: no pages #####');

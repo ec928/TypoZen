@@ -1475,6 +1475,7 @@
                 // otherwise sticky still says ~500 while the view is at the cover until
                 // resume lands (and forever if resume is skipped).
                 if (!stickyWanted) {
+                    if (!restoringAtStart) noteFreshDocumentForCaret();
                     _lastCaretLine = 1;
                     try { rememberStickyLine(1); } catch (eStk) { _stickyLineCache = 1; }
                 }
@@ -1510,12 +1511,7 @@
                     if (!stickyWanted && mainContainer) mainContainer.scrollTop = 0;
                 } catch (eScr0) {}
                 bindVirtScroll();
-                if (stickyWanted && typeof modelBlockStartLineToIndex === 'function') {
-                    const bi = modelBlockStartLineToIndex(stickyWanted);
-                    mountVirtWindow(true, { anchorIndex: bi, anchorOffset: -(stickyPad != null ? stickyPad : 48) });
-                } else {
-                    mountVirtWindow(true);
-                }
+                mountVirtWindow(true);
                 // Seed the shaded block on a FRESH open only, for exactly the reason the
                 // scrollTop reset above is conditional: a mode-switch or restore is a
                 // rendering event, not a navigation. This used to run unconditionally and
@@ -1564,9 +1560,7 @@
                     if (!restoringAtStart) PageChunks.invalidate();
                     clearWarmPageChunk();
                     PageChunks.ensure(DocumentModel.blocks.length);
-                    const startBi = (stickyWanted && typeof modelBlockStartLineToIndex === 'function')
-                        ? modelBlockStartLineToIndex(stickyWanted) : 0;
-                    mountPageChunk(PageChunks.chunkOfBlock(startBi));
+                    mountPageChunk(PageChunks.chunkOfBlock(0));
                     if (!stickyWanted) setFocusedBlock(editor.querySelector('.block'));
                     seedHistoryAndCache();
                     window.__tzPreviewPainting = false;
@@ -3219,7 +3213,7 @@
                 if (typeof rememberEditorCaret === 'function') rememberEditorCaret();
                 // Alt+S is the search sidebar, handled here. It must be claimed before the
                 // menu_access forward below, or the host would hunt for a top-level menu
-                // with S as its access key. No menu uses S (they are F/E/O/V/T/H).
+                // with S as its access key. No menu uses S (they are F/E/O/V/H).
                 if (e.key.toLowerCase() === 's') {
                     handleCommand('toggle_search_sidebar');
                     e.preventDefault();
@@ -3259,9 +3253,9 @@
                     return;
                 }
             }
-            if (e.key === 'F11' && !e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey) {
+            if ((e.key === 'F11' || e.key === 'F12') && !e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey) {
                 e.preventDefault();
-                postMsg('shortcut:fullscreen');
+                if (!e.repeat) postMsg(e.key === 'F11' ? 'shortcut:fullscreen' : 'shortcut:zen');
                 return;
             }
             // Do not handle editor shortcuts while typing in Find
@@ -3391,6 +3385,11 @@
         // Ctrl+wheel: ask host to step ZoomFactor (preventDefault stops any leftover browser zoom)
         let lastPageScrollTime = 0;
         let currentTwoColPage = 0;
+        /** Over something with its own scrollbar, where the wheel must not turn the page. */
+        window.tzKeepsOwnWheel = function (el) {
+            return !!(el && el.closest
+                && el.closest('#sidebar, .tz-help-overlay, #tableModal, #selPop, #tz-print'));
+        };
         window.addEventListener('wheel', function (e) {
             // A PDF on screen handles its own wheel (10-pdf.js). The editor behind it can be
             // left in Pages mode by a book, and then this handler cancelled every wheel on
@@ -3414,8 +3413,7 @@
                 // annoying to place.
                 // Print Layout (#tz-print) is a scrolling column of sheets over the Reader:
                 // it had the same fault, and could only be moved by its scrollbar or keys.
-                if (e.target && e.target.closest
-                    && e.target.closest('#sidebar, .tz-help-overlay, #tableModal, #selPop, #tz-print')) return;
+                if (window.tzKeepsOwnWheel(e.target)) return;
                 
                 e.preventDefault();
                 let now = Date.now();

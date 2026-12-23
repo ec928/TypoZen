@@ -9,7 +9,7 @@
 //                lib_progress:{lowerPath:{r,p,s}}     lib_focus_search
 // Page -> host:  lib_ready  lib_play:<path>  lib_reveal:<path>  lib_choose_folder  lib_rescan
 //                lib_counts:<text>
-//                and the host's own shortcuts: tab:close/next/prev, shortcut:new/open/fullscreen,
+//                and the host's own shortcuts: tab:close/next/prev, shortcut:new/open/fullscreen/zen,
 //                menu_access:<key>, alt_cues:<0|1>
 (function () {
     'use strict';
@@ -622,8 +622,19 @@
         }
         // Back only when there is somewhere to go back to.
         $('back').hidden = stack.length < 2;
+        // Online-only ePubs nothing has been read from (LibraryCatalog.NeverRead).
+        const unread = state.privacy || state.scanning || !hasBooks ? 0
+            : books.filter((b) => b.kind === 'epub' && b.cloud && !b.read && !b.cover).length;
+        const get = $('getCovers');
+        get.hidden = !unread;
+        get.title = (unread === 1 ? '1 ePub is' : unread + ' ePubs are') + ' online-only and not read yet. Download each once for its cover, title and author.';
+        get.setAttribute('aria-label', 'Get missing covers');
         const scan = $('scan');
-        if (state.scanning && state.total) { scan.hidden = false; scan.textContent = 'Reading books… ' + state.done + ' of ' + state.total; }
+        if (state.fetching) {
+            scan.hidden = false;
+            scan.innerHTML = 'Getting covers… ' + (+state.done) + ' of ' + (+state.total) + ' <button data-act="rescan">Stop</button>';
+        }
+        else if (state.scanning && state.total) { scan.hidden = false; scan.textContent = 'Reading books… ' + state.done + ' of ' + state.total; }
         else if (state.scanning) { scan.hidden = false; scan.textContent = 'Looking for books…'; }
         else scan.hidden = true;
     }
@@ -765,6 +776,7 @@
         }
         if (t.dataset.act === 'choose') return post('lib_choose_folder');
         if (t.dataset.act === 'rescan') return post('lib_rescan');
+        if (t.dataset.act === 'fetch') return post('lib_fetch_covers');
         if (t.dataset.act === 'clear-search') { setQuery(''); $('main').focus(); return; }
         if (t.dataset.view) return setTop(t.dataset.view);
         if (t.dataset.depth != null) { const d = +t.dataset.depth; scrollAt.delete(viewKey(here())); stack = stack.slice(0, d + 1); return render(); }
@@ -827,6 +839,7 @@
         if (!inInput && !e.ctrlKey && !e.altKey && e.key === 'Backspace') { e.preventDefault(); back(); return; }
         if (!inInput && !e.ctrlKey && !e.altKey && e.key === '/') { e.preventDefault(); focusSearch(); return; }
         if (e.key === 'F11') { e.preventDefault(); post('shortcut:fullscreen'); return; }
+        if (e.key === 'F12') { e.preventDefault(); if (!e.repeat) post('shortcut:zen'); return; }
         if (e.ctrlKey && !e.altKey) {
             if (k === 'w') { e.preventDefault(); post('tab:close'); }
             else if (e.key === 'Tab') { e.preventDefault(); post(e.shiftKey ? 'tab:prev' : 'tab:next'); }

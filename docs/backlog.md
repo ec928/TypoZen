@@ -3,12 +3,11 @@
 Work agreed but not built, and open defects, newest decisions first. Product limits and fixed
 defects live in `known-issues.md`; this file is what is still to do.
 
-The first five items below are open. Everything after them is built or decided, kept so it is not redone.
+Open: Fast start, hyphenation, and resuming Read Aloud. Everything else is built or decided, kept so it is not redone.
 
-## Fast start: a copy of TypoZen waiting in the background (2026-12-23) -- **next after 0.30.3**
+## Fast start: a copy of TypoZen waiting in the background (2026-12-23) -- **next**
 
-Deferred because 0.30.3 is not built yet, and the gain can only be measured in the real app on the
-main PC.
+Deferred: the gain can only be measured in the real app on the main PC.
 
 **Wanted (Ed):** a setting, on by default, that also starts with Windows, without slowing Windows
 start-up for the user.
@@ -27,20 +26,11 @@ dropped work on making warm starts faster.
   opened before that starts TypoZen normally. Skip it on battery saver or when memory is short.
 - Suspend WebView2 while hidden to give memory back.
 - If the hidden copy does not answer, start normally. The installer closes it before an update.
-- Setting: "Fast Start", on the Settings page of the menu redesign below. If this is built first,
-  it sits in the File menu beside Autosave until then. Off removes the start-up entry and the
+- Setting: "Fast Start", on the Settings page. Off removes the start-up entry and the
   hidden copy. Switching it off in Windows' own Startup apps list is respected.
 
 **To check first:** memory in use while waiting; the real gain for a document and a big book; that
 sign-in is no slower with it on; how a Store package registers a start-up app.
-
-## Defect: the status bar cannot be reached in ZenMode (2026-12-23) -- **open**, fixed by the redesign below
-
-Moving the pointer to the top in ZenMode brings back the tabs, menu and status bar together, but
-they hide again 0.4 s after it leaves the top (`ChromeHideDelayMs`), too soon to get to the bottom
-of the window. The pointer at the bottom brings back only the scrubber (`ShouldRevealScrubber`,
-`ApplyChromeVisibility`). So the theme and voice buttons on the status bar cannot be clicked. The
-redesign puts both in the menu at the top, so nothing needs the status bar to be reached.
 
 ## Defect: Justified does not hyphenate in the real app (2026-12-23) -- **open**
 
@@ -53,54 +43,33 @@ has the dictionary, TypoZen's may not.
 **First:** check the main PC, in TypoZen itself. **Then** ship the dictionary for the languages that
 matter, or correct the README. Not component updates: that is TypoZen going online unasked.
 
-## Menu redesign (2026-12-23) -- **not built**
+## Menu redesign (2026-12-23) -- **built** in 0.31.0
 
-**Why (Ed):** using the menus is a chore, and the last review added to the clutter. They hold 114
-items before themes, voices, recent files and formatting; 57 are in View. From the menus Ed uses
-only Open, Open Recent, Save, line and paragraph spacing, Privacy Mode, ZenMode and Reset View
-Settings. The rest are there to be discovered. So: remove items, do not rearrange them.
+**Why (Ed):** using the menus was a chore. They held 114 items, 57 of them in View, and Ed uses about
+eight. So: remove items, do not rearrange them.
 
-**Design:** one ☰ button replaces the six menu words, on the same row. It opens two separate cards
-side by side (Ed), not one dense panel. Theme and voice are on them (Ed), so the status bar is never
-the only way to reach something. Clickable mockup: `menu-redesign-mockup.html`, beside this file
-(open it in a browser; layout and behaviour, not final colours).
+- **Menu bar:** File, Edit, Format, View, Help. Tools is gone: Read Aloud (with Start Reading), Export /
+  Print, Privacy Mode and Settings are in File (Ed).
+- **Settings** (`TypoZen_Settings.cs`) has what is set once: autosave, recent files, unsaved
+  documents, stored data, status bar, scrubber, sidebar edge, PDF and Word options, dictionary,
+  Library folder, extensions. Fast Start joins it when built.
+- **View** (`TypoZen_ViewMenu.cs`) is in groups: the page (Mode, Layout, Zoom); its type (Theme, Font,
+  Text Size); its spacing (Line Spacing, Paragraph Spacing, Margins, Justified, Word Wrap); the window
+  (Sidebar, ZenMode, Fullscreen, Focus Mode, Typewriter Scrolling); Reset View Settings.
+  Submenus say what they are set to, and size, spacing and margins are minus and plus. The menu stays
+  open while the look of the text is changed.
+- **Status bar** names the voice in words ("Voice: George (Windows)"), without a second Read Aloud
+  symbol. The theme and voice names still open their menus.
 
-| Where | Holds |
-|---|---|
-| Left card | Search box; New, Open, Open Recent, Library, Save; Save As, Export and Print (submenu); ZenMode, Privacy Mode; Settings, Help |
-| Right card | Theme, font, size, line spacing, paragraph spacing, margins, Justified, Word Wrap; Reset View Settings; then Voice, in a group of its own |
-| Status bar | Information. The theme and voice names stay clickable as a shortcut, as now (Ed) |
-| Settings page (new) | What is set once: Autosave, Fast Start, recent files list, unsaved documents between sessions, Clear Stored Data, sidebar, scrubber and status bar, PDF and Word options, extensions, dictionary, library folder |
+Tests: `menu-bar-app`, `view-menu-app`, `settings-app`.
 
-- The Theme and Voice rows show the current choice and open the menus that a left click on the status
-  bar opens now, unchanged: the three-column theme panel, and the Read Aloud menu (voices, Voice
-  Sampler, Speed, Stop at end of chapter, Narration Monitor).
-- The buttons on the menu's own row (Read Aloud, Source/Preview/Reader, columns, Scroll/Pages) are not
-  repeated on the cards: they show and hide with it.
-- A choice on the left card closes both. Changes on the right card apply at once and leave them
-  open, one step at a time with − and +, showing only the current value.
-- Typing in the search box lists every command with its shortcut, grouped by topic, in place of the
-  left card.
-- Only what applies to the open file is shown. In a narrow window the cards stack.
-- Reset View Settings keeps doing everything it does now, theme and window size included.
-- Every keyboard shortcut stays. Alt shows the old menu bar until the new menu has proved itself.
-- One Read Aloud symbol, on its button, where it starts and stops reading. The status bar shows the
-  same symbol for something else (opening the Read Aloud menu), so it drops its copy
-  (`lblVoiceIcon`) and names the voice in words, as the theme is: "Voice: George (Windows)", with
-  "reading" or "preparing" after it as now. A left click on it still opens the Read Aloud menu.
-  Check what else reads `lblVoice` first.
-
-**Considered and dropped:** bringing the status bar back when the pointer reaches the bottom edge. With
-theme and voice in the menu nothing needs it, and it would have to float over the page in a popup
-window of its own.
-
-**Order:** the right card, the Settings page, the search box, and last the ☰ button in place of the menu
-bar. Items leave the old menus as each new place arrives; keeping both would add to the clutter.
-
-**To settle when built:** which commands have no button, shortcut or right-click today (Annotate PDF,
-for one) and would be found only by search; the rule in `for-agents.md` that the menu bar lists
-every command, which search takes over; the suites that click menu items by name
-(`debug_menu:click:`).
+**Tried and dropped:**
+- A ☰ button in place of the menu bar, opening two cards (commands with a search box, and the look of
+  the page), then the same as a small quick menu beside the bar. Once View did what the second card
+  did, the quick menu was redundant (Ed). `archive/menu-redesign-mockup.html` shows that
+  first design. The search over every command went with it.
+- Bringing the status bar back when the pointer reaches the bottom edge in ZenMode: theme and voice
+  are in the menus, so nothing needs it.
 
 ## Resume Read Aloud when a book is reopened (2026-12-03) — **noted, not built** (deferred from the first Library phase)
 

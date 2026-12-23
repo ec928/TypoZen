@@ -185,6 +185,37 @@
                 </Trigger>
             </Style.Triggers>
         </Style>
+        <!-- Minus and plus in the View menu (TypoZen_ViewMenu.cs). -->
+        <Style x:Key="MenuStepButton" TargetType="Button">
+            <Setter Property="Focusable" Value="False"/>
+            <Setter Property="Width" Value="26"/>
+            <Setter Property="Height" Value="26"/>
+            <Setter Property="FontFamily" Value="Segoe Fluent Icons, Segoe MDL2 Assets"/>
+            <Setter Property="FontSize" Value="11"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="Foreground" Value="{DynamicResource {x:Static SystemColors.MenuTextBrushKey}}"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="back" Background="{TemplateBinding Background}" CornerRadius="4">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="back" Property="Background" Value="{DynamicResource TzSubtleHoverBrush}"/>
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="back" Property="Background" Value="{DynamicResource TzSubtlePressedBrush}"/>
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter TargetName="back" Property="Opacity" Value="0.3"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
         <Style TargetType="Separator">
             <Setter Property="Background" Value="{DynamicResource TzHairlineBorderBrush}"/>
             <Setter Property="Margin" Value="10,4,10,4"/>
@@ -531,7 +562,7 @@
                             ToolTip="Toggle Outline and Search Sidebar (Alt+\)"/>
                     <Border Style="{StaticResource ToolbarDivider}"/>
                     <Menu x:Name="topMenu" Background="Transparent" Padding="0" VerticalAlignment="Center">
-                        <MenuItem Header="_File">
+                        <MenuItem x:Name="menuFile" Header="_File">
                             <MenuItem x:Name="mNew" Header="_New" InputGestureText="Ctrl+N"/>
                             <MenuItem x:Name="mOpen" Header="_Open..." InputGestureText="Ctrl+O"/>
                             <MenuItem x:Name="mOpenExternal" Header="Open in _Default App"
@@ -542,169 +573,15 @@
                                 <MenuItem x:Name="mRecentEnabled" Header="_Keep recent files list" IsCheckable="True" IsChecked="True"
                                           ToolTip="Off: TypoZen stops listing the files you open, and forgets the list. Privacy Mode turns it off too."/>
                             </MenuItem>
-                            <MenuItem x:Name="mLibrary" Header="_Library" InputGestureText="Ctrl+L"/>
                             <Separator/>
                             <MenuItem x:Name="mSave" Header="_Save" InputGestureText="Ctrl+S"/>
                             <MenuItem x:Name="mSaveAs" Header="Save _As..." InputGestureText="Ctrl+Shift+S"/>
                             <MenuItem x:Name="mCloseTab" Header="_Close Tab" InputGestureText="Ctrl+W"/>
                             <Separator/>
-                            <MenuItem x:Name="mExportHtml" Header="Export as _HTML..."/>
-                            <MenuItem x:Name="mExportPdf" Header="_Print / Export PDF..." InputGestureText="Ctrl+P"/>
-                            <MenuItem x:Name="mSavePdfPages" Header="Save Pa_ges as Images..."
-                                      ToolTip="Save pages of this PDF as PNG or JPEG pictures, at the resolution you choose"/>
-                            <MenuItem x:Name="mSavePdfImages" Header="Save All _Images in PDF..."
-                                      ToolTip="Save every picture in this PDF as its own file -- photos keep their original quality"/>
-                            <Separator/>
-                            <!-- Off by default: with it on, closing without saving stops
-                                 being a way to discard an experiment, which is a decision
-                                 about the reader's own files. Only ever saves a document
-                                 that already has a path — an unattended save must never
-                                 raise a Save As dialog. -->
-                            <MenuItem x:Name="mAutosave" Header="A_utosave" IsCheckable="True" IsChecked="False"
-                                      ToolTip="Save a moment after typing stops. Only for documents that already have a file."/>
-                            <Separator/>
-                            <MenuItem x:Name="mExit" Header="E_xit" InputGestureText="Alt+F4"/>
-                        </MenuItem>
-                        <MenuItem x:Name="menuEdit" Header="_Edit">
-                            <MenuItem x:Name="mUndo" Header="_Undo" InputGestureText="Ctrl+Z"/>
-                            <MenuItem x:Name="mRedo" Header="_Redo" InputGestureText="Ctrl+Y"/>
-                            <Separator/>
-                            <!-- Shown on a PDF only (RefreshFileMenuAvailability). Changes go into
-                                 the PDF when it is saved, unlike marks, which TypoZen keeps. -->
-                            <MenuItem x:Name="menuAnnotate" Header="A_nnotate PDF" Visibility="Collapsed">
-                                <MenuItem x:Name="mAnnHighlight" Header="_Highlight" IsCheckable="True"
-                                          ToolTip="Drag across text to highlight it in the PDF"/>
-                                <MenuItem x:Name="mAnnText" Header="Add _Text" IsCheckable="True"
-                                          ToolTip="Click on the page to type a note onto it"/>
-                                <MenuItem x:Name="mAnnDraw" Header="_Draw" IsCheckable="True"
-                                          ToolTip="Draw on the page with the mouse or a pen"/>
-                                <MenuItem x:Name="mAnnPicture" Header="Add _Picture..."
-                                          ToolTip="Place an image on the page"/>
+                            <MenuItem x:Name="mReadAloudMenu" Header="Read Alo_ud">
+                                <!-- The toolbar button's command, which says Stop while reading (ShowReadAloudState). -->
+                                <MenuItem x:Name="mReadAloud" Header="Start _Reading" ToolTip="Read aloud the selection, or from this page on"/>
                                 <Separator/>
-                                <MenuItem x:Name="mAnnStop" Header="_Stop Annotating"
-                                          ToolTip="Back to reading: select text, look words up"/>
-                            </MenuItem>
-                            <Separator x:Name="sepAnnotate" Visibility="Collapsed"/>
-                            <MenuItem x:Name="mCut" Header="Cu_t" InputGestureText="Ctrl+X"/>
-                            <MenuItem x:Name="mCopy" Header="_Copy" InputGestureText="Ctrl+C"/>
-                            <MenuItem x:Name="mPaste" Header="_Paste" InputGestureText="Ctrl+V"/>
-                            <MenuItem x:Name="mPastePlain" Header="Paste as Plain Te_xt" InputGestureText="Ctrl+Shift+V"/>
-                            <MenuItem x:Name="mSelectAll" Header="Select _All" InputGestureText="Ctrl+A"/>
-                            <Separator/>
-                            <MenuItem x:Name="mFind" Header="_Find &amp; Replace..." InputGestureText="Ctrl+F"/>
-                            <MenuItem x:Name="mGoToPage" Header="_Go to Page..." InputGestureText="Ctrl+G"/>
-                            <Separator/>
-                            <MenuItem x:Name="mMarkToggle" Header="Bookmar_k This Page" InputGestureText="Ctrl+Shift+M"/>
-                            <MenuItem x:Name="mMarksPane" Header="Show _Marks" InputGestureText="Ctrl+Shift+P"/>
-                            <MenuItem x:Name="mReturnJump" Header="Return from _Jump" InputGestureText="Ctrl+Shift+J"/>
-                        </MenuItem>
-                        <!-- Every formatting command; filled from the same definition as the
-                             right-click menu (AddFormatItems), so the two cannot drift. -->
-                        <MenuItem x:Name="menuFormat" Header="F_ormat"/>
-                        <!-- Grouped by job (2026-12-06): how the document is shown (the toolbar's Mode,
-                             Columns and Scroll/Pages, so they can be found and reached by keyboard), the
-                             panels around it, the distraction-free modes, how text looks, the options for
-                             one kind of file, and the reset. -->
-                        <MenuItem x:Name="menuView" Header="_View">
-                            <!-- Each mirrors its toolbar segment: a click presses that button and
-                                 the tick and the lock are read from it when the menu opens
-                                 (RefreshViewLayoutMenu), so the two cannot disagree. -->
-                            <MenuItem x:Name="mViewSource" Header="Sour_ce" IsCheckable="True"
-                                      ToolTip="The Markdown as written"/>
-                            <MenuItem x:Name="mViewPreview" Header="Pre_view" IsCheckable="True"
-                                      ToolTip="Formatted, and you can edit it"/>
-                            <MenuItem x:Name="mViewReader" Header="Rea_der" IsCheckable="True"
-                                      ToolTip="Formatted, for reading only"/>
-                            <MenuItem x:Name="menuViewLayout" Header="_Layout">
-                                <MenuItem x:Name="mViewColumn1" Header="_1 Column" IsCheckable="True"/>
-                                <MenuItem x:Name="mViewColumn2" Header="_2 Columns" IsCheckable="True"/>
-                                <Separator/>
-                                <MenuItem x:Name="mViewScroll" Header="_Scroll" IsCheckable="True"
-                                          ToolTip="One continuous page"/>
-                                <MenuItem x:Name="mViewPages" Header="_Pages" IsCheckable="True"
-                                          ToolTip="Page by page"/>
-                            </MenuItem>
-                            <Separator/>
-
-                            <MenuItem x:Name="menuSidebarGroup" Header="_Sidebar" InputGestureText="Alt+\">
-                                <MenuItem x:Name="mSidebarOutline" Header="_Outline"/>
-                                <MenuItem x:Name="mSidebarSearch" Header="_Search" InputGestureText="Alt+S"/>
-                                <MenuItem x:Name="mSidebarMarks" Header="_Marks"/>
-                            </MenuItem>
-                            <MenuItem x:Name="mSidebarAutoHide" Header="Sidebar Auto-_hide" IsCheckable="True" IsChecked="False"/>
-                            <MenuItem x:Name="mScrubberToggle" Header="Scr_ubber" IsCheckable="True" IsChecked="True"/>
-                            <MenuItem x:Name="mStatusBarToggle" Header="Status _Bar" IsCheckable="True" IsChecked="True"/>
-                            <Separator/>
-
-                            <MenuItem x:Name="mChromeAutoHide" Header="_ZenMode" IsCheckable="True"
-                                      ToolTip="Hide the menus, the tabs and the status bar. Move the pointer to the top of the window, or press Alt, to bring them back."/>
-                            <MenuItem x:Name="mToggleFocus" Header="_Focus Mode" InputGestureText="F8" IsCheckable="True"/>
-                            <MenuItem x:Name="mToggleTypewriter" Header="T_ypewriter Scrolling" InputGestureText="F9" IsCheckable="True"/>
-                            <MenuItem x:Name="mFullscreen" Header="Fullscree_n" InputGestureText="F11"/>
-                            <Separator/>
-
-                            <!-- Filled from the themes file in code. A View submenu since 2026-12-02 (Ed); it was
-                                 a menu of its own on the menu bar. -->
-                            <MenuItem x:Name="mThemesMenu" Header="_Theme"/>
-                            <MenuItem x:Name="menuFontAppearance" Header="F_ont Appearance">
-                                <MenuItem Header="_Type">
-                                    <MenuItem x:Name="mFontTheme" Header="_Theme" IsCheckable="True" IsChecked="True"/>
-                                    <MenuItem x:Name="mFontSerif" Header="_Serif" IsCheckable="True"/>
-                                    <MenuItem x:Name="mFontSans" Header="S_ans-Serif" IsCheckable="True"/>
-                                </MenuItem>
-                                <MenuItem Header="Si_ze">
-                                    <MenuItem x:Name="mSizeExtraSmall" Header="E_xtra Small" IsCheckable="True"/>
-                                    <MenuItem x:Name="mSizeSmall" Header="_Small" IsCheckable="True"/>
-                                    <MenuItem x:Name="mSizeNormal" Header="_Normal" IsCheckable="True" IsChecked="True"/>
-                                    <MenuItem x:Name="mSizeLarge" Header="_Large" IsCheckable="True"/>
-                                    <MenuItem x:Name="mSizeExtraLarge" Header="Extra L_arge" IsCheckable="True"/>
-                                </MenuItem>
-                                <MenuItem x:Name="mFontCustom" Header="_Custom..." IsCheckable="True"/>
-                            </MenuItem>
-                            <MenuItem x:Name="menuSpacing" Header="S_pacing &amp; Margins">
-                                <MenuItem Header="_Line Spacing">
-                                    <MenuItem x:Name="mLineTight" Header="_Tight" IsCheckable="True"/>
-                                    <MenuItem x:Name="mLineNormal" Header="_Normal" IsCheckable="True" IsChecked="True"/>
-                                    <MenuItem x:Name="mLineRelaxed" Header="_Relaxed" IsCheckable="True"/>
-                                    <MenuItem x:Name="mLineLoose" Header="_Loose" IsCheckable="True"/>
-                                </MenuItem>
-                                <MenuItem Header="_Paragraph Spacing">
-                                    <MenuItem x:Name="mParaTight" Header="_Tight" IsCheckable="True"/>
-                                    <MenuItem x:Name="mParaNormal" Header="_Normal" IsCheckable="True" IsChecked="True"/>
-                                    <MenuItem x:Name="mParaRelaxed" Header="_Relaxed" IsCheckable="True"/>
-                                    <MenuItem x:Name="mParaLoose" Header="_Loose" IsCheckable="True"/>
-                                </MenuItem>
-                                <MenuItem Header="_Margins">
-                                    <MenuItem x:Name="mMarginNarrow" Header="_Narrow Margins" IsCheckable="True"/>
-                                    <MenuItem x:Name="mMarginRegular" Header="_Regular Margins" IsCheckable="True" IsChecked="True"/>
-                                    <MenuItem x:Name="mMarginWide" Header="_Wide Margins" IsCheckable="True"/>
-                                </MenuItem>
-                            </MenuItem>
-                            <MenuItem x:Name="mJustify" Header="_Justified" IsCheckable="True" IsChecked="False"/>
-                            <MenuItem x:Name="mWordWrap" Header="_Word Wrap" IsCheckable="True" IsChecked="True"/>
-                            <MenuItem x:Name="menuZoomGroup" Header="Zoo_m">
-                                <MenuItem x:Name="mZoomIn" Header="Zoom _In" InputGestureText="Ctrl++"/>
-                                <MenuItem x:Name="mZoomOut" Header="Zoom _Out" InputGestureText="Ctrl+-"/>
-                                <MenuItem x:Name="mZoomReset" Header="_Reset Zoom" InputGestureText="Ctrl+0"/>
-                            </MenuItem>
-                            <Separator/>
-
-                            <!-- Options for one kind of file, together, so the everyday items above do not
-                                 have to be read past to find them. -->
-                            <MenuItem x:Name="mPdfThemeColours" Header="PDF Pages in Th_eme Colours" IsCheckable="True"
-                                      ToolTip="Draw PDF pages in the theme's colours. Good for text; pictures are recoloured too."/>
-                            <MenuItem x:Name="mPdfOcr" Header="Read Text in Scanned PDF Pa_ges" IsCheckable="True" IsChecked="True"
-                                      ToolTip="Recognise the words on scanned pages with Windows' own text recognition, on this computer, so they can be searched, selected and read aloud. Handwriting and poor scans read badly."/>
-                            <MenuItem x:Name="mDocxPrintLayout" Header="Word Documents in Print L_ayout" IsCheckable="True" IsChecked="True"
-                                      ToolTip="Show Word documents on their own pages, as Word lays them out: page size and margins, the document's fonts and colours, headers and footers. Off, they read like a book in your theme, with Read Aloud and marks."/>
-                            <Separator/>
-                            <MenuItem x:Name="mResetView" Header="_Reset View Settings"/>
-                        </MenuItem>
-                        <!-- Tools: what TypoZen does beyond the file in front of you: reading aloud, looking
-                             words up, optional downloads, and what it remembers. These had grown into File;
-                             File is for files (Ed, 2026-12-02). -->
-                        <MenuItem x:Name="menuTools" Header="_Tools">
-                            <MenuItem x:Name="mReadAloudMenu" Header="_Read Aloud">
                                 <!-- Two groups: the voices to pick from, best first, then the
                                      windows that change settings. The two optional engines hide
                                      until installed (RefreshExtensionState); the Windows voices and
@@ -742,30 +619,124 @@
                                 <MenuItem x:Name="mNarrMonitor" Header="Narration _Monitor" IsCheckable="True"
                                           ToolTip="A window that shows, as each piece plays, exactly what the voice was given: the text, the voice and the speed, and with a narrator who speaks, the instruction and the strength."/>
                             </MenuItem>
-                            <!-- Filled in code from what is on disk, and again each time Tools
-                                 opens: the built-in dictionary, then every folder under the
-                                 data folder's dictionaries\. Nothing here is hardcoded, and it
-                                 is hidden while there is only one to choose from. -->
-                            <MenuItem x:Name="mDictionaryMenu" Header="_Dictionary" Visibility="Collapsed"/>
-                            <MenuItem x:Name="mLibraryFolders" Header="_Library Folder..."
-                                      ToolTip="The folder the Library shows your books from"/>
                             <Separator/>
-                            <MenuItem x:Name="mExtensions" Header="_Extensions..."
-                                      ToolTip="Optional downloads: neural voices, and a much larger dictionary"/>
-                            <MenuItem Header="_Privacy">
-                                <!-- One switch instead of three: while it is on, nothing that
-                                     names a document, its contents, its position or its history
-                                     is written. View settings (window, theme, spacing) still are
-                                     — they describe the app, not the reader. Forward-looking:
-                                     it stops new writes and does not delete what is already
-                                     stored; Clear Stored Data is still how you do that. -->
-                                <MenuItem x:Name="mPrivacyMode" Header="_Privacy Mode" IsCheckable="True" IsChecked="False"
-                                          ToolTip="Write nothing that names a document: no session, no reading positions, no bookmarks, no recent files, no autosave"/>
-                                <Separator/>
-                                <MenuItem x:Name="mSessionRestoreContent" Header="Remember _unsaved documents between sessions" IsCheckable="True" IsChecked="False"/>
-                                <Separator/>
-                                <MenuItem x:Name="mClearData" Header="_Clear Stored Data..."/>
+                            <MenuItem x:Name="menuExport" Header="_Export / Print">
+                                <MenuItem x:Name="mExportPdf" Header="_Print or Save as PDF..." InputGestureText="Ctrl+P"/>
+                                <MenuItem x:Name="mExportHtml" Header="Save as _HTML..."/>
+                                <MenuItem x:Name="mSavePdfPages" Header="Save Pa_ges as Images..."
+                                          ToolTip="Save pages of this PDF as PNG or JPEG pictures, at the resolution you choose"/>
+                                <MenuItem x:Name="mSavePdfImages" Header="Save All _Images in PDF..."
+                                          ToolTip="Save every picture in this PDF as its own file -- photos keep their original quality"/>
                             </MenuItem>
+                            <Separator/>
+                            <!-- One switch: while it is on, nothing that names a document, its contents, its
+                                 position or its history is written. View settings still are: they describe the
+                                 app, not the reader. It does not delete what is already stored; Settings >
+                                 Stored data does that. -->
+                            <MenuItem x:Name="mPrivacyMode" Header="Pri_vacy Mode" IsCheckable="True" IsChecked="False"
+                                      ToolTip="Write nothing that names a document: no session, no reading positions, no bookmarks, no recent files, no autosave"/>
+                            <MenuItem x:Name="mSettings" Header="Settin_gs..."/>
+                            <Separator/>
+                            <MenuItem x:Name="mExit" Header="E_xit" InputGestureText="Alt+F4"/>
+                        </MenuItem>
+                        <MenuItem x:Name="menuEdit" Header="_Edit">
+                            <MenuItem x:Name="mUndo" Header="_Undo" InputGestureText="Ctrl+Z"/>
+                            <MenuItem x:Name="mRedo" Header="_Redo" InputGestureText="Ctrl+Y"/>
+                            <Separator/>
+                            <!-- Shown on a PDF only (RefreshFileMenuAvailability). Changes go into
+                                 the PDF when it is saved, unlike marks, which TypoZen keeps. -->
+                            <MenuItem x:Name="menuAnnotate" Header="A_nnotate PDF" Visibility="Collapsed">
+                                <MenuItem x:Name="mAnnHighlight" Header="_Highlight" IsCheckable="True"
+                                          ToolTip="Drag across text to highlight it in the PDF"/>
+                                <MenuItem x:Name="mAnnText" Header="Add _Text" IsCheckable="True"
+                                          ToolTip="Click on the page to type a note onto it"/>
+                                <MenuItem x:Name="mAnnDraw" Header="_Draw" IsCheckable="True"
+                                          ToolTip="Draw on the page with the mouse or a pen"/>
+                                <MenuItem x:Name="mAnnPicture" Header="Add _Picture..."
+                                          ToolTip="Place an image on the page"/>
+                                <Separator/>
+                                <MenuItem x:Name="mAnnStop" Header="_Stop Annotating"
+                                          ToolTip="Back to reading: select text, look words up"/>
+                            </MenuItem>
+                            <Separator x:Name="sepAnnotate" Visibility="Collapsed"/>
+                            <MenuItem x:Name="mCut" Header="Cu_t" InputGestureText="Ctrl+X"/>
+                            <MenuItem x:Name="mCopy" Header="_Copy" InputGestureText="Ctrl+C"/>
+                            <MenuItem x:Name="mPaste" Header="_Paste" InputGestureText="Ctrl+V"/>
+                            <MenuItem x:Name="mPastePlain" Header="Paste as Plain Te_xt" InputGestureText="Ctrl+Shift+V"/>
+                            <MenuItem x:Name="mSelectAll" Header="Select _All" InputGestureText="Ctrl+A"/>
+                            <Separator/>
+                            <MenuItem x:Name="mFind" Header="_Find &amp; Replace..." InputGestureText="Ctrl+F"/>
+                            <MenuItem x:Name="mGoToPage" Header="_Go to Page..." InputGestureText="Ctrl+G"/>
+                            <Separator/>
+                            <MenuItem x:Name="mMarkToggle" Header="Bookmar_k This Page" InputGestureText="Ctrl+Shift+M"/>
+                            <MenuItem x:Name="mMarksPane" Header="Show _Marks" InputGestureText="Ctrl+Shift+P"/>
+                            <MenuItem x:Name="mReturnJump" Header="_Back to Where You Were" InputGestureText="Ctrl+Shift+J"
+                                      ToolTip="Where you were reading before a search result, an outline entry, a bookmark or Go to Page"/>
+                        </MenuItem>
+                        <!-- Every formatting command; filled from the same definition as the
+                             right-click menu (AddFormatItems), so the two cannot drift. -->
+                        <MenuItem x:Name="menuFormat" Header="F_ormat"/>
+                        <!-- In groups (Ed, 2026-12-23): the page, its type, its spacing, the window around it,
+                             and the reset. Submenus show what they are set to (HookViewMenu,
+                             TypoZen_ViewMenu.cs). What is set once is in File > Settings. -->
+                        <MenuItem x:Name="menuView" Header="_View">
+                            <!-- Mode and Layout mirror their toolbar segments: a click presses that button and
+                                 the tick and the lock are read from it when the menu opens
+                                 (RefreshViewLayoutMenu), so the two cannot disagree. -->
+                            <MenuItem x:Name="menuViewMode" Header="Mo_de">
+                                <MenuItem x:Name="mViewSource" Header="Sour_ce" IsCheckable="True"
+                                          ToolTip="The Markdown as written"/>
+                                <MenuItem x:Name="mViewPreview" Header="Pre_view" IsCheckable="True"
+                                          ToolTip="Formatted, and you can edit it"/>
+                                <MenuItem x:Name="mViewReader" Header="Rea_der" IsCheckable="True"
+                                          ToolTip="Formatted, for reading only"/>
+                            </MenuItem>
+                            <MenuItem x:Name="menuViewLayout" Header="_Layout">
+                                <MenuItem x:Name="mViewColumn1" Header="_1 Column" IsCheckable="True"/>
+                                <MenuItem x:Name="mViewColumn2" Header="_2 Columns" IsCheckable="True"/>
+                                <Separator/>
+                                <MenuItem x:Name="mViewScroll" Header="_Scroll" IsCheckable="True"
+                                          ToolTip="One continuous page"/>
+                                <MenuItem x:Name="mViewPages" Header="_Pages" IsCheckable="True"
+                                          ToolTip="Page by page"/>
+                            </MenuItem>
+                            <MenuItem x:Name="menuZoomGroup" Header="Zoo_m">
+                                <MenuItem x:Name="mZoomIn" Header="Zoom _In" InputGestureText="Ctrl++"/>
+                                <MenuItem x:Name="mZoomOut" Header="Zoom _Out" InputGestureText="Ctrl+-"/>
+                                <MenuItem x:Name="mZoomReset" Header="_Reset Zoom" InputGestureText="Ctrl+0"/>
+                            </MenuItem>
+                            <Separator/>
+
+                            <!-- Theme is filled from the themes file in code. The mStep items are minus, value, plus. -->
+                            <MenuItem x:Name="mThemesMenu" Header="_Theme"/>
+                            <MenuItem x:Name="menuFontAppearance" Header="F_ont">
+                                <MenuItem x:Name="mFontTheme" Header="_Theme" IsCheckable="True" IsChecked="True"/>
+                                <MenuItem x:Name="mFontSerif" Header="_Serif" IsCheckable="True"/>
+                                <MenuItem x:Name="mFontSans" Header="S_ans-Serif" IsCheckable="True"/>
+                                <MenuItem x:Name="mFontCustom" Header="_Custom..." IsCheckable="True"/>
+                            </MenuItem>
+                            <MenuItem x:Name="mStepSize"/>
+                            <Separator/>
+
+                            <MenuItem x:Name="mStepLines"/>
+                            <MenuItem x:Name="mStepParagraphs"/>
+                            <MenuItem x:Name="mStepMargins"/>
+                            <MenuItem x:Name="mJustify" Header="_Justified" IsCheckable="True" IsChecked="False"/>
+                            <MenuItem x:Name="mWordWrap" Header="_Word Wrap" IsCheckable="True" IsChecked="True"/>
+                            <Separator/>
+
+                            <MenuItem x:Name="menuSidebarGroup" Header="_Sidebar" InputGestureText="Alt+\">
+                                <MenuItem x:Name="mSidebarOutline" Header="_Outline"/>
+                                <MenuItem x:Name="mSidebarSearch" Header="_Search" InputGestureText="Alt+S"/>
+                                <MenuItem x:Name="mSidebarMarks" Header="_Marks"/>
+                            </MenuItem>
+                            <MenuItem x:Name="mChromeAutoHide" Header="_ZenMode" InputGestureText="F12" IsCheckable="True"
+                                      ToolTip="Hide the menus, the tabs and the status bar. Move the pointer to the top of the window, or press Alt, to bring them back."/>
+                            <MenuItem x:Name="mFullscreen" Header="Fullscree_n" InputGestureText="F11"/>
+                            <MenuItem x:Name="mToggleFocus" Header="_Focus Mode" InputGestureText="F8" IsCheckable="True"/>
+                            <MenuItem x:Name="mToggleTypewriter" Header="T_ypewriter Scrolling" InputGestureText="F9" IsCheckable="True"/>
+                            <Separator/>
+                            <MenuItem x:Name="mResetView" Header="_Reset View Settings"/>
                         </MenuItem>
                         <MenuItem x:Name="menuHelp" Header="_Help">
                             <MenuItem x:Name="mHelpGuide" Header="_User Guide" ToolTip="The full guide to TypoZen (README), opened in a tab"/>
@@ -888,9 +859,8 @@
                                    Foreground="{DynamicResource TzThemeAccentBrush}"
                                    ToolTip="Leave search mode: the highlights go and the arrow keys move the caret again"/>
                     </StackPanel>
-                    <!-- The Read Aloud engine and voice, and what the Qwen narrator is doing while
-                         the reader waits for it, after the file name, marked with the Read Aloud
-                         button's own symbol so it reads as the narrator. Filled by UpdateVoiceStatus. -->
+                    <!-- The Read Aloud voice, in words, and what the Qwen narrator is doing while the
+                         reader waits for it, after the file name. Filled by UpdateVoiceStatus. -->
                     <!-- A button, like the theme name: it opens the Read Aloud menu (voices, speed)
                          above itself. Not focusable, so a click never takes the keyboard. -->
                     <Button x:Name="btnVoiceChip" Focusable="False" Cursor="Hand" VerticalAlignment="Center"
@@ -901,7 +871,6 @@
                         </Button.Template>
                         <StackPanel x:Name="statusVoice" Orientation="Horizontal" VerticalAlignment="Center" Opacity="0.72"
                                     Background="Transparent">
-                            <TextBlock x:Name="lblVoiceIcon" Text="" FontSize="12" Margin="0,1,5,0" VerticalAlignment="Center"/>
                             <TextBlock x:Name="lblVoice" Text="" FontSize="11" FontWeight="Normal"
                                        TextTrimming="CharacterEllipsis" MaxWidth="260" VerticalAlignment="Center"/>
                         </StackPanel>

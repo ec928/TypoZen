@@ -74,6 +74,39 @@ Books, PDFs and Reader are not checked.
 
 ## Fixed / mitigated (kept briefly so regressions are recognized)
 
+### The cursor moved when the view changed — **fixed** (0.31.0)
+
+A click after "Scanned pages are read." on line 209 of the README, then Source, put the cursor on
+line 203; back in Preview it stayed there (Ed, 2026-12-23). A switch keeps the line at the top of the
+view in place, and gave that line the cursor too. From Pages it was worse: Source opened at line 1,
+view and cursor, because turning Pages off afterwards measured the hidden Preview. The cursor or
+selection now goes to the same character, in every layout, and also when columns or Pages change.
+Test: `caret-stays-browser`.
+
+### The Library lost covers and titles of online-only books — **fixed** (0.31.0)
+
+Choosing another books folder and then the first again deleted every cover (Ed, 2026-12-23: 148).
+The scan kept one folder's list and removed any cover it did not name, and an online-only (OneDrive)
+book is never opened, so nothing could be read again. The same happened when OneDrive made a book
+online-only, and after a scan in Privacy Mode. Now `library.json` also keeps books read in other
+folders (`elsewhere`), what was read is kept when a book goes online-only, and a scan starts from
+the saved list. A book that has never been on this PC still shows its file name and a drawn cover;
+**Get missing covers**, on the Library's top row while there are any, downloads each one, reads it and
+makes it online-only again. Tests: `library-keeps-app`, `library-covers-app`.
+
+### The mouse wheel did not scroll a PDF's outline in Pages — **fixed** (0.31.0)
+
+Over the sidebar the wheel turned the PDF's pages instead (Ed, 2026-12-23). The PDF's wheel handler
+took every wheel in Pages; it now leaves the sidebar and the panels alone, by the same test the book's
+does (`tzKeepsOwnWheel`). Test: `pdf-sidebar-wheel-app`. Found with it: after the Library, the sidebar
+button's tooltip over a PDF still said it was not available.
+
+### Theme and voice could not be reached in ZenMode — **fixed** (0.31.0)
+
+They were only on the status bar and in the menus, and the bar hid again before the pointer could
+cross the window to it. Theme is in View and the voice in File > Read Aloud, at the top of the window or by Alt+V and Alt+F.
+Test: `menu-bar-app`.
+
 ### TypoZen stayed running about 5 seconds after its window closed — **fixed** (0.30.3)
 
 In 3 of 12 closes (0.30.2, and 0.30.3 before the fix) the window went at once but the process stayed

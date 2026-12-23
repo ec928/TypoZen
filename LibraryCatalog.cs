@@ -30,6 +30,7 @@ namespace TypoZen
         public string index;         // series number as written ("1", "2.5"), or null
         public string cover;         // file name in library_covers, or null (generated cover)
         public bool cloud;           // OneDrive placeholder: never opened by the scan
+        public bool read;            // the ePub itself was opened, so a missing cover is final
     }
 
     internal sealed class LibraryCatalogFile
@@ -37,6 +38,10 @@ namespace TypoZen
         public int version = 1;
         public string folder;
         public List<LibraryBook> books = new List<LibraryBook>();
+        /// <summary>Books read before that are not in this folder. What was read from an
+        /// online-only book cannot be read again without downloading it, so choosing another
+        /// folder must not lose it (2026-12-23: 148 covers went that way).</summary>
+        public List<LibraryBook> elsewhere = new List<LibraryBook>();
     }
 
     /// <summary>
@@ -45,7 +50,8 @@ namespace TypoZen
     ///
     /// Rules the scan keeps:
     /// - It never writes to a book, and never opens a cloud-only file (that would download it).
-    /// - A file whose size and modified time are unchanged is not read again.
+    /// - A file whose size and modified time are unchanged is not read again, whichever folder is
+    ///   chosen, and what was read from it is kept when OneDrive makes it online-only.
     /// - A PDF is never parsed: its details come from its file name (D5). Opening a big PDF
     ///   to read its info costs up to 2 s and the info inside is mostly junk.
     /// - Everything runs off the UI thread; a newer scan cancels an older one.
@@ -74,6 +80,7 @@ namespace TypoZen
                 var f = NewSerializer().Deserialize<LibraryCatalogFile>(File.ReadAllText(p, Encoding.UTF8));
                 if (f == null) return new LibraryCatalogFile();
                 if (f.books == null) f.books = new List<LibraryBook>();
+                if (f.elsewhere == null) f.elsewhere = new List<LibraryBook>();
                 return f;
             }
             catch { return new LibraryCatalogFile(); }   // unreadable: the next scan rebuilds it
@@ -98,9 +105,11 @@ namespace TypoZen
         /// <summary>
         /// Every .epub and .pdf under folder, reusing what <paramref name="known"/> already
         /// says about unchanged files. onBatch gets newly read books as they arrive (on the
-        /// scan thread); the result is the whole list, or null when cancelled.
+        /// scan thread); the result is the whole list, or null when cancelled. Known books that
+        /// are not in the folder but still exist go in <paramref name="elsewhere"/>, and their
+        /// covers stay.
         /// </summary>
-        public static List<LibraryBook> Scan(string folder, List<LibraryBook> known, string coverDir,
+        public static List<LibraryBook> Scan(string folder, List<LibraryBook> known, string coverDir, List<LibraryBook> elsewhere,
                                              CancellationToken ct, Action<List<LibraryBook>, int, int> onBatch)
         {
             var files = new List<FileInfo>();
@@ -122,10 +131,20 @@ namespace TypoZen
                 if (ct.IsCancellationRequested) return null;
                 LibraryBook b;
                 bool cloud = IsCloudOnly(fi);
+                // Online-only now: whatever was read before is all there is, so it is kept, even
+                // with its cover missing. A book that has been downloaded since is read properly.
                 if (byPath.TryGetValue(fi.FullName, out b) && b.size == fi.Length
-                    && b.mtime == fi.LastWriteTimeUtc.Ticks && b.cloud == cloud
-                    && (b.cover == null || coverDir == null || File.Exists(Path.Combine(coverDir, b.cover))))
+                    && b.mtime == fi.LastWriteTimeUtc.Ticks
+                    && (cloud || (!b.cloud
+                        && (b.cover == null || coverDir == null || File.Exists(Path.Combine(coverDir, b.cover))))))
                 {
+                    b.cloud = cloud;
+                    if (!cloud) b.read = b.kind == "epub";
+                    else if (b.cover != null && coverDir != null && !File.Exists(Path.Combine(coverDir, b.cover)))
+                    {
+                        b.cover = null;      // its picture has gone: "Get missing covers" offers it
+                        b.read = false;
+                    }
                     result.Add(b);
                 }
                 else
@@ -144,12 +163,20 @@ namespace TypoZen
             }
             if (onBatch != null && batch.Count > 0) onBatch(batch, done, files.Count);
 
+            var listed = new HashSet<string>(result.Select(x => x.path), StringComparer.OrdinalIgnoreCase);
+            var drives = new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
+            foreach (var k in byPath.Values)
+            {
+                if (ct.IsCancellationRequested) return null;
+                if (!listed.Contains(k.path) && !IsGone(k.path, drives)) elsewhere.Add(k);
+            }
+
             // Covers nothing refers to any more (a book changed or went away).
             if (coverDir != null)
             {
                 try
                 {
-                    var live = new HashSet<string>(result.Where(x => x.cover != null).Select(x => x.cover),
+                    var live = new HashSet<string>(result.Concat(elsewhere).Where(x => x.cover != null).Select(x => x.cover),
                                                    StringComparer.OrdinalIgnoreCase);
                     foreach (string f in Directory.GetFiles(coverDir, "*.jpg"))
                         if (!live.Contains(Path.GetFileName(f))) try { File.Delete(f); } catch { }
@@ -157,6 +184,19 @@ namespace TypoZen
                 catch { }
             }
             return result;
+        }
+
+        /// <summary>Deleted, as opposed to on a drive that is not connected now.</summary>
+        static bool IsGone(string path, Dictionary<string, bool> drives)
+        {
+            try
+            {
+                string root = Path.GetPathRoot(path);
+                bool there;
+                if (!drives.TryGetValue(root, out there)) drives[root] = there = Directory.Exists(root);
+                return there && !File.Exists(path);
+            }
+            catch { return true; }
         }
 
         static void Walk(DirectoryInfo dir, List<FileInfo> into, CancellationToken ct, int depth)
@@ -190,6 +230,64 @@ namespace TypoZen
             return (a & 0x400000) != 0 || (a & 0x40000) != 0 || (a & (int)FileAttributes.Offline) != 0;
         }
 
+        // ---- Get missing covers ---------------------------------------------------------
+
+        const int Pinned = 0x80000, Unpinned = 0x100000;     // "Always keep on this device", "Free up space"
+
+        /// <summary>An ePub the scan could not open: its name and a drawn cover are all there is.</summary>
+        public static bool NeverRead(LibraryBook b)
+        {
+            return b != null && b.kind == "epub" && b.cloud && !b.read && b.cover == null;
+        }
+
+        /// <summary>
+        /// Download each ePub that has never been read, read it, and give the space back, one at
+        /// a time. Only when the reader asks (the button in the Library). Books are replaced in
+        /// <paramref name="books"/> as they are read. False when it gave up: three in a row that
+        /// OneDrive would not deliver.
+        /// </summary>
+        public static bool FetchCovers(List<LibraryBook> books, string coverDir, CancellationToken ct, Action<LibraryBook, int, int> onBook)
+        {
+            Directory.CreateDirectory(coverDir);
+            int total = books.Count(NeverRead), done = 0, failed = 0;
+            for (int i = 0; i < books.Count; i++)
+            {
+                if (ct.IsCancellationRequested) return true;
+                if (!NeverRead(books[i])) continue;
+                done++;
+                var fi = new FileInfo(books[i].path);
+                if (!fi.Exists) continue;
+                // It may have been downloaded since the scan; then it is not ours to free.
+                bool cloud = IsCloudOnly(fi);
+                var b = ReadBook(fi, false, coverDir);      // reading it is what downloads it
+                if (cloud) cloud = FreeUp(fi.FullName);
+                if (b.mtime == 0)
+                {
+                    if (++failed >= 3) return false;
+                    continue;
+                }
+                failed = 0;
+                b.cloud = cloud;
+                books[i] = b;
+                if (onBook != null) onBook(b, done, total);
+            }
+            return true;
+        }
+
+        /// <summary>File Explorer's "Free up space". Not for a file marked to be kept.</summary>
+        static bool FreeUp(string path)
+        {
+            try
+            {
+                int a = (int)File.GetAttributes(path);
+                if ((a & Pinned) != 0) return false;
+                const int settable = 0x1 | 0x2 | 0x4 | 0x20 | 0x1000 | 0x2000;
+                File.SetAttributes(path, (FileAttributes)((a & settable) | Unpinned));
+                return true;
+            }
+            catch { return false; }
+        }
+
         static long ToUnixMs(DateTime utc)
         {
             return (long)(utc - new DateTime(1970, 1, 1, 0, 0, 0, DateTimeKind.Utc)).TotalMilliseconds;
@@ -211,10 +309,12 @@ namespace TypoZen
 
             if (b.kind == "epub" && !cloud)
             {
+                b.read = true;
                 try { ReadEpub(fi.FullName, b, coverDir); }
                 // Locked by another program: no stamp, so the next scan reads it again.
                 // (A damaged zip throws InvalidDataException, not IOException, and is final.)
-                catch (IOException) { b.mtime = 0; }
+                catch (IOException) { b.mtime = 0; b.read = false; }
+                catch (UnauthorizedAccessException) { b.mtime = 0; b.read = false; }
                 catch { /* not a readable ePub: the file name is all there is */ }
             }
 

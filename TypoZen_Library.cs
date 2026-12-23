@@ -23,8 +23,8 @@ namespace TypoZen
     /// tab closes. The catalogue (library.json) and covers (library_covers\) come from
     /// LibraryCatalog, scanned off the UI thread.
     ///
-    /// The entry point is interim (Ed, 2026-12-03): File > Library and Ctrl+L call
-    /// OpenLibrary and nothing else, so moving it touches nothing here.
+    /// It opens from the pinned icon at the left of the tabs and Ctrl+L; its folder is in
+    /// Settings. Not in the File menu, which only repeated them (Ed, 2026-12-23).
     /// </summary>
     public partial class TypoZenWindow
     {
@@ -48,7 +48,7 @@ namespace TypoZen
             return tab != null && tab.Kind == DocKind.Library;
         }
 
-        /// <summary>Pinned Library icon, Ctrl+L, File > Library: toggle the Library surface.</summary>
+        /// <summary>Pinned Library icon, Ctrl+L: toggle the Library surface.</summary>
         private void ToggleLibrary()
         {
             if (_librarySurfaceVisible) CloseLibrary(disposeWebView: false);
@@ -128,12 +128,7 @@ namespace TypoZen
                 catch { }
                 try { SetDocumentMenusEnabled(true, NativeRole.None); } catch { }
                 try { SetZoomMenusEnabled(true, NativeRole.None); } catch { }
-                var sideBtnBack = FindElement("btnToggleSidebar") as System.Windows.Controls.Button;
-                if (sideBtnBack != null)
-                {
-                    SetControlLocked(sideBtnBack, false);
-                    SetToolbarActive(sideBtnBack, _sidebarOpen);
-                }
+                UnlockSidebarButton();
                 RefreshEditingAvailability();
                 try { ApplyStatusLayout(DocType.Pdf); } catch { }
                 UpdateSearchModeStatus();
@@ -491,6 +486,7 @@ namespace TypoZen
                 { "scanning", _libraryScanning },
                 { "done", _libraryScanDone },
                 { "total", _libraryScanTotal },
+                { "fetching", _libraryScanning && _libraryFetching },
                 { "privacy", SuppressDocumentTraces() }
             };
             PostLibrary("lib_state:" + LibraryCatalog.ToJson(o));
@@ -621,7 +617,7 @@ namespace TypoZen
         {
             if (string.IsNullOrEmpty(msg)) return false;
             if (msg == "tab:close" || msg == "tab:next" || msg == "tab:prev") return true;
-            if (msg == "shortcut:new" || msg == "shortcut:open" || msg == "shortcut:fullscreen" || msg == "shortcut:library") return true;
+            if (msg == "shortcut:new" || msg == "shortcut:open" || msg == "shortcut:fullscreen" || msg == "shortcut:zen" || msg == "shortcut:library") return true;
             if (msg.StartsWith("menu_access:", StringComparison.Ordinal)) return true;
             if (msg.StartsWith("alt_cues:", StringComparison.Ordinal)) return true;
             return false;
@@ -665,9 +661,15 @@ namespace TypoZen
             }
             if (msg == "lib_choose_folder")
             {
-                Dispatcher.BeginInvoke(new Action(ChooseLibraryFolder), DispatcherPriority.Normal);
+                Dispatcher.BeginInvoke(new Action(() => ChooseLibraryFolder()), DispatcherPriority.Normal);
                 return true;
             }
+            if (msg == "lib_fetch_covers")
+            {
+                Dispatcher.BeginInvoke(new Action(FetchLibraryCovers), DispatcherPriority.Normal);
+                return true;
+            }
+            // "Stop" while fetching: the scan it starts cancels that and lists what was read.
             if (msg == "lib_rescan")
             {
                 StartLibraryScan();
@@ -733,8 +735,10 @@ namespace TypoZen
             return _libraryFolder;
         }
 
-        /// <summary>Tools > Library Folder..., and the Library's own Choose folder.</summary>
-        private void ChooseLibraryFolder()
+        /// <summary>File > Settings > Library folder, and the Library's own Choose folder.</summary>
+        /// <param name="openAfter">Show the Library, so the choice shows. Not from Settings, where
+        /// it would take the reader away from their document.</param>
+        private void ChooseLibraryFolder(bool openAfter = true)
         {
             string start = LibraryFolder();
             if (string.IsNullOrEmpty(start) || !Directory.Exists(start))
@@ -749,7 +753,7 @@ namespace TypoZen
                 catch { }
                 if (start == null) start = Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments);
             }
-            string picked = FolderPicker.Pick(this, "Choose your books folder", start, "Use This Folder");
+            string picked = FolderPicker.Pick(DialogOwner(), "Choose your books folder", start, "Use This Folder");
             if (string.IsNullOrEmpty(picked)) return;
             try { picked = Path.GetFullPath(picked); } catch { }
             bool changed = !string.Equals(picked, LibraryFolder(), StringComparison.OrdinalIgnoreCase);
@@ -766,10 +770,10 @@ namespace TypoZen
                 CancelLibraryScan();
                 PostLibrary("lib_books:[]");
             }
-            // From Tools, with the Library closed: open it, so the choice shows.
+            // Asked for from the search, with the Library closed: open it, so the choice shows.
             if (!_librarySurfaceVisible)
             {
-                OpenLibrary();
+                if (openAfter) OpenLibrary();
                 if (!_libraryPageReady) return;     // lib_ready will scan
             }
             PushLibraryState();
@@ -797,6 +801,7 @@ namespace TypoZen
             var cts = _libraryScanCts;
             _libraryScanCts = null;
             _libraryScanning = false;
+            _libraryFetching = false;
             if (cts != null) try { cts.Cancel(); } catch { }
         }
 
@@ -826,6 +831,90 @@ namespace TypoZen
         }
 
         private Task _libraryScanTask;
+        private bool _libraryFetching;
+        /// <summary>A cancelled fetch must not write its list after a newer scan has read it.</summary>
+        private readonly object _librarySaveLock = new object();
+
+        /// <summary>
+        /// The Library's "Get missing covers": online-only ePubs are never opened by a scan, so
+        /// their covers, titles and authors are missing until each has been downloaded once
+        /// (Ed, 2026-12-23). Says what it will download first. The list is saved as it goes, so
+        /// stopping keeps what has been read.
+        /// </summary>
+        private void FetchLibraryCovers()
+        {
+            string folder = LibraryFolder();
+            if (_libraryScanning || SuppressDocumentTraces() || _libraryBooks == null) return;
+            int count = 0; long bytes = 0;
+            foreach (var b in _libraryBooks) if (LibraryCatalog.NeverRead(b)) { count++; bytes += b.size; }
+            if (count == 0) return;
+            string what = count == 1 ? "1 ePub is online-only, so its cover, title and author have not been read."
+                                     : count + " ePubs are online-only, so their covers, titles and authors have not been read.";
+            if (ThemedPrompt.ShowChoices(what + "\n\nTypoZen will download " + HumanSize(bytes) + " from OneDrive, one book at a time, "
+                    + "and free the space again after each one. You can keep using TypoZen meanwhile.",
+                    "Get missing covers", "Get covers", null, "Cancel") != WinForms.DialogResult.Yes) return;
+            if (_libraryScanning || SuppressDocumentTraces()) return;
+
+            var cts = new CancellationTokenSource();
+            _libraryScanCts = cts;
+            _libraryScanning = true;
+            _libraryFetching = true;
+            _libraryScanDone = 0;
+            _libraryScanTotal = count;
+            PushLibraryState();
+            string cache = CacheDir();
+            _libraryScanTask = Task.Run(() =>
+            {
+                LibraryCatalogFile list = null;
+                Exception err = null;
+                bool finished = true;
+                try
+                {
+                    lock (_librarySaveLock) list = LibraryCatalog.Load(cache);
+                    if (!string.Equals(list.folder, folder, StringComparison.OrdinalIgnoreCase)) list = null;
+                    else
+                    {
+                        // Not in Privacy Mode, should it be turned on meanwhile.
+                        Action save = () => { lock (_librarySaveLock) if (!cts.IsCancellationRequested && !_privacyMode) LibraryCatalog.Save(cache, list); };
+                        DateTime saved = DateTime.UtcNow;
+                        finished = LibraryCatalog.FetchCovers(list.books, LibraryCatalog.CoverDir(cache), cts.Token, (book, done, total) =>
+                        {
+                            if (_privacyMode) { cts.Cancel(); return; }
+                            if ((DateTime.UtcNow - saved).TotalSeconds > 1) { save(); saved = DateTime.UtcNow; }
+                            string json = LibraryCatalog.ToJson(new List<LibraryBook> { book });
+                            Dispatcher.BeginInvoke(new Action(() =>
+                            {
+                                if (cts != _libraryScanCts) return;
+                                _libraryScanDone = done;
+                                _libraryScanTotal = total;
+                                PostLibrary("lib_add:" + json);
+                                PushLibraryState();
+                            }));
+                        });
+                        save();
+                    }
+                }
+                catch (Exception ex) { err = ex; }
+                string all = list != null ? LibraryCatalog.ToJson(list.books) : null;
+                Dispatcher.BeginInvoke(new Action(() =>
+                {
+                    if (err != null) LogFault("library covers", err);
+                    if (cts != _libraryScanCts) return;          // stopped or replaced
+                    CancelLibraryScan();
+                    if (list != null)
+                    {
+                        _libraryBooks = list.books;
+                        _libraryBooksFolder = folder;
+                        PostLibrary("lib_books:" + all);
+                    }
+                    PushLibraryState();
+                    if ((!finished || err != null) && LibraryOnScreen())
+                        ThemedPrompt.Show("Some books could not be downloaded. Check that OneDrive is running and online, "
+                            + "then try again. The covers already fetched are kept.",
+                            "Get missing covers", WinForms.MessageBoxButtons.OK, WinForms.MessageBoxIcon.Information);
+                }));
+            });
+        }
 
         private void StartLibraryScan()
         {
@@ -841,7 +930,9 @@ namespace TypoZen
             bool priv = SuppressDocumentTraces();
             string cache = CacheDir();
             string coverDir = priv ? null : LibraryCatalog.CoverDir(cache);
-            List<LibraryBook> known = (_libraryBooks != null
+            // The saved list is what is known, not the one in memory: that may have been made in
+            // Privacy Mode, without covers, and the scan deletes covers its list does not name.
+            List<LibraryBook> known = (priv && _libraryBooks != null
                 && string.Equals(_libraryBooksFolder, folder, StringComparison.OrdinalIgnoreCase))
                 ? new List<LibraryBook>(_libraryBooks) : null;
             _libraryScanning = true;
@@ -856,7 +947,15 @@ namespace TypoZen
                 Exception err = null;
                 try
                 {
-                    result = LibraryCatalog.Scan(folder, known, coverDir, cts.Token, (batch, done, total) =>
+                    if (!priv)
+                    {
+                        LibraryCatalogFile saved;
+                        lock (_librarySaveLock) saved = LibraryCatalog.Load(cache);
+                        known = new List<LibraryBook>(saved.elsewhere);
+                        known.AddRange(saved.books);
+                    }
+                    var elsewhere = new List<LibraryBook>();
+                    result = LibraryCatalog.Scan(folder, known, coverDir, elsewhere, cts.Token, (batch, done, total) =>
                     {
                         string json = LibraryCatalog.ToJson(batch);   // on the scan thread
                         Dispatcher.BeginInvoke(new Action(() =>
@@ -869,7 +968,7 @@ namespace TypoZen
                         }));
                     });
                     if (result != null && !priv && !cts.IsCancellationRequested)
-                        LibraryCatalog.Save(cache, new LibraryCatalogFile { folder = folder, books = result });
+                        LibraryCatalog.Save(cache, new LibraryCatalogFile { folder = folder, books = result, elsewhere = elsewhere });
                 }
                 catch (Exception ex) { err = ex; }
                 string all = result != null ? LibraryCatalog.ToJson(result) : null;

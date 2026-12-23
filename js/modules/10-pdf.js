@@ -38,7 +38,7 @@
 
     /**
      * The theme's paper and ink for PDF.js to draw the pages in -- or null for the PDF's own
-     * colours, the default (View > PDF Pages in Theme Colours). PDF.js recolours pictures as
+     * colours, the default (Settings > PDF pages in theme colours). PDF.js recolours pictures as
      * well as text in this mode, so a designed PDF only gets it when the reader asks.
      */
     let themed = false;
@@ -499,7 +499,7 @@
         try { if (typeof updateOutline === 'function') updateOutline(); } catch (e) { }
     };
 
-    /** View > PDF Pages in Theme Colours, from the host at start-up and on each toggle. */
+    /** Settings > PDF pages in theme colours, from the host at start-up and on each toggle. */
     window.tzPdfSetThemed = function (on) {
         on = !!on;
         document.documentElement.classList.toggle('tz-pdf-themed', on);
@@ -600,6 +600,8 @@
             return;
         }
         if (S.scroll !== 'pagination') return;
+        // The outline, search results and marks scroll themselves, as beside a book.
+        if (window.tzKeepsOwnWheel && window.tzKeepsOwnWheel(e.target)) return;
         e.preventDefault();
         const now = Date.now();
         if (now - wheelAt < 180) return;
@@ -1291,7 +1293,7 @@
     // and their boxes (TypoZen_App.cs, HandleOcrRequest; cached per file). The words become
     // the page's text and items -- so Find, Search, Read Aloud and marks see them like any
     // other -- and an invisible word layer (.tzOcrLayer) over the scan, which selection,
-    // the popup and every highlight use for that page. On unless View > Read Text in
+    // the popup and every highlight use for that page. On unless Settings > Read text in
     // Scanned PDF Pages is turned off.
 
     let ocrOn = true;

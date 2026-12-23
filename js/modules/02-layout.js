@@ -345,7 +345,7 @@
 
         window.findJumpTo = function(index) {
             if (!findState.matches.length || index < 0 || index >= findState.matches.length) return;
-            // Leave a breadcrumb so Return from Jump can restore reading position.
+            // Leave a breadcrumb so Back to Where You Were can restore reading position.
             try { if (typeof captureReturnJump === 'function') captureReturnJump(); } catch (eRj) {}
             findState.index = index;
             const findBarOpen = isFindBarOpen();
@@ -3626,8 +3626,10 @@
             if (bi >= 0) _returnJumpBlock = bi;
         }
 
+        function canReturnFromJump() { return _returnJumpBlock >= 0; }
+
         function returnFromJump() {
-            if (!(_returnJumpBlock >= 0)) return;
+            if (!canReturnFromJump()) return;
             const bi = _returnJumpBlock;
             _returnJumpBlock = -1;
             goToReadingBlock(bi);
@@ -4816,6 +4818,10 @@
             // pages. This is the cost the page model buys: full layout while paginated.
             try {
                 if (typeof DocumentModel === 'undefined') return;
+                // Going to Source: Preview is hidden and is built afresh on the way back. A
+                // remount here laid out the whole document unseen and moved Source's caret to
+                // the start of its line (2026-12-23).
+                if (state.mode === 'source') return;
                 const shouldVirt = DocumentModel.shouldVirtualize();
                 if (DocumentModel.virtEnabled === shouldVirt) return;
                 const wasRestoring = (typeof HistoryManager !== 'undefined') ? HistoryManager.isRestoring : false;
@@ -6475,6 +6481,7 @@
                 _gotoRecheckTimer = null;
             }
             _readingAnchor = -1;
+            _returnJumpBlock = -1;      // a place in the old document is nowhere in the new one
         }
 
         function goToPageHoldingBlock(anchorBlock, tries, lastWidth, gen) {

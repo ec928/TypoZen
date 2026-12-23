@@ -77,7 +77,7 @@ try {
     assert(Array.isArray(top.menus) && top.menus.length >= 4,
         'the menu bar exists and has its menus');
 
-    for (const name of ['File', 'Edit', 'View', 'View>Theme', 'Tools', 'Help']) {
+    for (const name of ['File', 'Edit', 'View', 'View>Theme', 'Help']) {
         const m = ui('menu', name);
         const items = m.items || [];
         const dupes = items.filter((x, i) => items.indexOf(x) !== i);

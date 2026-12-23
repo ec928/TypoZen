@@ -104,6 +104,8 @@
     <Compile Include="TypoZen_Library.cs" />
     <Compile Include="TypoZen_Recovery.cs" />
     <Compile Include="TypoZen_DebugCapture.cs" />
+    <Compile Include="TypoZen_ViewMenu.cs" />
+    <Compile Include="TypoZen_Settings.cs" />
     <Compile Include="PdfPictures.cs" />
     <Compile Include="Extensions.cs" />
     <Compile Include="Lexicon.cs" />

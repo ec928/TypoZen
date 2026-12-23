@@ -2133,7 +2133,8 @@
          * Put the user on hard line `line1Based` in the CURRENT mode and leave the caret there.
          * Source puts the line at the top of the view. Preview leaves `topPad` px above it
          * (default 48, so a search hit has context); a mode switch passes 0, so the line
-         * lands at the top as in Source, where the next switch reads it back.
+         * lands at the top as in Source, where the next switch reads it back, and the caret
+         * keeps its own place (holdViewCaret).
          */
         function restoreStickyDocumentLine(line1Based, noFocus, topPad, exact, caretOffset) {
             _inStickyRestore++;
@@ -2149,8 +2150,12 @@
                     rememberStickyLine(line);
                     _contentCache = sourceEditor.value || '';
                     resizeSourceEditor();
-                    scrollSourceToHardLine(line, !noFocus);
-                    try { updateStatsNow({ forceCaretLine: line }); } catch (eU) {}
+                    // A change of view carries the caret: the line goes to the top of the view,
+                    // the caret to its own place (holdViewCaret).
+                    const heldSrc = heldViewCaretFor(line1Based);
+                    scrollSourceToHardLine(line, !noFocus, !!heldSrc);
+                    const srcLine = heldSrc ? placeHeldViewCaret(heldSrc, noFocus) : 0;
+                    try { updateStatsNow({ forceCaretLine: srcLine || line }); } catch (eU) {}
                     return;
                 }
                 if (typeof DocumentModel === 'undefined' || !DocumentModel.blocks
@@ -2171,6 +2176,8 @@
                 const bi = loc.blockIndex;
                 window.showDebugTelemetry('restoreSticky: line=' + line + ' maps to blockIndex=' + bi);
                 const el = ensureModelBlockVisible(bi, { topPad: pad });
+                const held = caretOffset == null ? heldViewCaretFor(line1Based) : null;
+                let caretLine = 0;
                 if (el) {
                     window.showDebugTelemetry('restoreSticky: ensureModelBlockVisible returned el, setting focus');
                     try {
@@ -2189,7 +2196,8 @@
                         // The live caret's line is the active one; only a caret placed here
                         // makes this line active.
                         if (!keepLive) currentActiveBlock = el;
-                        if (!noFocus && !keepLive) {
+                        if (held) caretLine = placeHeldViewCaret(held, noFocus);
+                        else if (!noFocus && !keepLive) {
                             // A block format's caret, if the remount lost it: where the format
                             // put it, never the start of the line (finishBlockFormatCaret).
                             const placed = caretOffset != null && typeof placePendingFormatCaret === 'function'
@@ -2201,7 +2209,7 @@
                     try {
                         const r = el.getBoundingClientRect();
                         const c = mainContainer.getBoundingClientRect();
-                        if (r.bottom < c.top + 8 || r.top > c.bottom - 8 || r.top < c.top - 2) {
+                        if (!caretLine && (r.bottom < c.top + 8 || r.top > c.bottom - 8 || r.top < c.top - 2)) {
                             ensureModelBlockVisible(bi, { topPad: pad });
                         }
                     } catch (eRe) {}
@@ -2217,7 +2225,7 @@
                 }
                 // Force status to sticky line — getCaretLineNumber often returns 1 right
                 // after mode switch before selection settles.
-                try { updateStatsNow({ forceCaretLine: line }); } catch (eU2) {}
+                try { updateStatsNow({ forceCaretLine: caretLine || line }); } catch (eU2) {}
             } catch (e) {}
             } finally {
                 _inStickyRestore--;
@@ -2527,7 +2535,7 @@
                 }
                 // With the text the offsets count in, so a line redrawn since can map them.
                 _editorCaretMemory = { kind: 'preview', index: index, start: start, end: end,
-                    text: block.textContent || '', at: Date.now() };
+                    text: block.textContent || '', at: Date.now(), doc: _caretDocGen };
                 if (typeof window !== 'undefined') window.__tzLastUiInput = null;
             } catch (e) {}
         }
@@ -2641,6 +2649,309 @@
                 }
             }
             return true;
+        }
+
+        // ---- The caret across a change of view (Ed, 2026-12-23) ----
+        //
+        // The view and the caret are two things. A switch between Preview and Source keeps the
+        // line at the top of the view at the top, and it used to put the caret on that line as
+        // well: a click after "Scanned pages are read." on line 209, then Source, moved the
+        // caret to line 203. The caret now goes to the same character in the other view, and
+        // one that is off screen stays off screen, with nothing scrolled to it.
+        //
+        // Between the views it is a place in the file: an offset in the Markdown.
+
+        // Counts documents opened: a caret remembered in another document is not this one's.
+        let _caretDocGen = 0;
+        function noteFreshDocumentForCaret() { _caretDocGen++; _heldViewCaret = null; }
+
+        /**
+         * Where each visible character of a line stands in its Markdown. A list of runs, one for
+         * a line, one per cell for a table: { from, to } in the raw text, { shown, len } in the
+         * visible text, and `at`, the raw index of each visible character (null: one for one).
+         */
+        function visibleRunsOfRaw(raw, index) {
+            raw = String(raw == null ? '' : raw);
+            const lines = raw.split('\n');
+            if (tzFenceOpen(lines[0])) {
+                const from = Math.min(raw.length, lines[0].length + 1);
+                const code = lines.slice(1, tzFenceRawClosed(raw) ? lines.length - 1 : lines.length).join('\n');
+                return [{ from: from, to: from + code.length, shown: 0, len: code.length, at: null }];
+            }
+            if (lines.length > 1 && lines[0].indexOf('|') >= 0) {
+                const cells = tableRunsOfRaw(raw, lines);
+                if (cells) return cells;
+            }
+            let from = 0, to = raw.length, m;
+            if ((m = raw.match(/^#{1,6}\s+/))) {
+                from = m[0].length;
+                const close = raw.slice(from).match(/\s+#+\s*$/);
+                if (close) to -= close[0].length;
+            } else if ((m = raw.match(/^>\s*(?:\[![A-Za-z]+\]\s*)?/))) {
+                from = m[0].length;
+            } else if (!isThematicBreakLine(raw) && parseListLine(raw)) {
+                from = splitInlineFormatPrefix(raw).prefix.length;
+            }
+            const shown = visibleTextOfModelLine(index);
+            return [{ from: from, to: to, shown: 0, len: shown.length, at: rawIndexOfVisible(raw.slice(from, to), from, shown) }];
+        }
+
+        function tableRunsOfRaw(raw, lines) {
+            if (!parseTableMarkdown(raw)) return null;
+            const el = document.createElement('div');
+            el.className = 'block';
+            renderBlockPreview(el, raw);
+            const map = tableCellMap(el);
+            if (!map.length) return null;
+            // The lines the table is drawn from; the second is the row of dashes, not drawn.
+            const rows = [];
+            let start = 0;
+            for (let i = 0; i < lines.length; i++) {
+                if (lines[i].trim().indexOf('|') === 0) rows.push({ start: start, text: lines[i] });
+                start += lines[i].length + 1;
+            }
+            rows.splice(1, 1);
+            const cellsOf = rows.map(function (row) {
+                const out = [], t = row.text;
+                let open = t.indexOf('|') + 1;
+                for (let i = open; i <= t.length; i++) {
+                    if (i < t.length && (t.charAt(i) !== '|' || t.charAt(i - 1) === '\\')) continue;
+                    const cell = t.slice(open, i);
+                    if (i < t.length || cell.trim()) {
+                        const lead = cell.trim() ? cell.match(/^\s*/)[0].length : Math.min(1, cell.length);
+                        out.push({ from: row.start + open + lead, to: row.start + open + lead + cell.trim().length });
+                    }
+                    open = i + 1;
+                }
+                return out;
+            });
+            return map.map(function (m, k) {
+                const c = cellsOf[m.row] && cellsOf[m.row][m.col];
+                // A short row is drawn with empty cells it does not have: the end of the row.
+                const end = rows[m.row] ? rows[m.row].start + rows[m.row].text.length : raw.length;
+                const run = { from: c ? c.from : end, to: c ? c.to : end, shown: m.start, len: m.len, cell: k };
+                run.at = rawIndexOfVisible(raw.slice(run.from, run.to), run.from, m.el.textContent || '', true);
+                return run;
+            });
+        }
+
+        function rawIndexOfVisible(body, base, shown, inCell) {
+            let ix = plainRangeToRawOffsets(body, 0, 0).plainToRaw;
+            if (inCell) {
+                const drop = {};
+                body.replace(/<br\s*\/?>|\\(?=\|)/gi, function (m, off) { for (let i = 0; i < m.length; i++) drop[off + i] = true; return m; });
+                ix = ix.filter(function (i) { return !drop[i]; });
+            }
+            const norm = function (s) { return s.replace(/\u00a0/g, ' '); };
+            const was = norm(ix.map(function (i) { return body.charAt(i); }).join('')), now = norm(shown);
+            const n = now.length, k = ix.length, max = Math.min(n, k);
+            let pre = 0, post = 0;
+            while (pre < max && was.charAt(pre) === now.charAt(pre)) pre++;
+            while (post < max - pre && was.charAt(k - 1 - post) === now.charAt(n - 1 - post)) post++;
+            const at = [];
+            for (let i = 0; i < n; i++) {
+                const j = i < pre ? i : (i >= n - post ? k - (n - i) : Math.min(i, k - post - 1));
+                at.push(base + (j >= 0 && j < k ? ix[j] : (k ? ix[0] : 0)));
+            }
+            return at;
+        }
+
+        /** A visible offset in a line, as an offset in its Markdown: just after the character before it. */
+        function rawOffsetOfVisible(runs, off) {
+            let run = runs[0];
+            for (let i = 1; i < runs.length && runs[i].shown <= off; i++) run = runs[i];
+            const o = Math.max(0, Math.min(run.len, off - run.shown));
+            if (o === 0) return run.from;
+            if (o === run.len) return run.to;
+            return run.at ? run.at[o - 1] + 1 : run.from + o;
+        }
+
+        /** The reverse: { off } in the visible text, and for a table { cell, inCell }. */
+        function visibleOffsetOfRaw(runs, rel) {
+            let run = runs[0];
+            for (let i = 1; i < runs.length && runs[i].from <= rel; i++) run = runs[i];
+            let o = 0;
+            if (rel >= run.to) o = run.len;
+            else if (rel > run.from) {
+                if (!run.at) o = rel - run.from;
+                else while (o < run.len && run.at[o] < rel) o++;
+            }
+            return { off: run.shown + o, cell: run.cell, inCell: o };
+        }
+
+        /** Preview's caret or selection, as { a, f } of { index, off }; null when there is none. */
+        function previewCaretPoints() {
+            try {
+                const kept = rememberedPointsForRemount();   // one end is outside the mounted lines
+                if (kept) return { a: { index: kept.a.mi, off: kept.a.offset }, f: { index: kept.f.mi, off: kept.f.offset } };
+                const point = function (node, offset) {
+                    const b = getAncestorBlock(node);
+                    if (!b || !editor.contains(b)) return null;
+                    const index = DocumentModel.modelIndexOfEl(b);
+                    if (!(index >= 0)) return null;
+                    const pre = document.createRange();
+                    pre.selectNodeContents(b);
+                    pre.setEnd(node, offset);
+                    return { index: index, off: pre.toString().length };
+                };
+                const sel = window.getSelection();
+                const mem = _editorCaretMemory && _editorCaretMemory.kind === 'preview' && _editorCaretMemory.doc === _caretDocGen
+                    ? _editorCaretMemory : null;
+                let a = null, f = null;
+                if (sel && sel.rangeCount) { a = point(sel.anchorNode, sel.anchorOffset); f = point(sel.focusNode, sel.focusOffset); }
+                // A menu or button took the keyboard, and the selection with it: what was
+                // remembered while the page still had it (see _editorCaretMemory).
+                const blurred = !document.hasFocus() && sel && sel.isCollapsed;
+                if (a && f && !blurred) return { a: a, f: f };
+                const fz = _mbSelFreeze;
+                if (mem && fz && fz.ends && fz.ends.a && fz.ends.f && fz.ends.a.index !== fz.ends.f.index && (fz.at || 0) > (mem.at || 0)) {
+                    return { a: { index: fz.ends.a.index, off: fz.ends.a.offset }, f: { index: fz.ends.f.index, off: fz.ends.f.offset } };
+                }
+                if (mem && mem.index < DocumentModel.blocks.length && (!a || !f || mem.end > mem.start)) {
+                    const now = visibleTextOfModelLine(mem.index);
+                    const at = function (o) { return { index: mem.index, off: formatCaretMapOffset(mem.text == null ? now : mem.text, now, o) }; };
+                    return { a: at(mem.start), f: at(mem.end) };
+                }
+                return a && f ? { a: a, f: f } : null;
+            } catch (e) { return null; }
+        }
+
+        /** The caret of the view being left, as offsets { a, f } in `md`; null when it has none. */
+        function takeViewCaret(md, pts) {
+            try {
+                if (state.mode === 'source') {
+                    const s = sourceEditor.selectionStart | 0, e = sourceEditor.selectionEnd | 0;
+                    return sourceEditor.selectionDirection === 'backward' ? { a: e, f: s } : { a: s, f: e };
+                }
+                pts = previewCaretPoints() || pts;
+                if (!pts) return null;
+                // Not moved since the last switch put it there: the very place it came from,
+                // so there and back is no change even in the middle of a link's address.
+                const h = _heldViewCaret;
+                const same = function (p, q) { return p.index === q.index && p.off === q.off; };
+                if (h && h.pts && h.md === md && same(h.pts.a, pts.a) && same(h.pts.f, pts.f)) return { a: h.a, f: h.f };
+                const raw = function (p) {
+                    const b = DocumentModel.blocks[p.index];
+                    const at = sourceOffsetAtHardLine(md, modelBlockStartLine(p.index));
+                    return Math.min(md.length, at + rawOffsetOfVisible(visibleRunsOfRaw(b.raw, p.index), p.off));
+                };
+                const a = raw(pts.a);
+                return { a: a, f: same(pts.a, pts.f) ? a : raw(pts.f) };
+            } catch (e) { return null; }
+        }
+
+        /**
+         * The caret a change of view is carrying: restoreStickyDocumentLine puts it back each
+         * time it puts the view back, which a switch does over several frames. It stands for
+         * that switch only -- not after a click or key, another load, or a jump elsewhere.
+         */
+        let _heldViewCaret = null;
+        function holdViewCaret(caret, md, viewLine) {
+            _heldViewCaret = caret ? { a: caret.a, f: caret.f, md: md, line: viewLine | 0, at: Date.now(),
+                seen: viewCaretIsShown(), gen: null, caretGen: window.__tzCaretGen || 0, pts: null } : null;
+        }
+        /** The same for a change of columns or Pages, where Preview stays and is laid out again. */
+        function holdViewCaretForLayout() {
+            const pts = previewCaretPoints();
+            _heldViewCaret = null;
+            if (!pts) return;
+            try { flushActiveBlockToRaw(); } catch (e) {}
+            const md = DocumentModel.toMarkdown();
+            holdViewCaret(takeViewCaret(md, pts), md, 0);
+        }
+        function placeViewCaretAfterLayout() {
+            if (!_heldViewCaret) return;
+            settleHeldViewCaret();
+            const h = _heldViewCaret;
+            const place = function () { if (heldViewCaretFor(h.line) === h) placeHeldViewCaret(h, true); };
+            place();
+            // Pages settle on their page over a few frames; then see that the caret is on it.
+            setTimeout(place, 150);
+        }
+
+        /** Is the caret drawn inside the visible text area? */
+        function viewCaretIsShown() {
+            try {
+                const box = mainContainer.getBoundingClientRect();
+                let r = null;
+                if (state.mode === 'source') r = sourceEditor.view.coordsAtPos(sourceEditor.view.state.selection.main.head);
+                else {
+                    const sel = window.getSelection(), b = sel && sel.focusNode ? getAncestorBlock(sel.focusNode) : null;
+                    if (!b || !editor.contains(b)) return false;
+                    const at = document.createRange();
+                    at.setStart(sel.focusNode, sel.focusOffset);
+                    r = at.getClientRects()[0] || b.getBoundingClientRect();
+                }
+                return !!r && r.bottom > box.top + 2 && r.top < box.bottom - 2 && r.right > box.left - 2 && r.left < box.right + 2;
+            } catch (e) { return false; }
+        }
+        /** A caret that was on screen before the switch stays on screen: two pages hold more than Source shows. */
+        function keepViewCaretShown(h, index) {
+            if (!h.seen || viewCaretIsShown()) return;
+            if (state.mode === 'source') { sourceEditor.scrollToOffset(h.f, 40, 'nearest'); return; }
+            const el = elementForModelIndex(index);
+            if (!el) return;
+            if (isPaginatedLayout()) {
+                const page = twoColPageOfElement(el);
+                if (page != null) PageMap.gotoLocal(page);
+                return;
+            }
+            const box = mainContainer.getBoundingClientRect(), r = el.getBoundingClientRect();
+            mainContainer.scrollTop += r.top < box.top ? r.top - box.top - 40 : Math.min(r.top - box.top - 40, r.bottom - box.bottom + 40);
+        }
+        /** The switch has loaded what it loads: from here a new load ends it. */
+        function settleHeldViewCaret() { if (_heldViewCaret) _heldViewCaret.gen = window.__tzPaintGen || 0; }
+        function heldViewCaretFor(line) {
+            const h = _heldViewCaret;
+            return h && (h.line === (line | 0) || h.line === 0) && Date.now() - h.at < (h.line ? 1500 : 600)
+                && (h.gen === null || h.gen === (window.__tzPaintGen || 0))
+                && h.caretGen === (window.__tzCaretGen || 0) ? h : null;
+        }
+
+        /** Put the carried caret in the view now shown, scrolling nothing. Its line when it is in view's reach, or 0. */
+        function placeHeldViewCaret(h, noFocus) {
+            try {
+                if (state.mode === 'source') {
+                    if (!noFocus) sourceEditor.focus();
+                    sourceEditor.setSelectionRange(Math.min(h.a, h.f), Math.max(h.a, h.f), h.f < h.a ? 'backward' : 'forward');
+                    keepViewCaretShown(h);
+                    return lineFromMarkdownOffset(h.md, h.f);
+                }
+                const point = function (pos) {
+                    const line = lineFromMarkdownOffset(h.md, pos);
+                    const index = modelLocationFromDocumentLine(line).blockIndex;
+                    const rel = pos - sourceOffsetAtHardLine(h.md, modelBlockStartLine(index));
+                    const p = visibleOffsetOfRaw(visibleRunsOfRaw(DocumentModel.blocks[index].raw, index), rel);
+                    p.index = index; p.line = line;
+                    return p;
+                };
+                const a = point(h.a), f = h.a === h.f ? a : point(h.f);
+                h.pts = { a: a, f: f };
+                if (!noFocus && editor.isContentEditable) focusEditorNoScroll();
+                const live = function (p) {
+                    const el = elementForModelIndex(p.index);
+                    if (!el || !editor.contains(el)) return null;
+                    // By cell: the end of one cell's text is also the start of the gap after it.
+                    const cells = p.cell == null ? null : tableCellMap(el);
+                    return cells && cells[p.cell] ? pointForOffset(cells[p.cell].el, p.inCell) : pointForOffset(el, p.off);
+                };
+                const la = live(a), lf = f === a ? la : live(f);
+                if (la && lf) window.getSelection().setBaseAndExtent(la.node, la.offset, lf.node, lf.offset);
+                else if ((!la && !lf) || !setRememberedSelection({ index: a.index, offset: a.off }, { index: f.index, offset: f.off })) {
+                    // Its line is not mounted: remembered, as when it is scrolled out of the
+                    // window. The next key brings it back (onKeyAfterCaretScrolledAway).
+                    const one = a.index === f.index;
+                    _editorCaretMemory = { kind: 'preview', index: f.index, start: one ? Math.min(a.off, f.off) : f.off,
+                        end: one ? Math.max(a.off, f.off) : f.off, text: visibleTextOfModelLine(f.index), at: Date.now(), doc: _caretDocGen };
+                    window.getSelection().collapse(editor, 0);
+                    return 0;
+                }
+                currentActiveBlock = null;
+                updateActiveBlock();
+                rememberEditorCaret();
+                keepViewCaretShown(h, f.index);
+                return f.line;
+            } catch (e) { return 0; }
         }
 
         /**

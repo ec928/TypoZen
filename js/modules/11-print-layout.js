@@ -1,5 +1,5 @@
         /**
-         * Print Layout: a Word document the way Word lays it out (View > Word Documents in
+         * Print Layout: a Word document the way Word lays it out (Settings > Word documents in
          * Print Layout).
          *
          * The Reader shows a Word document in the reader's own type and theme, as a book.
@@ -1012,7 +1012,7 @@
             }
 
             window.tzPrintLayout = {
-                /** View > Word Documents in Print Layout. */
+                /** Settings > Word documents in print layout. */
                 setWanted: function (on) {
                     wanted = !!on;
                     sync();

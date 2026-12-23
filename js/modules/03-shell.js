@@ -1103,7 +1103,7 @@
                     finishLoadContent(content, false, false);
                 }
                 else if (msg.startsWith("docx_print_layout:")) {
-                    // View > Word Documents in Print Layout (11-print-layout.js).
+                    // Settings > Word documents in print layout (11-print-layout.js).
                     if (window.tzPrintLayout) window.tzPrintLayout.setWanted(msg.substring(18) === '1');
                     return;
                 }
@@ -1121,7 +1121,7 @@
                     return;
                 }
                 else if (msg.startsWith("pdf_ocr:")) {
-                    // View > Read Text in Scanned PDF Pages (10-pdf.js).
+                    // Settings > Read text in scanned PDF pages (10-pdf.js).
                     if (typeof window.tzPdfSetOcr === 'function') window.tzPdfSetOcr(msg.substring(8) === '1');
                     return;
                 }
@@ -2391,7 +2391,9 @@
                 // been chosen -- the half-of-one-page-half-of-the-next symptom.
                 const _pagedTarget = isPaginatedLayout();
 
-                if (typeof DocumentModel !== 'undefined') {
+                // In Source there is nothing laid out to put back: going there turns two columns
+                // off after the switch has placed the view and the caret.
+                if (typeof DocumentModel !== 'undefined' && state.mode !== 'source') {
                     if (DocumentModel.kind === 'epub') {
                         // Never loadMarkdownContent(toMarkdown()) for a book (HTML → source dump).
                         if (typeof remountBookSurface === 'function') {
@@ -2460,7 +2462,8 @@
                 // in Source used to leave it at the end). This used to take the LARGEST of the
                 // view's line, the caret's line and two cached lines, so any stale number
                 // ahead of the view won: Source showing line 1 with the caret on line 4000
-                // opened Preview at line 4000 (2026-09-27).
+                // opened Preview at line 4000 (2026-09-27). The caret goes across separately, to
+                // the character it was at (holdViewCaret, 04b-format.js).
                 let stickyLine = 1;
                 try {
                     stickyLine = state.mode === 'source'
@@ -2482,6 +2485,8 @@
                         postMsg("mode_changed:reader");
                         return;
                     }
+                    // Splitting a line below can drop the selection in it: note the caret first.
+                    const caretPts = previewCaretPoints();
                     setEditorEditable(true);
                     // Expand soft-breaks → real blocks BEFORE Source serialize
                     try { expandAllFragmentedBlocks(); } catch (e0) {}
@@ -2502,6 +2507,7 @@
                         if (stickyLine > total) stickyLine = Math.max(1, total);
                         rememberStickyLine(stickyLine);
                     } catch (eClamp) {}
+                    holdViewCaret(takeViewCaret(md, caretPts), md, stickyLine);
                     sourceEditor.value = md;
                     // Keep undo stack: mode switch must not wipe history. Align stack top
                     // with the flushed document so the next edit/undo is coherent.
@@ -2522,6 +2528,7 @@
                     state.mode = 'source';
                     // Invalidate any pending Preview reload sticky timer so it cannot fire in Source.
                     window.__tzPaintGen = (window.__tzPaintGen || 0) + 1;
+                    settleHeldViewCaret();
                     applyEditorChromeForMode();
                     resizeSourceEditor();
                     postMsg("mode_changed:source");
@@ -2548,6 +2555,7 @@
                         src = String(window.__tzDeferredWysiwyg);
                     }
                     window.__tzDeferredWysiwyg = null;
+                    holdViewCaret(takeViewCaret(src), src, stickyLine);
                     // loadMarkdownContent() calls resetToCurrent() unless isRestoring —
                     // that wiped the entire undo stack on every Source → Preview switch.
                     let wasRestoring = false;
@@ -2586,6 +2594,7 @@
                     // Restore after layout: first paint may have zero rects while display flips.
                     // Hold stickyLine closed over rAF so a late paint cannot leave you mid-doc.
                     const stickyToPreview = stickyLine;
+                    settleHeldViewCaret();
                     // Only while this document is still the one loaded. A tab switch sends the
                     // mode first and the new tab's text after (by fetch, when large): these
                     // late restores then scrolled the NEW document to the old one's line --

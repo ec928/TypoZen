@@ -1,276 +1,219 @@
 /**
- * A block format leaves the caret where the user put it (Ed, 2026-11-21).
+ * The cursor stays where it was put when the view changes: Preview, Source, Reader, one or two
+ * columns, Scroll or Pages. Headless.
  *
- * The rule (README-level, agreed with Ed): Heading, Quote, Normal Text, the lists and
- * Callout keep the caret -- or a selection -- at the same point in the user's text,
- * whatever markers appear or disappear around it. A point inside a marker that goes lands
- * where the text resumes. Undo puts the caret or selection back exactly as it was before
- * the format; redo exactly as it was after. Preview and Source.
+ * On 2026-12-23 a click after "Scanned pages are read." on README line 209, then Source, moved the
+ * cursor to line 203: the line at the top of the view, which the switch keeps in place, was
+ * given the cursor as well.
  *
- * Until 0.21.16 every block format sent the caret to the end of the line, a retreat from
- * carets that landed at the start of the line or elsewhere (a reload's deferred restore
- * put it at offset 0 when the remount lost it).
+ * The cursor is put in place with a real click or key, and then a mark is typed: where it lands in
+ * the file is where the cursor really was, whatever the page says about itself. Two pages first,
+ * long documents first.
  *
- * The caret is placed by keys (click, Home, arrows, Shift+arrows), at random points and
- * across lines in both directions; the format is applied by its shortcut, by the host's
- * fmt: message, or the way the right-click menu does it (the page loses its selection to
- * the menu first). The oracle is independent of the code under test: the point's line is
- * found by its text without markers, and the point must sit the same distance into that
- * text (or at its start, if it was inside a marker).
- *
- *   node tests/caret-stays-browser.mjs            (CASES=n per combination, SEED=n)
+ *   node tests/caret-stays-browser.mjs
  */
+import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import puppeteer from 'puppeteer';
-import { padPage, LARGE } from './large-pad.mjs';
 
-const appDir = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
-const CASES = parseInt(process.env.CASES || '15', 10);
-let seed = parseInt(process.env.SEED || '20261121', 10);
-const rnd = () => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return seed / 0x7fffffff; };
-const pick = (a) => a[Math.floor(rnd() * a.length)];
-const deadline = setTimeout(() => { console.error('  FAIL over budget (240 s)'); process.exit(1); }, 240000);
-
-const DOC = [
-    'Alpha line one',
-    'Beta line two',
-    'Gamma line three',
-    '',
-    '## Heading here',
-    '> quoted text here',
-    '',
-    '- item one here',
-    '1. numbered item here',
-    '- [ ] task item here',
-    '',
-    '> [!NOTE] Title words',
-    '> inside callout line',
-    '',
-    'Delta with **bold** word'
-].join('\n');
-// Lines a point may be put on (not blank).
-const LINES = DOC.split('\n').map((l, i) => l.trim() ? i : -1).filter(i => i >= 0);
-const TYPES = ['h1', 'h2', 'h3', 'quote', 'list', 'ol', 'checklist', 'para', 'callout:note', 'callout:tip'];
-
-// Markers at the start of a line, as Source shows them.
-const MARKER = /^(?:[ \t]*(?:#{1,6}[ \t]+|>[ \t]?|[-*+][ \t]+(?:\[[ xX]\][ \t]+)?|\d+[.)][ \t]+|\[![A-Za-z]+\][ \t]*))*/;
-const body = (t) => String(t).slice(String(t).match(MARKER)[0].length);
-
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const appDir = path.join(__dirname, '..');
+const read = (f) => fs.readFileSync(path.join(appDir, f), 'utf8').replace(/^\uFEFF/, '').replace(/\r\n/g, '\n');
+const README = read('README.md'), LARGE = read('tests/large-scroll-mixed.md');
 let passed = 0, failed = 0;
-const failures = [];
-function check(label, ok, detail) {
-    if (ok) { passed++; return; }
-    failed++;
-    if (failures.length < 25) failures.push('  FAIL ' + label + (detail ? '\n       ' + detail : ''));
+function assert(cond, msg) {
+    if (cond) { passed++; console.log('  OK   ' + msg); }
+    else { failed++; console.error('  FAIL ' + msg); }
 }
+const deadline = setTimeout(() => { console.error('DEADLINE'); process.exit(3); }, 170000);
+const browser = await puppeteer.launch({ headless: 'new' });
 
-const browser = await puppeteer.launch({ headless: 'new', protocolTimeout: 30000 });
+// Every kind of line, in the middle of a long file. @ is where the cursor goes.
+const KINDS = [
+    ['a paragraph', 'Plain words before the @cursor and after.'],
+    ['after bold in a list item', '- **Scanned pages are read.@** A page that is only a picture of text.'],
+    ['a nested list item', '  - nested item with `code` and @more'],
+    ['a task', '- [ ] a task to @do'],
+    ['a heading', '### A heading with @words'],
+    ['after a link', 'See [the site](https://example.com/a/page) for @details.'],
+    ['a quote', '> quoted words @here'],
+    ['the start of a line', '@Start of this line.'],
+    ['the end of a line', 'End of this line.@'],
+    ['code, third line', '```js\nconst one = 1;\nconst two@ = 2;\nconst three = 3;\n```'],
+    ['a table cell', '| Name | Value |\n| --- | --- |\n| alpha | be@ta |\n| gamma | delta |'],
+];
+
 try {
     const page = await browser.newPage();
-    await padPage(page);   // cases in a long file first (large-pad.mjs)
-    await page.setViewport({ width: 1100, height: 900 });
-    page.on('pageerror', e => { failed++; failures.push('  FAIL page threw: ' + e.message); });
-    await page.evaluateOnNewDocument(() => {
-        window.__L = [];
-        window.chrome = { webview: { postMessage: () => {}, addEventListener: (t, fn) => { if (t === 'message') window.__L.push(fn); }, removeEventListener() {} } };
-        window.__host = (m) => window.__L.forEach(fn => fn({ data: m }));
-    });
+    await page.setViewport({ width: 1300, height: 900 });
     await page.goto('file:///' + path.join(appDir, 'TypoZen_Template.html').replace(/\\/g, '/'), { waitUntil: 'load' });
-    await page.waitForFunction(() => typeof handleCommand === 'function' && window.__L.length > 0, { timeout: 15000 });
-
-    const quiet = () => page.evaluate(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(r, 60)))));
-
-    // Each line of the document as its own line of text, in both modes: Source lines, or
-    // Preview's model lines (one per Markdown line here) with the text the page shows.
-    const readState = () => page.evaluate(() => {
-        if (state.mode === 'source') {
-            const v = sourceEditor.value, lines = v.split('\n');
-            const at = (pos) => {
-                let n = 0, ls = 0;
-                for (let i = 0; i < pos; i++) if (v.charCodeAt(i) === 10) { n++; ls = i + 1; }
-                return { line: n, off: pos - ls };
-            };
-            const s = sourceEditor.selectionStart, e = sourceEditor.selectionEnd, back = sourceEditor.selectionDirection === 'backward';
-            return { md: v, lines, a: at(back ? e : s), f: at(back ? s : e) };
-        }
-        const blocks = [...document.querySelectorAll('#editor .block[data-model-index]')];
-        const lines = [];
-        blocks.forEach(b => { lines[+b.getAttribute('data-model-index')] = b.textContent || ''; });
-        const sel = getSelection();
-        const pt = (node, off) => {
-            const b = node && getAncestorBlock(node);
-            if (!b) return null;
-            const r = document.createRange(); r.selectNodeContents(b); r.setEnd(node, off);
-            return { line: +b.getAttribute('data-model-index'), off: r.toString().length };
-        };
-        return { md: getMarkdownContent(false), lines,
-            a: sel.rangeCount ? pt(sel.anchorNode, sel.anchorOffset) : null, f: sel.rangeCount ? pt(sel.focusNode, sel.focusOffset) : null };
+    await page.waitForFunction(() => typeof finishLoadContent === 'function', { timeout: 15000 });
+    const errs = [];
+    page.on('pageerror', (e) => errs.push(String(e)));
+    const settle = (ms = 200) => page.evaluate((ms) => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(r, ms)))), ms);
+    const view = async (...cmds) => { for (const c of cmds) await page.evaluate((c) => handleCommand('view_set:' + c), c); await settle(); };
+    const load = async (md, line) => {
+        await page.evaluate((m) => finishLoadContent(m, false, false), md);
+        await settle(120);
+        await page.evaluate((l) => { goToReadingBlock(modelLocationFromDocumentLine(l).blockIndex); }, line);
+        await settle(200);
+    };
+    /** Click where `text` (unique in the document) shows, `off` characters into it. */
+    const clickAt = async (text, off) => {
+        const at = await page.evaluate((text, off) => {
+            const w = document.createTreeWalker(document.getElementById('editor'), NodeFilter.SHOW_TEXT);
+            for (let n; (n = w.nextNode());) {
+                const i = n.nodeValue.indexOf(text);
+                if (i < 0) continue;
+                const r = document.createRange();
+                const p = i + off, end = p >= n.nodeValue.length;
+                r.setStart(n, end ? p - 1 : p); r.setEnd(n, end ? p : p + 1);
+                const b = r.getClientRects()[0];
+                if (b && b.width) return { x: end ? b.right - 0.5 : b.left + 0.5, y: b.top + b.height / 2 };
+            }
+            return null;
+        }, text, off);
+        if (!at || at.x < 0 || at.x > 1300 || at.y < 0 || at.y > 900) throw new Error('not on screen: ' + text + ' ' + JSON.stringify(at));
+        await page.mouse.click(at.x, at.y);
+        await settle(60);
+    };
+    const status = () => page.evaluate(() => _lastCaretLine | 0);
+    /** Is the cursor drawn inside the window's text area? */
+    const shown = () => page.evaluate(() => {
+        const box = document.getElementById('main-container').getBoundingClientRect();
+        let r = null;
+        if (state.mode === 'source') { const v = sourceEditor.view; r = v.coordsAtPos(v.state.selection.main.head); }
+        else { const s = getSelection(); if (s.rangeCount && getAncestorBlock(s.anchorNode)) { const g = s.getRangeAt(0); r = g.getClientRects()[0] || getAncestorBlock(s.anchorNode).getBoundingClientRect(); } }
+        return !!r && r.top >= box.top - 2 && r.bottom <= box.bottom + 2 && r.left >= box.left - 2 && r.left <= box.right + 2;
     });
-
-    // Put the caret on line `line`, `off` characters in, by keys.
-    const caretTo = async (mode, line, off) => {
-        if (mode === 'source') {
-            await page.evaluate((l) => {
-                const v = sourceEditor.value; let p = 0;
-                for (let i = 0; i < l; i++) p = v.indexOf('\n', p) + 1;
-                sourceEditor.focus(); sourceEditor.setSelectionRange(p, p);
-            }, line);
-        } else {
-            const box = await page.evaluate((l) => {
-                const b = document.querySelector('#editor .block[data-model-index="' + l + '"]');
-                b.scrollIntoView({ block: 'center' });
-                const r = b.getBoundingClientRect();
-                return { x: r.left + 4, y: r.top + Math.min(r.height / 2, 12) };
-            }, line);
-            await page.mouse.click(box.x, box.y);
-        }
-        await page.keyboard.press('Home');
-        for (let i = 0; i < off; i++) await page.keyboard.press('ArrowRight');
+    /** Type a mark and say where it went: line, and the text around it without its Markdown signs. */
+    const mark = async () => {
+        await page.keyboard.type('\u00a7');
+        await settle(120);
+        const md = await page.evaluate(() => state.mode === 'source' ? sourceEditor.value : getMarkdownContent(false));
+        return at(md);
     };
-    const shiftTo = async (fromLine, toLine, off) => {
-        await page.keyboard.down('Shift');
-        const k = toLine > fromLine ? 'ArrowDown' : 'ArrowUp';
-        for (let i = 0; i < Math.abs(toLine - fromLine); i++) await page.keyboard.press(k);
-        await page.keyboard.press('Home');
-        for (let i = 0; i < off; i++) await page.keyboard.press('ArrowRight');
-        await page.keyboard.up('Shift');
+    const at = (md) => {
+        const i = md.indexOf('\u00a7');
+        const ls = md.lastIndexOf('\n', i) + 1, le = (md.indexOf('\n', i) + 1 || md.length + 1) - 1;
+        return { line: md.slice(0, i).split('\n').length, text: md.slice(ls, le).replace(/[*`]/g, '') };
     };
+    const want = (src) => src.split('\n').find(l => l.includes('@')).replace('@', '\u00a7').replace(/[*`]/g, '');
 
-    const apply = async (route, type) => {
-        if (route === 'key') {
-            await page.keyboard.down('Control'); await page.keyboard.press('Digit' + type.slice(1)); await page.keyboard.up('Control');
-        } else if (route === 'host') {
-            await page.evaluate((t) => window.__host('fmt:' + t), type);
-        } else {
-            // The right-click menu: contextmenu, then the menu takes the keyboard and the
-            // page's selection goes; the command arrives; the menu closes and gives it back.
-            await page.evaluate(() => {
-                const s = getSelection();
-                const n = s.focusNode && (s.focusNode.nodeType === 1 ? s.focusNode : s.focusNode.parentElement);
-                if (n) n.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
-                if (document.activeElement) document.activeElement.blur();
-                if (state.mode !== 'source') s.removeAllRanges();
-            });
-            await quiet();
-            await page.evaluate((t) => window.__host('fmt:' + t), type);
-            await quiet();
-            await page.evaluate(() => window.__host('cmd:restore_editor_focus'));
-        }
-        await quiet();
-    };
+    const LAYOUTS = [['two pages', 'columns:2', 'scroll:pagination'], ['1 column pages', 'columns:1', 'scroll:pagination'], ['scroll', 'columns:1', 'scroll:scroll']];
 
-    // Where a point taken before the format must be after it (the oracle).
-    const expected = (before, after, p) => {
-        const t0 = before.lines[p.line] || '';
-        const m0 = t0.length - body(t0).length;
-        const want = body(t0);
-        const hits = [];
-        after.lines.forEach((t, i) => { if (t != null && body(t) === want) hits.push(i); });
-        if (hits.length !== 1) return null;
-        const t1 = after.lines[hits[0]];
-        // A line the format left as it was (a callout's header takes no heading): the point stays.
-        if (t1 === t0) return { line: hits[0], off: p.off };
-        const m1 = t1.length - body(t1).length;
-        return { line: hits[0], off: p.off >= m0 ? m1 + (p.off - m0) : m1 };
-    };
-    const same = (x, y) => x && y && x.line === y.line && x.off === y.off;
-    const show = (p) => p ? p.line + ':' + p.off : 'none';
-
-    // A long file is only partly mounted (the scroll window), and 2-Col lays lines out by
-    // page: the layouts where carets have gone missing before.
-    const LONG = DOC + '\n\n' + Array.from({ length: 3000 }, (_, i) => 'Filler line ' + i).join('\n');
-    const combos = [
-        ['wysiwyg', false, 1, DOC], ['source', false, 1, DOC],
-        ['wysiwyg', false, 1, LONG], ['wysiwyg', false, 2, DOC], ['wysiwyg', false, 2, LONG], ['source', false, 1, LONG]
-    ];
-    let cases = 0;
-    for (const [mode, reveal, cols, doc] of combos) {
-        for (let c = 0; c < CASES; c++) {
-            const type = pick(TYPES);
-            const route = /^h\d$/.test(type) && rnd() < 0.4 ? 'key' : pick(['host', 'menu']);
-            await page.evaluate((d, m, rv, n) => {
-                state.revealOnFocus = rv;
-                setSourceDocExt('md');
-                handleCommand('view_set:columns:' + n);
-                handleCommand('view_set:mode:' + m);
-                loadMarkdownContent(d);
-                HistoryManager.resetToCurrent && HistoryManager.resetToCurrent();
-            }, doc, mode, reveal, cols);
-            await quiet();
-            if (doc === LONG || cols === 2) await page.evaluate(() => new Promise(r => setTimeout(r, 250)));
-            // A caret or a selection, by keys.
-            const l1 = pick(LINES);
-            await caretTo(mode, l1, 0);
-            let st = await readState();
-            const len1 = (st.lines[l1] || '').length;
-            const o1 = Math.floor(rnd() * (len1 + 1));
-            await caretTo(mode, l1, o1);
-            if (rnd() < 0.4) {
-                const near = LINES.filter(i => i !== l1 && Math.abs(i - l1) <= 3);
-                const l2 = pick(near.length ? near : [l1]);
-                const len2 = ((await readState()).lines[l2] || '').length;
-                await shiftTo(l1, l2, Math.floor(rnd() * (len2 + 1)));
-            }
-            await quiet();
-            const before = await readState();
-            if (!before.a || !before.f) { check('premise: a caret was placed', false); continue; }
-            const label = mode + (reveal ? '+reveal' : '') + (cols === 2 ? '+2col' : '') + (doc === LONG ? '+long' : '')
-                + ' ' + type + ' by ' + route
-                + ' at ' + show(before.a) + (same(before.a, before.f) ? '' : '..' + show(before.f));
-            const skipA = !body(before.lines[before.a.line] || ''), skipF = !body(before.lines[before.f.line] || '');
-
-            await apply(route, type);
-            const after = await readState();
-            const changed = after.md !== before.md;
-            if (!changed) {
-                check(label + ': nothing changed, nothing moved', same(after.a, before.a) && same(after.f, before.f),
-                    'got ' + show(after.a) + '..' + show(after.f));
-                cases++;
-                continue;
-            }
-            if (!skipA) {
-                const wa = expected(before, after, before.a);
-                if (wa) check(label + ': anchor', same(after.a, wa), 'got ' + show(after.a) + ' want ' + show(wa)
-                    + '  line now ' + JSON.stringify(after.lines[wa.line]));
-            }
-            if (!skipF) {
-                const wf = expected(before, after, before.f);
-                if (wf) check(label + ': focus', same(after.f, wf), 'got ' + show(after.f) + ' want ' + show(wf)
-                    + '  line now ' + JSON.stringify(after.lines[wf.line]));
-            }
-            // Undo: exactly as before. Redo: exactly as after.
-            await page.keyboard.down('Control'); await page.keyboard.press('KeyZ'); await page.keyboard.up('Control');
-            await quiet();
-            const undone = await readState();
-            check(label + ': undo restores the text', undone.md === before.md,
-                'got  ' + JSON.stringify(undone.md) + '\n       want ' + JSON.stringify(before.md));
-            check(label + ': undo puts the caret back', same(undone.a, before.a) && same(undone.f, before.f),
-                'got ' + show(undone.a) + '..' + show(undone.f) + ' want ' + show(before.a) + '..' + show(before.f));
-            await page.keyboard.down('Control'); await page.keyboard.press('KeyY'); await page.keyboard.up('Control');
-            await quiet();
-            const redone = await readState();
-            check(label + ': redo puts the caret where the format did', same(redone.a, after.a) && same(redone.f, after.f),
-                'got ' + show(redone.a) + '..' + show(redone.f) + ' want ' + show(after.a) + '..' + show(after.f));
-            // And the next letter goes there.
-            if (same(after.a, after.f) && !skipA) {
-                await page.keyboard.type('Q');
-                await quiet();
-                const typed = await readState();
-                const t = typed.lines[after.a.line] || '';
-                const t0 = redone.lines[after.a.line] || '';
-                check(label + ': a letter typed lands at the caret',
-                    t === t0.slice(0, after.a.off) + 'Q' + t0.slice(after.a.off), 'line now ' + JSON.stringify(t));
-            }
-            cases++;
-        }
-        console.log('  .. ' + mode + (reveal ? '+reveal' : '') + (cols === 2 ? '+2col' : '') + (doc === LONG ? '+long' : '') + ' done');
+    console.log('\n=== Ed\'s case: the README, line of "Scanned pages are read." ===');
+    const L209 = README.split('\n').findIndex(l => l.includes('**Scanned pages are read.**')) + 1;
+    for (const [name, cols, scroll] of LAYOUTS) {
+        await view('mode:preview', cols, scroll);
+        await load(README, L209 - 6);
+        await page.evaluate((l) => { if (isPaginatedLayout()) goToPageHoldingBlock(modelLocationFromDocumentLine(l).blockIndex); }, L209);
+        await settle();
+        await clickAt('Scanned pages are read.', 23);
+        const ln0 = await status();
+        await view('mode:source');
+        const ln1 = await status(), seen1 = await shown();
+        await view('mode:preview');
+        const ln2 = await status(), seen2 = await shown();
+        const m = await mark();
+        assert(ln0 === L209 && ln1 === L209 && ln2 === L209, name + ': Ln stays ' + L209 + ' in Preview, Source and Preview again (' + [ln0, ln1, ln2] + ')');
+        assert(seen1 && seen2, name + ': and the cursor is on screen in both (' + seen1 + ', ' + seen2 + ')');
+        assert(m.line === L209 && m.text.startsWith('- Scanned pages are read.\u00a7 A page'), name + ': typing goes where it was (Ln ' + m.line + ': ' + m.text.slice(0, 40) + ')');
     }
-    console.log('  ' + cases + ' cases');
+
+    console.log('\n=== every kind of line, in a long file ===');
+    const lines = LARGE.split('\n');
+    let cut = 2400; while (lines[cut] !== '' || !lines[cut - 1]) cut++;
+    for (const [name, cols, scroll] of LAYOUTS) {
+        const bad = { source: [], back: [] };
+        // One column of pages is laid out as two are: a few kinds are enough there.
+        for (const [kind, src] of name === '1 column pages' ? KINDS.slice(-3) : KINDS) {
+            const clean = src.replace('@', '');
+            const md = lines.slice(0, cut).concat('', clean, '', lines.slice(cut)).join('\n');
+            const line = cut + 2 + src.slice(0, src.indexOf('@')).split('\n').length - 1;
+            const row = src.split('\n').find(l => l.includes('@'));
+            // The run of plain text the cursor is in, as Preview shows it.
+            const col = row.indexOf('@');
+            const signs = /\]\([^)]*\)|[*`|>\]\[]|^\s*(?:[-#]+ )|\[ \] /g;
+            let from = 0; for (let m; (m = signs.exec(row)) && m.index < col;) from = m.index + m[0].length;
+            let to = row.length; const rest = row.slice(col + 1).search(/[*`|\[]/); if (rest >= 0) to = col + 1 + rest;
+            const run = row.slice(from, to).replace('@', '').trim(), off = Math.min(run.length, col - from - (row.slice(from).length - row.slice(from).trimStart().length));
+            const check = (trip, m, seen) => {
+                if (m.line !== line || m.text !== want(src) || !seen) bad[trip].push(kind + ' -> Ln ' + m.line + ' (want ' + line + ') ' + JSON.stringify(m.text.slice(0, 60)) + (seen ? '' : ' OFF SCREEN'));
+            };
+            try {
+                await view('mode:preview', cols, scroll);
+                await load(md, line);
+                await clickAt(run, off);
+                await view('mode:source');
+                // CodeMirror's own caret, read rather than typed at: the same trip goes on.
+                check('source', at(await page.evaluate(() => { const v = sourceEditor.value, p = sourceEditor.selectionEnd; return v.slice(0, p) + '\u00a7' + v.slice(p); })), await shown());
+                await view('mode:preview');
+                const seen = await shown();
+                check('back', await mark(), seen);
+            } catch (e) { bad.back.push(kind + ': ' + e.message); }
+        }
+        assert(!bad.source.length, name + ': into Source, every kind' + (bad.source.length ? '\n         ' + bad.source.join('\n         ') : ''));
+        assert(!bad.back.length, name + ': and back again' + (bad.back.length ? '\n         ' + bad.back.join('\n         ') : ''));
+    }
+
+    console.log('\n=== other changes of view ===');
+    const P = 'The one line holding the cursor in this whole file.';
+    const md = lines.slice(0, cut).concat('', P, '', lines.slice(cut)).join('\n'), line = cut + 2, off = 13;
+    const wantText = P.slice(0, off) + '\u00a7' + P.slice(off);
+    for (const [name, start, steps] of [
+        ['two pages to one column', ['columns:2', 'scroll:pagination'], ['columns:1']],
+        ['one column to two', ['columns:1', 'scroll:scroll'], ['columns:2']],
+        ['Pages to Scroll', ['columns:1', 'scroll:pagination'], ['scroll:scroll']],
+        ['Scroll to Pages', ['columns:1', 'scroll:scroll'], ['scroll:pagination']],
+        ['to Reader and back', ['columns:2', 'scroll:pagination'], ['mode:reader', 'mode:preview']],
+        ['Reader, then Source', ['columns:1', 'scroll:scroll'], ['mode:reader', 'mode:source']],
+        ['Source, then two pages', ['columns:1', 'scroll:scroll'], ['mode:source', 'mode:preview', 'columns:2', 'scroll:pagination']],
+    ]) {
+        await view('mode:preview', ...start);
+        await load(md, line);
+        await clickAt(P, off);
+        for (const s of steps) await view(s);
+        const seen = await shown();
+        const m = await mark();
+        assert(m.line === line && m.text === wantText && seen, name + ' (Ln ' + m.line + ', want ' + line + (seen ? '' : ', off screen') + ': ' + m.text.slice(0, 40) + ')');
+    }
+
+    console.log('\n=== a selection, and a cursor left off screen ===');
+    await view('mode:preview', 'columns:1', 'scroll:scroll');
+    await load(md, line);
+    await clickAt(P, 4);
+    await page.keyboard.down('Shift'); for (let i = 0; i < 8; i++) await page.keyboard.press('ArrowRight'); await page.keyboard.up('Shift');
+    await view('mode:source');
+    let sel = await page.evaluate(() => sourceEditor.value.slice(sourceEditor.selectionStart, sourceEditor.selectionEnd));
+    assert(sel === 'one line', 'a selection is still selected in Source (' + JSON.stringify(sel) + ')');
+    await view('mode:preview');
+    sel = await page.evaluate(() => String(getSelection()));
+    assert(sel === 'one line', 'and back in Preview (' + JSON.stringify(sel) + ')');
+
+    // Scrolled away in Source: the view keeps its place, and the cursor its own.
+    await load(md, line);
+    await clickAt(P, off);
+    await view('mode:source');
+    await page.evaluate(() => sourceEditor.scrollToOffset(sourceOffsetAtHardLine(sourceEditor.value, 400), 0));
+    await settle();
+    await view('mode:preview');
+    const top = await page.evaluate(() => hardLineFromPreviewViewport());
+    assert(Math.abs(top - 400) <= 2, 'scrolled away, the view stays on what was being looked at (Ln ' + top + ')');
+    // The mark is no key on the keyboard, so it arrives without a key press; type a real one first.
+    await page.keyboard.type('x'); await page.keyboard.press('Backspace');
+    const m = await mark();
+    assert(m.line === line && m.text === wantText, 'and typing still goes to the cursor (Ln ' + m.line + ', want ' + line + ': ' + m.text.slice(0, 40) + ')');
+
+    assert(!errs.length, 'no page errors (' + errs.slice(0, 2) + ')');
+} catch (e) {
+    failed++;
+    console.error('stopped: ' + (e && e.stack || e));
 } finally {
     await browser.close();
     clearTimeout(deadline);
 }
-failures.forEach(f => console.error(f));
-console.log(`\n${passed} passed, ${failed} failed`);
+console.log('\npassed=' + passed + ' failed=' + failed);
+console.log(failed ? 'CARET STAYS FAILED' : 'CARET STAYS PASSED');
 process.exit(failed ? 1 : 0);

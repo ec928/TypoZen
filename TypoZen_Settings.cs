@@ -1,0 +1,323 @@
+using System;
+using System.Collections.Generic;
+using System.Windows;
+using System.Windows.Automation;
+using System.Windows.Controls;
+using System.Windows.Markup;
+using System.Windows.Media;
+using System.Windows.Threading;
+
+namespace TypoZen
+{
+    /// <summary>
+    /// Settings (docs/backlog.md, "Menu redesign"): what is set once and left alone -- saving, the
+    /// recent list, what is on the window, PDF and Word options, the Library folder, dictionaries
+    /// and extensions. How the document looks is on the menu button's card, not here.
+    ///
+    /// Each switch calls the same setter as its menu item and applies at once; there is nothing to
+    /// confirm. Nothing here keeps a value of its own: every row reads the app's after any change.
+    /// </summary>
+    public partial class TypoZenWindow
+    {
+        private Window _settingsWindow;
+        /// <summary>One per row: show the setting's present value.</summary>
+        private readonly List<Action> _settingsSync = new List<Action>();
+
+        /// <summary>Owner for a dialog that can be opened from Settings or from the main window.</summary>
+        private Window DialogOwner() { return _settingsWindow ?? this; }
+
+        private void ShowSettings()
+        {
+            if (_settingsWindow != null) { try { _settingsWindow.Activate(); } catch { } return; }
+            try
+            {
+                var win = new Window
+                {
+                    Title = "Settings",
+                    Width = 620,
+                    SizeToContent = SizeToContent.Height,
+                    MinWidth = 460,
+                    MinHeight = 320,
+                    MaxHeight = SystemParameters.WorkArea.Height - 32,
+                    WindowStartupLocation = WindowStartupLocation.CenterOwner,
+                    ResizeMode = ResizeMode.CanResizeWithGrip,
+                    ShowInTaskbar = false,
+                    FontFamily = FontFamily
+                };
+                try { win.Owner = this; } catch { }
+                DialogTheme.Apply(win, this);
+                win.Resources.MergedDictionaries.Add((ResourceDictionary)XamlReader.Parse(SettingsStyles));
+                win.Content = BuildSettings(win);
+                win.Closed += (s, e) => { _settingsWindow = null; _settingsSync.Clear(); };
+                _settingsWindow = win;
+                SyncSettings();
+                win.ShowDialog();
+            }
+            catch (Exception ex)
+            {
+                _settingsWindow = null;
+                _settingsSync.Clear();
+                LogFault("settings", ex);
+            }
+        }
+
+        private void SyncSettings()
+        {
+            foreach (var sync in _settingsSync.ToArray()) sync();
+        }
+
+        private UIElement BuildSettings(Window win)
+        {
+            _settingsSync.Clear();
+            // The space round the rows is inside what scrolls, so nothing is cut short of the footer.
+            var page = new StackPanel { Margin = new Thickness(22, 2, 22, 14) };
+
+            var saving = SettingsGroup(win, page, "Saving and history");
+            SettingsSwitch(win, saving, "Autosave", "Saves a moment after you stop typing. Only documents that already have a file.",
+                () => _autosave, SetAutosave, true);
+            SettingsSwitch(win, saving, "Remember unsaved documents", "Text you have not saved is still there the next time TypoZen opens.",
+                () => _sessionRestoreContent, SetSessionRestoreContent, true);
+            SettingsSwitch(win, saving, "Keep a recent files list", "Turning this off also forgets the list. Favourites stay.",
+                () => _recentFilesEnabled, SetRecentFilesEnabled, true);
+            SettingsButton(win, saving, "Stored data", () => "Choose what TypoZen should forget. Your documents are not touched.",
+                "Clear...", "Clear Stored Data", ClearStoredData);
+
+            var window = SettingsGroup(win, page, "Window");
+            SettingsSwitch(win, window, "Status bar", null, () => _statusBarVisible, SetStatusBarVisible, false);
+            SettingsSwitch(win, window, "Scrubber", "The bar along the bottom that shows how far you have read, and moves you.",
+                () => _scrubberVisible, SetScrubberVisible, false);
+            SettingsSwitch(win, window, "Open the sidebar from the left edge", "When the sidebar is closed, moving the pointer to the edge shows it.",
+                () => _sidebarAutoHide, SetSidebarAutoHide, false);
+
+            var files = SettingsGroup(win, page, "PDF and Word");
+            SettingsSwitch(win, files, "PDF pages in theme colours", "Good for text. Pictures are recoloured too.",
+                () => _pdfThemeColours, SetPdfThemeColours, false);
+            SettingsSwitch(win, files, "Read text in scanned PDF pages", "Recognised on this computer, so it can be searched, selected and read aloud.",
+                () => _pdfOcr, SetPdfOcr, false);
+            SettingsSwitch(win, files, "Word documents in print layout", "Shown on their own pages, as in Word. Off, they read like a book in your theme.",
+                () => _docxPrintLayout, SetDocxPrintLayout, false);
+
+            var more = SettingsGroup(win, page, "Library and extras");
+            SettingsButton(win, more, "Library folder", () => string.IsNullOrEmpty(LibraryFolder()) ? "Not chosen yet" : LibraryFolder(),
+                "Choose...", "Choose the Library folder", () => ChooseLibraryFolder(false));
+            SettingsDictionary(win, more);
+            SettingsButton(win, more, "Extensions", () => "Optional downloads: more voices, narrators, a larger dictionary, voice transcription.",
+                "Open...", "Open Extensions", ShowExtensionsDialog);
+
+            var close = new Button { Content = "Close", Width = 90, Height = 30, HorizontalAlignment = HorizontalAlignment.Right, IsCancel = true };
+            close.Click += (s, e) => win.Close();
+            var foot = DialogTheme.MakeFooter(win, close, new Thickness(22, 10, 22, 10), new Thickness(0));
+
+            var outer = new DockPanel();
+            DockPanel.SetDock(foot, Dock.Bottom);
+            outer.Children.Add(foot);
+            outer.Children.Add(new ScrollViewer
+            {
+                Content = page,
+                VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+                HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
+                Focusable = false
+            });
+            return outer;
+        }
+
+        /// <summary>A heading, and the box its rows go in.</summary>
+        private static StackPanel SettingsGroup(Window win, StackPanel page, string title)
+        {
+            page.Children.Add(new TextBlock
+            {
+                Text = title,
+                FontWeight = FontWeights.SemiBold,
+                FontSize = 12.5,
+                Foreground = win.TryFindResource("TzMuted") as Brush,
+                Margin = new Thickness(2, 10, 0, 5)
+            });
+            var rows = new StackPanel();
+            page.Children.Add(new Border
+            {
+                BorderBrush = win.TryFindResource("TzBorder") as Brush,
+                BorderThickness = new Thickness(1),
+                CornerRadius = new CornerRadius(8),
+                Child = rows
+            });
+            return rows;
+        }
+
+        private static void SettingsAdd(Window win, StackPanel group, UIElement row)
+        {
+            if (group.Children.Count > 0)
+                group.Children.Add(new Border { Height = 1, Margin = new Thickness(14, 0, 14, 0), Background = win.TryFindResource("TzBorder") as Brush, Opacity = 0.6 });
+            group.Children.Add(row);
+        }
+
+        private static StackPanel SettingsText(Window win, string title, string about, out TextBlock note)
+        {
+            var text = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
+            text.Children.Add(new TextBlock { Text = title, FontSize = 13.5 });
+            note = new TextBlock
+            {
+                Text = about ?? "",
+                FontSize = 12,
+                TextWrapping = TextWrapping.Wrap,
+                Foreground = win.TryFindResource("TzMuted") as Brush,
+                Margin = new Thickness(0, 1, 0, 0),
+                Visibility = string.IsNullOrEmpty(about) ? Visibility.Collapsed : Visibility.Visible
+            };
+            text.Children.Add(note);
+            return text;
+        }
+
+        /// <param name="holdsTraces">Privacy Mode overrides it: shown off and locked, with the reason.</param>
+        private void SettingsSwitch(Window win, StackPanel group, string title, string about, Func<bool> get, Action<bool> set, bool holdsTraces)
+        {
+            TextBlock note;
+            var box = new CheckBox { Content = SettingsText(win, title, about, out note), Style = win.TryFindResource("TzSettingSwitch") as Style };
+            AutomationProperties.SetName(box, title);
+            if (!string.IsNullOrEmpty(about)) AutomationProperties.SetHelpText(box, about);
+            box.Click += (s, e) => { set(box.IsChecked == true); SyncSettings(); };
+            _settingsSync.Add(() =>
+            {
+                bool locked = holdsTraces && _privacyMode;
+                box.IsChecked = get() && !locked;
+                box.IsEnabled = !locked;
+                if (holdsTraces) note.Text = locked ? "Off while Privacy Mode is on." : about;
+            });
+            SettingsAdd(win, group, box);
+        }
+
+        private void SettingsButton(Window win, StackPanel group, string title, Func<string> about, string caption, string spoken, Action click)
+        {
+            TextBlock note;
+            var text = SettingsText(win, title, about(), out note);
+            var button = new Button { Content = caption, MinWidth = 90, Height = 30, VerticalAlignment = VerticalAlignment.Center };
+            AutomationProperties.SetName(button, spoken);
+            button.Click += (s, e) => { click(); SyncSettings(); };
+            _settingsSync.Add(() => note.Text = about());
+            SettingsAdd(win, group, SettingsRow(text, button));
+        }
+
+        private static Grid SettingsRow(UIElement text, FrameworkElement control)
+        {
+            var row = new Grid { Margin = new Thickness(14, 6, 14, 6) };
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            control.Margin = new Thickness(16, 0, 0, 0);
+            Grid.SetColumn(control, 1);
+            row.Children.Add(text);
+            row.Children.Add(control);
+            return row;
+        }
+
+        /// <summary>The dictionary in use, from what is on disk, and the folder more can be put in.</summary>
+        private void SettingsDictionary(Window win, StackPanel group)
+        {
+            TextBlock note;
+            var text = SettingsText(win, "Dictionary", "Extensions has a larger one, or add your own to the folder.", out note);
+            var pick = new ComboBox { Width = 220, Height = 30 };
+            AutomationProperties.SetName(pick, "Dictionary");
+            var ids = new List<string>();
+            bool filling = false;
+            pick.SelectionChanged += (s, e) =>
+            {
+                if (filling || pick.SelectedIndex < 0 || pick.SelectedIndex >= ids.Count) return;
+                SetDictionaryChoice(ids[pick.SelectedIndex]);
+            };
+            _settingsSync.Add(() =>
+            {
+                filling = true;
+                try
+                {
+                    ids.Clear();
+                    pick.Items.Clear();
+                    int current = 0;        // a saved choice whose folder has gone: the built-in one answers
+                    foreach (var d in FindDictionaries())
+                    {
+                        if (d.Key == _dictionaryChoice) current = ids.Count;
+                        ids.Add(d.Key);
+                        pick.Items.Add(d.Value);
+                    }
+                    pick.SelectedIndex = current;
+                    pick.IsEnabled = ids.Count > 1;
+                }
+                finally { filling = false; }
+            });
+            var folder = new Button { Content = "Folder...", MinWidth = 90, Height = 30, Margin = new Thickness(8, 0, 0, 0) };
+            AutomationProperties.SetName(folder, "Open the dictionaries folder");
+            folder.Click += (s, e) => OpenDictionariesFolder();
+            var controls = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+            controls.Children.Add(pick);
+            controls.Children.Add(folder);
+            SettingsAdd(win, group, SettingsRow(text, controls));
+        }
+
+        /// <summary>A whole row that is one switch, so a click anywhere on it counts; and a scrollbar in the theme.</summary>
+        private const string SettingsStyles = @"
+<ResourceDictionary xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation'
+                    xmlns:x='http://schemas.microsoft.com/winfx/2006/xaml'>
+  <Style x:Key='TzSettingSwitch' TargetType='CheckBox'>
+    <Setter Property='Foreground' Value='{DynamicResource TzText}'/>
+    <Setter Property='FocusVisualStyle' Value='{x:Null}'/>
+    <Setter Property='Cursor' Value='Hand'/>
+    <Setter Property='Template'>
+      <Setter.Value>
+        <ControlTemplate TargetType='CheckBox'>
+          <Border x:Name='row' Background='Transparent' BorderBrush='Transparent' BorderThickness='1' CornerRadius='7' Padding='13,5'>
+            <Grid>
+              <Grid.ColumnDefinitions><ColumnDefinition Width='*'/><ColumnDefinition Width='Auto'/></Grid.ColumnDefinitions>
+              <ContentPresenter x:Name='words' VerticalAlignment='Center'/>
+              <Border x:Name='track' Grid.Column='1' Width='40' Height='20' CornerRadius='10' Margin='16,0,0,0' VerticalAlignment='Center'
+                      Background='{DynamicResource TzField}' BorderBrush='{DynamicResource TzMuted}' BorderThickness='1'>
+                <Ellipse x:Name='thumb' Width='10' Height='10' Margin='4,0' HorizontalAlignment='Left' Fill='{DynamicResource TzMuted}'/>
+              </Border>
+            </Grid>
+          </Border>
+          <ControlTemplate.Triggers>
+            <Trigger Property='IsMouseOver' Value='True'><Setter TargetName='row' Property='Background' Value='{DynamicResource TzButton}'/></Trigger>
+            <Trigger Property='IsChecked' Value='True'>
+              <Setter TargetName='track' Property='Background' Value='{DynamicResource TzAccent}'/>
+              <Setter TargetName='track' Property='BorderBrush' Value='{DynamicResource TzAccent}'/>
+              <Setter TargetName='thumb' Property='Fill' Value='{DynamicResource TzAccentText}'/>
+              <Setter TargetName='thumb' Property='HorizontalAlignment' Value='Right'/>
+              <Setter TargetName='thumb' Property='Width' Value='12'/>
+              <Setter TargetName='thumb' Property='Height' Value='12'/>
+            </Trigger>
+            <Trigger Property='IsKeyboardFocused' Value='True'><Setter TargetName='row' Property='BorderBrush' Value='{DynamicResource TzAccent}'/></Trigger>
+            <Trigger Property='IsEnabled' Value='False'>
+              <Setter TargetName='words' Property='Opacity' Value='0.6'/>
+              <Setter TargetName='track' Property='Opacity' Value='0.4'/>
+            </Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
+  <Style TargetType='ScrollBar'>
+    <Setter Property='Width' Value='10'/>
+    <Setter Property='MinWidth' Value='10'/>
+    <Setter Property='Background' Value='Transparent'/>
+    <Setter Property='Template'>
+      <Setter.Value>
+        <ControlTemplate TargetType='ScrollBar'>
+          <Track x:Name='PART_Track' IsDirectionReversed='True'>
+            <Track.DecreaseRepeatButton><RepeatButton Command='ScrollBar.PageUpCommand' Opacity='0' Focusable='False'/></Track.DecreaseRepeatButton>
+            <Track.IncreaseRepeatButton><RepeatButton Command='ScrollBar.PageDownCommand' Opacity='0' Focusable='False'/></Track.IncreaseRepeatButton>
+            <Track.Thumb>
+              <Thumb>
+                <Thumb.Template>
+                  <ControlTemplate TargetType='Thumb'>
+                    <Border x:Name='t' Background='{DynamicResource TzBorder}' CornerRadius='3' Margin='2,2'/>
+                    <ControlTemplate.Triggers>
+                      <Trigger Property='IsMouseOver' Value='True'><Setter TargetName='t' Property='Background' Value='{DynamicResource TzMuted}'/></Trigger>
+                    </ControlTemplate.Triggers>
+                  </ControlTemplate>
+                </Thumb.Template>
+              </Thumb>
+            </Track.Thumb>
+          </Track>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
+</ResourceDictionary>";
+    }
+}

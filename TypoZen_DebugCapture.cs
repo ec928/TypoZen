@@ -66,6 +66,23 @@ namespace TypoZen
         private void DebugMenu(string arg)
         {
             if (arg == "recent" || arg.StartsWith("recent_", StringComparison.Ordinal)) { DebugRecentMenu(arg); return; }
+            if (arg.StartsWith("bar_", StringComparison.Ordinal)) { DebugMenuBar(arg); return; }
+            if (arg.StartsWith("prompt_press:", StringComparison.Ordinal))
+            {
+                // --debug only: press a button, by its words, on a prompt TypoZen has open.
+                string words = arg.Substring("prompt_press:".Length), found = "missing";
+                foreach (Window w in Application.Current.Windows)
+                    foreach (var b in w == this ? new List<System.Windows.Controls.Button>() : new List<System.Windows.Controls.Button>(DebugFind<System.Windows.Controls.Button>(w)))
+                        if (Convert.ToString(b.Content) == words)
+                        {
+                            found = w.Title;
+                            var press = b;
+                            Dispatcher.BeginInvoke(new Action(() => press.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent, press))), DispatcherPriority.Normal);
+                        }
+                try { _webView.CoreWebView2.ExecuteScriptAsync("window.__tzMenu = { prompt: " + new System.Web.Script.Serialization.JavaScriptSerializer().Serialize(found) + " };"); } catch { }
+                return;
+            }
+            if (arg == "settings" || arg.StartsWith("settings_", StringComparison.Ordinal)) { DebugSettings(arg); return; }
             RefreshViewLayoutMenu();
             string clicked = "";
             if (arg.StartsWith("click:", StringComparison.Ordinal))
@@ -234,6 +251,190 @@ namespace TypoZen
         private static UIElement VisualParentBorder(System.Windows.Controls.Button b)
         {
             return (b.Parent as UIElement) ?? b;
+        }
+
+        /// <summary>
+        /// --debug only: the menu bar. "bar_browse:&lt;View&gt;Layout&gt;" opens the menus named, one inside
+        /// the other, and lists the last one's items; "|&lt;png&gt;" after them draws it. "bar_press:&lt;name&gt;"
+        /// clicks an item of the View menu, or a row's minus or plus, by its words; "bar_close" closes
+        /// the menus; "bar_state" only answers. Into window.__tzMenu, always with what is on screen
+        /// (tests/menu-bar-app.mjs). On the hidden desktop no menu stays open.
+        /// </summary>
+        private void DebugMenuBar(string arg)
+        {
+            string clicked = "", failed = "", openMenu = "";
+            var rows = new List<object>();
+            var bar = (System.Windows.Controls.Menu)FindElement("topMenu");
+            try
+            {
+                if (arg == "bar_close")
+                    foreach (object o in bar.Items) ((System.Windows.Controls.MenuItem)o).IsSubmenuOpen = false;
+                else if (arg.StartsWith("bar_press:", StringComparison.Ordinal))
+                    clicked = DebugMenuPress((System.Windows.Controls.MenuItem)FindElement("menuView"), arg.Substring("bar_press:".Length));
+                else if (arg.StartsWith("bar_browse:", StringComparison.Ordinal))
+                {
+                    var parts = arg.Substring("bar_browse:".Length).Split('|');
+                    System.Windows.Controls.ItemsControl at = bar;
+                    foreach (string name in parts[0].Split('>'))
+                    {
+                        System.Windows.Controls.MenuItem next = null;
+                        foreach (object o in at.Items)
+                        {
+                            var mi = o as System.Windows.Controls.MenuItem;
+                            if (mi != null && MenuWords(mi.Header) == name) next = mi;
+                        }
+                        if (next == null) throw new InvalidOperationException("no " + name);
+                        next.IsSubmenuOpen = true;
+                        next.UpdateLayout();
+                        at = next;
+                    }
+                    foreach (object o in at.Items)
+                    {
+                        var mi = o as System.Windows.Controls.MenuItem;
+                        if (mi == null || mi.Visibility != Visibility.Visible) continue;
+                        rows.Add(new Dictionary<string, object> { { "name", ReferenceEquals(mi, _themePanelItem) ? "(themes)" : mi.Header is string ? MenuWords(mi.Header) : System.Windows.Automation.AutomationProperties.GetName(mi) },
+                            { "value", mi.InputGestureText }, { "enabled", mi.IsEnabled }, { "checked", mi.IsChecked }, { "items", mi.Items.Count } });
+                    }
+                    if (parts.Length > 1)
+                        foreach (var p in DebugFind<System.Windows.Controls.Primitives.Popup>(at))
+                        {
+                            var body = (FrameworkElement)p.Child;
+                            body.UpdateLayout();
+                            if (body.ActualWidth == 0)
+                            {
+                                // A menu on the bar does not open on the hidden desktop.
+                                body.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+                                body.Arrange(new Rect(body.DesiredSize));
+                                body.UpdateLayout();
+                            }
+                            var dpi = VisualTreeHelper.GetDpi(this);
+                            using (var bmp = RenderToGdi(body, (int)Math.Ceiling((body.ActualWidth + 12) * dpi.DpiScaleX), (int)Math.Ceiling((body.ActualHeight + 8) * dpi.DpiScaleY), dpi))
+                                bmp.Save(parts[1], System.Drawing.Imaging.ImageFormat.Png);
+                            break;
+                        }
+                }
+            }
+            catch (Exception ex) { failed = ex.ToString(); }
+            foreach (object o in bar.Items)
+                if (((System.Windows.Controls.MenuItem)o).IsSubmenuOpen) openMenu = MenuWords(((System.Windows.Controls.MenuItem)o).Header);
+            var voice = FindElement("lblVoice") as System.Windows.Controls.TextBlock;
+            string json = new System.Web.Script.Serialization.JavaScriptSerializer().Serialize(new Dictionary<string, object> {
+                { "clicked", clicked }, { "failed", failed }, { "rows", rows }, { "openMenu", openMenu },
+                { "zen", _chromeAutoHide }, { "chromeHidden", _chromeHidden }, { "voice", voice != null ? voice.Text : "" }, { "settings", _settingsWindow != null } });
+            try { _webView.CoreWebView2.ExecuteScriptAsync("window.__tzMenu = " + json + ";"); } catch { }
+        }
+
+        private static string DebugMenuPress(System.Windows.Controls.ItemsControl menu, string name)
+        {
+            foreach (object o in menu.Items)
+            {
+                var mi = o as System.Windows.Controls.MenuItem;
+                if (mi == null) continue;
+                if (Convert.ToString(mi.Header).Replace("_", "") == name)
+                {
+                    mi.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.MenuItem.ClickEvent, mi));
+                    return "yes";
+                }
+                var grid = mi.Header as System.Windows.Controls.Grid;
+                if (grid != null)
+                    foreach (UIElement c in grid.Children)
+                    {
+                        var steps = c as System.Windows.Controls.StackPanel;
+                        if (steps == null) continue;
+                        foreach (UIElement s in steps.Children)
+                        {
+                            var b = s as System.Windows.Controls.Button;
+                            if (b == null || System.Windows.Automation.AutomationProperties.GetName(b) != name) continue;
+                            if (!b.IsEnabled) return "disabled";
+                            b.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent, b));
+                            return "yes";
+                        }
+                    }
+                if (mi.HasItems)
+                {
+                    string inside = DebugMenuPress(mi, name);
+                    if (inside != "missing") return inside;
+                }
+            }
+            return "missing";
+        }
+
+        /// <summary>
+        /// --debug only: Settings (TypoZen_Settings.cs). "settings_open" opens the real window,
+        /// "settings_press:&lt;name&gt;" clicks the switch with that name if it is not locked,
+        /// "settings_button:&lt;name&gt;" presses a button that opens a dialog, "settings_child_close"
+        /// closes that dialog,
+        /// "settings_render:&lt;png&gt;" draws the window, "settings_close" closes it, and
+        /// "settings" lists its switches. Into window.__tzMenu (tests/settings-app.mjs).
+        /// </summary>
+        private void DebugSettings(string arg)
+        {
+            string clicked = "", failed = "";
+            var rows = new List<object>();
+            try
+            {
+                if (arg == "settings_open")
+                    // It stays open until closed: opened behind this call, reported once it is up.
+                    Dispatcher.BeginInvoke(new Action(ShowSettings), DispatcherPriority.Normal);
+                else if (arg == "settings_child_close") { if (_settingsWindow != null) foreach (Window w in _settingsWindow.OwnedWindows) w.Close(); }
+                else if (arg.StartsWith("settings_button:", StringComparison.Ordinal))
+                {
+                    foreach (var b in DebugFind<System.Windows.Controls.Button>(_settingsWindow))
+                    {
+                        if (System.Windows.Automation.AutomationProperties.GetName(b) != arg.Substring("settings_button:".Length)) continue;
+                        clicked = "yes";
+                        var press = b;      // its dialog stays open until closed, as above
+                        Dispatcher.BeginInvoke(new Action(() => press.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent, press))), DispatcherPriority.Normal);
+                    }
+                }
+                else if (arg == "settings_close") { if (_settingsWindow != null) _settingsWindow.Close(); }
+                else if (_settingsWindow != null)
+                {
+                    if (arg.StartsWith("settings_press:", StringComparison.Ordinal))
+                    {
+                        clicked = "missing";
+                        foreach (var box in DebugFind<System.Windows.Controls.CheckBox>(_settingsWindow))
+                        {
+                            if (System.Windows.Automation.AutomationProperties.GetName(box) != arg.Substring("settings_press:".Length)) continue;
+                            clicked = box.IsEnabled ? "yes" : "locked";
+                            if (!box.IsEnabled) break;
+                            box.IsChecked = box.IsChecked != true;      // what a click does first
+                            box.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent, box));
+                            break;
+                        }
+                    }
+                    if (arg.StartsWith("settings_render:", StringComparison.Ordinal))
+                    {
+                        var dpi = VisualTreeHelper.GetDpi(_settingsWindow);
+                        using (var bmp = RenderToGdi(_settingsWindow, (int)Math.Ceiling(_settingsWindow.ActualWidth * dpi.DpiScaleX), (int)Math.Ceiling(_settingsWindow.ActualHeight * dpi.DpiScaleY), dpi))
+                            bmp.Save(arg.Substring("settings_render:".Length), System.Drawing.Imaging.ImageFormat.Png);
+                    }
+                    foreach (var box in DebugFind<System.Windows.Controls.CheckBox>(_settingsWindow))
+                        rows.Add(new Dictionary<string, object> { { "name", System.Windows.Automation.AutomationProperties.GetName(box) },
+                            { "on", box.IsChecked == true }, { "locked", !box.IsEnabled } });
+                    foreach (var pick in DebugFind<System.Windows.Controls.ComboBox>(_settingsWindow))
+                        rows.Add(new Dictionary<string, object> { { "name", System.Windows.Automation.AutomationProperties.GetName(pick) },
+                            { "value", Convert.ToString(pick.SelectedItem) }, { "count", pick.Items.Count } });
+                }
+            }
+            catch (Exception ex) { failed = ex.ToString(); }
+            var over = new List<string>();
+            if (_settingsWindow != null) foreach (Window w in _settingsWindow.OwnedWindows) if (w.IsVisible) over.Add(w.Title);
+            string json = new System.Web.Script.Serialization.JavaScriptSerializer().Serialize(new Dictionary<string, object> {
+                { "clicked", clicked }, { "failed", failed }, { "over", over }, { "open", _settingsWindow != null && _settingsWindow.IsVisible }, { "rows", rows },
+                { "statusBar", ((UIElement)FindElement("statusBar")).IsVisible },
+                { "sidebarTip", Convert.ToString(((FrameworkElement)FindElement("btnToggleSidebar")).ToolTip) } });
+            try { _webView.CoreWebView2.ExecuteScriptAsync("window.__tzMenu = " + json + ";"); } catch { }
+        }
+
+        private static IEnumerable<T> DebugFind<T>(DependencyObject root) where T : DependencyObject
+        {
+            for (int i = 0; i < VisualTreeHelper.GetChildrenCount(root); i++)
+            {
+                var c = VisualTreeHelper.GetChild(root, i);
+                if (c is T) yield return (T)c;
+                foreach (var d in DebugFind<T>(c)) yield return d;
+            }
         }
 
         private static System.Drawing.Bitmap RenderToGdi(Visual v, int pxW, int pxH, DpiScale dpi)

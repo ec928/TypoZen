@@ -333,6 +333,11 @@
             _applyingViewState = true;
             try {
                 const targetInternal = internalModeFromView(next.mode);
+                // Preview laid out again: the caret goes with it (04b-format.js).
+                const relaid = targetInternal !== 'source' && DocumentModel.kind !== 'epub'
+                    && ((next.columns === 2) !== !!(editor && editor.classList.contains('two-col-layout'))
+                        || (next.scroll === 'pagination') !== !!state.pageAdvance);
+                if (relaid && state.mode !== 'source') holdViewCaretForLayout();
                 // Preview -> Source goes straight there; toggling would pass through Reader
                 // (see mode_to_source in 03-shell.js). Other changes still step the cycle.
                 if (targetInternal === 'source' && state.mode === 'wysiwyg') handleCommand('mode_to_source');
@@ -350,7 +355,10 @@
                     let anchorBlockIndex = -1;
                     let anchorLineNumber = 1;
 
-                    if (typeof DocumentModel !== 'undefined' && DocumentModel.kind !== 'epub') {
+                    // Not in Source: going there from Pages also turns Pages off, and the switch
+                    // above has put the view and the caret in place. Measuring here read line 1
+                    // off the hidden Preview and sent both to the top (2026-12-23).
+                    if (state.mode !== 'source' && typeof DocumentModel !== 'undefined' && DocumentModel.kind !== 'epub') {
                         try {
                             if (typeof isPaginatedLayout === 'function' && isPaginatedLayout()) {
                                 if (typeof topLeftModelIndexTwoCol === 'function') {
@@ -396,6 +404,7 @@
                 }
 
                 applyEditorChromeForMode();
+                if (relaid) placeViewCaretAfterLayout();
                 // Always re-sync editability. toggle_mode is skipped when already on the
                 // target mode, which left contenteditable=false after book→Preview if
                 // leaveBook had set editable against the old reader mode.
@@ -570,7 +579,6 @@
             state.margin = marginType || 'narrow';
             if (state.margin !== 'regular' && state.margin !== 'wide') state.margin = 'narrow';
             applyEditorChromeForMode();
-            postMsg("margin_changed:" + state.margin);
             scheduleSavePreferences();
             if (state.mode === 'source') resizeSourceEditor();
         }

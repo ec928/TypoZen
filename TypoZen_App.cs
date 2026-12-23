@@ -45,7 +45,7 @@ namespace TypoZen
         /// with it when the template is prepared for navigation, so a bump here reaches
         /// the file properties and the UI together. Nothing else may hold a copy.
         /// </remarks>
-        internal const string AppVersion = "0.30.3";
+        internal const string AppVersion = "0.31.0";
 
         /// <summary>
         /// Where "Report a problem or suggest a feature" in About goes.
@@ -1696,25 +1696,11 @@ namespace TypoZen
             // Bind Menu & Toolbar buttons
             BindClick("mNew", (s, e) => NewTab());
             BindClick("mOpen", (s, e) => OpenFile());
-            BindClick("mLibrary", (s, e) => ToggleLibrary());
-            BindClick("mLibraryFolders", (s, e) => ChooseLibraryFolder());
             BindClick("btnNewTab", (s, e) => NewTab());
             _tabStrip = FindElement("tabStrip") as StackPanel;
             _mRecentMenu = FindElement("mRecentMenu") as MenuItem;
             LoadRecentFiles();
             RebuildRecentFilesMenu();
-            var dictMenu = FindElement("mDictionaryMenu") as MenuItem;
-            if (dictMenu != null)
-            {
-                RebuildDictionaryMenu();
-                // Rescanned whenever the menu holding it (Tools) opens -- not when Dictionary
-                // itself opens, because with one dictionary it is hidden and cannot be opened
-                // -- so a folder added while the app runs is offered. SubmenuOpened bubbles up
-                // from children, hence the source check.
-                var holder = dictMenu.Parent as MenuItem;
-                if (holder != null)
-                    holder.SubmenuOpened += (s, e) => { if (e.OriginalSource == holder) RebuildDictionaryMenu(); };
-            }
             Program.PerfMark("   xaml: recent files menu");
             BindClick("mSave", (s, e) => SaveFile());
             BindClick("mSaveAs", (s, e) => SaveFileAs());
@@ -1730,6 +1716,8 @@ namespace TypoZen
             BindClick("mSavePdfImages", (s, e) => AskPdfExport("images"));
             BindClick("mCloseTab", (s, e) => CloseActiveTab());
             BindClick("mExit", (s, e) => this.Close());
+            // Once the menu has closed, so the window has the keyboard.
+            BindClick("mSettings", (s, e) => Dispatcher.BeginInvoke(new Action(ShowSettings), DispatcherPriority.Input));
 
             BindClick("mUndo", (s, e) => SendHistoryCmd("cmd:undo"));
             BindClick("mRedo", (s, e) => SendHistoryCmd("cmd:redo"));
@@ -1751,7 +1739,10 @@ namespace TypoZen
             BindClick("mMarkToggle", (s, e) => SendMsg("cmd:mark_toggle"));
             BindClick("mMarksPane", (s, e) => SendMsg("cmd:show_marks"));
             BindClick("mReturnJump", (s, e) => SendMsg("cmd:return_jump"));
+            ((MenuItem)FindElement("menuEdit")).SubmenuOpened += (s, e) => RefreshReturnItem();
             BindClick("btnReadAloud", (s, e) => SendMsg("cmd:read_aloud_doc"));
+            BindClick("mReadAloud", (s, e) => SendMsg("cmd:read_aloud_doc"));
+            ((MenuItem)FindElement("menuFile")).SubmenuOpened += (s, e) => RefreshReadAloudItems();
             ShowReadAloudState(false);
 
             BindClick("mSidebarOutline", (s, e) => SendMsg("cmd:show_outline"));
@@ -1759,9 +1750,6 @@ namespace TypoZen
             BindClick("mSidebarMarks", (s, e) => SendMsg("cmd:show_marks"));
             BindClick("mToggleFocus", (s, e) => SendMsg("cmd:toggle_focus"));
             BindClick("mToggleTypewriter", (s, e) => SendMsg("cmd:toggle_typewriter"));
-            BindClick("mMarginNarrow", (s, e) => SetMarginChoice("narrow"));
-            BindClick("mMarginRegular", (s, e) => SetMarginChoice("regular"));
-            BindClick("mMarginWide", (s, e) => SetMarginChoice("wide"));
             BindClick("mZoomIn", (s, e) => ZoomBy(+ZoomStep));
             BindClick("mZoomOut", (s, e) => ZoomBy(-ZoomStep));
             BindClick("mZoomReset", (s, e) => ResetZoom());
@@ -1769,15 +1757,6 @@ namespace TypoZen
 
             // Chrome visibility, word wrap, status bar, print
             BindClick("mChromeAutoHide", (s, e) => SetChromeAutoHide(!_chromeAutoHide));
-            BindClick("mScrubberToggle", (s, e) => SetScrubberVisible(!_scrubberVisible));
-            BindClick("mLineTight",   (s, e) => SetLineSpacing(0));
-            BindClick("mLineNormal",  (s, e) => SetLineSpacing(1));
-            BindClick("mLineRelaxed", (s, e) => SetLineSpacing(2));
-            BindClick("mLineLoose",   (s, e) => SetLineSpacing(3));
-            BindClick("mParaTight",   (s, e) => SetParaSpacing(0));
-            BindClick("mParaNormal",  (s, e) => SetParaSpacing(1));
-            BindClick("mParaRelaxed", (s, e) => SetParaSpacing(2));
-            BindClick("mParaLoose",   (s, e) => SetParaSpacing(3));
             BindClick("mResetView", (s, e) => ResetViewSettings());
             BindClick("mFontTheme",  (s, e) => SetFontType(0));
             BindClick("mFontSerif",  (s, e) => SetFontType(1));
@@ -1806,15 +1785,7 @@ namespace TypoZen
                 }
             });
 
-            BindClick("mSizeExtraSmall", (s, e) => SetFontSizeOverride(0));
-            BindClick("mSizeSmall",      (s, e) => SetFontSizeOverride(1));
-            BindClick("mSizeNormal",     (s, e) => SetFontSizeOverride(2));
-            BindClick("mSizeLarge",      (s, e) => SetFontSizeOverride(3));
-            BindClick("mSizeExtraLarge", (s, e) => SetFontSizeOverride(4));
-
             BindClick("mJustify",     (s, e) => SetJustified(!_justified));
-            BindClick("mSidebarAutoHide", (s, e) => SetSidebarAutoHide(!_sidebarAutoHide));
-            BindClick("mAutosave", (s, e) => SetAutosave(!_autosave));
             var mSpeed = FindElement("mConfigureSpeed") as MenuItem; if (mSpeed != null) mSpeed.Header = "_Voice Sampler..."; BindClick("mConfigureSpeed", (s, e) => ShowConfigureVoiceDialog());
             // Speed's one home: built from the setting each time Read Aloud opens, so its tick and
             // its header always show the speed in use (the reading bar steps the same list).
@@ -1829,7 +1800,6 @@ namespace TypoZen
             TypoZen_TTS.EnableOnlineVoices = OnlineVoicesUsable;
             PopulateWindowsVoicesMenu();
             PopulateOnlineVoicesMenu();
-            BindClick("mExtensions", (s, e) => ShowExtensionsDialog());
             var qwenMenu = FindElement("mQwenVoice") as MenuItem;
             if (qwenMenu != null) qwenMenu.SubmenuOpened += (s, e) => { if (e.OriginalSource == qwenMenu) RebuildQwenVoiceMenu(); };
             var breezeMenu = FindElement("mBreezeVoice") as MenuItem;
@@ -1844,13 +1814,7 @@ namespace TypoZen
                 if (!IsWordWrapApplicable()) return;
                 SetWordWrap(!_wordWrap);
             });
-            BindClick("mStatusBarToggle", (s, e) => SetStatusBarVisible(!_statusBarVisible));
-            BindClick("mPdfThemeColours", (s, e) => SetPdfThemeColours(!_pdfThemeColours));
-            BindClick("mDocxPrintLayout", (s, e) => SetDocxPrintLayout(!_docxPrintLayout));
-            BindClick("mPdfOcr", (s, e) => SetPdfOcr(!_pdfOcr));
-            BindClick("mSessionRestoreContent", (s, e) => SetSessionRestoreContent(!_sessionRestoreContent));
             BindClick("mRecentEnabled", (s, e) => SetRecentFilesEnabled(!_recentFilesEnabled));
-            BindClick("mClearData", (s, e) => ClearStoredData());
 
             // Status-bar chapter → jump to chapter start in the page.
             try
@@ -1971,7 +1935,7 @@ namespace TypoZen
             _grpMode = FindElement("grpMode") as Border;
             RenderViewSelectors("preview", 1, "scroll", false, false);
 
-            // View > Source / Preview / Reader and Layout: the toolbar segments as menu items.
+            // View > Mode and Layout: the toolbar segments as menu items.
             // Each presses its button, so every rule the segment keeps (a PDF's one mode, a
             // book's locks, HTML's Source) holds here without a second copy.
             foreach (var pair in ViewLayoutMenuItems)
@@ -1985,6 +1949,7 @@ namespace TypoZen
                     RefreshViewLayoutMenu();
                 });
             }
+            HookViewMenu();
             var viewMenu = FindElement("menuView") as MenuItem;
             if (viewMenu != null)
                 viewMenu.SubmenuOpened += (s, e) => RefreshViewLayoutMenu();
@@ -2741,7 +2706,7 @@ namespace TypoZen
         }
 
         /// <summary>
-        /// Tools &gt; Read Aloud &gt; Stop at end of chapter. Remembered with the voice and the speed.
+        /// File &gt; Read Aloud &gt; Stop at end of chapter. Remembered with the voice and the speed.
         /// The page applies it to the reading underway and to the next one.
         /// </summary>
         private bool _stopAtChapter;
@@ -3239,7 +3204,7 @@ namespace TypoZen
             if (msg.message != WM_KEYDOWN && msg.message != WM_SYSKEYDOWN) return;
 
             // Alt arrives as WM_SYSKEYDOWN while WebView has focus. Reveal auto-hidden
-            // chrome; Alt+letter opens File/Edit/View/Themes/Help (and Alt+S search).
+            // chrome; Alt+letter opens File/Edit/Format/View/Help (and Alt+S search).
             if (msg.message == WM_SYSKEYDOWN)
             {
                 int k = msg.wParam.ToInt32() & 0xFFFF;
@@ -3264,7 +3229,7 @@ namespace TypoZen
                     if (k >= 0x41 && k <= 0x5A)
                     {
                         char letter = (char)('a' + (k - 0x41));
-                        if (letter == 'f' || letter == 'e' || letter == 'o' || letter == 'v' || letter == 't' || letter == 'h')
+                        if (letter == 'f' || letter == 'e' || letter == 'o' || letter == 'v' || letter == 'h')
                         {
                             handled = true;
                             char L = letter;
@@ -3389,7 +3354,7 @@ namespace TypoZen
                     _chromeHideAfter = DateTime.UtcNow.AddMilliseconds(ChromeHideDelayMs);
                 }
             }
-            // Alt+F/E/V/T/H open top-level menus; Alt+S is search sidebar.
+            // Alt+F/E/O/V/H open top-level menus; Alt+S is search sidebar.
             else if ((Keyboard.Modifiers & ModifierKeys.Alt) == ModifierKeys.Alt
                      && (Keyboard.Modifiers & ModifierKeys.Control) != ModifierKeys.Control)
             {
@@ -3399,7 +3364,6 @@ namespace TypoZen
                 else if (sk == Key.E) letter = 'e';
                 else if (sk == Key.O) letter = 'o';
                 else if (sk == Key.V) letter = 'v';
-                else if (sk == Key.T) letter = 't';
                 else if (sk == Key.H) letter = 'h';
                 else if (sk == Key.S)
                 {
@@ -3544,6 +3508,7 @@ namespace TypoZen
             else if (e.Key == Key.F8) { SendMsg("cmd:toggle_focus"); e.Handled = true; }
             else if (e.Key == Key.F9) { SendMsg("cmd:toggle_typewriter"); e.Handled = true; }
             else if (e.Key == Key.F11) { ToggleFullscreen(); e.Handled = true; }
+            else if (e.Key == Key.F12) { ToggleZenMode(); e.Handled = true; }
         }
 
         private void TypoZenWindow_Closing(object sender, System.ComponentModel.CancelEventArgs e)
@@ -4439,7 +4404,7 @@ namespace TypoZen
         //
         // More dictionaries can sit in the data folder, one folder each under
         // dictionaries\ -- dictionaries\Wiktionary\dictionary.tsv, and a thesaurus.tsv if it
-        // has one. Tools > Dictionary lists whatever is there when it opens; nothing is
+        // has one. File > Settings > Dictionary lists whatever is there when it opens; nothing is
         // hardcoded, so a folder someone adds is simply offered. The choice is saved with
         // the other settings; "" is the built-in one and is the default.
         private Lexicon _dictionary;
@@ -4532,54 +4497,26 @@ namespace TypoZen
             return found;
         }
 
-        private void RebuildDictionaryMenu()
+        private void OpenDictionariesFolder()
         {
-            var menu = FindElement("mDictionaryMenu") as MenuItem;
-            if (menu == null) return;
-            menu.Items.Clear();
-            var found = FindDictionaries();
-            // One dictionary is no choice, so no menu.
-            menu.Visibility = found.Count > 1 ? Visibility.Visible : Visibility.Collapsed;
-            // A saved choice whose folder has gone shows the built-in one ticked, because
-            // that is what answers.
-            string current = "";
-            foreach (var f in found) if (f.Key == _dictionaryChoice) current = f.Key;
-            foreach (var f in found)
+            try
             {
-                string id = f.Key;
-                // Underscores are access keys in a WPF header; a folder name is not.
-                var mi = new MenuItem { Header = f.Value.Replace("_", "__"), IsCheckable = true, IsChecked = id == current };
-                mi.Click += (s, e) => SetDictionaryChoice(id);
-                menu.Items.Add(mi);
+                string root = DictionariesDir();
+                Directory.CreateDirectory(root);
+                Process.Start("explorer.exe", "\"" + root + "\"");
             }
-            menu.Items.Add(new Separator());
-            var open = new MenuItem
-            {
-                Header = "_Open Dictionaries Folder",
-                ToolTip = "Each folder in here that holds a dictionary.tsv (and optionally a thesaurus.tsv) is offered above"
-            };
-            open.Click += (s, e) =>
-            {
-                try
-                {
-                    string root = DictionariesDir();
-                    Directory.CreateDirectory(root);
-                    Process.Start("explorer.exe", "\"" + root + "\"");
-                }
-                catch (Exception ex) { LogFault("open dictionaries folder", ex); }
-            };
-            menu.Items.Add(open);
+            catch (Exception ex) { LogFault("open dictionaries folder", ex); }
         }
 
         /// <summary>
-        /// Tools &gt; Extensions... Optional downloads, and the only thing in TypoZen that
+        /// File &gt; Settings &gt; Extensions... Optional downloads, and the only thing in TypoZen that
         /// makes a network request -- while its install runs, and at no other time.
         /// </summary>
         private void ShowExtensionsDialog()
         {
             try
             {
-                ExtensionsDialog.Show(this, CacheDir(), RefreshExtensionState, id =>
+                ExtensionsDialog.Show(DialogOwner(), CacheDir(), RefreshExtensionState, id =>
                 {
                     if (id == ExtensionCatalog.KokoroId) SetKokoroVoice(ExtensionCatalog.DefaultVoice, "Heart");
                 },
@@ -4592,8 +4529,7 @@ namespace TypoZen
 
         /// <summary>
         /// What is installed decides what is on the menu. An extension that is not there
-        /// leaves nothing behind: the Kokoro voices hide, and the dictionary menu goes back
-        /// to hiding itself once there is only one dictionary again.
+        /// leaves nothing behind: the Kokoro voices hide.
         /// </summary>
         private void RefreshExtensionState()
         {
@@ -4636,7 +4572,6 @@ namespace TypoZen
                 if ((!kokoro && !chosenQwen && !chosenBreeze) || (!qwen && chosenQwen) || (!breeze && chosenBreeze))
                     SetKokoroVoice("windows_voice", "Windows voice");
 
-                RebuildDictionaryMenu();
                 PopulateWindowsVoicesMenu();
                 PopulateOnlineVoicesMenu();
                 // A dictionary that has just been removed is still the saved choice.
@@ -4672,7 +4607,6 @@ namespace TypoZen
         private void SetDictionaryChoice(string id)
         {
             _dictionaryChoice = id ?? "";
-            RebuildDictionaryMenu();
             Task.Run(() => LoadLexicons());
             if (!_applyingRestoredSettings) SaveWindowState();
         }
@@ -6218,7 +6152,6 @@ namespace TypoZen
         private void SetSessionRestoreContent(bool on)
         {
             _sessionRestoreContent = on;
-            SetMenuChecked("mSessionRestoreContent", on);
             // The page keeps its own copy in localStorage, which the host never touches.
             SendMsg(on ? "cmd:persist_content_on" : "cmd:persist_content_off");
             if (!on)
@@ -6444,7 +6377,7 @@ namespace TypoZen
                 Background = this.Background,
                 Foreground = this.Foreground
             };
-            try { win.Owner = this; } catch { }
+            try { win.Owner = DialogOwner(); } catch { }
             DialogTheme.Apply(win, this);
 
             var shell = new Grid();
@@ -6529,7 +6462,7 @@ namespace TypoZen
                      + "holds the casts you chose. Voice recordings are in that box; the voices themselves are not. "
                      + "After that, each box is as you left it the last time you cleared. "
                      + "A book that is open stays unpacked. "
-                     + "Extensions you installed -- the Kokoro voices, the Wiktionary dictionary, Whisper -- are removed in Tools > Extensions, "
+                     + "Extensions you installed -- the Kokoro voices, the Wiktionary dictionary, Whisper -- are removed in File > Settings > Extensions, "
                      + "which shows what each one is using.",
                 TextWrapping = TextWrapping.Wrap,
                 Opacity = 0.75,
@@ -7810,6 +7743,18 @@ namespace TypoZen
             c.Opacity = locked ? LockedOpacity : 1.0;
         }
 
+        /// <summary>The sidebar button back in use, with its own tooltip, after a tab that has no
+        /// sidebar (PaintNativeChrome locks it and says why).</summary>
+        private void UnlockSidebarButton()
+        {
+            var b = FindElement("btnToggleSidebar") as Button;
+            if (b == null) return;
+            SetControlLocked(b, false);
+            SetToolbarActive(b, _sidebarOpen);
+            object tip;
+            if (_menuTipsBeforeNative.TryGetValue("btnToggleSidebar", out tip)) b.ToolTip = tip;
+        }
+
         /// <summary>View menu item -> the toolbar segment it stands for.</summary>
         private static readonly KeyValuePair<string, string>[] ViewLayoutMenuItems = new[]
         {
@@ -7849,6 +7794,14 @@ namespace TypoZen
                         || (_segments.TryGetValue("btnScrollPages", out pg) && pg.IsEnabled));
                 layout.IsEnabled = any;
             }
+            bool mode = false;
+            foreach (string n in new[] { "mViewSource", "mViewPreview", "mViewReader" }) mode |= ((MenuItem)FindElement(n)).IsEnabled;
+            ((MenuItem)FindElement("menuViewMode")).IsEnabled = mode;
+            // A PDF, a picture and the Library look the same whatever these say.
+            bool text = TextLookApplies && !_nativeSurfaceVisible;
+            foreach (string n in new[] { "menuFontAppearance", "mStepSize", "mStepLines", "mStepParagraphs", "mStepMargins", "mJustify" })
+                ((MenuItem)FindElement(n)).IsEnabled = text;
+            SyncViewMenu();
         }
 
         private void SelectSegment(string name, bool on)
@@ -7910,6 +7863,7 @@ namespace TypoZen
             if (ActiveIsPdf() && _pdfZoomPct > 0) { pct = _pdfZoomPct; fit = _pdfZoomFit; }
             // A fitted PDF says so: Reset returns to the fit, whatever percentage that is.
             _lblZoom.Text = pct + "%" + (fit ? " (fit)" : "");
+            SyncViewMenu();
         }
 
         /// <summary>
@@ -9640,7 +9594,7 @@ namespace TypoZen
             }
             else if (msg.StartsWith("shortcut:", StringComparison.Ordinal))
             {
-                // Ctrl+N / Ctrl+O / Ctrl+P / F11 from the page, which is the only thing that
+                // Ctrl+N / Ctrl+O / Ctrl+P / F11 / F12 from the page, which is the only thing that
                 // sees them while the editor has focus. Deferred like the save shortcut: each
                 // opens a dialog or reshapes the window, which must not happen inside the
                 // WebView's message callback.
@@ -9651,6 +9605,7 @@ namespace TypoZen
                     else if (which == "open") OpenFile();
                     else if (which == "print") ExportPdf();
                     else if (which == "fullscreen") ToggleFullscreen();
+                    else if (which == "zen") ToggleZenMode();
                     else if (which == "library") ToggleLibrary();
                 }), DispatcherPriority.Normal);
             }
@@ -9815,21 +9770,6 @@ namespace TypoZen
                 Dispatcher.BeginInvoke(new Action(RefreshEditingAvailability),
                     DispatcherPriority.Normal);
             }
-            else if (msg.StartsWith("margin_changed:", StringComparison.Ordinal))
-            {
-                string m = msg.Substring(15);
-                UpdateMarginChecks(m);
-            }
-        }
-
-        private void UpdateMarginChecks(string margin)
-        {
-            var mN = (MenuItem)FindElement("mMarginNarrow");
-            var mR = (MenuItem)FindElement("mMarginRegular");
-            var mW = (MenuItem)FindElement("mMarginWide");
-            if (mN != null) mN.IsChecked = (margin == "narrow");
-            if (mR != null) mR.IsChecked = (margin == "regular");
-            if (mW != null) mW.IsChecked = (margin == "wide");
         }
 
         private static string StripLastContentFromPrefs(string prefsJson)
@@ -9949,7 +9889,7 @@ namespace TypoZen
             public string TtsVoiceId = "";
             public double TtsSpeed = 1.0;
             public bool EnableOnlineVoices;
-            /// <summary>Tools &gt; Read Aloud &gt; Stop at end of chapter.</summary>
+            /// <summary>File &gt; Read Aloud &gt; Stop at end of chapter.</summary>
             public bool StopAtChapter;
             /// <summary>The folder the Library shows ("" = not chosen yet).</summary>
             public string LibraryFolder = "";
@@ -10554,7 +10494,8 @@ namespace TypoZen
                 cm.Placement = System.Windows.Controls.Primitives.PlacementMode.Custom;
                 cm.CustomPopupPlacementCallback = (popupSize, targetSize, offset) => new[] {
                     new System.Windows.Controls.Primitives.CustomPopupPlacement(
-                        new Point(targetSize.Width - popupSize.Width, -popupSize.Height - 4),
+                        new Point(targetSize.Width - popupSize.Width + MenuShadowRoom * VisualTreeHelper.GetDpi(chip).DpiScaleX,
+                                  -popupSize.Height - 4 + MenuShadowRoom * VisualTreeHelper.GetDpi(chip).DpiScaleY),
                         System.Windows.Controls.Primitives.PopupPrimaryAxis.Horizontal) };
                 cm.Closed += (s, e) =>
                 {
@@ -10960,13 +10901,7 @@ namespace TypoZen
                 ApplyThemeChrome(_themesList[themeIdx]);
 
             // Sync menus
-            SetMenuChecked("mMarginNarrow", _margin == "narrow");
-            SetMenuChecked("mMarginRegular", _margin == "regular");
-            SetMenuChecked("mMarginWide", _margin == "wide");
             SetMenuChecked("mJustify", _justified);
-            for (int j = 0; j < LineSpacingItems.Length; j++) SetMenuChecked(LineSpacingItems[j], j == _lineSpacing);
-            for (int j = 0; j < ParaSpacingItems.Length; j++) SetMenuChecked(ParaSpacingItems[j], j == _paraSpacing);
-            for (int j = 0; j < FontSizeItems.Length; j++) SetMenuChecked(FontSizeItems[j], j == _fontSize);
             SetMenuChecked("mWordWrap", _wordWrap);
         }
 
@@ -11212,6 +11147,7 @@ namespace TypoZen
                     lblThemeName.Text = "Theme: " + t.Name;
                     lblThemeName.Foreground = hiBrush;
                 }
+                SyncViewMenu();
 
                 var lblStatus = FindElement("lblStatus") as TextBlock;
                 if (lblStatus != null) lblStatus.Foreground = txBrush;
@@ -11914,7 +11850,6 @@ namespace TypoZen
         private void SetScrubberVisible(bool on)
         {
             _scrubberVisible = on;
-            SetMenuChecked("mScrubberToggle", on);
             ApplyChromeVisibility();
             if (!_applyingRestoredSettings) SaveWindowState();
         }
@@ -12042,6 +11977,13 @@ namespace TypoZen
             if (!_applyingRestoredSettings) SaveWindowState();
         }
 
+        /// <summary>F12. Unlike the menu item, it hides at once: whoever pressed the key knows how to get back.</summary>
+        private void ToggleZenMode()
+        {
+            SetChromeAutoHide(!_chromeAutoHide);
+            if (_chromeAutoHide) SetChromeHidden(true);
+        }
+
         /// <summary>The page reports typing; hide the chrome if that is the chosen mode.</summary>
         private void OnUserTyping()
         {
@@ -12085,10 +12027,9 @@ namespace TypoZen
             SetWordWrap(tp.WordWrap);
             
             string m = string.IsNullOrEmpty(tp.Margin) ? "narrow" : tp.Margin;
-            SendMsg("cmd:set_margin_" + m);
-            SetMenuChecked("mMarginNarrow", m == "narrow");
-            SetMenuChecked("mMarginRegular", m == "regular");
-            SetMenuChecked("mMarginWide", m == "wide");
+            // Through the setter: sent straight to the page, the old margin stayed in _margin
+            // and was saved again for this kind of file.
+            SetMarginChoice(m);
             
             try { File.Delete(WindowStatePath()); } catch { }
             ApplyDefaultWindowBounds();
@@ -12542,7 +12483,6 @@ namespace TypoZen
         private void SetStatusBarVisible(bool on)
         {
             _statusBarVisible = on;
-            SetMenuChecked("mStatusBarToggle", on);
             ApplyChromeVisibility();
             if (!_applyingRestoredSettings) SaveWindowState();
         }
@@ -12554,10 +12494,6 @@ namespace TypoZen
         private static readonly double[] LineSpacingPresets = { 1.4, 1.6, 1.8, 2.0 };
         private static readonly int[] ParaSpacingPresets = { 1, 3, 7, 12 };
         private static readonly int[] FontSizePresets = { 13, 16, 20, 24 };
-        private static readonly string[] LineSpacingItems =
-            { "mLineTight", "mLineNormal", "mLineRelaxed", "mLineLoose" };
-        private static readonly string[] ParaSpacingItems =
-            { "mParaTight", "mParaNormal", "mParaRelaxed", "mParaLoose" };
 
         private int _lineSpacing = 1;
         private int _paraSpacing = 1;
@@ -12575,7 +12511,6 @@ namespace TypoZen
         private int _fontSize = 2; // 0=XS, 1=S, 2=Normal, 3=L, 4=XL
         
         private static readonly string[] FontTypeItems = { "mFontTheme", "mFontSerif", "mFontSans", "mFontCustom" };
-        private static readonly string[] FontSizeItems = { "mSizeExtraSmall", "mSizeSmall", "mSizeNormal", "mSizeLarge", "mSizeExtraLarge" };
 
         /// <summary>
         /// Also the migration from the four-way version of this setting
@@ -12600,7 +12535,6 @@ namespace TypoZen
         private void SetMarginChoice(string margin)
         {
             _margin = (margin == "regular" || margin == "wide") ? margin : "narrow";
-            UpdateMarginChecks(_margin);
             SendMsg("cmd:set_margin_" + _margin);
             if (!_applyingRestoredSettings) { SaveWindowState(); SaveCurrentTypePrefs(); }
         }
@@ -12608,8 +12542,6 @@ namespace TypoZen
         private void SetLineSpacing(int index)
         {
             _lineSpacing = Clamp4(index);
-            for (int i = 0; i < LineSpacingItems.Length; i++)
-                SetMenuChecked(LineSpacingItems[i], i == _lineSpacing);
             SendMsg("cmd:set_line_spacing:" + LineSpacingPresets[_lineSpacing].ToString(
                 System.Globalization.CultureInfo.InvariantCulture));
             if (!_applyingRestoredSettings) { SaveWindowState(); SaveCurrentTypePrefs(); }
@@ -12619,8 +12551,6 @@ namespace TypoZen
         private void SetParaSpacing(int index)
         {
             _paraSpacing = Clamp4(index);
-            for (int i = 0; i < ParaSpacingItems.Length; i++)
-                SetMenuChecked(ParaSpacingItems[i], i == _paraSpacing);
             SendMsg("cmd:set_para_spacing:" + ParaSpacingPresets[_paraSpacing].ToString(
                 System.Globalization.CultureInfo.InvariantCulture));
             if (!_applyingRestoredSettings) { SaveWindowState(); SaveCurrentTypePrefs(); }
@@ -12672,8 +12602,6 @@ namespace TypoZen
             _fontSize = index;
             if (_fontSize > 4) _fontSize = 4;
             if (_fontSize < 0) _fontSize = 0;
-            for (int i = 0; i < FontSizeItems.Length; i++)
-                SetMenuChecked(FontSizeItems[i], i == _fontSize);
 
             SendMsg("cmd:set_font_size:" + _fontSize);
             if (!_applyingRestoredSettings) { SaveWindowState(); SaveCurrentTypePrefs(); }
@@ -12715,7 +12643,6 @@ namespace TypoZen
         private void SetSidebarAutoHide(bool on)
         {
             _sidebarAutoHide = on;
-            SetMenuChecked("mSidebarAutoHide", on);
             if (!on && _leftHover)
             {
                 // Switched off mid-hover: the page is holding a bar open that nothing will
@@ -12769,8 +12696,30 @@ namespace TypoZen
             UpdateVoiceStatus();                                   // "reading" / "paused"
         }
 
+        /// <summary>Edit > Back to Where You Were: greyed until something has jumped. The page on screen knows.</summary>
+        private async void RefreshReturnItem()
+        {
+            try
+            {
+                var view = _pdfSurfaceVisible && _pdfWebView != null ? _pdfWebView : _webView;
+                bool can = !_nativeSurfaceVisible && !_librarySurfaceVisible && view != null && view.CoreWebView2 != null
+                    && await view.CoreWebView2.ExecuteScriptAsync("typeof canReturnFromJump === 'function' && canReturnFromJump()") == "true";
+                ((MenuItem)FindElement("mReturnJump")).IsEnabled = can;
+            }
+            catch (Exception ex) { LogFault("return item", ex); }
+        }
+
+        /// <summary>File > Read Aloud names the voice, and has nothing to start on the Library.</summary>
+        private void RefreshReadAloudItems()
+        {
+            ((MenuItem)FindElement("mReadAloudMenu")).InputGestureText = ShortName(_voiceName);
+            ((MenuItem)FindElement("mReadAloud")).IsEnabled = _readBarLive || !_librarySurfaceVisible;
+        }
+
         private void ShowReadAloudState(bool reading)
         {
+            var item = FindElement("mReadAloud") as MenuItem;
+            if (item != null) item.Header = reading ? "Stop _Reading" : "Start _Reading";
             var btn = this.FindName("btnReadAloud") as System.Windows.Controls.Button;
             if (btn == null) return;
             btn.FontFamily = new FontFamily(IconFont());
@@ -12800,7 +12749,7 @@ namespace TypoZen
         // ---- The reading bar ---------------------------------------------------------------------
         // While a reading is underway its controls float at the bottom of the page (09-speech.js,
         // setReadBar) instead of growing the toolbar: Previous, Pause, Next, Stop, the voice --
-        // whose button opens Tools > Read Aloud's own menu where it is -- Narration Monitor, the
+        // whose button opens File > Read Aloud's own menu where it is -- Narration Monitor, the
         // speed, and Stop at end of chapter. The host owns the
         // state and sends it whenever any of it changes.
         private bool _readBarLive;
@@ -12809,10 +12758,7 @@ namespace TypoZen
         {
             try
             {
-                var lbl = FindElement("lblVoice") as TextBlock;
-                string voice = lbl != null ? (lbl.Text ?? "") : "";
-                int dot = voice.IndexOf(" \u00b7 ", StringComparison.Ordinal);
-                if (dot > 0) voice = voice.Substring(0, dot);
+                string voice = _voiceWords;
                 var state = new Dictionary<string, object>
                 {
                     { "show", _readBarLive }, { "paused", _readAloudHold }, { "voice", voice },
@@ -12885,7 +12831,7 @@ namespace TypoZen
             _speedRetargetTimer.Start();
         }
 
-        /// <summary>Tools > Read Aloud > Speed: every step, the one in use ticked and named in the header.</summary>
+        /// <summary>File > Read Aloud > Speed: every step, the one in use ticked and named in the header.</summary>
         private void RebuildSpeedMenu()
         {
             var menu = FindElement("mSpeedMenu") as MenuItem;
@@ -12907,7 +12853,7 @@ namespace TypoZen
         }
 
         /// <summary>
-        /// Tools > Read Aloud, opened at the pointer: a copy of the menu built from the real one
+        /// File > Read Aloud, opened at the pointer: a copy of the menu built from the real one
         /// each time, so it cannot drift from it, and each item does what the real one does.
         /// </summary>
         private void ShowReadAloudMenuAtCursor()
@@ -12916,7 +12862,7 @@ namespace TypoZen
         }
 
         /// <summary>
-        /// The same copy of Tools > Read Aloud, above an element instead of at the pointer: the
+        /// The same copy of File > Read Aloud, above an element instead of at the pointer: the
         /// voice name in the status bar opens it there, as the theme name opens the theme list
         /// (2026-12-03). Its close hands the keyboard back to the text.
         /// </summary>
@@ -12927,11 +12873,13 @@ namespace TypoZen
             try { RebuildQwenVoiceMenu(); } catch { }
             try { RebuildBreezeVoiceMenu(); } catch { }
             RebuildSpeedMenu();
+            RefreshReadAloudItems();
             var cm = NewPointerMenu();
             MirrorMenuItems(src, cm.Items);
             if (anchor == null) { OpenAtCursor(cm); return; }
             cm.PlacementTarget = anchor;
             cm.Placement = System.Windows.Controls.Primitives.PlacementMode.Top;
+            cm.VerticalOffset = MenuShadowRoom - 4;   // 4 px above the voice name, as the theme list is
             cm.Closed += (s, e) =>
             {
                 _returnEditorFocusPending = true;
@@ -13087,15 +13035,26 @@ namespace TypoZen
             foreach (object k in this.Resources.Keys) cm.Resources[k] = this.Resources[k];
             var st = TryFindResource(typeof(ContextMenu)) as Style;
             if (st != null) cm.Style = st;
-            // The plain frame the main menu's submenus have: WPF's own context menu template
-            // draws a pale icon gutter down the left, which no theme here colours.
+            // The same frame as the main menu's submenus (TopLevelHeaderTemplate): corners, inner
+            // gap and shadow. WPF's own context menu template draws a pale icon gutter down the
+            // left, which no theme here colours. The margin is the room the shadow is drawn in.
             cm.Template = (ControlTemplate)XamlReader.Parse(
                 "<ControlTemplate TargetType='ContextMenu' xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation'>" +
                 "<Border Background='{TemplateBinding Background}' BorderBrush='{TemplateBinding BorderBrush}' " +
-                "BorderThickness='{TemplateBinding BorderThickness}' CornerRadius='6' Padding='0,4'>" +
+                "BorderThickness='{TemplateBinding BorderThickness}' CornerRadius='8' Padding='4' SnapsToDevicePixels='True' " +
+                "Margin='0,0," + MenuShadowRoom + "," + MenuShadowRoom + "'>" +
+                "<Border.Effect><DropShadowEffect BlurRadius='14' Opacity='0.35' ShadowDepth='4' Color='#000000'/></Border.Effect>" +
                 "<StackPanel IsItemsHost='True' KeyboardNavigation.DirectionalNavigation='Cycle'/></Border></ControlTemplate>");
+            // A menu styles its separators by this key. ApplyThemeChrome colours the main menu's
+            // one by one; these had Windows' own near-white line.
+            var line = new Style(typeof(Separator), TryFindResource(MenuItem.SeparatorStyleKey) as Style);
+            line.Setters.Add(new Setter(Control.BackgroundProperty, new DynamicResourceExtension(SystemColors.ActiveBorderBrushKey)));
+            cm.Resources[MenuItem.SeparatorStyleKey] = line;
             return cm;
         }
+
+        /// <summary>Room right of and below a pointer menu's frame, for its shadow.</summary>
+        private const int MenuShadowRoom = 8;
 
         private void OpenAtCursor(ContextMenu cm)
         {
@@ -13413,9 +13372,9 @@ namespace TypoZen
             speedRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             speedRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
 
-            // Samples play at the reading speed; it is set in one place, Tools > Read Aloud > Speed.
+            // Samples play at the reading speed; it is set in one place, File > Read Aloud > Speed.
             var speedPanel = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
-            var lblSpeed = new TextBlock { Text = "Plays at the reading speed, " + SpeedLabel(_ttsSpeed) + ". Change it in Tools > Read Aloud > Speed.",
+            var lblSpeed = new TextBlock { Text = "Plays at the reading speed, " + SpeedLabel(_ttsSpeed) + ". Change it in File > Read Aloud > Speed.",
                                            TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 20, 0), Foreground = subtleTxBrush, FontSize = 13 };
             speedPanel.Children.Add(lblSpeed);
             Grid.SetColumn(speedPanel, 0);
@@ -13762,6 +13721,17 @@ namespace TypoZen
         /// <summary>What the Qwen narrator is doing: "" (idle), "starting", "preparing" or "reading".</summary>
         private string _narrationPhase = "";
 
+        /// <summary>The voice in use: "George", and "George (Windows)" (UpdateVoiceStatus).</summary>
+        private string _voiceName = "", _voiceWords = "";
+
+        private string VoiceWords(string name, string engine)
+        {
+            if (name.StartsWith("Microsoft ", StringComparison.Ordinal) && name.IndexOf(engine, StringComparison.Ordinal) < 0) name = name.Substring(10);
+            _voiceName = name;
+            if (name.IndexOf(engine, StringComparison.Ordinal) >= 0) return name;
+            return name.IndexOf('(') >= 0 ? name + ", " + engine : name + " (" + engine + ")";
+        }
+
         /// <summary>
         /// The status bar's voice label: which engine reads aloud and in which voice, and while
         /// the Qwen narrator is starting or preparing, that it is -- so a wait is visibly a wait.
@@ -13772,7 +13742,7 @@ namespace TypoZen
             if (lbl == null) return;
             try
             {
-                string text;
+                string text, state = "";
                 if (ChosenNarrator() != null)
                 {
                     bool breeze = ChosenNarrator() == BreezeNarrator.Engine;
@@ -13780,18 +13750,18 @@ namespace TypoZen
                     string current = breeze ? BreezeNarrator.CurrentVoice(cache) : QwenNarrator.CurrentVoice(cache), name = current;
                     foreach (var v in breeze ? BreezeNarrator.SavedVoices(cache) : QwenNarrator.SavedVoices(cache))
                         if (v.Key == current) name = v.Value;
-                    text = (breeze ? "Breeze: " : "Qwen: ") + name;
-                    if (_narrationPhase == "starting") text += " · starting…";
-                    else if (_narrationPhase == "preparing") text += " · preparing…";
-                    else if (_narrationPhase == "reading") text += _readAloudHold ? " · paused" : " · reading";
-                    else if (_narrationPhase == "failed") text += " · could not start";
+                    text = VoiceWords(name, breeze ? "Breeze" : "Qwen");
+                    if (_narrationPhase == "starting") state = " · starting…";
+                    else if (_narrationPhase == "preparing") state = " · preparing…";
+                    else if (_narrationPhase == "reading") state = _readAloudHold ? " · paused" : " · reading";
+                    else if (_narrationPhase == "failed") state = " · could not start";
                 }
                 else if (IsKokoroVoiceId(_kokoroVoiceId))
                 {
                     string name = _kokoroVoiceId;
                     foreach (string row in ExtensionCatalog.Voices)
                         if (ExtensionCatalog.VoiceId(row) == _kokoroVoiceId) name = ExtensionCatalog.VoiceName(row);
-                    text = "Kokoro: " + name;
+                    text = VoiceWords(name, "Kokoro");
                 }
                 else if (_ttsVoiceId != null && _ttsVoiceId.StartsWith("edge:"))
                 {
@@ -13807,7 +13777,7 @@ namespace TypoZen
                         var ev = EdgeSpeechClient.CuratedVoices.Find(v => "edge:" + v.ShortName == _ttsVoiceId);
                         if (ev != null) name = ev.DisplayName;
                     }
-                    text = "Online: " + name;
+                    text = VoiceWords(name, "Online");
                 }
                 else
                 {
@@ -13818,16 +13788,11 @@ namespace TypoZen
                     if (mWinVoices != null)
                         foreach (var item in VoiceMenuItems(mWinVoices))
                             if (item.Tag != null && item.Tag.ToString() == _ttsVoiceId) name = Convert.ToString(item.Header);
-                    text = "Windows: " + name;
+                    text = VoiceWords(name, "Windows");
                 }
-                lbl.Text = text;
+                _voiceWords = text;
+                lbl.Text = "Voice: " + text + state;
                 PushReadBar();
-                var icon = FindElement("lblVoiceIcon") as TextBlock;
-                if (icon != null)
-                {
-                    icon.FontFamily = new FontFamily(IconFont());
-                    icon.Text = string.IsNullOrEmpty(text) ? "" : ReadAloudGlyph();
-                }
             }
             catch (Exception ex) { LogFault("voice status", ex); }
         }
@@ -13904,7 +13869,6 @@ namespace TypoZen
         private void SetAutosave(bool on)
         {
             _autosave = on;
-            SetMenuChecked("mAutosave", on);
             if (!on && _autosaveTimer != null) _autosaveTimer.Stop();
             if (!_applyingRestoredSettings) SaveWindowState();
         }
@@ -13997,7 +13961,7 @@ namespace TypoZen
         /// Forward-looking only, crash-recovery copies aside (TypoZen_Recovery.cs). Turning it on
         /// stops new writes; it does not delete what is already stored, because bookmarks and
         /// annotations are the reader's own work and a toggle that silently destroyed them would
-        /// be indefensible. Tools > Privacy > Clear Stored Data remains the deliberate way to remove what is already there.
+        /// be indefensible. File > Settings > Clear Stored Data remains the deliberate way to remove what is already there.
         /// </summary>
         private bool _privacyMode;
 
@@ -14045,11 +14009,9 @@ namespace TypoZen
             PopulateOnlineVoicesMenu();
             // The switches it subsumes are disabled rather than merely overridden: a tick
             // that does nothing is a lie about what the app will do.
-            foreach (string name in new[] { "mAutosave", "mSessionRestoreContent", "mRecentEnabled" })
-            {
-                var mi = FindElement(name) as MenuItem;
-                if (mi != null) mi.IsEnabled = !on;
-            }
+            // Settings does the same for the ones that are only there.
+            var keepRecent = FindElement("mRecentEnabled") as MenuItem;
+            if (keepRecent != null) keepRecent.IsEnabled = !on;
             if (on && _autosaveTimer != null) _autosaveTimer.Stop();
             // The one stored thing the switch does delete: unsaved text kept against a crash is
             // the app's own copy, and the text itself is still in the window.
@@ -14217,7 +14179,7 @@ namespace TypoZen
         private bool _statusBarVisible = true;
 
         /// <summary>
-        /// View > PDF Pages in Theme Colours. Off by default: PDF.js's theme colouring redraws
+        /// Settings > PDF pages in theme colours. Off by default: PDF.js's theme colouring redraws
         /// everything on the page in the theme's paper and ink, pictures included -- an orange
         /// and navy figure came out beige and cream -- so a designed PDF is shown as its author
         /// made it unless the reader asks. A text PDF reads better with it on.
@@ -14227,14 +14189,13 @@ namespace TypoZen
         private void SetPdfThemeColours(bool on)
         {
             _pdfThemeColours = on;
-            SetMenuChecked("mPdfThemeColours", on);
             SendMsg("pdf_theme_colours:" + (on ? "1" : "0"));
             if (!_applyingRestoredSettings) SaveWindowState();
         }
         private bool _applyingRestoredSettings;
 
         /// <summary>
-        /// View > Word Documents in Print Layout. On by default (Ed, 2026-12-03): a Word
+        /// Settings > Word documents in print layout. On by default (Ed, 2026-12-03): a Word
         /// document shows its own pages -- page size, margins, fonts, colours, headers and
         /// footers -- the way Word lays it out (js/modules/11-print-layout.js). Off, the Reader
         /// shows it as a book, in the reader's own type and theme, with Read Aloud, marks and
@@ -14247,7 +14208,6 @@ namespace TypoZen
         private void SetDocxPrintLayout(bool on)
         {
             _docxPrintLayout = on;
-            SetMenuChecked("mDocxPrintLayout", on);
             SendMsg("docx_print_layout:" + (on ? "1" : "0"));
             if (!_applyingRestoredSettings) SaveWindowState();
         }
@@ -14271,7 +14231,6 @@ namespace TypoZen
                 SetAutosave(_autosave);
                 SetStatusBarVisible(_statusBarVisible);
                 SetScrubberVisible(_scrubberVisible);
-                SetMenuChecked("mSessionRestoreContent", _sessionRestoreContent);
                 SetMenuChecked("mRecentEnabled", _recentFilesEnabled);
                 if (includePageSettings)
                 {
@@ -16396,26 +16355,17 @@ namespace TypoZen
                     bool scrubOff = _scrubberSuppressed;
                     SetScrubberVisible(true);
                     await Task.Delay(100);
-                    if (scrubOff && !_scrubberSuppressed) Pass("View > Scrubber toggles the scrubber");
+                    if (scrubOff && !_scrubberSuppressed) Pass("Settings > Scrubber toggles the scrubber");
                     else Fail("scrubber toggle failed (off=" + scrubOff + " backOn=" + !_scrubberSuppressed + ")");
 
-                    // Spacing presets: four each, and the menu must tick exactly one.
+                    // Spacing: the View menu's rows name the step in use.
                     SetLineSpacing(3);
                     SetParaSpacing(0);
-                    await Task.Delay(100);
-                    int lineTicks = 0, paraTicks = 0;
-                    foreach (var n in LineSpacingItems)
-                    { var mi = FindElement(n) as MenuItem; if (mi != null && mi.IsChecked) lineTicks++; }
-                    foreach (var n in ParaSpacingItems)
-                    { var mi = FindElement(n) as MenuItem; if (mi != null && mi.IsChecked) paraTicks++; }
-                    var looseItem = FindElement("mLineLoose") as MenuItem;
-                    var tightItem = FindElement("mParaTight") as MenuItem;
-                    bool ticksRight = lineTicks == 1 && paraTicks == 1
-                        && looseItem != null && looseItem.IsChecked
-                        && tightItem != null && tightItem.IsChecked;
-                    log.AppendLine("SPACING lineTicks=" + lineTicks + " paraTicks=" + paraTicks);
-                    if (ticksRight) Pass("spacing presets tick exactly the one chosen");
-                    else Fail("spacing menu ticks wrong (line=" + lineTicks + " para=" + paraTicks + ")");
+                    SyncViewMenu();
+                    string lineRow = System.Windows.Automation.AutomationProperties.GetName((MenuItem)FindElement("mStepLines"));
+                    string paraRow = System.Windows.Automation.AutomationProperties.GetName((MenuItem)FindElement("mStepParagraphs"));
+                    if (lineRow == "Line Spacing: Loose" && paraRow == "Paragraph Spacing: Tight") Pass("the spacing rows name the step chosen");
+                    else Fail("spacing rows wrong (" + lineRow + ", " + paraRow + ")");
 
                     // A state file naming a preset that no longer exists must not throw.
                     SetLineSpacing(99);
@@ -16455,11 +16405,8 @@ namespace TypoZen
                     ApplyRestoredViewSettings(false);
                     await Task.Delay(150);
 
-                    var scrubItem = FindElement("mScrubberToggle") as MenuItem;
-                    bool newOnesApplied = scrubItem != null && !scrubItem.IsChecked
-                        && _scrubberSuppressed;
-                    if (newOnesApplied) Pass("restored Scrubber setting is applied and ticked to match");
-                    else Fail("restored Scrubber setting ignored or out of sync with its menu item");
+                    if (_scrubberSuppressed) Pass("restored Scrubber setting is applied");
+                    else Fail("restored Scrubber setting ignored");
                     _scrubberVisible = true;
                     ApplyRestoredViewSettings(false);
                     await Task.Delay(100);
@@ -16486,7 +16433,7 @@ namespace TypoZen
                     bool allOpened = true;
                     foreach (var probe in new[] {
                         new object[] { 'f', "File" }, new object[] { 'e', "Edit" },
-                        new object[] { 'v', "View" }, new object[] { 't', "Themes" },
+                        new object[] { 'v', "View" },
                         new object[] { 'h', "Help" } })
                     {
                         char k = (char)probe[0];
@@ -16531,7 +16478,7 @@ namespace TypoZen
                         if (!(matched && anyOpen)) allOpened = false;
                     }
                     log.AppendLine("ALTKEYS " + string.Join(" ", accessResults.ToArray()));
-                    if (allOpened) Pass("Alt+F/E/V/T/H each open their menu");
+                    if (allOpened) Pass("Alt+F/E/V/H each open their menu");
                     else Fail("some Alt access keys did not open a menu: " + string.Join(" ", accessResults.ToArray()));
 
                     if (!OpenMenuByAccessKey('z')) Pass("an unmatched Alt key opens nothing");
@@ -16605,31 +16552,8 @@ namespace TypoZen
                     }
 
                     // ---- Privacy: what gets written outside your own files ----
-                    // The menu items must exist under the names the code binds to. A
-                    // mismatch here compiles and runs fine, and the menu entry just quietly
-                    // does nothing — which is how the auto-hide toggle shipped broken.
-                    var miBodies = FindElement("mSessionRestoreContent") as MenuItem;
-                    var miRecent = FindElement("mRecentEnabled") as MenuItem;
-                    var miClear = FindElement("mClearData") as MenuItem;
-                    log.AppendLine("PRIVMENU bodies=" + (miBodies != null) + " recent=" + (miRecent != null) +
-                        " clear=" + (miClear != null));
-                    if (miBodies != null && miRecent != null && miClear != null)
-                        Pass("Privacy menu items exist under the names the handlers bind to");
-                    else Fail("a Privacy menu item is missing or renamed — its menu entry would do nothing");
-                    if (miBodies != null && !miBodies.IsChecked)
-                        Pass("remembering unsaved documents is off by default");
+                    if (!_sessionRestoreContent) Pass("remembering unsaved documents is off by default");
                     else Fail("unsaved-document persistence defaulted to ON");
-                    // Clicking the item (not calling the setter) must actually flip state.
-                    if (miBodies != null)
-                    {
-                        bool before = _sessionRestoreContent;
-                        miBodies.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
-                        await Task.Delay(120);
-                        bool flipped = _sessionRestoreContent != before;
-                        if (flipped) Pass("clicking the Privacy toggle changes the setting");
-                        else Fail("the Privacy menu item is not wired to anything");
-                        SetSessionRestoreContent(before);
-                    }
 
                     // A path under a folder starting with t (or n, r, b) used to come back
                     // from the recent list with a control character in place of the folder
@@ -19115,13 +19039,12 @@ namespace TypoZen
         // cached per file by content hash -- it is the document's text, so in Privacy Mode it
         // lives in the session's temp folder, and Clear Stored Data offers to remove it.
 
-        /// <summary>View > Read Text in Scanned PDF Pages. On unless turned off.</summary>
+        /// <summary>Settings > Read text in scanned PDF pages. On unless turned off.</summary>
         private bool _pdfOcr = true;
 
         private void SetPdfOcr(bool on)
         {
             _pdfOcr = on;
-            SetMenuChecked("mPdfOcr", on);
             SendMsg("pdf_ocr:" + (on ? "1" : "0"));
             if (!_applyingRestoredSettings) SaveWindowState();
         }
@@ -20092,8 +20015,7 @@ namespace TypoZen
             // greyed items is still telling you to go and look.
             "menuSidebarGroup", "mSidebarOutline", "mSidebarSearch", "mSidebarMarks",
             "mToggleFocus", "mToggleTypewriter",
-            "menuFontAppearance", "menuSpacing",
-            "mMarginNarrow", "mMarginRegular", "mMarginWide",
+            "menuFontAppearance", "mStepSize", "mStepLines", "mStepParagraphs", "mStepMargins",
             "mJustify"
         };
 
@@ -20238,19 +20160,7 @@ namespace TypoZen
                 if (_lblChapter != null) _lblChapter.Text = "";
                 SetDocumentMenusEnabled(true, NativeRole.None);
                 SetZoomMenusEnabled(true, NativeRole.None);
-                var sideBtnBack = FindElement("btnToggleSidebar") as Button;
-                if (sideBtnBack != null)
-                {
-                    SetControlLocked(sideBtnBack, false);
-                    SetToolbarActive(sideBtnBack, _sidebarOpen);
-                    object sideTip;
-                    try
-                    {
-                        sideBtnBack.ToolTip = _menuTipsBeforeNative.TryGetValue("btnToggleSidebar", out sideTip)
-                            ? sideTip : sideBtnBack.ToolTip;
-                    }
-                    catch { }
-                }
+                UnlockSidebarButton();
                 // A turn later, deliberately. ShowEditorSurface runs as part of the switch,
                 // before the page has finished becoming the document again -- asking now
                 // gets the outgoing tab's numbers, or nothing.

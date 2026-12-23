@@ -111,7 +111,7 @@ try {
     await until(async () => (await menu('state')).tabs === 1, 4000);
     m = await menu('state');
     assert(m.tabs === 1, 'File > Close Tab closed the book (' + m.tabs + ' tab left)');
-    m = await menu('click:mLibrary');
+    await app.eval(() => postMsg('shortcut:library'));
     await until(async () => (await menu('state')).library, 6000);
     m = await menu('state');
     assert(m.library && !m.mViewSource.enabled && !m.mViewPreview.enabled && !m.mViewReader.enabled && !m.menuViewLayout.enabled && ticks(m) === '',

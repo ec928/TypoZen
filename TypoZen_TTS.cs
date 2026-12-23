@@ -43,7 +43,7 @@ namespace TypoZen
         public static Action<string> OnPlaybackError;
         /// <summary>One line per step, for debug.log. Never passed the text being read.</summary>
         public static Action<string> Log;
-        /// <summary>Strictly opt-in: online natural voices (Edge Speech) enabled via Tools -> Extensions.</summary>
+        /// <summary>Strictly opt-in: online natural voices (Edge Speech) enabled via File -> Settings -> Extensions.</summary>
         public static bool EnableOnlineVoices { get; set; } = false;
         private static System.Threading.CancellationTokenSource _edgeCts;
 
@@ -230,11 +230,6 @@ namespace TypoZen
             }
             catch { }
             return Path.Combine(dir, "typozen_tts_" + System.Diagnostics.Process.GetCurrentProcess().Id + "_" + gen + ext);
-        }
-
-        private static string NewWavPath(int gen)
-        {
-            return NewAudioPath(gen, ".wav");
         }
 
         public static List<VoiceInfo> GetVoices(bool? enableOnline = null)
