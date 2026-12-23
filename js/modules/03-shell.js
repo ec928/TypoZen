@@ -1223,15 +1223,14 @@
                     // one on screen must not be attributed to the one arriving.
                     try { cancelPositionReport(); } catch (eCP) {}
                     try { cancelResumeAt(); } catch (eCR) {}
-                    // Optional trailing |at=<block> and/or |plain=1.
+                    // Optional trailing |at=<block>, |plain=1 and |dirty=1 (unsaved text).
                     let spec = msg.substring(15);
                     let resumeAt = -1;
                     let forcePlain = false;
-                    // Parse flags from the end: |at=N |plain=1 (order flexible).
+                    let markDirty = false;
+                    // Parse flags from the end (order flexible).
                     for (;;) {
-                        const atPos = spec.lastIndexOf('|at=');
-                        const plainPos = spec.lastIndexOf('|plain=');
-                        const cut = Math.max(atPos, plainPos);
+                        const cut = Math.max(spec.lastIndexOf('|at='), spec.lastIndexOf('|plain='), spec.lastIndexOf('|dirty='));
                         if (cut < 0) break;
                         const flag = spec.substring(cut + 1);
                         spec = spec.substring(0, cut);
@@ -1240,9 +1239,12 @@
                             if (!isFinite(resumeAt)) resumeAt = -1;
                         } else if (flag.indexOf('plain=') === 0) {
                             forcePlain = flag.substring(6) === '1';
+                        } else if (flag.indexOf('dirty=') === 0) {
+                            markDirty = flag.substring(6) === '1';
                         } else break;
                     }
                     const url = spec;
+                    const loadGen = window.__docGen;
                     window._isFetching = true;
                     fetch(url, { cache: 'no-store' })
                         .then(function (r) {
@@ -1251,7 +1253,9 @@
                         })
                         .then(function (content) {
                             window._isFetching = false;
-                            finishLoadContent(content, false, forcePlain);
+                            // As for a book above: another document was sent meanwhile.
+                            if (window.__docGen !== loadGen) return;
+                            finishLoadContent(content, markDirty, forcePlain);
                             if (resumeAt > 0) scheduleResumeAtBlock(resumeAt);
                             try { postMsg('load_done'); } catch (e0) {}
                         })
@@ -1400,14 +1404,6 @@
                     const friendly = parts.length > 1 ? parts.slice(1).join(":") : "";
                     try { if (typeof window.setKokoroVoice === 'function') window.setKokoroVoice(voice, friendly); } catch (eT) {}
                 }
-                else if (msg == "cmd:kokoro_clear") {
-                    try { 
-                        if ('caches' in window) {
-                            caches.delete('transformers-cache');
-                            if (typeof localStorage !== 'undefined') localStorage.removeItem('kokoro_voice');
-                        }
-                    } catch (eC) {}
-                }
                 else if (msg.startsWith("cmd:kokoro_sample:")) {
                     const payload = msg.substring(18);
                     const idx1 = payload.indexOf(':');
@@ -1506,6 +1502,7 @@
                     try { cancelPositionReport(); } catch (eCP) {}
                     try { cancelResumeAt(); } catch (eCR) {}
                     try { takePendingViewProfile(); } catch (eVp) {}
+                    try { recoveryDocumentLoaded(); } catch (eRc) {}
                     // Empty on purpose. Fake "Untitled Document" / "Start typing here..."
                     // was real markdown: deleting it still left a CSS ::before on the
                     // block (the 10px gutter rail) that innerText then saved as the file.

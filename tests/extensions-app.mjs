@@ -133,6 +133,16 @@ async function main() {
                 }
                 const warm = runs[1].ms / 1000 / (runs[1].samples / runs[1].rate);
                 check(warm < 0.6, 'it generates faster than it speaks', warm.toFixed(2) + ' x realtime');
+
+                // The model is in the extension's folder; the browser must not keep it again.
+                const store = path.join(profile, 'EBWebView', 'Default', 'Service Worker', 'CacheStorage');
+                let copied = 0;
+                if (fs.existsSync(store)) {
+                    for (const f of fs.readdirSync(store, { recursive: true })) {
+                        try { const s = fs.statSync(path.join(store, f)); if (s.isFile()) copied += s.size; } catch (e) {}
+                    }
+                }
+                check(copied < 2 * 1024 * 1024, 'the browser keeps no second copy of the model', (copied / 1048576).toFixed(1) + ' MB');
             }
         }
 

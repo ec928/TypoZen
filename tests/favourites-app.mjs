@@ -186,8 +186,13 @@ try {
     await app.close(); app = null;
     await sleep(500);
 
-    console.log('\n=== Clear Stored Data removes favourites ===');
+    console.log('\n=== Clear Stored Data removes favourites, and the Library when ticked ===');
     setPrivacy(false);
+    fs.writeFileSync(profileFile('clear-choices.txt'), 'library=1\n');   // unticked until chosen once
+    const covers = profileFile('library_covers');
+    fs.mkdirSync(covers, { recursive: true });
+    fs.writeFileSync(path.join(covers, 'x.jpg'), 'x');
+    fs.writeFileSync(profileFile('library.json'), '{}');
     fs.writeFileSync(profileFile('favourite_files.json'), JSON.stringify([doc('beta.md')]));
     app = await launchApp({ file: doc('beta.md'), visible: true });
     await settledApp(app);
@@ -196,6 +201,7 @@ try {
     await ui('dialog-click', 'Clear');
     await sleep(800);
     check(!fs.existsSync(profileFile('favourite_files.json')), 'the favourites file is gone');
+    check(!fs.existsSync(profileFile('library.json')) && fs.readdirSync(covers).length === 0, 'the Library list and covers are gone');
 } catch (e) {
     failed++;
     console.error('  FAIL ' + e.message);

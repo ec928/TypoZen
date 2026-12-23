@@ -3502,11 +3502,22 @@ tzWhenIdleAfterStartup(function loadNlp() {
     document.head.appendChild(s);
 });
 
+/**
+ * Delete the second copy of the model and voices that builds up to 0.30.2 left in the browser's
+ * cache (js/kokoro-worker.js no longer makes one). Run whether or not Kokoro is installed:
+ * removing the extension used to leave the copy behind, 311 MB of it.
+ */
+function dropKokoroCopies() {
+    ['transformers-cache', 'kokoro-voices'].forEach(function (name) {
+        try { caches.delete(name).catch(function () {}); } catch (e) {}
+    });
+}
+
 window.setKokoroExtension = function (payload) {
+    tzWhenIdleAfterStartup(dropKokoroCopies);
     if (!payload || payload === 'none') {
+        unloadKokoro();     // removed while loaded: off the graphics card too
         _kokoroExt = null;
-        _kokoroEngine = null;
-        _isKokoroReady = false;
         return;
     }
     const parts = payload.split('|');
@@ -3555,7 +3566,10 @@ async function setupKokoro(silent = false, successMsg = "Kokoro is ready. Pick a
     try {
         if (!silent) showKokoroStatus("Loading the voice model...");
         
-        const worker = new Worker('js/kokoro-worker.js', { type: 'module' });
+        // Same ?v= stamp as the modules, or an update could go on running the old worker.
+        const own = document.querySelector('script[src*="09-speech.js"]');
+        const query = (own && own.src.indexOf('?') >= 0) ? own.src.slice(own.src.indexOf('?')) : '';
+        const worker = new Worker('js/kokoro-worker.js' + query, { type: 'module' });
         _kokoroWorker = worker;
         let pendingGenerate = {};
         let generateIdCounter = 0;

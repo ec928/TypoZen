@@ -74,6 +74,8 @@ namespace TypoZen
             RefreshEditingAvailability();
             EnterLibraryChrome();
             RebuildTabStrip();
+            // Emptied by Clear Stored Data while its page was kept loaded: read it again.
+            if (_libraryPageReady && _libraryBooks == null && !_libraryScanning) StartLibraryScan();
         }
 
         /// <summary>
@@ -776,8 +778,7 @@ namespace TypoZen
 
         private void LoadLibraryCatalog()
         {
-            // Privacy Mode: nothing that names a book is read back or written (slice 4 will
-            // settle the details with Clear Stored Data).
+            // Privacy Mode: nothing that names a book is read back or written.
             if (SuppressDocumentTraces()) return;
             try
             {
@@ -798,6 +799,33 @@ namespace TypoZen
             _libraryScanning = false;
             if (cts != null) try { cts.Cancel(); } catch { }
         }
+
+        /// <summary>
+        /// Clear Stored Data > Library: the catalogue and the covers, on disk and in memory.
+        /// The books folder stays chosen, and the books themselves are never touched. An open
+        /// Library goes empty and stays so until it is refreshed or opened again.
+        /// </summary>
+        private void ClearLibraryData()
+        {
+            var scan = _libraryScanTask;
+            CancelLibraryScan();
+            // A scan part-way through a book writes its cover, so let it stop first. It posts
+            // to the UI thread without waiting for it, so this cannot deadlock.
+            if (scan != null) try { scan.Wait(2000); } catch { }
+            try { File.Delete(LibraryCatalog.CatalogPath(CacheDir())); }
+            catch (Exception ex) { LogFault("clear library", ex); }
+            // Emptied but kept: the folder is mapped as a virtual host for the page.
+            ExtensionInstaller.Purge(LibraryCatalog.CoverDir(CacheDir()), false);
+            _libraryBooks = null;
+            _libraryBooksFolder = null;
+            if (_libraryPageReady)
+            {
+                PostLibrary("lib_books:[]");
+                PushLibraryState();
+            }
+        }
+
+        private Task _libraryScanTask;
 
         private void StartLibraryScan()
         {
@@ -822,7 +850,7 @@ namespace TypoZen
             PushLibraryState();
             Program.PerfMark("library scan: begin");
 
-            Task.Run(() =>
+            _libraryScanTask = Task.Run(() =>
             {
                 List<LibraryBook> result = null;
                 Exception err = null;
@@ -840,7 +868,7 @@ namespace TypoZen
                             PushLibraryState();
                         }));
                     });
-                    if (result != null && !priv)
+                    if (result != null && !priv && !cts.IsCancellationRequested)
                         LibraryCatalog.Save(cache, new LibraryCatalogFile { folder = folder, books = result });
                 }
                 catch (Exception ex) { err = ex; }

@@ -3,7 +3,9 @@
  * edits to a long file come back after the app ends without the exit prompt (a crash, a power
  * cut). Exit itself always asks Save / Don't save. A 3,000-line file, an edit at line 1500,
  * not saved; the app is killed, started again, and the edit must be on screen and the file on
- * disk untouched. With the setting off, nothing comes back.
+ * disk untouched. Crash recovery (0.30.3) brings the same edit back whatever this setting says,
+ * so its copies are deleted before the relaunch: what comes back here is this setting's doing.
+ * With the setting off, nothing does. Crash recovery itself: crash-recovery-app.mjs.
  *
  *   RUN_APP_E2E=1 node tests/session-restore-app.mjs     (~40 s, hidden desktop)
  */
@@ -42,6 +44,7 @@ async function editAndKill(persistFirst) {
         await page.keyboard.type(MARK); await sleep(400);
         if (persistFirst) { await page.evaluate(() => postMsg('debug_persist_session')); await sleep(1500); }
     } finally { await app.close(); }   // killed: no exit prompt, as a crash or a power cut
+    fs.rmSync(profileFile('recovery'), { recursive: true, force: true });
 }
 async function relaunchHas() {
     const app = await launchApp({ settleMs: 7000 });
@@ -64,7 +67,7 @@ try {
     setFlags({ sessionBodies: false });
     await editAndKill(true);
     const c = await relaunchHas();
-    ok(!c, 'setting off: the unsaved edit does not come back');
+    ok(!c, 'setting off: the session keeps no unsaved text');
 } finally {
     setFlags({ sessionBodies: false });
     clearTimeout(deadline);

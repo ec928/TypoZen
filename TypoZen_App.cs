@@ -45,7 +45,7 @@ namespace TypoZen
         /// with it when the template is prepared for navigation, so a bump here reaches
         /// the file properties and the UI together. Nothing else may hold a copy.
         /// </remarks>
-        internal const string AppVersion = "0.30.2";
+        internal const string AppVersion = "0.30.3";
 
         /// <summary>
         /// Where "Report a problem or suggest a feature" in About goes.
@@ -76,7 +76,20 @@ namespace TypoZen
         private static extern bool AllowSetForegroundWindow(uint dwProcessId);
 
         [System.Runtime.InteropServices.DllImport("kernel32.dll")]
-        internal static extern void ExitProcess(uint exitCode);
+        private static extern IntPtr GetCurrentProcess();
+
+        [System.Runtime.InteropServices.DllImport("kernel32.dll", SetLastError = true)]
+        private static extern bool TerminateProcess(IntPtr process, uint exitCode);
+
+        /// <summary>
+        /// End this process now, once everything is saved. Not ExitProcess: it ends the other
+        /// threads and then lets every loaded DLL clean up, and one of them could wait 5 s for a
+        /// thread already gone, with the window closed and the process still there (2026-12-23).
+        /// </summary>
+        internal static void EndProcess()
+        {
+            TerminateProcess(GetCurrentProcess(), 0);
+        }
 
         /// <summary>
         /// The MSIX package family name, or null when running unpackaged (portable).
@@ -720,7 +733,11 @@ namespace TypoZen
             public string PendingKey;
             public string Content;   // last known markdown (empty for Book / Native)
             public bool IsDirty;
-            public string SourceEncoding; // encoding the file was read as (display only)
+            /// <summary>This tab across a restart: in the session file, and its recovery copy's name.</summary>
+            public string Key = NewTabKey();
+            /// <summary>The text last sent to the recovery copy (TypoZen_Recovery.cs); null = none.</summary>
+            public string RecoveryText;
+            public string SourceEncoding; // what the file was read as; see ChooseSaveFormat
             public DocKind Kind = DocKind.Engine;
             public NativeRole NativeRole = NativeRole.None;
 
@@ -911,6 +928,9 @@ namespace TypoZen
         private void BumpDocGen()
         {
             _docGen++;
+            // Something is being loaded for the active tab, so from here the page speaks for it.
+            if (_awaitingPageTab != null && _activeTabIndex >= 0 && _activeTabIndex < _tabs.Count
+                && _tabs[_activeTabIndex] == _awaitingPageTab) _awaitingPageTab = null;
             InvalidateEnginePageLoad();
             try { SendMsg("doc_gen:" + _docGen); } catch { }
         }
@@ -2002,6 +2022,7 @@ namespace TypoZen
                 StopSingleInstanceOpenServer();
                 DisposeDiskWatchers();
                 UninstallEditorKeyFilter();
+                try { EndRecoveryOnExit(); } catch { }
                 SaveWindowState();
                 PruneLoadStageDir(maxAgeMinutes: 0);   // nothing is in flight once we are closing
                 Program.PerfMark("close: state saved, stage pruned");
@@ -2035,12 +2056,12 @@ namespace TypoZen
                           Directory.Delete(_privateLoadDir, true); } catch { }
                 Program.PerfMark("close: private folders removed; exiting");
                 Application.Current.Shutdown();
-                // ExitProcess, not Environment.Exit: everything above is written, and the
+                // EndProcess, not Environment.Exit: everything above is written, and the
                 // runtime's own shutdown after this point took 2.6 s while the window was
                 // already gone -- holding the single-instance mutex, so a file opened in that
                 // time was dropped or took 5-6 s. Measured 2026-10-13: exit 2,650 ms -> 80 ms;
                 // localStorage and the tab session still survive a relaunch.
-                Program.ExitProcess(0);
+                Program.EndProcess();
             };
 
             try
@@ -3641,6 +3662,7 @@ namespace TypoZen
                 }
 
                 _isDirty = false;
+                _unsavedTextSettled = true;   // the only way out that has asked about all of it
                 SaveWindowState();
                 PersistSessionMeta();
                 PersistTabSession();
@@ -3703,6 +3725,18 @@ namespace TypoZen
         private static bool IsNativePath(string path)
         {
             return ClassifyNativeRole(path) != NativeRole.None;
+        }
+
+        /// <summary>
+        /// This tab's file is on the read-only viewer, not in the editor. The name settles it for
+        /// pictures and media. For HTML only the tab can say: Reader is the page, Source is its
+        /// markup being edited. Asking the name there refused to save it, and threw the edits
+        /// away on a tab switch or a close (2026-12-23).
+        /// </summary>
+        private static bool ShownNatively(DocTab tab)
+        {
+            return tab != null && (IsNativeTab(tab)
+                || (IsNativePath(tab.FilePath) && !IsHtmlPath(tab.FilePath)));
         }
 
         private static NativeRole ClassifyNativeRole(string path)
@@ -3944,6 +3978,76 @@ namespace TypoZen
             return res == WinForms.DialogResult.Yes;
         }
 
+        /// <summary>The encoding of a file that is not plain UTF-8, from its label; otherwise null.</summary>
+        private static Encoding OtherEncoding(string name)
+        {
+            switch (name ?? "")
+            {
+                case "UTF-8 (BOM)": return new UTF8Encoding(true);
+                case "UTF-16 LE": return new UnicodeEncoding(false, true);
+                case "UTF-16 BE": return new UnicodeEncoding(true, true);
+                case "UTF-32 LE": return new UTF32Encoding(false, true);
+                case "UTF-32 BE": return new UTF32Encoding(true, true);
+            }
+            return (name ?? "").StartsWith("ANSI", StringComparison.Ordinal) ? Encoding.Default : null;
+        }
+
+        /// <summary>
+        /// The bytes of a file kept in its own encoding; null if they would not read back as
+        /// this text (an emoji in an ANSI file).
+        /// </summary>
+        private static byte[] EncodeAsRead(string name, string text)
+        {
+            Encoding enc = OtherEncoding(name);
+            if (enc == null) return null;
+            byte[] mark = name.StartsWith("ANSI", StringComparison.Ordinal) ? new byte[0] : enc.GetPreamble();
+            byte[] body = enc.GetBytes(text ?? "");
+            var all = new byte[mark.Length + body.Length];
+            Buffer.BlockCopy(mark, 0, all, 0, mark.Length);
+            Buffer.BlockCopy(body, 0, all, mark.Length, body.Length);
+            string ignored;
+            return string.Equals(DecodeText(all, out ignored), text ?? "", StringComparison.Ordinal) ? all : null;
+        }
+
+        /// <summary>
+        /// UTF-8 is what TypoZen writes. A file that came in another format is the reader's to
+        /// decide (Ed, 2026-12-23): asked on every save, not on opening, until it is UTF-8.
+        /// Another program may need the format: Windows PowerShell stops reading a script with
+        /// a dash in it when its BOM goes. False = the save was cancelled.
+        /// </summary>
+        private bool ChooseSaveFormat(DocTab tab, string text, out bool keep)
+        {
+            keep = false;
+            if (OtherEncoding(tab.SourceEncoding) == null) return true;
+            bool canKeep = EncodeAsRead(tab.SourceEncoding, text) != null;
+            // Autosave cannot ask, so it converts nothing.
+            if (canKeep && _autosaving) { keep = true; return true; }
+            if (_autosaving) return false;
+
+            WinForms.DialogResult res;
+            if (!TryDiskPromptStub(out res))
+            {
+                if (_e2eMode) return true;
+                string name = TabDisplayName(tab);
+                res = canKeep
+                    ? ThemedPrompt.ShowChoices(
+                        name + " is not plain UTF-8. Its format is " + tab.SourceEncoding + ".\n\n" +
+                        "Convert it and TypoZen will not ask again. Your text stays the same. Keep the original format only if another program needs it.",
+                        "Save as UTF-8?",
+                        "Save as UTF-8", "Keep original format", "Cancel",
+                        WinForms.MessageBoxDefaultButton.Button1)
+                    : ThemedPrompt.ShowChoices(
+                        name + " now has characters that its format, " + tab.SourceEncoding + ", cannot hold.\n\n" +
+                        "It can only be saved as UTF-8.",
+                        "Save as UTF-8?",
+                        "Save as UTF-8", null, "Cancel",
+                        WinForms.MessageBoxDefaultButton.Button1);
+            }
+            if (res == WinForms.DialogResult.Yes) return true;
+            keep = canKeep && res == WinForms.DialogResult.No;
+            return keep;
+        }
+
         private bool SaveTabNow(DocTab tab, bool forceSaveAs)
         {
             if (tab == null) return false;
@@ -3964,7 +4068,7 @@ namespace TypoZen
             // In the reader architecture this is not a guard but the shape of the thing: an
             // epub document is read-only and writing it out is an export.
             bool isBook = IsBookTab(tab) || IsBookPath(path);
-            bool isNative = IsNativeTab(tab) || IsNativePath(path);
+            bool isNative = ShownNatively(tab);
             // Native files have no engine text — Save is refuse, not "export as md".
             if (isNative && !forceSaveAs)
             {
@@ -4011,7 +4115,9 @@ namespace TypoZen
 
             // Belt and braces: never write engine text over a book, a PDF or a native file.
             // A PDF used to be caught by IsNativePath; it is named now it is not native.
-            if (IsBookPath(path) || IsPdfPath(path) || IsNativePath(path))
+            // Markup from Source goes to an HTML file; a Markdown document does not.
+            bool htmlToHtml = !isNative && IsHtmlPath(tab.FilePath) && IsHtmlPath(path);
+            if (IsBookPath(path) || IsPdfPath(path) || (IsNativePath(path) && !htmlToHtml))
             {
                 ThemedPrompt.Show(
                     this,
@@ -4100,6 +4206,8 @@ namespace TypoZen
             }
             if (overwritingOwnFile && !ConfirmOverwriteLoss(tab, path, outText)) return false;
             if (overwritingOwnFile && !ConfirmRecoveredSave(tab, outText)) return false;
+            bool keepFormat;
+            if (!ChooseSaveFormat(tab, outText, out keepFormat)) return false;
 
             // Images pasted while the document was untitled move beside it now; see
             // AdoptPendingImages. After every prompt, so nothing is copied for a save the
@@ -4117,7 +4225,9 @@ namespace TypoZen
             try
             {
                 _ignoreDiskWatchUntil = DateTime.UtcNow.AddSeconds(2);
-                WriteStateFileAtomic(path, outText);
+                byte[] asRead = keepFormat ? EncodeAsRead(tab.SourceEncoding, outText) : null;
+                if (asRead != null) WriteStateFileAtomic(path, asRead);
+                else WriteStateFileAtomic(path, outText);
             }
             catch (Exception ex)
             {
@@ -4138,11 +4248,14 @@ namespace TypoZen
             tab.FilePath = path;
             tab.IsDirty = false;
             // Written as UTF-8: what is on disk now reads back as plain UTF-8.
-            if (tab.SourceEncoding == RecoveredUtf8) tab.SourceEncoding = "UTF-8";
+            if (!keepFormat && (tab.SourceEncoding == RecoveredUtf8 || OtherEncoding(tab.SourceEncoding) != null))
+                tab.SourceEncoding = "UTF-8";
             StampTabDisk(tab, path, outText);
+            DropRecovery(tab);
             try { SyncDiskWatchers(); } catch { }
-            // Images removed from the document are now unreferenced — recycle them.
-            PruneOrphanedAssets(path, tab.Content);
+            // Images removed from the document are now unreferenced — recycle them. Not for
+            // HTML or code: TypoZen put no pictures there, so they are not its to remove.
+            if (!IsCodePath(path)) PruneOrphanedAssets(path, tab.Content);
 
             bool isActive = (_activeTabIndex >= 0 && _activeTabIndex < _tabs.Count && _tabs[_activeTabIndex] == tab);
             // The page's own copy of the text still has the pending links; rewrite them
@@ -4888,16 +5001,18 @@ namespace TypoZen
         /// </summary>
         private static void WriteStateFileAtomic(string path, string contents)
         {
+            WriteStateFileAtomic(path, new UTF8Encoding(false).GetBytes(contents ?? ""));
+        }
+
+        private static void WriteStateFileAtomic(string path, byte[] contents)
+        {
             string dir = Path.GetDirectoryName(path);
             if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
 
             string tmp = path + ".tmp";
-            var enc = new UTF8Encoding(false);
             using (var fs = new FileStream(tmp, FileMode.Create, FileAccess.Write, FileShare.None))
-            using (var writer = new StreamWriter(fs, enc))
             {
-                writer.Write(contents);
-                writer.Flush();
+                fs.Write(contents, 0, contents.Length);
                 fs.Flush(true); // through to disk before the swap
             }
 
@@ -5007,6 +5122,7 @@ namespace TypoZen
         {
             if (tab == null) return;
             if (IsPdfTab(tab)) { DiscardPdfEdits(tab); return; }
+            DropRecovery(tab);
             if (!string.IsNullOrEmpty(tab.FilePath) && File.Exists(tab.FilePath))
             {
                 try
@@ -5061,6 +5177,8 @@ namespace TypoZen
                 string enc;
                 string text = ReadTextFileDetect(path, out enc);
                 StampTabDisk(tab, path, text);
+                // Unsaved text restored at launch: saving still has to know what the file is.
+                tab.SourceEncoding = enc;
             }
             catch
             {
@@ -5479,6 +5597,7 @@ namespace TypoZen
                     
                     sb.AppendLine("[tab " + i + "]");
                     sb.AppendLine("path=" + path);
+                    sb.AppendLine("key=" + tab.Key);
                     sb.AppendLine("dirty=" + (dirty ? "1" : "0"));
                     sb.AppendLine("kind=" + DocKindToken(tab));
                     sb.AppendLine("le=" + ((tab.LineEnding == "\r\n") ? "crlf" : (tab.LineEnding == "\r") ? "cr" : "lf"));
@@ -5706,6 +5825,7 @@ namespace TypoZen
                     int cols = 0;
                     string scrollTok = "";
                     string bookTitle = "";
+                    string tabKey = "";
                     for (int i = start; i < lines.Length; i++)
                     {
                         string line = lines[i].TrimEnd();
@@ -5721,6 +5841,7 @@ namespace TypoZen
                         else if (line.StartsWith("mode=", StringComparison.Ordinal)) modeTok = line.Substring(5).Trim();
                         else if (line.StartsWith("body=", StringComparison.Ordinal)) bodyName = line.Substring(5);
                         else if (line.StartsWith("title=", StringComparison.Ordinal)) bookTitle = line.Substring(6).Trim();
+                        else if (line.StartsWith("key=", StringComparison.Ordinal)) tabKey = line.Substring(4).Trim();
                     }
 
                     var tab = new DocTab
@@ -5738,6 +5859,7 @@ namespace TypoZen
                         ViewMode = NormalizeTabViewMode(modeTok),
                         BookTitle = bookTitle
                     };
+                    if (IsTabKey(tabKey)) tab.Key = tabKey;
                     // Library is now a pinned toggle on the left of the tab strip, not a tab.
                     // Ignore any legacy "library" lines from older sessions.
                     if (string.Equals(kindTok, "library", StringComparison.OrdinalIgnoreCase))
@@ -6205,7 +6327,7 @@ namespace TypoZen
         {
             public bool SessionText, OpenTabs, RecentFiles, RecentSearches, PastedImages, OcrText;
             public bool WebStorage, ReadingPositions, ExtractedBooks, Bookmarks;
-            public bool AddedWords, CustomThemes, Narration, DiagnosticLogs, ViewSettings;
+            public bool AddedWords, CustomThemes, Narration, DiagnosticLogs, ViewSettings, Library;
         }
 
         /// <summary>
@@ -6362,7 +6484,8 @@ namespace TypoZen
                 return cb;
             };
 
-            var cbSession  = add("session", "Unsaved text kept for session restore", HumanSize(SizeOfDir(TabSessionBodiesDir())), true);
+            var cbSession  = add("session", "Unsaved text kept for session restore and after a crash",
+                                 HumanSize(SizeOfDir(TabSessionBodiesDir()) + SizeOfDir(RecoveryDir())), true);
             var cbTabs     = add("tabs", "The list of open tabs", null, true);
             var cbRecent   = add("recent", "Recent files and favourites", CountLines(RecentFilesPath()) + CountLines(FavouriteFilesPath()) > 0 ? "" : "empty", true);
             var cbSearch   = add("search", "Recent search queries", null, true);
@@ -6374,6 +6497,11 @@ namespace TypoZen
             var cbBooks    = add("books", "Extracted book data",
                                  bookCount > 0 ? bookCount + (bookCount == 1 ? " book, " : " books, ") + HumanSize(bookBytes)
                                                : "none unpacked", false);
+            // Unticked like the extracted books: nothing is lost, but the next visit to the
+            // Library reads every book again. What was read is in "Reading positions".
+            long libBytes = SizeOfFile(LibraryCatalog.CatalogPath(cache)) + SizeOfDir(LibraryCatalog.CoverDir(cache));
+            var cbLibrary  = add("library", "Library list and covers",
+                                 libBytes > 0 ? HumanSize(libBytes) + ", made again when you open the Library" : "empty", false);
             var cbMarks    = add("bookmarks", "Bookmarks", CountLines(BookmarksPath()) + " document(s) with marks", false);
             var cbWords    = add("words", "Words you added to the dictionary", UserWordCountLabel(), false);
             var cbThemes   = add("themes", "Custom themes", HumanSize(SizeOfFile(Path.Combine(cache, "TypoZen_Themes.json"))), false);
@@ -6452,6 +6580,7 @@ namespace TypoZen
                 WebStorage       = cbWeb.IsChecked == true,
                 ReadingPositions = cbPos.IsChecked == true,
                 ExtractedBooks   = cbBooks.IsChecked == true,
+                Library          = cbLibrary.IsChecked == true,
                 Bookmarks        = cbMarks.IsChecked == true,
                 AddedWords       = cbWords.IsChecked == true,
                 CustomThemes     = cbThemes.IsChecked == true,
@@ -6509,6 +6638,7 @@ namespace TypoZen
                         foreach (string f in Directory.GetFiles(bodyDir)) try { File.Delete(f); } catch { }
                         try { Directory.Delete(bodyDir); } catch { }
                     }
+                    PurgeRecovery();
                     // Images pasted into unsaved documents belong with their unsaved text.
                     ExtensionInstaller.Purge(PendingImagesDir(false), true);
                 }
@@ -6576,6 +6706,12 @@ namespace TypoZen
                 foreach (var t in _tabs) t.ResumeBlock = 0;
                 if (_libraryPageReady) PushLibraryProgress();
                 done.Add("reading positions");
+            }
+
+            if (want.Library)
+            {
+                ClearLibraryData();
+                done.Add("the Library list and covers");
             }
 
             if (want.Bookmarks)
@@ -6705,8 +6841,7 @@ namespace TypoZen
                 if (!File.Exists(flag)) return;
                 // Local Storage, and what the browser keeps of where the page went: its
                 // history, download cache and sessions (2026-10-10). Not Code Cache, which is
-                // compiled script that makes the first open quick and names nothing, nor the
-                // Kokoro model in Service Worker, an extension removed in Tools > Extensions.
+                // compiled script that makes the first open quick and names nothing.
                 string profile = Path.Combine(cache, "EBWebView", "Default");
                 bool removed = true;
                 foreach (string name in new[] { "Local Storage", "Session Storage", "Sessions", "Cache",
@@ -7442,6 +7577,24 @@ namespace TypoZen
                 {
                     if (!SyncActiveTabFromEditor(allowStaleIfClean: true, timeoutMs: 3000))
                         return true;
+                    if (tab.IsDirty)
+                    {
+                        // The page is drawn from the file, so unsaved markup would not be in it.
+                        WinForms.DialogResult res;
+                        if (!TryDiskPromptStub(out res))
+                            res = ThemedPrompt.ShowChoices(
+                                "Save changes to " + TabDisplayName(tab) + "?\n\n" +
+                                "Reader shows the saved file.",
+                                "Unsaved Changes",
+                                "Save", "Don't save", "Cancel",
+                                WinForms.MessageBoxDefaultButton.Button1);
+                        if (res == WinForms.DialogResult.Yes)
+                        {
+                            if (!SaveTabNow(tab, false)) return true;
+                        }
+                        else if (res == WinForms.DialogResult.No) DiscardTabEdits(tab);
+                        else return true;
+                    }
                     OpenNative(tab.FilePath, forceLoad: true);
                     return true;
                 }
@@ -7502,8 +7655,8 @@ namespace TypoZen
             // it has either. That leaves the column count as the only view choice on the
             // toolbar, which is the only one a book actually offers.
             bool isBook = IsEpubPath(_currentFilePath);
-            bool isNative = IsNativePath(_currentFilePath)
-                || (_activeTabIndex >= 0 && _activeTabIndex < _tabs.Count && IsNativeTab(_tabs[_activeTabIndex]));
+            bool isNative = _activeTabIndex >= 0 && _activeTabIndex < _tabs.Count
+                ? ShownNatively(_tabs[_activeTabIndex]) : IsNativePath(_currentFilePath);
             bool isNativeHtml = isNative && IsHtmlPath(_currentFilePath);
             bool isEngineHtml = !isNative && !isBook && IsHtmlPath(_currentFilePath);
             bool readOnlyDoc = isBook || isNative;
@@ -7885,6 +8038,29 @@ namespace TypoZen
             catch { }
         }
 
+        /// <summary>
+        /// With Kokoro removed, drop what Chromium compiled of its engine: 124 MB stayed behind
+        /// (2026-12-20). At the next start, because the running browser holds the folder. Only a
+        /// large one: the PDF viewer's own compiled code is small and worth keeping.
+        /// </summary>
+        private static void RetireLeftoverEngineCache(string userDataDir)
+        {
+            try
+            {
+                if (ExtensionCatalog.KokoroInstalled(userDataDir)) return;
+                string ebDefault = Path.Combine(userDataDir, "EBWebView", "Default");
+                string wasm = Path.Combine(ebDefault, "Code Cache", "wasm");
+                if (!Directory.Exists(wasm)) return;
+                long bytes = 0;
+                foreach (FileInfo f in new DirectoryInfo(wasm).GetFiles("*", SearchOption.AllDirectories)) bytes += f.Length;
+                if (bytes < 20L * 1024 * 1024) return;
+                string aside = Path.Combine(ebDefault, "Code Cache.retired-wasm-" + DateTime.UtcNow.Ticks);
+                Directory.Move(wasm, aside);
+                System.Threading.Tasks.Task.Run(() => { try { Directory.Delete(aside, true); } catch { } });
+            }
+            catch { }   // in use (a browser still closing): try again next start
+        }
+
         private Task<CoreWebView2Environment> StartWebView2Environment()
         {
             try
@@ -7892,6 +8068,7 @@ namespace TypoZen
                 string userDataDir = CacheDir();
                 if (!Directory.Exists(userDataDir)) Directory.CreateDirectory(userDataDir);
                 RetireStaleCodeCache(userDataDir);
+                RetireLeftoverEngineCache(userDataDir);
                 return CoreWebView2Environment.CreateAsync(null, userDataDir, BuildWebView2Options());
             }
             catch (Exception ex)
@@ -8262,6 +8439,13 @@ namespace TypoZen
                         foreach (string p in paths) EnqueuePendingOpen(p);
                         DrainPendingOpen();
                     }), DispatcherPriority.Normal);
+                return;
+            }
+
+            // Unsaved text, a couple of seconds after typing pauses, or "nothing unsaved".
+            if (msg.StartsWith("recovery_", StringComparison.Ordinal))
+            {
+                NoteRecoveryMessage(msg);
                 return;
             }
 
@@ -8925,6 +9109,9 @@ namespace TypoZen
 
                         Program.PerfMark("session restore: begin");
                         restoredSession = TryRestoreTabSession();
+                        if (RestoreRecoveredTabs(restoredSession) > 0) restoredSession = true;
+                        if (restoredSession && _activeTabIndex >= 0 && _activeTabIndex < _tabs.Count)
+                            _awaitingPageTab = _tabs[_activeTabIndex];
                         Program.PerfMark("session restore: done (" + _tabs.Count + " tabs)");
 
                         if (!restoredSession)
@@ -8987,6 +9174,10 @@ namespace TypoZen
                             }
                             else
                                 LoadFileFromPath(fileToOpen);
+                            // It did not open (cancelled, unreadable): show the restored tab instead.
+                            if (!_tabOpInProgress && _awaitingPageTab != null && _activeTabIndex >= 0
+                                && _activeTabIndex < _tabs.Count && _tabs[_activeTabIndex] == _awaitingPageTab)
+                                ApplyTabToEditor(_awaitingPageTab);
                             Program.PerfMark("requested file: load done  <<< user sees their document");
                         }), DispatcherPriority.Background);
                     }
@@ -9012,6 +9203,7 @@ namespace TypoZen
                     }
 
                     _editorReady = true;
+                    ShowRecoveryNotice();
                     FlushPendingHandoffPaths();
                 }
             }
@@ -9088,8 +9280,10 @@ namespace TypoZen
                     // page is mid-swap, so this flag describes whichever document the page
                     // happens to hold -- not the tab this index now names. A book being
                     // opened marked the Markdown tab it replaced as unsaved.
+                    // Nor before a restored tab has been put on the page at all.
                     if (!_tabOpInProgress
-                        && _activeTabIndex >= 0 && _activeTabIndex < _tabs.Count)
+                        && _activeTabIndex >= 0 && _activeTabIndex < _tabs.Count
+                        && _tabs[_activeTabIndex] != _awaitingPageTab)
                     {
                         var statsTab = _tabs[_activeTabIndex];
                         // Books and native tabs are never dirty.
@@ -10065,14 +10259,13 @@ namespace TypoZen
 
         /// <summary>
         /// Show the status-bar encoding chip, or hide it. Pass the encoding the file was
-        /// read as when saving will convert it; pass null when there is nothing to say.
+        /// read as when it is not plain UTF-8; pass null when there is nothing to say.
         ///
         /// This replaced a modal MessageBox raised on every non-UTF-8 file opened. That
         /// dialog interrupted a read to announce something that only happens on save, gave
         /// no way to decline the conversion, and hid "never warn me again" behind a button
         /// labelled No -- the one button a hurried reader takes for "do not convert it".
-        /// The conversion is lossless, so the fact belongs in the status bar, not in the
-        /// reader's way. (A damaged UTF-8 file is the exception: ConfirmRecoveredSave asks.)
+        /// So opening only shows the fact here, and saving asks (ChooseSaveFormat).
         /// </summary>
         private void ShowEncodingChip(string encodingName)
         {
@@ -10083,7 +10276,7 @@ namespace TypoZen
                 _lblEncoding.Text = "";
                 return;
             }
-            _lblEncoding.Text = encodingName + "  →  UTF-8";
+            _lblEncoding.Text = encodingName;
             _lblEncoding.Visibility = Visibility.Visible;
         }
 
@@ -11294,47 +11487,36 @@ namespace TypoZen
                 string assetDir = Path.Combine(docDir, assetDirName);
                 if (!Directory.Exists(assetDir)) return;
 
-                // Collect every asset this folder's documents still reference. Sibling
-                // documents that share a base name (notes.md and notes.txt) share the
-                // asset folder, so union their references or saving one would prune the
-                // other's images.
+                // Every file here that this folder's documents still mention. Documents that
+                // share the folder (notes.md and notes.txt) are asked too, or saving one would
+                // recycle the other's images. If one cannot be read, nothing is recycled.
+                var files = new List<string>();
+                foreach (string file in Directory.GetFiles(assetDir)) files.Add(Path.GetFileName(file));
                 var referenced = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-                Action<string> collect = text =>
-                {
-                    if (string.IsNullOrEmpty(text)) return;
-                    foreach (Match m in Regex.Matches(text, @"!\[[^\]]*\]\(([^)]+)\)"))
-                    {
-                        string target = m.Groups[1].Value.Trim().Replace('\\', '/');
-                        int hash = target.IndexOfAny(new[] { '#', '?' });
-                        if (hash >= 0) target = target.Substring(0, hash);
-                        string prefix = assetDirName + "/";
-                        if (target.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
-                            referenced.Add(Path.GetFileName(target));
-                    }
-                };
-
-                collect(savedContent);
-                foreach (string sibling in Directory.GetFiles(docDir, baseName + ".*"))
+                CollectAssetNames(savedContent, assetDirName, files, referenced);
+                if (referenced.Count == files.Count) return;
+                foreach (string sibling in Directory.GetFiles(docDir))
                 {
                     if (string.Equals(Path.GetFullPath(sibling), full, StringComparison.OrdinalIgnoreCase)) continue;
-                    try { collect(File.ReadAllText(sibling)); } catch { }
+                    if (!Path.GetFileName(sibling).StartsWith(baseName + ".", StringComparison.OrdinalIgnoreCase)
+                        && !string.Equals(AssetFolderName(sibling), assetDirName, StringComparison.OrdinalIgnoreCase)) continue;
+                    // A book, a PDF, a picture or a video of the same name links to nothing here.
+                    if (IsBookPath(sibling) || IsPdfPath(sibling)
+                        || (IsNativePath(sibling) && !IsHtmlPath(sibling))) continue;
+                    // Too big to read during a save (notes.zip): not known, so nothing is recycled.
+                    if (new FileInfo(sibling).Length > 20000000) return;
+                    string enc;
+                    CollectAssetNames(ReadTextFileDetect(sibling, out enc), assetDirName, files, referenced);
                 }
                 // Open tabs may still hold unsaved image refs for this asset folder.
                 for (int ti = 0; ti < _tabs.Count; ti++)
                 {
                     var t = _tabs[ti];
                     if (t == null || string.IsNullOrEmpty(t.FilePath)) continue;
-                    try
-                    {
-                        string tFull = Path.GetFullPath(t.FilePath);
-                        if (string.Equals(tFull, full, StringComparison.OrdinalIgnoreCase)) continue;
-                        if (!string.Equals(Path.GetDirectoryName(tFull), docDir, StringComparison.OrdinalIgnoreCase))
-                            continue;
-                        if (!string.Equals(AssetFolderName(tFull), assetDirName, StringComparison.OrdinalIgnoreCase))
-                            continue;
-                        collect(t.Content);
-                    }
-                    catch { }
+                    string tFull = Path.GetFullPath(t.FilePath);
+                    if (string.Equals(tFull, full, StringComparison.OrdinalIgnoreCase)) continue;
+                    if (!string.Equals(Path.GetDirectoryName(tFull), docDir, StringComparison.OrdinalIgnoreCase)) continue;
+                    CollectAssetNames(t.Content, assetDirName, files, referenced);
                 }
 
                 int recycled = 0;
@@ -11362,6 +11544,37 @@ namespace TypoZen
             catch { }
         }
 
+        /// <summary>
+        /// Which of <paramref name="files"/> a text mentions as "folder/name", however it does:
+        /// ![](..), with a title, &lt;img src&gt;, a reference link, a plain link. It looks for
+        /// the name, not the syntax: only ![](..) counted before 0.30.3, so a picture shown any
+        /// other way was recycled on save. A mention in passing keeps a file, which is harmless.
+        /// </summary>
+        private static void CollectAssetNames(string text, string assetDirName, List<string> files,
+                                              HashSet<string> referenced)
+        {
+            if (string.IsNullOrEmpty(text)) return;
+            for (int at = 0; (at = text.IndexOf(assetDirName, at, StringComparison.OrdinalIgnoreCase)) >= 0; )
+            {
+                at += assetDirName.Length;
+                if (referenced.Count == files.Count) return;
+                if (at >= text.Length || (text[at] != '/' && text[at] != '\\')) continue;
+                // To the end of the line: a name may hold spaces and brackets. Long enough for
+                // the longest name with every character written as %XX%XX%XX.
+                int from = at + 1, max = Math.Min(text.Length, from + 2400);
+                int end = text.IndexOfAny(new[] { '\n', '\r' }, from, max - from);
+                string raw = text.Substring(from, (end < 0 ? max : end) - from);
+                string html = System.Net.WebUtility.HtmlDecode(raw);
+                string plain = Regex.Replace(raw, @"\\([!-/:-@\[-`{-~])", "$1");     // Markdown's a\_b
+                string[] ways = { raw, html, plain, Uri.UnescapeDataString(raw), Uri.UnescapeDataString(html) };
+                foreach (string name in files)
+                {
+                    if (referenced.Contains(name)) continue;
+                    foreach (string way in ways)
+                        if (way.StartsWith(name, StringComparison.OrdinalIgnoreCase)) { referenced.Add(name); break; }
+                }
+            }
+        }
         // --- Chrome visibility -----------------------------------------------------
         // "always" (default), "auto" (hidden until the pointer nears the top), or
         // "typing" (visible until you start writing, then hidden until you reach for it).
@@ -13712,6 +13925,8 @@ namespace TypoZen
             _autosaveTimer.Start();
         }
 
+        private bool _autosaving;
+
         private void AutosaveNow()
         {
             if (!_autosave || SuppressDocumentTraces()) return;
@@ -13742,6 +13957,7 @@ namespace TypoZen
             }
             try
             {
+                _autosaving = true;
                 if (SaveTabNow(tab, false))
                     _autosaveFailNotified = false;
             }
@@ -13754,6 +13970,7 @@ namespace TypoZen
                     "Your edits are still in this window. Save with Ctrl+S.\n\n" + ex.Message,
                     ref _autosaveFailNotified);
             }
+            finally { _autosaving = false; }
         }
 
         // A stale state file naming a fifth preset must not throw on startup.
@@ -13777,10 +13994,10 @@ namespace TypoZen
         /// because a privacy switch that quietly does less than its name is worse than one
         /// that does less openly.
         ///
-        /// Forward-looking only. Turning it on stops new writes; it does not delete what is
-        /// already stored, because bookmarks and annotations are the reader's own work and a
-        /// toggle that silently destroyed them would be indefensible. Tools > Privacy >
-        /// Clear Stored Data remains the deliberate way to remove what is already there.
+        /// Forward-looking only, crash-recovery copies aside (TypoZen_Recovery.cs). Turning it on
+        /// stops new writes; it does not delete what is already stored, because bookmarks and
+        /// annotations are the reader's own work and a toggle that silently destroyed them would
+        /// be indefensible. Tools > Privacy > Clear Stored Data remains the deliberate way to remove what is already there.
         /// </summary>
         private bool _privacyMode;
 
@@ -13834,6 +14051,9 @@ namespace TypoZen
                 if (mi != null) mi.IsEnabled = !on;
             }
             if (on && _autosaveTimer != null) _autosaveTimer.Stop();
+            // The one stored thing the switch does delete: unsaved text kept against a crash is
+            // the app's own copy, and the text itself is still in the window.
+            if (on) PurgeRecovery();
 
             // Extraction goes somewhere disposable while this is on.
             //
@@ -14291,8 +14511,12 @@ namespace TypoZen
                 string url = StageLoadPayload(fileName, content) + (plain ? "|plain=1" : "");
                 if (resumeAt > 0 && !plain)
                     url += "|at=" + resumeAt;
+                // With the load, not a mark_dirty after it: that arrived while the text was
+                // still being fetched, and the load then recorded the unsaved text as saved.
+                // Coming back to an unsaved tab over 96 KB showed it as clean, and closing it
+                // asked nothing.
+                if (markDirty) url += "|dirty=1";
                 SendMsg("fetch_and_load:" + url);
-                if (markDirty) SendMsg("mark_dirty");
             }
             catch (Exception ex)
             {
@@ -14757,9 +14981,8 @@ namespace TypoZen
             bool activeIsBook = IsBookTab(activeTab) || IsPdfTab(activeTab)
                 || IsBookPath(_currentFilePath)
                 || IsPdfPath(_currentFilePath);
-            bool activeIsNative = IsNativeTab(activeTab)
-                || IsNativePath(_currentFilePath)
-                || IsNativePath(activeTab.FilePath);
+            bool activeIsNative = ShownNatively(activeTab)
+                || (IsNativePath(_currentFilePath) && !IsHtmlPath(_currentFilePath));
             // A PDF's unsaved annotations live in the page's PDF.js, which the next document
             // replaces: keep them in a file first, as a document's unsaved text is kept in
             // its tab. Failing that, the tab operation does not go ahead.
@@ -14781,6 +15004,11 @@ namespace TypoZen
             }
 
             if (timeoutMs < 0) timeoutMs = DocStateFetchTimeoutMs;
+
+            // Restored at launch and not on the page yet: the tab's own text is the only copy,
+            // and the page would answer for the empty document it is still showing. Opening a
+            // file with the app marked restored unsaved text as saved this way.
+            if (activeTab == _awaitingPageTab) return true;
 
             // Clean leave: keep the last in-memory buffer and skip the WebView round trip.
             // Typing sets _isDirty / tab.IsDirty immediately (msg "typing"), so this does
@@ -15863,6 +16091,9 @@ namespace TypoZen
                     string outside = Path.Combine(dir, "not_ours.png");
                     File.WriteAllBytes(keep, new byte[] { 1, 2, 3 });
                     File.WriteAllBytes(drop, new byte[] { 4, 5, 6 });
+                    string tagged = Path.Combine(pruneAssets, "tag.png"), spaced = Path.Combine(pruneAssets, "my pic.png");
+                    File.WriteAllBytes(tagged, new byte[] { 1 });
+                    File.WriteAllBytes(spaced, new byte[] { 2 });
                     File.WriteAllBytes(outside, new byte[] { 7, 8, 9 });
                     File.WriteAllText(pruneDoc,
                         "# Prune\n\n![a](prune-assets/keep.png)\n\n![b](prune-assets/drop.png)\n\n![c](not_ours.png)\n",
@@ -15875,7 +16106,8 @@ namespace TypoZen
                     int pIdx = IndexOfTabPath(pruneDoc);
                     if (pIdx >= 0)
                     {
-                        _tabs[pIdx].Content = "# Prune\n\n![a](prune-assets/keep.png)\n\n![c](not_ours.png)";
+                        _tabs[pIdx].Content = "# Prune\n\n![a](prune-assets/keep.png)\n\n![c](not_ours.png)\n\n"
+                            + "<img src=\"prune-assets/tag.png\">\n\n![d](prune-assets/my%20pic.png)\n";
                         SaveTabNow(_tabs[pIdx], false);
                         await Task.Delay(400);
                     }
@@ -15884,6 +16116,8 @@ namespace TypoZen
                         " outside=" + File.Exists(outside));
                     if (File.Exists(keep)) Pass("a still-referenced image is kept");
                     else Fail("PRUNE deleted an image that is still referenced");
+                    if (File.Exists(tagged) && File.Exists(spaced)) Pass("so are images used by an <img> tag or an encoded link");
+                    else Fail("PRUNE deleted an image used by an <img> tag or an encoded link");
                     if (!File.Exists(drop)) Pass("the removed image is recycled on save");
                     else Fail("removed image was not cleaned up");
                     if (File.Exists(outside)) Pass("images outside the document's own assets folder are never touched");
@@ -16870,6 +17104,7 @@ namespace TypoZen
         private void ApplyTabToEditor(DocTab tab)
         {
             if (tab == null) return;
+            if (tab == _awaitingPageTab) _awaitingPageTab = null;
 
             if (tab.Kind == DocKind.Library)
             {
@@ -16917,7 +17152,8 @@ namespace TypoZen
             }
 
             // Image / media / HTML page — Chromium native surface, not DocumentModel.
-            if (IsNativeTab(tab) || IsNativePath(tab.FilePath))
+            // HTML in Source is text and goes on below.
+            if (ShownNatively(tab))
             {
                 tab.Kind = DocKind.Native;
                 if (tab.NativeRole == NativeRole.None)
@@ -16965,7 +17201,12 @@ namespace TypoZen
             if (!alreadyLoaded)
             {
                 if (string.IsNullOrEmpty(content) && string.IsNullOrEmpty(tab.FilePath) && !tab.IsDirty)
+                {
+                    // A new document on the page like any other load, so anything the page
+                    // still has to say about the last one is not taken as this tab's.
+                    BumpDocGen();
                     SendMsg("new_document");
+                }
                 else
                     LoadContentToEditor(content, tab.IsDirty, tab.FilePath, tab.ResumeBlock);
                 RememberEnginePageLoad(tab, content);
@@ -17141,6 +17382,9 @@ namespace TypoZen
                 mode = "source";
             if (string.IsNullOrEmpty(mode))
                 mode = "preview";
+            // Whatever the tab showed before this file: HTML has no Preview, and its Reader is
+            // the page itself.
+            if (IsHtmlPath(tab.FilePath)) mode = "source";
 
             // The look first: leaving a book, the mode change below empties the page for a
             // frame before the text arrives, and the page applies the held look as it does, so
@@ -17209,6 +17453,7 @@ namespace TypoZen
 
         private void RebuildTabStrip()
         {
+            ReconcileRecovery();
             if (_tabStrip == null) return;
             // Mid-drag the chip under the pointer holds mouse capture; clearing it would drop
             // the drag. The drop (or its cancel) rebuilds instead.
@@ -17793,9 +18038,8 @@ namespace TypoZen
         /// Read a text file honouring its BOM, falling back to the system ANSI codepage
         /// when the bytes are not valid UTF-8. Every file used to be decoded as UTF-8,
         /// which turned legacy ANSI and UTF-16 documents into mojibake — and the first
-        /// save then wrote that mojibake back over the original. Content is always
-        /// written back out as UTF-8 without a BOM, so the conversion is one-way but
-        /// lossless (the codepage round trip is what used to destroy characters).
+        /// save then wrote that mojibake back over the original. ChooseSaveFormat settles
+        /// what it is written back as.
         /// </summary>
         private static string ReadTextFileDetect(string path, out string encodingName)
         {
@@ -17813,7 +18057,11 @@ namespace TypoZen
                 return "";
             }
             
-            byte[] bytes = File.ReadAllBytes(path);
+            return DecodeText(File.ReadAllBytes(path), out encodingName);
+        }
+
+        private static string DecodeText(byte[] bytes, out string encodingName)
+        {
             encodingName = "UTF-8";
             if (bytes.Length == 0) return "";
 
@@ -17940,6 +18188,23 @@ namespace TypoZen
         private readonly List<string> _pendingOpenPaths = new List<string>();
 
         /// <summary>
+        /// An HTML file opened again while its markup has unsaved edits: show that tab, as for
+        /// any document. The page would take its place and the edits with it.
+        /// </summary>
+        private bool ShowUnsavedHtmlSource(string path)
+        {
+            if (!IsHtmlPath(path)) return false;
+            try { path = Path.GetFullPath(path); } catch { return false; }
+            int at = IndexOfTabPath(path);
+            if (at < 0 || IsNativeTab(_tabs[at])) return false;
+            if (!_tabs[at].IsDirty && !(at == _activeTabIndex && _isDirty)) return false;
+            SwitchToTab(at);
+            try { BringToFrontForHandoff(); } catch { }
+            DrainPendingOpen();
+            return true;
+        }
+
+        /// <summary>
         /// Open a file from any entry point (menu, Files list, Windows Explorer / CLI args).
         /// Dirty leave is fail-closed. Re-opening a dirty tab prompts before disk reload.
         /// </summary>
@@ -18003,6 +18268,7 @@ namespace TypoZen
                 // HTML defaults to rendered native page; forceEditorText = View Source path.
                 if (!forceEditorText && IsNativePath(path))
                 {
+                    if (ShowUnsavedHtmlSource(path)) return;
                     OpenNative(path);
                     return;
                 }
@@ -18087,7 +18353,8 @@ namespace TypoZen
                                 // Keep edits: accept current disk so we do not prompt again
                                 // until it changes once more.
                                 StampTabDisk(_tabs[i], path, diskRaw);
-                                if (i != _activeTabIndex)
+                                // Or it is the active tab, restored at launch and not shown yet.
+                                if (i != _activeTabIndex || _tabs[i] == _awaitingPageTab)
                                 {
                                     _tabOpInProgress = true;
                                     try
@@ -20730,14 +20997,16 @@ namespace TypoZen
             SendMsg("save_noted:" + Uri.EscapeDataString(name ?? ""));
         }
 
-        private void ShowStatusSaveNote()
+        private void ShowStatusSaveNote() { ShowStatusNote("Saved just now", 2500); }
+
+        private void ShowStatusNote(string text, int ms)
         {
             if (_lblSaveNote == null) return;
-            _lblSaveNote.Text = "Saved just now";
+            _lblSaveNote.Text = text;
             _lblSaveNote.Visibility = Visibility.Visible;
             if (_saveNoteTimer == null)
             {
-                _saveNoteTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(2500) };
+                _saveNoteTimer = new DispatcherTimer();
                 _saveNoteTimer.Tick += (s, e) =>
                 {
                     _saveNoteTimer.Stop();
@@ -20745,6 +21014,7 @@ namespace TypoZen
                 };
             }
             _saveNoteTimer.Stop();
+            _saveNoteTimer.Interval = TimeSpan.FromMilliseconds(ms);
             _saveNoteTimer.Start();
         }
 
@@ -21002,11 +21272,11 @@ namespace TypoZen
                         ? activeTab.SourceEncoding : "UTF-8";
                     // Only a text document is rewritten on save. A book or a native tab
                     // carries a kind label here ("Epub", "PDF"), not a character encoding,
-                    // and telling the reader it will be "saved as UTF-8" would be false.
+                    // and saving never converts it.
                     bool isTextDoc = activeTab == null || activeTab.Kind == DocKind.Engine;
                     bool converts = isTextDoc && !(enc.StartsWith("UTF-8", StringComparison.Ordinal) && enc.IndexOf("BOM") < 0);
                     string encLine = converts
-                        ? "Encoding: " + enc + "  →  saved as UTF-8"
+                        ? "Encoding: " + enc + " (saving asks whether to convert it to UTF-8)"
                         : "Encoding: " + enc;
                     _lblFilePath.ToolTip = _currentFilePath + "\n" + encLine + "\n\nClick to show in File Explorer";
                     _lblFilePath.Cursor = Cursors.Hand;

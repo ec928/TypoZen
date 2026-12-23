@@ -30,7 +30,7 @@ function extractFunction(name) {
 }
 
 // Pure string helper — no DOM.
-const src = extractFunction('splitMarkdownToBlockRaws') + '\nreturn { splitMarkdownToBlockRaws };\n';
+const src = ['tzTableSepRow', 'pushPipeRun', 'splitMarkdownToBlockRaws'].map(extractFunction).join('\n') + '\nreturn { splitMarkdownToBlockRaws };\n';
 const api = new Function(src)();
 
 let passed = 0, failed = 0;

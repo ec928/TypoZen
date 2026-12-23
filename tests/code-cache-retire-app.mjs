@@ -68,6 +68,20 @@ try {
     app = await launchApp({ file: path.resolve('tests', 'short-note.txt'), settleMs: 2000 });
     await sleep(1500);
     assert(fs.existsSync(path.join(cache, 'js', 'keep-me')), 'with the same scripts, the cache is kept');
+    await app.close(); app = null;
+    assert(await browserGone(), "the closed app's browser has exited");
+
+    // Kokoro is not installed here: a large compiled engine is what removing it left behind
+    // (124 MB, 2026-12-20). It goes; the scripts' cache beside it stays.
+    fs.mkdirSync(path.join(cache, 'wasm'), { recursive: true });
+    fs.writeFileSync(path.join(cache, 'wasm', 'engine_0'), Buffer.alloc(25 * 1024 * 1024));
+    app = await launchApp({ file: path.resolve('tests', 'short-note.txt'), settleMs: 2000 });
+    const engineLeft = () => fs.existsSync(path.join(cache, 'wasm', 'engine_0'))
+        || fs.readdirSync(def).some(d => d.startsWith('Code Cache.retired-'));
+    const engineEnd = Date.now() + 8000;
+    while (Date.now() < engineEnd && engineLeft()) await sleep(200);
+    assert(!engineLeft(), 'a removed Kokoro\'s compiled engine is deleted');
+    assert(fs.existsSync(path.join(cache, 'js', 'keep-me')), 'and the scripts\' cache is kept');
 } catch (e) {
     failed++; console.error('  FAIL ' + e.message.split('\n')[0]);
 } finally {

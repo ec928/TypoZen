@@ -1,6 +1,18 @@
 // A simple polyfill for window if the library expects it
 self.window = self;
 
+// The engine is written for websites: it saves every file it fetches in the browser's cache
+// ("transformers-cache" for the model, "kokoro-voices" for the voices). Here the files are
+// already on this disk, so that was a second copy of the model, 310 MB of it (2026-12-20).
+// It gets a cache that keeps nothing. Not env.useBrowserCache: kokoro-js 1.2.1 exports an
+// env with wasmPaths only, so setting that does nothing, and the voices ignore it anyway.
+Object.defineProperty(self, 'caches', {
+    configurable: true,
+    value: {
+        open: async () => ({ match: async () => undefined, put: async () => {} })
+    }
+});
+
 let _kokoroEngine = null;
 
 self.onmessage = async function(e) {

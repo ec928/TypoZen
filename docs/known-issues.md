@@ -57,6 +57,11 @@ right-to-left or vertical text, EPUB 3 footnote markup, MathML, audio and video.
 
 ---
 
+### Decided, leave as they are
+
+- A file with mixed line endings is saved with whichever kind it has most of.
+- A picture whose name is only mentioned in the text, not shown, stays in the `-assets` folder.
+
 ## Product notes (not defects)
 
 ### Spelling is not the bundled dictionary
@@ -68,6 +73,19 @@ Books, PDFs and Reader are not checked.
 ---
 
 ## Fixed / mitigated (kept briefly so regressions are recognized)
+
+### TypoZen stayed running about 5 seconds after its window closed — **fixed** (0.30.3)
+
+In 3 of 12 closes (0.30.2, and 0.30.3 before the fix) the window went at once but the process stayed
+about 5 seconds: `ExitProcess` lets every loaded DLL clean up, and one last thread waited there.
+Nothing was at risk, as everything is saved before that point. `Program.EndProcess` now ends the
+process outright. If it comes back, time it from outside: the exit code is set long before the
+process is gone.
+
+### A heading could be cut across two printed pages — **fixed** (0.30.3)
+
+Printed from Scroll, a heading of two lines could end one page and start the next. Pages kept
+headings whole and with their text; the print rules now do so in every layout.
 
 ### Slower and Faster did nothing while a SAPI voice was speaking — **fixed** (0.20.20)
 

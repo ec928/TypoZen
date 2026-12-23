@@ -3459,6 +3459,12 @@
                 overflow: visible !important;
                 transform: none !important;
             }
+            /* A heading stays whole and with its text, in every layout: only Pages said so, and
+               printed from Scroll a two-line heading was cut across two pages. */
+            html body #editor :is(h1, h2, h3, h4, h5, h6) {
+                break-inside: avoid;
+                break-after: avoid;
+            }
             /* Paper is white: a dark theme's pale text would print nearly invisible. */
             html body #editor, html body #editor * {
                 color: #000 !important;

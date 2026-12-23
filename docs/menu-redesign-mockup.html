@@ -1,0 +1,174 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>TypoZen menu redesign: mockup (2026-12-23)</title>
+<!-- The design is written up in docs/backlog.md, "Menu redesign". This shows layout and behaviour,
+     not final colours: the app uses the reader's theme. Self-contained; icons are Windows' own font. -->
+<style>
+:root{color-scheme:light dark;
+  --bg:light-dark(#e9e9e7,#1d1d1d);--card:light-dark(#fff,#2f2f2f);--page:light-dark(#f4f4f2,#262626);
+  --tx:light-dark(#1c1c1c,#ebdbb2);--mut:light-dark(#666,#a89f8a);--line:light-dark(#0002,#fff2);
+  --edge:light-dark(#0004,#fff3);--sel:light-dark(#0001,#fff2);--hov:light-dark(#0000000d,#ffffff14)}
+*{box-sizing:border-box}
+body{margin:0;padding:24px;background:var(--bg);color:var(--tx);font:14px/1.5 "Segoe UI",sans-serif}
+.note{max-width:760px;margin:0 auto 14px;color:var(--mut);font-size:13px}
+.i{font-family:"Segoe Fluent Icons","Segoe MDL2 Assets";font-size:12px;font-style:normal;color:var(--mut)}
+#tz{max-width:760px;margin:0 auto;background:var(--card);border:1px solid var(--edge);border-radius:10px;overflow:hidden}
+button{font:inherit;color:inherit;background:transparent;border:0;padding:0;text-align:left;cursor:pointer;border-radius:6px}
+button:hover{background:var(--hov)}
+button:focus-visible{outline:2px solid currentColor}
+.bar{display:flex;flex-wrap:wrap;align-items:center;gap:10px;padding:8px 12px;font-size:12px;color:var(--mut)}
+.seg{display:inline-flex;border:1px solid var(--edge);border-radius:6px;overflow:hidden}
+.seg span{padding:3px 8px}.seg .on{background:var(--sel);color:var(--tx)}
+.page{background:var(--page);padding:10px 12px;min-height:500px;display:flex;flex-direction:column}
+.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:12px;align-items:start;max-width:570px;width:100%}
+.card{background:var(--card);border:1px solid var(--edge);border-radius:10px;padding:8px 14px}
+.row{display:flex;justify-content:space-between;align-items:center;gap:8px;min-height:32px;width:100%;padding:0 4px}
+.k{color:var(--mut);font-size:13px}.ln{border-top:1px solid var(--line);margin:5px 0}
+.st{display:flex;align-items:center}.st button{width:26px;height:26px;text-align:center;font-size:16px;color:var(--mut)}
+.st span{width:62px;text-align:center;font-size:13px;color:var(--mut)}
+.ic{padding:4px 8px}.ic .i{font-size:16px;color:var(--tx)}
+#th{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px 10px;font-size:13px}
+#th button{display:block;width:100%;padding:3px 4px}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<p class="note">Clickable: the menu button, Theme and Voice (on the card and on the status bar), the speaker, − and +. Click the grey area to close. The other rows only show the layout.</p>
+<div id="tz">
+  <div class="bar" style="border-bottom:1px solid var(--line)">
+    <button type="button" class="ic" id="bm" aria-label="Menu" aria-expanded="true"><i class="i">&#xE700;</i></button>
+    <i class="i" style="font-size:16px">&#xE89F;</i>
+    <button type="button" class="ic" id="ra" style="margin-left:auto" aria-label="Start reading aloud"><i class="i">&#xE767;</i></button>
+    <span class="seg"><span>Source</span><span class="on">Preview</span><span>Reader</span></span>
+    <span class="seg"><span class="on">1 col</span><span>2 col</span></span>
+    <span class="seg"><span class="on">Scroll</span><span>Pages</span></span>
+  </div>
+  <div class="page" id="pg">
+    <div class="cards" id="v-menu">
+      <div class="card">
+        <div class="row k"><span><i class="i">&#xE721;</i>&nbsp; Search commands</span></div>
+        <div class="ln"></div>
+        <div class="row"><span>New</span><span class="k">Ctrl+N</span></div>
+        <div class="row"><span>Open</span><span class="k">Ctrl+O</span></div>
+        <div class="row"><span>Open Recent</span><i class="i">&#xE76C;</i></div>
+        <div class="row"><span>Library</span><span class="k">Ctrl+L</span></div>
+        <div class="row"><span>Save</span><span class="k">Ctrl+S</span></div>
+        <div class="row"><span>Save As, Export, Print</span><i class="i">&#xE76C;</i></div>
+        <div class="ln"></div>
+        <label class="row"><span>ZenMode</span><input type="checkbox"></label>
+        <label class="row"><span>Privacy Mode</span><input type="checkbox"></label>
+        <div class="ln"></div>
+        <div class="row"><span>Settings</span></div>
+        <div class="row"><span>Help</span><i class="i">&#xE76C;</i></div>
+      </div>
+      <div class="card">
+        <button type="button" class="row" data-go="theme"><span>Theme</span><span class="k"><span class="tn">Gruvbox</span> <i class="i">&#xE76C;</i></span></button>
+        <div class="row"><span>Font</span><span class="k">Theme <i class="i">&#xE76C;</i></span></div>
+        <div id="sp"></div>
+        <label class="row"><span>Justified</span><input type="checkbox"></label>
+        <label class="row"><span>Word Wrap</span><input type="checkbox" checked></label>
+        <div class="row"><span class="k">Reset View Settings</span></div>
+        <div class="ln"></div>
+        <button type="button" class="row" data-go="voice"><span>Voice</span><span class="k">George <i class="i">&#xE76C;</i></span></button>
+      </div>
+    </div>
+    <div class="card" id="v-voice" style="width:260px;max-width:100%" hidden>
+      <div class="row"><span>Windows Installed Voices</span><i class="i">&#xE76C;</i></div>
+      <div class="row"><span>Voice Sampler...</span></div>
+      <div class="ln"></div>
+      <div class="row"><span>Speed: ×1</span><i class="i">&#xE76C;</i></div>
+      <div class="row"><span>Stop at end of chapter</span></div>
+      <div class="row"><span>Narration Monitor</span></div>
+    </div>
+    <div class="card" id="v-theme" style="width:520px;max-width:100%" hidden>
+      <div id="th"></div>
+      <div class="ln"></div>
+      <div class="row" style="justify-content:center">Customise Theme...</div>
+    </div>
+  </div>
+  <div class="bar" style="border-top:1px solid var(--line);gap:8px 14px">
+    <span>Saved</span><span>Example.md</span>
+    <button type="button" data-go="voice" data-bar="1" style="padding:2px 6px">Voice: George (Windows)</button>
+    <span style="margin-left:auto">13,049 words</span><span>Ln 774/865</span><span>80%</span>
+    <button type="button" data-go="theme" data-bar="1" style="padding:2px 8px;background:var(--sel);color:var(--tx)">Theme: <span class="tn">Gruvbox</span></button>
+  </div>
+</div>
+<script>
+(function () {
+  var $ = function (i) { return document.getElementById(i); };
+  var all = function (q) { return document.querySelectorAll(q); };
+  var cur = "menu";
+  function show(v, bar) {
+    cur = v;
+    ["menu", "voice", "theme"].forEach(function (n) {
+      var e = $("v-" + n);
+      e.hidden = n !== v;
+      e.style.marginTop = bar ? "auto" : "0";
+      e.style.alignSelf = bar && n === "theme" ? "flex-end" : "flex-start";
+    });
+    $("bm").setAttribute("aria-expanded", v === "menu");
+    $("bm").style.background = v === "menu" ? "var(--sel)" : "";
+  }
+  $("bm").onclick = function () { show(cur === "menu" ? "" : "menu"); };
+  all("[data-go]").forEach(function (b) {
+    b.onclick = function () { var g = b.dataset.go; show(cur === g ? "" : g, !!b.dataset.bar); };
+  });
+  $("pg").onclick = function (e) { if (e.target === $("pg")) show(""); };
+
+  var on = false;
+  $("ra").onclick = function () {
+    on = !on;
+    this.setAttribute("aria-label", on ? "Stop reading aloud" : "Start reading aloud");
+    this.firstElementChild.textContent = on ? "\uE71A" : "\uE767";
+  };
+
+  var themes = [
+    ["Dark Themes", ["Ayu Mirage", "Catppuccin Mocha", "Everforest", "GitHub Dark Classic", "Gruvbox", "Gruvbox Serif", "Kanagawa", "Material Oceanic", "Material Palenight", "One Dark", "Rosé Pine", "Solarized Dark", "Tomorrow Night", "VSCode Dark+"]],
+    ["Light Themes", ["Ayu Light", "Catppuccin Latte", "Gruvbox Light", "One Light", "Rosé Pine Dawn", "Solarized Light", "VSCode Light+"]],
+    ["Mono Themes", ["Dracula", "Monokai", "Nord", "Tokyo Night"]]
+  ], buttons = [];
+  function mark(n) {
+    buttons.forEach(function (b) {
+      var s = b.textContent === n;
+      b.setAttribute("aria-pressed", s);
+      b.style.background = s ? "var(--sel)" : "";
+    });
+  }
+  themes.forEach(function (g) {
+    var c = document.createElement("div"), h = document.createElement("div");
+    h.className = "k"; h.textContent = g[0]; h.style.padding = "4px";
+    c.appendChild(h);
+    g[1].forEach(function (n) {
+      var b = document.createElement("button");
+      b.type = "button"; b.textContent = n;
+      b.onclick = function () { all(".tn").forEach(function (x) { x.textContent = n; }); mark(n); };
+      buttons.push(b); c.appendChild(b);
+    });
+    $("th").appendChild(c);
+  });
+  mark("Gruvbox");
+
+  [["Size", ["X small", "Small", "Normal", "Large", "X large"], 2],
+   ["Lines", ["Tight", "Normal", "Relaxed", "Loose"], 1],
+   ["Paragraphs", ["Tight", "Normal", "Relaxed", "Loose"], 1],
+   ["Margins", ["Narrow", "Regular", "Wide"], 0]].forEach(function (s) {
+    var r = document.createElement("div"), n = document.createElement("span"),
+        w = document.createElement("div"), v = document.createElement("span");
+    r.className = "row"; w.className = "st"; n.textContent = s[0]; v.textContent = s[1][s[2]];
+    function step(t, d, l) {
+      var x = document.createElement("button");
+      x.type = "button"; x.textContent = t; x.setAttribute("aria-label", l + " " + s[0].toLowerCase());
+      x.onclick = function () { s[2] = Math.max(0, Math.min(s[1].length - 1, s[2] + d)); v.textContent = s[1][s[2]]; };
+      return x;
+    }
+    w.appendChild(step("\u2212", -1, "Decrease")); w.appendChild(v); w.appendChild(step("+", 1, "Increase"));
+    r.appendChild(n); r.appendChild(w); $("sp").appendChild(r);
+  });
+  show("menu");
+})();
+</script>
+</body>
+</html>

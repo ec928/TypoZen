@@ -82,8 +82,12 @@ try {
         && document.querySelectorAll('.tile.author').length > 20), 30000, 200);
     assert(full, 'reopened, the scan ran to the end');
     const covers = fs.existsSync(profileFile('library_covers')) ? fs.readdirSync(profileFile('library_covers')).length : 0;
-    info(covers + ' covers in the cache');
-    assert(fs.existsSync(profileFile('library.json')) && covers > 100, 'catalogue and covers written');
+    // A book that is online-only in OneDrive is never opened, so it has no cover to write.
+    let books = [];
+    try { books = JSON.parse(fs.readFileSync(profileFile('library.json'), 'utf8').replace(/^\uFEFF/, '')).books; } catch (e) { }
+    const local = books.filter(b => b.kind === 'epub' && !b.cloud).length;
+    info(covers + ' covers in the cache, ' + local + ' of ' + books.length + ' books on this PC');
+    assert(books.length > 20 && covers >= local * 0.7, 'catalogue written' + (local ? ', and covers' : ' (no covers to check: every book is online-only)'));
 
     console.log('\n=== Ctrl+Tab and Ctrl+N from the Library ===');
     await lib.keyboard.down('Control'); await lib.keyboard.press('Tab'); await lib.keyboard.up('Control');
@@ -96,9 +100,9 @@ try {
     assert(newDoc, 'Ctrl+N from the Library opened a new document over it');
     const s = await until(() => {
         const t = fs.readFileSync(profileFile('tabs_session.txt'), 'utf8');
-        return /count=3/.test(t) ? t : null;
+        return /count=2/.test(t) ? t : null;
     }, 4000, 200);
-    assert(!!s, 'three tabs: Library, the document, the new one');
+    assert(!!s, 'two tabs, the document and the new one: the Library is not a tab (0.27.1)');
 
     console.log('\n=== Privacy Mode writes nothing ===');
     lib = await start({ libraryFolder: LIB }, { privacyMode: true });

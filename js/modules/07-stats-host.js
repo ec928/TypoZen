@@ -212,6 +212,7 @@
 
             // words, chars, readTime, isDirty, totalLines, caretLine [, selWords, selChars]
             postMsg(`stats:${words},${chars},${readTime},${isDirty},${lines},${caretLine},${selWords},${selChars}`);
+            try { if (typeof noteRecoveryCopy === 'function') noteRecoveryCopy(content, isDirty); } catch (eRc) {}
             // Prefs only after a real edit. Stats also runs on selection/navigation;
             // scheduling save_prefs there rewrote settings.json (and lastContent when
             // enabled) on every page turn. Theme/mode/margin/search already call
@@ -231,6 +232,63 @@
             try {
                 if (typeof isPaginatedLayout !== 'function' || !isPaginatedLayout()) postChapterLabel();
             } catch (eCh) {}
+        }
+
+        // --- Crash recovery (host side: TypoZen_Recovery.cs) ---
+        // The host keeps a copy of unsaved text in case the app dies. It costs typing nothing:
+        // the text is the one updateStatsNow has just put together for the word count, handed
+        // over once typing pauses. Never pulled by the host -- a pull takes seconds per
+        // megabyte, a posted message does not.
+        const RECOVERY_IDLE_MS = 2000;
+        const RECOVERY_MAX_WAIT_MS = 30000;      // typing that never pauses is still copied
+        const RECOVERY_LARGE_CHARS = 2000000;    // past this, wait longer between copies
+        const RECOVERY_LARGE_IDLE_MS = 10000;
+        const RECOVERY_CLEAN_MS = 500;           // a load says "clean" just before "unsaved"
+        let _recoveryGen = 0;          // which document the text on the page belongs to
+        let _recoveryTimer = null;
+        let _recoveryPending = null;   // unsaved text waiting to be sent
+        let _recoverySince = 0;        // when the oldest unsent change was made
+        let _recoverySent = null;      // the unsaved text the host has
+        let _recoverySaidClean = false;
+
+        /** A document is being put on the page: nothing noted so far is about this one. */
+        function recoveryDocumentLoaded() {
+            if (_recoveryTimer) { clearTimeout(_recoveryTimer); _recoveryTimer = null; }
+            _recoveryPending = _recoverySent = null;
+            _recoverySaidClean = false;
+            // Taken now, not when a message is sent: the host announces the next document's
+            // number while this one is still on the page.
+            _recoveryGen = window.__docGen || 0;
+        }
+
+        function noteRecoveryCopy(content, dirty) {
+            const arm = function (ms, fn) {
+                if (_recoveryTimer) clearTimeout(_recoveryTimer);
+                _recoveryTimer = setTimeout(function () { _recoveryTimer = null; fn(); }, ms);
+            };
+            if (!dirty) {
+                _recoveryPending = _recoverySent = null;
+                if (_recoverySaidClean) return;
+                _recoverySaidClean = true;
+                arm(RECOVERY_CLEAN_MS, function () { postMsg('recovery_clean:' + _recoveryGen); });
+                return;
+            }
+            _recoverySaidClean = false;
+            if (content === _recoverySent) {     // nothing new: a caret move, or typed and undone
+                if (_recoveryTimer) { clearTimeout(_recoveryTimer); _recoveryTimer = null; }
+                _recoveryPending = null;
+                return;
+            }
+            if (content === _recoveryPending) return;
+            const now = Date.now();
+            if (_recoveryPending == null) _recoverySince = now;
+            _recoveryPending = content;
+            const idle = content.length > RECOVERY_LARGE_CHARS ? RECOVERY_LARGE_IDLE_MS : RECOVERY_IDLE_MS;
+            arm(Math.max(0, Math.min(idle, _recoverySince + RECOVERY_MAX_WAIT_MS - now)), function () {
+                _recoverySent = _recoveryPending;
+                _recoveryPending = null;
+                postMsg('recovery_text:' + _recoveryGen + '|' + _recoverySent);
+            });
         }
 
         /**

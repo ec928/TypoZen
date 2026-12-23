@@ -1,7 +1,106 @@
 # Backlog
 
-Work agreed but not built, newest decisions first. Defects and product limits live in
-`known-issues.md`; this file is what is still to do.
+Work agreed but not built, and open defects, newest decisions first. Product limits and fixed
+defects live in `known-issues.md`; this file is what is still to do.
+
+The first five items below are open. Everything after them is built or decided, kept so it is not redone.
+
+## Fast start: a copy of TypoZen waiting in the background (2026-12-23) -- **next after 0.30.3**
+
+Deferred because 0.30.3 is not built yet, and the gain can only be measured in the real app on the
+main PC.
+
+**Wanted (Ed):** a setting, on by default, that also starts with Windows, without slowing Windows
+start-up for the user.
+
+**Why:** of the ~2.1 s to show a document (2026-10-07), ~1.5 s is WebView2 starting. It cannot be
+made faster, only done beforehand. This turns most cold starts into warm ones; it is not the
+dropped work on making warm starts faster.
+
+**Design (proposed):**
+- Closing stays exactly as it is: prompts, Privacy Mode clean-up, process exit. Then a fresh, empty
+  copy starts hidden, loads the editor and waits. Never the old window hidden: that would keep the
+  last documents and any built-up memory alive.
+- The hidden copy holds the single-instance mutex and the open pipe. A file, or a plain launch,
+  shows it. Session and crash recovery are restored when it is shown, not before.
+- At sign-in: wait at least a minute and until the PC is idle, then load at low priority. A file
+  opened before that starts TypoZen normally. Skip it on battery saver or when memory is short.
+- Suspend WebView2 while hidden to give memory back.
+- If the hidden copy does not answer, start normally. The installer closes it before an update.
+- Setting: "Fast Start", on the Settings page of the menu redesign below. If this is built first,
+  it sits in the File menu beside Autosave until then. Off removes the start-up entry and the
+  hidden copy. Switching it off in Windows' own Startup apps list is respected.
+
+**To check first:** memory in use while waiting; the real gain for a document and a big book; that
+sign-in is no slower with it on; how a Store package registers a start-up app.
+
+## Defect: the status bar cannot be reached in ZenMode (2026-12-23) -- **open**, fixed by the redesign below
+
+Moving the pointer to the top in ZenMode brings back the tabs, menu and status bar together, but
+they hide again 0.4 s after it leaves the top (`ChromeHideDelayMs`), too soon to get to the bottom
+of the window. The pointer at the bottom brings back only the scrubber (`ShouldRevealScrubber`,
+`ApplyChromeVisibility`). So the theme and voice buttons on the status bar cannot be clicked. The
+redesign puts both in the menu at the top, so nothing needs the status bar to be reached.
+
+## Defect: Justified does not hyphenate in the real app (2026-12-23) -- **open**
+
+Seen on the laptop: with Justified on, a long word that does not fit its line is not broken, though
+the README promises hyphenation. The style is right; WebView2 has no English hyphenation dictionary.
+It is a component Chromium downloads after installation, and `BuildWebView2Options` passes
+`--disable-component-update`. `hyphenation-browser` never showed it: the test browser on the main PC
+has the dictionary, TypoZen's may not.
+
+**First:** check the main PC, in TypoZen itself. **Then** ship the dictionary for the languages that
+matter, or correct the README. Not component updates: that is TypoZen going online unasked.
+
+## Menu redesign (2026-12-23) -- **not built**
+
+**Why (Ed):** using the menus is a chore, and the last review added to the clutter. They hold 114
+items before themes, voices, recent files and formatting; 57 are in View. From the menus Ed uses
+only Open, Open Recent, Save, line and paragraph spacing, Privacy Mode, ZenMode and Reset View
+Settings. The rest are there to be discovered. So: remove items, do not rearrange them.
+
+**Design:** one ☰ button replaces the six menu words, on the same row. It opens two separate cards
+side by side (Ed), not one dense panel. Theme and voice are on them (Ed), so the status bar is never
+the only way to reach something. Clickable mockup: `menu-redesign-mockup.html`, beside this file
+(open it in a browser; layout and behaviour, not final colours).
+
+| Where | Holds |
+|---|---|
+| Left card | Search box; New, Open, Open Recent, Library, Save; Save As, Export and Print (submenu); ZenMode, Privacy Mode; Settings, Help |
+| Right card | Theme, font, size, line spacing, paragraph spacing, margins, Justified, Word Wrap; Reset View Settings; then Voice, in a group of its own |
+| Status bar | Information. The theme and voice names stay clickable as a shortcut, as now (Ed) |
+| Settings page (new) | What is set once: Autosave, Fast Start, recent files list, unsaved documents between sessions, Clear Stored Data, sidebar, scrubber and status bar, PDF and Word options, extensions, dictionary, library folder |
+
+- The Theme and Voice rows show the current choice and open the menus that a left click on the status
+  bar opens now, unchanged: the three-column theme panel, and the Read Aloud menu (voices, Voice
+  Sampler, Speed, Stop at end of chapter, Narration Monitor).
+- The buttons on the menu's own row (Read Aloud, Source/Preview/Reader, columns, Scroll/Pages) are not
+  repeated on the cards: they show and hide with it.
+- A choice on the left card closes both. Changes on the right card apply at once and leave them
+  open, one step at a time with − and +, showing only the current value.
+- Typing in the search box lists every command with its shortcut, grouped by topic, in place of the
+  left card.
+- Only what applies to the open file is shown. In a narrow window the cards stack.
+- Reset View Settings keeps doing everything it does now, theme and window size included.
+- Every keyboard shortcut stays. Alt shows the old menu bar until the new menu has proved itself.
+- One Read Aloud symbol, on its button, where it starts and stops reading. The status bar shows the
+  same symbol for something else (opening the Read Aloud menu), so it drops its copy
+  (`lblVoiceIcon`) and names the voice in words, as the theme is: "Voice: George (Windows)", with
+  "reading" or "preparing" after it as now. A left click on it still opens the Read Aloud menu.
+  Check what else reads `lblVoice` first.
+
+**Considered and dropped:** bringing the status bar back when the pointer reaches the bottom edge. With
+theme and voice in the menu nothing needs it, and it would have to float over the page in a popup
+window of its own.
+
+**Order:** the right card, the Settings page, the search box, and last the ☰ button in place of the menu
+bar. Items leave the old menus as each new place arrives; keeping both would add to the clutter.
+
+**To settle when built:** which commands have no button, shortcut or right-click today (Annotate PDF,
+for one) and would be found only by search; the rule in `for-agents.md` that the menu bar lists
+every command, which search takes over; the suites that click menu items by name
+(`debug_menu:click:`).
 
 ## Resume Read Aloud when a book is reopened (2026-12-03) — **noted, not built** (deferred from the first Library phase)
 
@@ -13,7 +112,13 @@ which ways of opening a book resume it (the Library's Play, Open Recent, File Ex
 that restoring tabs at startup must not start audio on its own. It follows Privacy Mode and
 Clear Stored Data the way reading positions do.
 
-## A proper autosave / crash recovery (2026-11-22) — **noted, not built** (Ed: "one day")
+## A proper autosave / crash recovery (2026-11-22) — **built** in 0.30.3
+
+As built: `TypoZen_Recovery.cs` and `noteRecoveryCopy` in `07-stats-host.js`, on by default with
+no setting, to the rule below. Every ordinary exit deletes the copies; Privacy Mode keeps none.
+If the window closes before it could ask about unsaved text (a second click on X past a hung
+editor, Windows shutting down), they are kept, as after a crash. `tests/crash-recovery-app.mjs`,
+`tests/recovery-copy-browser.mjs`. The original note follows.
 
 "Remember unsaved documents between sessions" (a menu item beside Privacy Mode, off by default) stores unsaved
 tab text only when the session is written -- on opening, switching, moving or closing a tab,
@@ -165,36 +270,7 @@ The following behaviors are hardcoded per media type for *newly opened* files an
 
 Estimate: ~200–300 lines, nearly all host C#; one focused session.
 
-## 2. Smaller items
-
-Still open. Everything else agreed on 2026-09-28/29 is in Done below.
-
-**PDF memory, bounded after five opens (installed 2026-11-18).**
-On 0.20.13 each round trip to the 536-page scanned Dune Encyclopedia adds about 37 MB to the
-renderer (405 → 759 MB total over eight). That file was not on this machine for the later
-probes. A 12-page generated image PDF, kept in one renderer, adds about 60–80 MB of
-GPU-process private bytes per round trip with about ten pages drawn, and closing the
-document in script does not return them. The holder is the PDF renderer: disposing that
-WebView, while the editor WebView stays up, drops the renderer and stops the next open
-stacking on it. The project tree does that after five opens (`PdfRendererRefreshOpens`).
-Measured on that 12-page file: GPU private 192, 227, 255, 270, 269 MB, then 258 MB after
-the renderer exited, and the sixth open painted in 537 ms at 251 MB. A continuous scroll
-of one long PDF is not capped. Installed 2026-11-18 as 0.20.23. Published in 0.20.24.
-Detail: `pdf-memory.md`. History: `known-issues.md`, "Memory still grew after the worker
-was shared".
-
-**Not yet tested after 0.20.10-0.20.13 (recorded 2026-11-14):**
-- Read Aloud with a local voice now that online voices are off (0.20.10). A saved online voice
-  should fall back to the default local voice; only the code path was read, nothing was played.
-- Narrator Manager, Kokoro and Breeze after the same change.
-- Nine or more rapid PDF switches: the probe for it ran out of time, so it gave no answer.
-  Switching mid-render was checked and is correct.
-
-
-**Checked, not reproduced (2026-09-29):** page numbers shifting by one at 2-Col range
-boundaries. Seen with 200-block ranges; at 400, stepping across a boundary and back gives the
-same number for the same view and steps by exactly one. Re-open only if it shows up in use.
-
+## 2. Performance decisions (closed)
 
 **Performance priorities (Ed, 2026-10-07):** **cold starts** are the main use case and come
 first, then performance inside the app (opening, reading, typing, scrolling). **Warm starts
@@ -238,8 +314,25 @@ Options recorded, **no action (Ed, 2026-10-07):**
 
 ## Done (recorded so it is not re-raised)
 
+- **Dropped (Ed, 2026-12-23), do not raise again:** the dictionary read at launch (21 MB in the
+  background, never measured to delay anything) and everything else left over in
+  `health-review-2026-10-06.md`.
+- **PDF memory: done** (installed 2026-11-18; confirmed closed by Ed, 2026-12-23). The PDF renderer is reset after five opens, so memory does not keep growing.
+  On 0.20.13 each round trip to the 536-page scanned Dune Encyclopedia adds about 37 MB to the
+  renderer (405 → 759 MB total over eight). That file was not on this machine for the later
+  probes. A 12-page generated image PDF, kept in one renderer, adds about 60–80 MB of
+  GPU-process private bytes per round trip with about ten pages drawn, and closing the
+  document in script does not return them. The holder is the PDF renderer: disposing that
+  WebView, while the editor WebView stays up, drops the renderer and stops the next open
+  stacking on it. The project tree does that after five opens (`PdfRendererRefreshOpens`).
+  Measured on that 12-page file: GPU private 192, 227, 255, 270, 269 MB, then 258 MB after
+  the renderer exited, and the sixth open painted in 537 ms at 251 MB. A continuous scroll
+  of one long PDF is not capped. Installed 2026-11-18 as 0.20.23. Published in 0.20.24.
+  Detail: `pdf-memory.md`. History: `known-issues.md`, "Memory still grew after the worker
+  was shared".
+
 - **0.14.12 (2026-10-06, released):** from the 2026-10-06 health review
-  (`docs/health-review-2026-10-06.md`, which also lists what was deferred) and Ed's
+  (`docs/health-review-2026-10-06.md`) and Ed's
   testing: Replace All corrupting text after `İ` and its quadratic splice; the table
   toolbar, dead since 0.13.15 (`anchor` undeclared); Highlight selection also bookmarking
   the paragraph at the top of the view; PDF read aloud reading the footer first, then
@@ -271,8 +364,7 @@ Options recorded, **no action (Ed, 2026-10-07):**
   text, the status bar per document type with the right-hand page rule, tab type symbols,
   the narrator marked and left-aligned, the book text size held per book, and the first page
   turn after opening no longer lost. Entries for each are under the chapter-pages branch
-  below. Open: check Endurance's chapter numbering (numbers may restart per part) and what
-  Vacuum Diagrams' numbered entries are, before scrubber chapter marks are built.
+  below.
 
 - **After 0.11.0, from Ed's testing (0.11.1-0.11.3, 2026-09-30):**
   - Source/Preview on a PDF closed the PDF behind an empty "Unsaved" document: PDFs moved
@@ -334,8 +426,6 @@ Options recorded, **no action (Ed, 2026-10-07):**
     three times after one outlier run). 0.11.12's per-book text-size factor, a narrowed
     tz-instant selector and resizing the window before a book is laid out were all tried and
     dropped: each made some cold open slower (Ed: no cold start may be slower than before).
-    Still open: laying out the first 800-paragraph range (150-370 ms); the window widening
-    after a one-column -> two-column switch lays the range out a second time.
   - Book open, one-column tab -> two-column book (0.11.15): the book was laid out in the
     one-column window and again when the window widened. The host now sends how much the
     window will change (the saved two-column rect minus the window, in WPF units, plus its

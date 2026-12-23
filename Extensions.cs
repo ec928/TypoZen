@@ -1042,6 +1042,9 @@ namespace TypoZen
                                 long short_ = now.MissingBytes();
                                 int nMissing = short_ > 0 ? now.Missing().Count : 0;
                                 long audio = 0;
+                                // What the browser compiled of Kokoro's engine, kept outside its folder.
+                                long compiled = now.Id == ExtensionCatalog.KokoroId
+                                    ? SizeOf(Path.Combine(cacheDir, "EBWebView", "Default", "Code Cache", "wasm")) : 0;
                                 if (isNarr)
                                 {
                                     audio = SizeOf(narr.AudioDir(cacheDir));
@@ -1066,7 +1069,8 @@ namespace TypoZen
                                         }
                                         else
                                         {
-                                            state.Text = "Installed · " + Human(onDisk) + " on disk";
+                                            state.Text = "Installed · " + Human(onDisk) + " on disk"
+                                                       + (compiled > 0 ? " + " + Human(compiled) + " compiled engine" : "");
                                             button.Content = "Remove";
                                         }
                                     }

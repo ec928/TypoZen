@@ -88,9 +88,16 @@ try {
     const on = await page.evaluate(measure, WORD);
     info('hyphens: ' + on.style + ', "' + WORD + '" occupies ' + on.lines + ' line(s)');
     assert(on.style === 'auto', 'the computed value is auto when justified');
-    // The real assertion: not what CSS says, but that the word actually broke.
-    assert(on.lines > off.lines,
+    // The real assertion: not what CSS says, but that the word actually broke. Chrome fetches
+    // its dictionary after installation, so a fresh test profile can have none; then a page with
+    // no TypoZen in it does not break the word either, and this browser cannot judge.
+    const bare = await browser.newPage();
+    await bare.setContent('<html lang="en"><p style="width:80px;font:16px/20px serif;hyphens:auto">' + WORD + '</p>');
+    const canHyphenate = await bare.evaluate(() => document.querySelector('p').getBoundingClientRect().height > 30);
+    await bare.close();
+    if (canHyphenate) assert(on.lines > off.lines,
         'the word is hyphenated across lines (' + off.lines + ' -> ' + on.lines + ')');
+    else info('SKIPPED, not proven here: this browser has no English hyphenation dictionary');
 
     console.log('\n=== and it goes back ===');
     await page.evaluate(() => handleCommand('set_justify:0'));

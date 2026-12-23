@@ -928,7 +928,7 @@
                          labelled No. The fact is worth stating; the interruption was not. -->
                     <TextBlock x:Name="lblEncoding" Text="" FontSize="11" FontWeight="Normal" Margin="0,0,12,0"
                                Visibility="Collapsed"
-                               ToolTip="This file was not plain UTF-8. Saving rewrites it as UTF-8 without a BOM; your text is unchanged."/>
+                               ToolTip="This file is not plain UTF-8. Each time you save it, TypoZen asks whether to convert it, until you do."/>
                     <TextBlock x:Name="lblZoom" Text="100%" FontSize="11" FontWeight="Normal" Typography.NumeralAlignment="Tabular" ToolTip="Editor zoom (Ctrl++ / Ctrl+- / Ctrl+0, or Ctrl+scroll)"/>
                 </StackPanel>
 

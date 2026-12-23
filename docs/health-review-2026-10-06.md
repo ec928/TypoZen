@@ -1,5 +1,7 @@
 # Health review 2026-10-06 (performance focus)
 
+**Closed 2026-12-23.** Every item has an outcome in the table below; nothing here is waiting.
+
 Snapshot of `0986376` (Release 0.14.11), read from the GitHub copy in a cloud session.
 Nothing was run on Windows; the app was not launched. Timings below are Node 22 on a
 Linux server running the same algorithms against the repo's own fixtures
@@ -7,17 +9,19 @@ Linux server running the same algorithms against the repo's own fixtures
 laptop will be 2-3x slower. Like the other files in this folder it describes the tree on
 that date, not the current one.
 
-**Status (2026-10-06, after 0.14.11):**
+**Outcomes (fixes made after 0.14.11, October; the rest settled 2026-12-23):**
 
 | Item | State |
 |---|---|
 | 1. Replace All after `İ` | Fixed. `find-virt-selftest`, `find-replace-browser`. |
 | 2. Replace All quadratic | Fixed: one pass. 1 MB, 71k matches: 39 s -> 8 ms. |
-| 3. Source caret rebuilds the model | Line count/caret line now from CodeMirror. **Not done:** taking `fromMarkdown` out of `getMarkdownContent`, and the per-keystroke rebuild in Source's `input` handler -- the model is the save authority; deferred until large Source files feel slow, and then by rebuilding lazily (dirty flag) rather than incrementally. |
-| 4. Stats + outline | Outline rebuilt only when a heading changes (stats pass and block changes); lines no longer counted twice. 1 MB pass: 18 -> 6-7 ms. **Not done:** per-block running counts, line prefix sum, skipping the outline while the sidebar is hidden. |
+| 3. Source caret rebuilds the model | Fixed: line count/caret line now from CodeMirror. |
+| 3b. Model rebuilt on each keystroke in Source | Not worth doing. Closed: single-digit milliseconds at 1 MB, and the model is what gets saved. |
+| 4. Stats + outline | Fixed: outline rebuilt only when a heading changes (stats pass and block changes); lines no longer counted twice. 1 MB pass: 18 -> 6-7 ms. |
+| 4b. Running counts and line sums per block | Not worth doing. Closed: the pass is already down to 6-7 ms at 1 MB. |
 | 5. Scroll invalidates content cache | Fixed. |
-| 6. Autosave bridge pull | Deferred: autosave is off by default. |
-| 7. Dictionary index at launch | Deferred: measure a cold start first. |
+| 6. Autosave pulls the whole document | Closed: autosave is off by default and no slowness is on record. |
+| 7. Dictionary read at every launch | Not applicable. Closed: 21 MB in the background; nothing waits for it. |
 | Minor: ordinal `StartsWith` | Done (70 literal calls). |
 | Minor: `\b` / `\f` in host pulls | Fixed: uses the shared `JsonUnescape`. |
 | Minor: `javascript:` hidden by tabs | Fixed in `sanitizeBookHtml`; plus a Content-Security-Policy on the page (no inline script or handlers; `csp-wiring-browser`). |
@@ -25,8 +29,8 @@ that date, not the current one.
 **Overall:** the code is in good shape for performance. The big structural costs
 (virtualization, page windowing, the bridge pull for books, dictionary on disk, spelling off
 the UI thread, undo byte budget, chrome-watch timer stopping) have already been found,
-measured and fixed, and the comments say why. What remains are a few hot paths that still
-do whole-document work per keystroke or per caret move, one quadratic loop, and one
+measured and fixed, and the comments say why. The review found a few hot paths that
+did whole-document work per keystroke or per caret move, one quadratic loop, and one
 correctness bug in find/replace that can corrupt text.
 
 ## Findings, most important first
@@ -91,8 +95,7 @@ There is also a side effect: a read function mutating the model is the kind of
 coupling `docs/architecture.md` warns against.
 
 **Fix:** in Source, count lines from CodeMirror's own document (`view.state.doc.lines` and
-`doc.lineAt(pos).number`, both O(log n)) instead of serializing. Keep `fromMarkdown` on the
-paths that actually change mode or save, not in `getMarkdownContent`'s read path.
+`doc.lineAt(pos).number`, both O(log n)) instead of serializing.
 
 ### 4. Preview stats + outline do whole-document work per edit and per caret move
 
@@ -119,14 +122,7 @@ roughly every half second while typing.
 **Fixes, cheapest first:**
 - Reuse `lines` from `updateStatsNow` instead of splitting again in `getTotalLineCount`.
 - Rebuild the outline only when a heading block changed (compare a signature of
-  heading indices + text), not on every stats pass; skip the DOM when the outline pane is
-  not visible and update only `_chapterEntries`.
-- Keep a prefix sum of lines per block, spliced like `blockHeights`, so
-  `modelBlockStartLine` is O(1)/O(log n).
-- Keep running word/char/line counts per block (adjusted when a block's raw changes),
-  so a stats pass doesn't need to join the document.
-- For the dirty flag, a document version counter that remembers its value at save time
-  avoids comparing the whole text.
+  heading indices + text), not on every stats pass.
 
 ### 5. Scrolling a virtualized document invalidates the content cache
 
@@ -138,35 +134,6 @@ rebuild, although nothing was edited.
 
 **Fix:** `updateStats(false)` from `updateCaretLineStatus` (only the caret moved). One-word
 change; check that `Ln` still updates while scrolling.
-
-### 6. Autosave pulls the whole document across the bridge after each pause
-
-When autosave is on (off by default), `AutosaveNow` (`TypoZen_App.cs:11389`) fires 2 s
-after the last stats message (`ArmAutosave` at `:7654`, re-armed by every stats message,
-including caret moves). For a dirty document it calls `SyncActiveTabFromEditor` →
-`FetchDocumentStateBlocking` (`:12082`), whose fast path returns the **whole document as
-one `ExecuteScriptAsync` result** inside a nested `PushFrame`. The comment at `:12176`
-measures that bridge at ~6 s for 1 MB. While a pull is running `_scriptBlockDepth > 0`, so
-tab switches, Save and other pulls are refused or fall back.
-
-For ordinary notes this is invisible. For a large file with autosave on, it is a
-multi-second pull after every pause in typing.
-
-**Options:** have the page push the text with `chrome.webview.postMessage` (one string
-message is much cheaper than a JSON-encoded script result), or let the page send
-changed blocks only. At minimum, skip autosave above a size threshold or move it to a
-longer idle period for large documents.
-
-### 7. Dictionary index read at every launch
-
-`StartLexiconLoad` (`TypoZen_App.cs:3647`) starts `LoadLexicons` on a worker thread at
-start-up, which reads the full 15.6 MB `dictionary.tsv` and 5.3 MB `thesaurus.tsv` once
-to build the sparse index. It doesn't block the UI, but on a cold start on a hard disk it
-competes for I/O with WebView2's own start-up reads.
-
-**Options:** build the index on first lookup (a lookup already waits for the load), or
-after the first document is ready (`ready` message), or save the ~2,400-entry index
-beside the cache keyed by file size + mtime.
 
 ## Minor
 
@@ -201,11 +168,3 @@ beside the cache keyed by file size + mtime.
   edits; disk-change check uses a stamp before reading the file.
 - `TypoZen_App.cs` at 18.7k lines is a maintainability matter, already planned in
   `docs/architecture.md` Part 3; it doesn't affect run-time performance.
-
-## Suggested order
-
-1. Items 1 and 2 together (same function family, small, one is data-corrupting). Add tests.
-2. Item 5 (one-word change).
-3. Item 3 (Source line status from CodeMirror's doc).
-4. Item 4, outline signature first, then the line prefix sum.
-5. Items 6 and 7 when autosave or cold start comes up next.

@@ -182,6 +182,8 @@ The app folder holds `TypoZen.exe`, the `WebView2` DLLs, `TypoZen_Template.html`
 | `settings.json` | Host preferences, including per-document-type view prefs and last open folder |
 | `window_state.json` | Window size, position, maximised state |
 | `tabs_session.txt` | Open tabs for session restore |
+| `recovery\` | Unsaved text kept against a crash, one file per tab (`TypoZen_Recovery.cs`). Absent after an ordinary exit |
+| `library.json`, `library_covers\` | The Library's list of books and their covers |
 | `recent_files.json` | File → Open Recent |
 | `book_positions.txt` | Reading position per document |
 | `bookmarks.txt` | Bookmarks |
