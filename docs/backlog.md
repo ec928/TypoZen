@@ -63,7 +63,7 @@ eight. So: remove items, do not rearrange them.
   Print, Privacy Mode and Settings are in File (Ed).
 - **Settings** (`TypoZen_Settings.cs`) has what is set once, in five groups: General (Fast Start, Library
   folder); Saving and history; Window; PDF and Word; Dictionary and extensions. Reviewed and tidied in
-  0.33.4: it all fits without scrolling on the laptop (no Close button; X or Esc closes it), and it cannot
+  0.33.4: it all fits without scrolling on the laptop (no Close button; X, Esc or, since 0.33.5, a click anywhere else on TypoZen closes it), and it cannot
   be minimised, which would leave the main window locked with nothing to show why.
 - **View** (`TypoZen_ViewMenu.cs`) is in groups: the Library, first because its icon is easy to miss (Ed, 0.33.0); the page (Mode, Layout, Zoom); its type (Theme, Font,
   Text Size); its spacing (Line Spacing, Paragraph Spacing, Margins, Justified, Word Wrap); the window

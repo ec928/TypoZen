@@ -710,6 +710,7 @@ namespace TypoZen
                     return IntPtr.Zero;
                 }
             }
+            if (CloseSettingsOnClickOutside(msg, lParam)) { handled = true; return new IntPtr(1); }
             return IntPtr.Zero;
         }
 

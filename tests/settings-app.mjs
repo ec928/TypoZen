@@ -107,6 +107,9 @@ try {
         await ask('settings_button:' + name);
         const title = name.replace('Open ', '');
         const up = await until(async () => (await ask('settings')).over.includes(title), 5000);
+        const outside = await ask('settings_click_outside');
+        await sleep(150);
+        assert(outside.clicked === 'left' && (await ask('settings')).open, 'a click outside does not close Settings under ' + title);
         await ask('settings_child_close');
         const back = await until(async () => { const v = await ask('settings'); return v.open && !v.over.length; }, 3000);
         assert(!!up && !!back, title + ' opens over Settings, and closing it leaves Settings open');
@@ -131,6 +134,9 @@ try {
     await ask('settings_press:PDF pages in theme colours');
     await ask('settings_esc');
     assert(!(await ask('settings')).open, 'Esc closes it');
+    r = await open();
+    const outside = await ask('settings_click_outside');
+    assert(!!r && outside.clicked === 'taken' && !!(await until(async () => !(await ask('settings')).open, 2000)), 'so does a click outside it (' + outside.clicked + ')');
     await app.close();
     app = await launchApp({ file: doc });
     page = app.page;

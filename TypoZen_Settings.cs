@@ -67,6 +67,46 @@ namespace TypoZen
             }
         }
 
+        [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern bool IsWindowEnabled(IntPtr hwnd);
+        [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern short GetAsyncKeyState(int key);
+        private bool _settingsClosing;
+
+        /// <summary>
+        /// A click anywhere else on TypoZen closes Settings, as it closes a menu (Ed, 2026-12-24).
+        /// </summary>
+        /// <remarks>
+        /// While Settings is open the main window is disabled, and Windows tells a disabled window
+        /// about a click with WM_SETCURSOR and HTERROR. So the click reaches nothing under it.
+        /// Not while a dialog of Settings' own is open (Settings is then disabled too), and not when
+        /// coming back from another program: that click brings Settings forward, as before.
+        /// </remarks>
+        private bool CloseSettingsOnClickOutside(int msg, IntPtr lParam)
+        {
+            const int WM_SETCURSOR = 0x0020, HTERROR = -2;
+            if (msg != WM_SETCURSOR || _settingsWindow == null) return false;
+            long l = lParam.ToInt64();
+            int mouse = (int)((l >> 16) & 0xFFFF);
+            if ((short)(l & 0xFFFF) != HTERROR || (mouse != 0x0201 && mouse != 0x0204 && mouse != 0x0207)) return false;
+            var win = _settingsWindow;
+            if (!win.IsActive || !IsWindowEnabled(new System.Windows.Interop.WindowInteropHelper(win).Handle)) return false;
+            if (_settingsClosing) return true;
+            _settingsClosing = true;
+            // Closed a moment after the button comes up. Closed sooner, the page got the release: it is
+            // still on its way when the button already reads as up (a real click, 2026-12-24).
+            int up = 0;
+            var wait = new DispatcherTimer(DispatcherPriority.Input) { Interval = TimeSpan.FromMilliseconds(10) };
+            wait.Tick += (s, e) =>
+            {
+                foreach (int button in new[] { 1, 2, 4 }) if (GetAsyncKeyState(button) < 0) { up = 0; return; }
+                if (++up < 5) return;
+                wait.Stop();
+                _settingsClosing = false;
+                try { win.Close(); } catch { }
+            };
+            wait.Start();
+            return true;
+        }
+
         private void SyncSettings()
         {
             foreach (var sync in _settingsSync.ToArray()) sync();
@@ -116,7 +156,7 @@ namespace TypoZen
             SettingsButton(win, more, "Extensions", () => "More voices, a larger dictionary and voice transcription.",
                 "Open...", "Open Extensions", ShowExtensionsDialog);
 
-            // No Close button: X and Esc close it, and every row fits without scrolling on a laptop.
+            // No Close button: X, Esc and a click outside close it, and every row fits without scrolling on a laptop.
             return new ScrollViewer
             {
                 Content = page,

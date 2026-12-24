@@ -23,6 +23,7 @@ namespace TypoZen
     /// </summary>
     public partial class TypoZenWindow
     {
+        [DllImport("user32.dll")] private static extern IntPtr SendMessage(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam);
         [DllImport("user32.dll", EntryPoint = "IsWindowVisible")] private static extern bool CapIsWindowVisible(IntPtr hwnd);
 
         private async Task DebugCaptureWindowAsync(string path)
@@ -411,6 +412,7 @@ namespace TypoZen
         /// "settings_press:&lt;name&gt;" clicks the switch with that name if it is not locked,
         /// "settings_button:&lt;name&gt;" presses a button that opens a dialog, "settings_child_close"
         /// closes that dialog,
+        /// "settings_click_outside" sends the main window what Windows sends for a click on it,
         /// "settings_render:&lt;png&gt;" draws the window, "settings_close" closes it, and
         /// "settings" lists its switches. Into window.__tzMenu (tests/settings-app.mjs).
         /// </summary>
@@ -439,6 +441,8 @@ namespace TypoZen
                     if (_settingsWindow != null)
                         _settingsWindow.RaiseEvent(new System.Windows.Input.KeyEventArgs(System.Windows.Input.Keyboard.PrimaryDevice, PresentationSource.FromVisual(_settingsWindow), 0, System.Windows.Input.Key.Escape) { RoutedEvent = System.Windows.Input.Keyboard.KeyDownEvent });
                 }
+                else if (arg == "settings_click_outside")
+                    clicked = SendMessage(new System.Windows.Interop.WindowInteropHelper(this).Handle, 0x0020, IntPtr.Zero, new IntPtr(unchecked((int)0x0201FFFE))) == new IntPtr(1) ? "taken" : "left";
                 else if (arg == "settings_close") { if (_settingsWindow != null) _settingsWindow.Close(); }
                 else if (_settingsWindow != null)
                 {
