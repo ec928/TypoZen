@@ -102,7 +102,9 @@ try {
     let pid = launch(['--debug', A]);
     assert(await shown(), 'a normal start with a file');
     await sleep(1500);
-    assert(runEntry() === entry, 'the start-with-Windows entry stays with the installed copy');
+    // Run on the installed copy itself (TYPOZEN_EXE), it is the one that should take it.
+    const isInstalled = fs.existsSync(path.join(path.dirname(path.resolve(process.env.TYPOZEN_EXE || 'TypoZen.exe')), 'unins000.exe'));
+    assert((runEntry() === entry) === !isInstalled, isInstalled ? 'the installed copy takes the start-with-Windows entry' : 'the start-with-Windows entry stays with the installed copy');
     fs.rmSync(path.join(theirs, 'unins000.exe'));
     closeWindow(pid);
     await until(() => !alive(pid), 10000);
