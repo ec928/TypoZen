@@ -14,12 +14,13 @@ build machinery in the README, it belongs here.
 
 ## 1. The loop
 
-One version number, one gate, one deploy target. In order:
+One version number, one build, one deploy target. In order:
 
 | Step | Command | Notes |
 | --- | --- | --- |
 | Bump | edit `AppVersion` in `TypoZen_App.cs` | the single authority; everything else derives from it |
-| Build + gate | `.\Build_TypoZen.ps1` | runs the headless suites, compiles, stages assets to `bin/` |
+| Random editing | `node tests\edit-fuzz-all.mjs` | ~5 min, no window. See **What to test** below |
+| Build | `.\Build_TypoZen.ps1` (`-Also "table\|source"`, `-Full`) | runs the core suites and any you add, compiles, stages assets to `bin/` |
 | Portable | `.\tools\Build-Portable.ps1` | assembles `dist/` |
 | Installer | `.\tools\Build-Installer.ps1` | writes `dist-installer\TypoZen-Setup-X.Y.Z.exe` |
 | Verify it | `.\tools\Test-Installer.ps1` | ~15s; installs, hash-checks, uninstalls |
@@ -39,8 +40,35 @@ On a laptop on battery Windows runs windowless programs at about a third of full
 `version-smoke` and `run-gate` start `tools/Full-Speed.ps1`, which asks for full speed for the
 run's own processes only and changes no setting.
 
-**Do not skip the gate to save time.** It is 156 headless suites run four at a time by
-`tests/run-gate.mjs`; for 0.33.0 (2026-12-23) it took 776 s on the laptop, 13 minutes.
+### What to test
+
+Proportionate to the change, not everything every time (Ed, 2026-12-24). The full suite had passed 0.33.0 and
+0.33.4 with their faults in them; looking at the app and random editing found those.
+
+**Every release, the minimum** (about 10 minutes, most of it unattended):
+
+1. `.\Build_TypoZen.ps1`: the core suites, about 2 minutes. Saving leaves real files as they were, the
+   ordinary writing keys, undo, each common feature used once, every control pressed once.
+2. `node tests\edit-fuzz-all.mjs`: 5 minutes of random editing with new seeds.
+3. Look at the app: a narrow and a wide window; a document, a book, a PDF and an image; switch between them.
+4. `core-smoke` on the installed copy: 10 seconds.
+
+**Then add what the change could have broken:**
+
+| Changed | Add |
+| --- | --- |
+| How lines are typed, joined, pasted or saved | random editing for 15 minutes; `-Also "line-joins\|paste\|undo\|large-"` |
+| Tables, lists, formatting | `-Also "table"`, `"list\|bullet\|ol-"`, `"format\|mark"` |
+| Source view | `-Also "source"` |
+| Columns, pages, scrolling, what Preview mounts | `-Also "page\|pagin\|twocol\|virt\|scroll"`; `long-edit-sweep.mjs` |
+| Books | `-Also "epub\|book\|read"`; app suites `--app-filter "epub\|book"` |
+| PDF | app suites `--app-filter pdf` |
+| Read Aloud | `-Also "narrat\|speech\|voice\|kokoro"`; listen to a page |
+| Window, menus, Settings, Fast Start | the app suite of that name |
+| The installer or package | `Test-Installer.ps1`, `Test-Packaged.ps1` |
+
+**`-Full` (161 suites, 13 minutes on the laptop) is for a change that reaches most of these**, such as the document
+model or the page's layout, not for reassurance.
 
 **`bin/` is staging, not disposable.** It exists so a build can be proven before it
 reaches the run location. `obj/` is the disposable one.
@@ -152,10 +180,9 @@ must not be shipped; a zip containing it is shipping a stale artefact.
 
 Two tiers (plus a fast `--tier fast` core mode — see [testing-strategy.md](testing-strategy.md)), and the distinction matters more than the count.
 
-**The gate** — 156 suites, headless, invisible, run by `tests/run-gate.mjs` four at a time
-(`TZ_GATE_JOBS` to change it): 294 s for 0.19.0 on 2026-10-18. With 83 suites it was about
-two minutes four at a time, and 453 s one at a time (2026-10-06).
-Runs inside `Build_TypoZen.ps1` and `tests/run-tests.ps1`, which share the runner.
+**The headless suites** — 161 of them, invisible, run by `tests/run-gate.mjs` four at a time
+(`TZ_GATE_JOBS` to change it). `Build_TypoZen.ps1` runs the core ones, and more when asked
+(**What to test**, above); `tests/run-tests.ps1` runs them all.
 Everything that can be tested this way should be.
 
 The suites grew one per bug that had already happened, so they covered nothing that had not

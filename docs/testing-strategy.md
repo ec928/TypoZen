@@ -4,26 +4,27 @@ TypoZen’s tests are organized into **three outcome-focused tiers** so routine 
 
 ---
 
-## Tier 1 — Fast Core (< 45 s, internal builds & every change)
+## Tier 1 — Fast Core (~2 min, every release & every editor change)
 
 Two fast entry points:
 
 - **`node tests/version-smoke.mjs`** (~13 s, 20 s hard budget):
   Runs automatically from `Build_TypoZen_NoTest.ps1`, `Build-Installer.ps1`, and `tools/hooks/pre-commit` (when `AppVersion` changes). Verifies the compiled `.exe` version, `real-files-roundtrip-browser.mjs`, `real-files-properties-browser.mjs` (`PROPERTIES_QUICK=1`), `key-smoke-browser.mjs`, and `core-smoke-app.mjs` on a hidden desktop.
-- **`node tests/run-gate.mjs --tier fast`** (~60 s):
+- **`node tests/run-gate.mjs --tier fast`** (~2 min):
   Runs the high-signal headless core in parallel without the multi-minute fuzzers:
   - `parse-check.mjs` & `modules-selftest.mjs` (syntax + no cross-module function shadowing)
   - `real-files-roundtrip-browser.mjs` & `source-roundtrip-browser.mjs` (corpus & Source-mode serialization integrity)
   - `keyboard-editing-preview-browser.mjs` & `keyboard-editing-large-browser.mjs`
   - `edit-keeps-source-browser.mjs`, `format-keeps-source-browser.mjs`, `clipboard-roundtrip-browser.mjs`, `callout-edit-browser.mjs`, `undo-selftest.mjs`
+  - `basic-features-browser.mjs` (each common feature used the ordinary way) & `controls-browser.mjs` (every control pressed once)
 
-**When to run:** Every internal release (`0.x.y`) and after any editor/parser/formatter change.
+**When to run:** Every release (`Build_TypoZen.ps1` runs it) and after any editor/parser/formatter change. Add areas with `--also "table|source"`. What else a release needs is chosen by what changed: `releasing.md`, "What to test".
 
 ---
 
-## Tier 2 — Release Gate & Invariant Attack Sweeps (~5–6 min, GitHub / Store releases)
+## Tier 2 — All headless suites & Invariant Attack Sweeps (~13 min on the laptop, for a change that reaches most areas)
 
-- **`.\tests\run-tests.ps1`** (or `.\Build_TypoZen.ps1`):
+- **`.\tests\run-tests.ps1`** (or `.\Build_TypoZen.ps1 -Full`):
   Runs all headless suites, including the randomized property/attack sweeps:
   - **`selection-attack.mjs`**: Randomized `Shift+click` / drag selections from any block type to any block type across **all three layouts** (`scroll1`, `scroll2`, `pages`), pressing real keys (`Delete`, `Backspace`, `Enter`, `Shift+Enter`, typing, `Ctrl+X/C/V`, `Ctrl+B`, `Ctrl+I`), and applying the bullet, numbered, quote and heading formats as the right-click menu does (`fmt:` messages), and asserting:
     1. No lost or duplicated tokens
@@ -41,10 +42,11 @@ Two fast entry points:
 
 **Before a release, also run random editing** (not in the gate; it found about 30 defects on 2026-12-24 that the gate had passed):
 
+      node tests/edit-fuzz-all.mjs            every layout, new seeds, about 5 minutes
       node tests/edit-fuzz-mixed.mjs <scroll1|scroll2|pages> <seed>
       node tests/edit-fuzz.mjs <scroll1|scroll2|pages> <seed>
 
-The first types, deletes, pastes, formats and undoes at random in `large-scroll-mixed.md` and checks that only the lines at the caret change, that Undo gives the document back, and that no stray marks are left. The second does it in plain text and compares the file with a model of what it should be. `FUZZ_SECONDS` sets the length, four at a time is fine on the laptop, and the same seed repeats a run. Use new seeds. When one fails, press its last keys in a small document, then add the case to `line-joins-browser.mjs`.
+`edit-fuzz-mixed` types, deletes, pastes, formats and undoes at random in `large-scroll-mixed.md` and checks that only the lines at the caret change, that Undo gives the document back, and that no stray marks are left. `edit-fuzz` does it in plain text and compares the file with a model of what it should be. `FUZZ_SECONDS` sets the length, four at a time is fine on the laptop, and the same seed repeats a run. Use new seeds. When one fails, press its last keys in a small document, then add the case to `line-joins-browser.mjs`.
 
 **Rule for new bugs:** Prefer adding the missing gesture, block kind, or invariant to `selection-attack.mjs` (or the core editing suites) rather than creating another isolated one-off `*-selftest.mjs` file.
 

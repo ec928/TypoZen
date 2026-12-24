@@ -1,3 +1,9 @@
+# The release build. The core suites by default; add the areas that changed, or everything
+# (docs/releasing.md, "What to test"):
+#   .\Build_TypoZen.ps1
+#   .\Build_TypoZen.ps1 -Also "table|source"
+#   .\Build_TypoZen.ps1 -Full
+param([string]$Also = '', [switch]$Full)
 $ErrorActionPreference = "Continue"
 $appDir = $PSScriptRoot
 Set-Location $appDir
@@ -103,7 +109,9 @@ else {
     # tests\run-gate.mjs runs the suites: the headless ones several at a time (one after
     # another took 7.5 minutes on a machine left mostly idle), the same discovery rule
     # run-tests.ps1 uses. Its output is stdout only, so no NativeCommandError noise.
-    & node (Join-Path $appDir "tests\run-gate.mjs") --quiet
+    $gateArgs = @('--quiet')
+    if (-not $Full) { $gateArgs += '--tier', 'fast'; if ($Also) { $gateArgs += '--also', $Also } }
+    & node (Join-Path $appDir "tests\run-gate.mjs") @gateArgs
     if ($LASTEXITCODE -ne 0) {
         Write-Host "[ERROR] Self-tests failed (above)." -ForegroundColor Red
         exit 1

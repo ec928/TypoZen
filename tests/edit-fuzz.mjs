@@ -132,6 +132,8 @@ try {
             if (!sel) { if (s[1] > 0) s = [s[0], s[1] - 1]; else if (s[0] > 0) s = [s[0] - 1, L[s[0] - 1].length]; }
             want = cut(['']);
         } else if (k < 60) {
+            // As for a paste below: drawn empty, so before or after its spaces is not known.
+            if (!sel && L[e[0]] && !L[e[0]].trim()) continue;
             name = 'Delete'; run = () => kb.press('Delete');
             if (!sel) { if (e[1] < L[e[0]].length) e = [e[0], e[1] + 1]; else if (e[0] < L.length - 1) e = [e[0] + 1, 0]; }
             want = cut(['']);
@@ -162,7 +164,7 @@ try {
         if (got.length !== want.lines.length || got.some((x, i) => x !== want.lines[i])) {
             let i = 0; while (got[i] === want.lines[i]) i++;
             problem('the document after ' + name, `line ${i} of ${got.length} (want ${want.lines.length}): got ${JSON.stringify(got.slice(i, i + 3)).slice(0, 260)}\n         want ${JSON.stringify(want.lines.slice(i, i + 3)).slice(0, 260)}`);
-        } else if (want.caret && got[want.caret[0]].trim() && (!v.f || cmp(v.f, want.caret) !== 0 || cmp(v.a, v.f) !== 0)) {
+        } else if (want.caret && got[want.caret[0]].trim() && !/^\s+$/.test(got[want.caret[0]].slice(0, want.caret[1])) && (!v.f || cmp(v.f, want.caret) !== 0 || cmp(v.a, v.f) !== 0)) {
             problem('the caret after ' + name, 'got ' + JSON.stringify([v.a, v.f]) + ' want ' + JSON.stringify(want.caret));
         }
     }

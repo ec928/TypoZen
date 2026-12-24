@@ -160,7 +160,8 @@ Shell / host: `TypoZen_App.cs`, `TypoZen.xaml`, `EpubReader.cs`, `TypoZen_Launch
 ## Tests
 
 ```powershell
-.\tests\run-tests.ps1                          # default gate — this is the gate
+node tests\run-gate.mjs --tier fast             # the core suites, ~2 min; --also "table" adds an area
+.\tests\run-tests.ps1                          # every headless suite; only for a change that reaches most areas
 $env:RUN_APP_E2E = '1'; .\tests\run-tests.ps1  # + real TypoZen.exe (slow; only if you changed the WPF shell / pagination that Chrome cannot see)
 ```
 

@@ -257,11 +257,12 @@ try {
     // 12. Stale _inlineSelCache cleared on click away (collapsed caret in another block)
     await load('First block\n\nSecond block');
     await selectBlockPlain(0, 0, 5);
-    // Click inside block 2 (collapsed)
+    // Click inside block 2 (collapsed), to the right of the formatting pop-up that hangs under
+    // "First": it covers the start of that line.
     const b2Pt = await page.evaluate(() => {
         const blocks = document.querySelectorAll('#editor .block');
         const r = blocks[2].getBoundingClientRect();
-        return { x: r.left + 10, y: r.top + r.height / 2 };
+        return { x: document.getElementById('selPop').getBoundingClientRect().right + 20, y: r.top + r.height / 2 };
     });
     await page.mouse.click(b2Pt.x, b2Pt.y);
     await sleep(80);

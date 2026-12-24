@@ -68,7 +68,7 @@ try {
         await selectBig(); await page.keyboard.type('Z'); await quiet();
         const ref = await doc();
         // Everything before and after the line the letter went on is unchanged; that line holds
-        // what the key or paste put there. (Where the selection ends in a list item, Enter or a
+        // what the key or paste put there. (Where the selection ends in a list item or quote, Enter or a
         // pasted line there takes the list's own rule, so the line itself is not compared.)
         const R = ref.split('\n'), zAt = R.findIndex(l => l.indexOf('Z') >= 0);
         const around = (t) => { const L = t.split('\n'); const tailN = R.length - zAt - 1; return L.slice(0, zAt).join('\n') === R.slice(0, zAt).join('\n') && L.slice(L.length - tailN).join('\n') === R.slice(zAt + 1).join('\n'); };
@@ -76,7 +76,7 @@ try {
         for (const [what, act, want] of [
             ['Backspace', async () => page.keyboard.press('Backspace'), (t) => around(t) && rest(t) === R[zAt].replace('Z', '')],
             ['Enter', async () => page.keyboard.press('Enter'), (t) => around(t) && rest(t).replace(/\n/g, '').replace(/^(- )+/, '') === R[zAt].replace('Z', '').replace(/^- /, '')],
-            ['paste', async () => page.evaluate(() => pasteLikeCtrlV('', 'PASTED one\nPASTED two', false)), (t) => around(t) && /PASTED one/.test(rest(t)) && /PASTED two/.test(rest(t)) && rest(t).indexOf(R[zAt].replace('Z', '').replace(/^- /, '')) >= 0]]) {
+            ['paste', async () => page.evaluate(() => pasteLikeCtrlV('', 'PASTED one\nPASTED two', false)), (t) => around(t) && /PASTED one/.test(rest(t)) && /PASTED two/.test(rest(t)) && rest(t).indexOf(R[zAt].replace('Z', '').replace(/^(?:- |> )/, '')) >= 0]]) {
             await selectBig();
             await act(); await quiet(); await quiet();
             const t = await doc();

@@ -132,9 +132,10 @@ try {
         const p0 = await page.evaluate(() => sourceEditor.selectionStart);
         for (let i = 0; i < 5; i++) { await page.keyboard.press('PageDown'); await quiet(); }
         const p1 = await page.evaluate(() => sourceEditor.selectionStart);
-        // CodeMirror draws no cursor element headless: find the caret's line among the lines drawn.
+        // CodeMirror draws no cursor element headless: take the line the caret is in (not one with
+        // the same text: a blank line has many).
         const lineText = (() => { const before = TEXT.slice(0, p1); const ls = before.lastIndexOf('\n') + 1; let le = TEXT.indexOf('\n', p1); if (le < 0) le = TEXT.length; return TEXT.slice(ls, le); })();
-        const vis = await page.evaluate((lt) => { const sc = document.querySelector('.cm-scroller'); if (!sc) return 'no Source view'; const m = sc.getBoundingClientRect(); const l = [...document.querySelectorAll('.cm-line')].find(x => x.textContent === lt); if (!l) return 'caret line not drawn'; const r = l.getBoundingClientRect(); return (r.top >= m.top - 2 && r.bottom <= m.bottom + 2) ? '' : 'caret line off screen'; }, lineText);
+        const vis = await page.evaluate((lt) => { const sc = document.querySelector('.cm-scroller'); if (!sc) return 'no Source view'; const m = sc.getBoundingClientRect(); const n = getSelection().anchorNode, l = n && (n.nodeType === 1 ? n : n.parentElement).closest('.cm-line'); if (!l || l.textContent !== lt) return 'caret line not drawn'; const r = l.getBoundingClientRect(); return (r.top >= m.top - 2 && r.bottom <= m.bottom + 2) ? '' : 'caret line off screen'; }, lineText);
         ok(p1 > p0 + 500 && !vis, 'Source: PageDown x5 moves the caret down with the view (' + p0 + ' -> ' + p1 + (vis ? ', ' + vis : '') + ')');
     }
 } finally {
