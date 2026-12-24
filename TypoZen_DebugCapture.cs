@@ -100,7 +100,7 @@ namespace TypoZen
             var sb = new System.Text.StringBuilder("{");
             sb.Append("\"clicked\":\"").Append(clicked).Append("\",");
             foreach (var n in new[] { "mViewSource", "mViewPreview", "mViewReader", "menuViewLayout",
-                                      "mViewColumn1", "mViewColumn2", "mViewScroll", "mViewPages", "mLibrary", "mCloseTab", "mGoToPage", "menuEdit", "mSavePdfPages" })
+                                      "mViewColumn1", "mViewColumn2", "mViewScroll", "mViewPages", "mLibrary", "mCloseTab", "mGoToPage", "menuEdit", "mSavePdfPages", "mStepLines", "mStepParagraphs" })
             {
                 var mi = FindElement(n) as System.Windows.Controls.MenuItem;
                 sb.Append('"').Append(n).Append("\":");

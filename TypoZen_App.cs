@@ -7910,6 +7910,8 @@ namespace TypoZen
             bool text = TextLookApplies && !_nativeSurfaceVisible;
             foreach (string n in new[] { "menuFontAppearance", "mStepSize", "mStepLines", "mStepParagraphs", "mStepMargins", "mJustify" })
                 ((MenuItem)FindElement(n)).IsEnabled = text;
+            // A code file has lines, not paragraphs: Line Spacing is their whole height.
+            if (GetDocType(_currentFilePath) == DocType.Code) ((MenuItem)FindElement("mStepParagraphs")).IsEnabled = false;
             SyncViewMenu();
         }
 

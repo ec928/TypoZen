@@ -121,6 +121,24 @@ try {
     m = await menu('state');
     assert(!m.library && m.tabs === 1 && m.mViewPreview.enabled, 'File > Close Tab leaves the Library and keeps the document');
 
+    console.log('\n=== a code file: Line Spacing is the whole height of a line ===');
+    assert(m.mStepParagraphs.enabled, 'Paragraph Spacing is live on a document');
+    const code = profileFile('view-menu.cs');
+    fs.writeFileSync(code, 'using System;\n\n' + Array.from({ length: 60 }, (_, i) => 'int a' + i + ' = ' + i + ';').join('\n') + '\n');
+    await app.eval((p) => postMsg('open_file_path:' + p), code);
+    await until(async () => (await menu('state')).tabs === 2, 8000);
+    const lines = await until(() => app.eval(() => {
+        const l = [...document.querySelectorAll('#source-cm .cm-line')]; if (l.length < 10) return null;
+        const t = l.map(x => x.getBoundingClientRect().top), fs = parseFloat(getComputedStyle(l[0]).fontSize);
+        return { step: (t[9] - t[0]) / 9 / fs, set: parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--lh')) };
+    }), 8000);
+    assert(lines && Math.abs(lines.step - lines.set) < 0.02, 'a line of code is as tall as Line Spacing says (' + JSON.stringify(lines) + ')');
+    m = await menu('state');
+    assert(!m.mStepParagraphs.enabled && m.mStepLines.enabled, 'Paragraph Spacing is greyed there, Line Spacing live');
+    await menu('click:mCloseTab');
+    m = await until(async () => { const s = await menu('state'); return s.tabs === 1 && s.mStepParagraphs.enabled ? s : null; }, 4000);
+    assert(!!m, 'and it is live again back on the document');
+
     console.log('\n=== a PDF: Go to page ===');
     await app.eval((p) => postMsg('open_file_path:' + p), path.join(__dirname, 'pdf-sample.pdf'));
     const pdf = await until(() => app.eval(() => window.tzPdfState && window.tzPdfState() && window.tzPdfState().pages ? window.tzPdfState() : null), 15000);

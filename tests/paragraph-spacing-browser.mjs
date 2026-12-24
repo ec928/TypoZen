@@ -115,8 +115,14 @@ async function code() {
     await page.evaluate(() => { state.docExt = 'js'; });
     for (const v of STEPS) {
         await set(page, v);
-        const step = await page.evaluate(() => { const t = [...document.querySelectorAll('#editor .block')].map(b => b.getBoundingClientRect().top); return [t[1] - t[0], t[2] - t[1]]; });
-        ok(Math.abs(step[0] - step[1]) < 0.1, 'in a code file an empty line is as tall as a line of code (' + v + ' px)', step);
+        for (const lh of [1.2, 1.8]) for (const [mode, sel] of [['wysiwyg', '#editor .block'], ['source', '#source-cm .cm-line']]) {
+            for (const c of ['set_line_spacing:' + lh, 'view_set:mode:' + mode]) { await page.evaluate(x => handleCommand(x), c); await settled(page); }
+            const step = await page.evaluate(s => {
+                const els = [...document.querySelectorAll(s)], t = els.map(b => b.getBoundingClientRect().top), fs = parseFloat(getComputedStyle(els[0]).fontSize);
+                return [(t[1] - t[0]) / fs, (t[2] - t[1]) / fs];
+            }, sel);
+            ok(step.every(x => Math.abs(x - lh) < 0.01), 'code, ' + mode + ': every line, empty or not, is ' + lh + ' (paragraph step ' + v + ' px)', step);
+        }
     }
     await page.browser().close();
 }

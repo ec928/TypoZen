@@ -1949,18 +1949,22 @@
          * In a document an empty line stands between them, a block of its own, and it was a
          * line tall on every step, so the setting hardly showed. The whole space between the two
          * is now PARA_LINES lines of text (Ed, 2026-12-24), whatever the line spacing: the
-         * empty line is what that leaves after the paragraphs' own padding (2px each) and gap. In
-         * a code file an empty line is a line of the code, as tall as the rest.
+         * empty line is what that leaves after the paragraphs' own padding (2px each) and gap.
+         *
+         * A code file has lines, not paragraphs, so none of this is added to them: each is as
+         * tall as Line Spacing says. Until 0.33.5 every line took the padding and gap as well,
+         * and 1.2 came out as 1.56 (Ed). The host greys the setting out there.
          */
         const PARA_LINES = { 1: 1, 3: 1.3, 7: 1.6, 12: 2 };      // by ParaSpacingPresets, TypoZen_App.cs
         function paraSpacingProps(px, isCode) {
             const line = 'var(--lh, 1.4) * 1em';
+            if (isCode) return { '--para': '0px', '--line-pad': '0px', '--blank-h': 'calc(' + line + ')' };
             return {
-                '--para': px + 'px',
-                '--blank-h': isCode ? 'calc(' + line + ' + ' + (4 + px) + 'px)'
-                    : 'calc(' + line + ' * ' + (PARA_LINES[px] || 1.3) + ' - ' + (4 + px) + 'px)'
+                '--para': px + 'px', '--line-pad': '2px',
+                '--blank-h': 'calc(' + line + ' * ' + (PARA_LINES[px] || 1.3) + ' - ' + (4 + px) + 'px)'
             };
         }
+        let _profileIsCode = false;     // the host's word for it: .log and .csv have no language here
 
         /** What in profile p differs from what is in force now. */
         function viewProfileDiff(p) {
@@ -2002,6 +2006,7 @@
          */
         function applyViewProfile(p, reanchor) {
             if (!p) return;
+            _profileIsCode = !!p.code;
             const d = viewProfileDiff(p);
             if (d.any) {
                 const change = function () {
@@ -2275,7 +2280,7 @@
             if (cmd.startsWith("set_para_spacing:")) {
                 const v = parseFloat(cmd.substring(17));
                 if (isFinite(v) && v >= 0 && v < 200) {
-                    applySpacing(paraSpacingProps(v, isCodeDocument()));
+                    applySpacing(paraSpacingProps(v, _profileIsCode || isCodeDocument()));
                 }
                 return;
             }

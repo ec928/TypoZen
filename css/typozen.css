@@ -1289,7 +1289,7 @@
            as .block.list-block does, with li's own 3px below. An empty line is an empty
            .block: --blank-h tall, and no more. So a line sits at the same height in both
            views. */
-        #source-cm .cm-line { padding: 2px 0 calc(2px + var(--para, 3px)); }
+        #source-cm .cm-line { padding: var(--line-pad, 2px) 0 calc(var(--line-pad, 2px) + var(--para, 3px)); }
         #source-cm .cm-line.tzsp-li { padding: 1px 0 4px; }   /* 1px, and li's 3px margin */
         #source-cm .cm-line.tzsp-blank { padding: 0; line-height: var(--blank-h, 1.82em); }
         #source-cm .cm-content ::selection { background-color: var(--select-bg); }
@@ -2595,7 +2595,7 @@
                paragraph in both kinds of document, so this reaches a book as well as a
                Markdown file. */
             margin-bottom: var(--para, 3px);
-            padding: 2px 8px;
+            padding: var(--line-pad, 2px) 8px;     /* none in a code file (paraSpacingProps) */
             border-radius: 6px;
             outline: none;
             transition: background-color 0.15s ease, opacity 0.3s ease;
@@ -3547,6 +3547,8 @@ body.tz-overwrite .cm-content { caret-shape: block; }
     text-align: center;
     cursor: pointer;
 }
+/* The open arrow is drawn low in its line; the closed one is not. */
+#source-cm .cm-foldGutter span[title="Fold line"] { position: relative; top: -0.3em; }
 #source-cm .cm-foldGutter:hover {
     color: var(--tx, #FFF);
 }

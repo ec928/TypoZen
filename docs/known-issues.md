@@ -79,8 +79,10 @@ Books, PDFs and Reader are not checked.
 Reported by Ed on 2026-12-24: the space between paragraphs looked too large, and tightening it did almost
 nothing. The empty line between two paragraphs was a line tall on every step, and the setting only changed the
 few pixels around it. The empty line now makes up the space the step asks for: 1, 1.3, 1.6 or 2 lines. It is
-still a line, with a place for the cursor; nothing is hidden. In code files an empty line is as tall as a line
-of code.
+still a line, with a place for the cursor; nothing is hidden.
+
+In a code file every line counts as a paragraph, so each took the paragraph's padding and gap too: Line Spacing
+said 1.2 and gave 1.56. A line of code is now exactly what Line Spacing says.
 
 Found with it: changing spacing or text size in a long document moved the text being read, by several
 paragraphs in one column and up to a page each time in two. It now stays. Test: `paragraph-spacing-browser.mjs`.

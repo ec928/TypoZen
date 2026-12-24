@@ -138,7 +138,8 @@ namespace TypoZen
             _viewMenuSync.Add(() =>
             {
                 int i = get();
-                value.Text = i >= 0 && i < names.Length ? names[i] : "";
+                // A step that does nothing here is not shown as if it did.
+                value.Text = !row.IsEnabled ? "\u2013" : i >= 0 && i < names.Length ? names[i] : "";
                 less.IsEnabled = i > 0;
                 more.IsEnabled = i < names.Length - 1;
                 AutomationProperties.SetName(row, label + ": " + value.Text);

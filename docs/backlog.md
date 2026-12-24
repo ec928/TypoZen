@@ -35,6 +35,7 @@ Relaxed / Loose:
 - Line Spacing: 1.2 / 1.4 / 1.6 / 1.8 of the text size (was 1.4 / 1.6 / 1.8 / 2.0), for every kind of document.
 - Paragraph Spacing: 1 / 1.3 / 1.6 / 2 lines between two paragraphs of a document, at any line spacing. In a
   book, which has no empty lines, it stays 1 / 3 / 7 / 12 px.
+- Code files: a line is exactly as tall as Line Spacing says, and Paragraph Spacing is greyed out.
 - Building on the font's natural line height, as Notepad and Word do: looked at, not worth it. **Closed.** It runs from
   1.21 (Inter) to 1.49 (Literata) without following what a font needs to read well, so each step would look
   different in every theme.
@@ -212,7 +213,7 @@ The following view settings are saved per document type and can be customized by
 
 | Type | Files | Theme | Line | Paragraph | Margins | Justified | Font Size | Word Wrap | Columns |
 |---|---|---|---|---|---|---|---|---|---|
-| **Code** | the code table in `js/modules/08-code.js` (HTML in Source, XML, XAML, CSS, JSON, JS/TS, C#, …) plus `.log` and `.csv` | Tokyo Night | Tight | Tight | Narrow | off | Normal | off | n/a |
+| **Code** | the code table in `js/modules/08-code.js` (HTML in Source, XML, XAML, CSS, JSON, JS/TS, C#, …) plus `.log` and `.csv` | Tokyo Night | Tight | n/a (since 0.33.5) | Narrow | off | Normal | off | n/a |
 | **Documents** | `.md`, `.txt`, untitled | Gruvbox | Normal | Normal | Narrow | off | Normal | on | n/a |
 | **ePub** | `.epub` | Rosé Pine Dawn | Relaxed | Normal (Loose until 0.33.5) | Regular | on (since 0.33.4) | Large | n/a | Inherits from ePub TypePrefs |
 | **PDF** | `.pdf` | Catppuccin Latte | — | — | — | — | — | — | n/a |
