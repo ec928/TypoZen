@@ -28,7 +28,8 @@ waiting copy is running. If so the update goes in at the next restart. Watch the
 
 ## 0.33.4 -- **built, release on hold** (Ed, 2026-12-24)
 
-Hyphenation with Justified, and words cut in two in some books: both in `known-issues.md`. The licences,
+Hyphenation with Justified, and words cut in two in some books: both in `known-issues.md`. Settings tidied
+(below, "Menu redesign"). The licences,
 the packaging lists, the README and the tests are done; the installer and MSIX have not been built with
 them. The Store text still describes 0.33.3, which is the version to upload until this one is released.
 
@@ -46,9 +47,10 @@ eight. So: remove items, do not rearrange them.
 
 - **Menu bar:** File, Edit, Format, View, Help. Tools is gone: Read Aloud (with Start Reading), Export /
   Print, Privacy Mode and Settings are in File (Ed).
-- **Settings** (`TypoZen_Settings.cs`) has what is set once: autosave, recent files, unsaved
-  documents, stored data, status bar, scrubber, sidebar edge, PDF and Word options, dictionary,
-  Library folder, extensions, Fast Start.
+- **Settings** (`TypoZen_Settings.cs`) has what is set once, in five groups: General (Fast Start, Library
+  folder); Saving and history; Window; PDF and Word; Dictionary and extensions. Reviewed and tidied in
+  0.33.4: it all fits without scrolling on the laptop (no Close button; X or Esc closes it), and it cannot
+  be minimised, which would leave the main window locked with nothing to show why.
 - **View** (`TypoZen_ViewMenu.cs`) is in groups: the Library, first because its icon is easy to miss (Ed, 0.33.0); the page (Mode, Layout, Zoom); its type (Theme, Font,
   Text Size); its spacing (Line Spacing, Paragraph Spacing, Margins, Justified, Word Wrap); the window
   (Sidebar, ZenMode, Fullscreen, Focus Mode, Typewriter Scrolling); Reset View Settings.

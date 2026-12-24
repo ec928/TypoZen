@@ -23,6 +23,9 @@ namespace TypoZen
         /// <summary>One per row: show the setting's present value.</summary>
         private readonly List<Action> _settingsSync = new List<Action>();
 
+        /// <summary>What "Add your own..." does. The test puts a counter here: this opens a File Explorer window.</summary>
+        private Action _openDictionariesFolder;
+
         /// <summary>Owner for a dialog that can be opened from Settings or from the main window.</summary>
         private Window DialogOwner() { return _settingsWindow ?? this; }
 
@@ -36,11 +39,10 @@ namespace TypoZen
                     Title = "Settings",
                     Width = 620,
                     SizeToContent = SizeToContent.Height,
-                    MinWidth = 460,
-                    MinHeight = 320,
                     MaxHeight = SystemParameters.WorkArea.Height - 32,
                     WindowStartupLocation = WindowStartupLocation.CenterOwner,
-                    ResizeMode = ResizeMode.CanResizeWithGrip,
+                    // Only an X. Minimised, it would leave the main window locked with nothing to show why.
+                    ResizeMode = ResizeMode.NoResize,
                     ShowInTaskbar = false,
                     FontFamily = FontFamily
                 };
@@ -48,6 +50,10 @@ namespace TypoZen
                 DialogTheme.Apply(win, this);
                 win.Resources.MergedDictionaries.Add((ResourceDictionary)XamlReader.Parse(SettingsStyles));
                 win.Content = BuildSettings(win);
+                // KeyDown, not Preview: a list that is open takes Esc for itself.
+                win.KeyDown += (s, e) => { if (e.Key == System.Windows.Input.Key.Escape) { e.Handled = true; win.Close(); } };
+                // Back from the dictionaries folder, or anywhere else: show what is there now.
+                win.Activated += (s, e) => SyncSettings();
                 win.Closed += (s, e) => { _settingsWindow = null; _settingsSync.Clear(); };
                 _settingsWindow = win;
                 SyncSettings();
@@ -69,8 +75,16 @@ namespace TypoZen
         private UIElement BuildSettings(Window win)
         {
             _settingsSync.Clear();
-            // The space round the rows is inside what scrolls, so nothing is cut short of the footer.
-            var page = new StackPanel { Margin = new Thickness(22, 2, 22, 14) };
+            _openDictionariesFolder = OpenDictionariesFolder;
+            var page = new StackPanel { Margin = new Thickness(22, 2, 22, 18) };
+
+            var general = SettingsGroup(win, page, "General");
+            SettingsSwitch(win, general, "Fast Start", null, () => _fastStart, SetFastStart, false,
+                () => _fastStart && FastStart.BlockedByWindows()
+                    ? "Waits in memory after you close it. Windows' Startup apps list stops it starting with Windows."
+                    : "Keeps TypoZen ready in memory so files open at once.");
+            SettingsButton(win, general, "Library folder", () => string.IsNullOrEmpty(LibraryFolder()) ? "Not chosen yet" : LibraryFolder(),
+                "Choose...", "Choose the Library folder", () => ChooseLibraryFolder(false));
 
             var saving = SettingsGroup(win, page, "Saving and history");
             SettingsSwitch(win, saving, "Autosave", "Saves a moment after you stop typing. Only documents that already have a file.",
@@ -82,15 +96,9 @@ namespace TypoZen
             SettingsButton(win, saving, "Stored data", () => "Choose what TypoZen should forget. Your documents are not touched.",
                 "Clear...", "Clear Stored Data", ClearStoredData);
 
-            var starting = SettingsGroup(win, page, "Starting");
-            SettingsSwitch(win, starting, "Fast Start", null, () => _fastStart, SetFastStart, false,
-                () => _fastStart && FastStart.BlockedByWindows()
-                    ? "Waits in memory after you close it. Windows' Startup apps list stops it starting with Windows."
-                    : "Stays ready in memory, also after Windows starts. Off, closing it unloads it.");
-
             var window = SettingsGroup(win, page, "Window");
             SettingsSwitch(win, window, "Status bar", null, () => _statusBarVisible, SetStatusBarVisible, false);
-            SettingsSwitch(win, window, "Scrubber", "The bar along the bottom that shows how far you have read, and moves you.",
+            SettingsSwitch(win, window, "Scrubber", "Shows how far you have read. Drag it to move.",
                 () => _scrubberVisible, SetScrubberVisible, false);
             SettingsSwitch(win, window, "Open the sidebar from the left edge", "When the sidebar is closed, moving the pointer to the edge shows it.",
                 () => _sidebarAutoHide, SetSidebarAutoHide, false);
@@ -100,31 +108,22 @@ namespace TypoZen
                 () => _pdfThemeColours, SetPdfThemeColours, false);
             SettingsSwitch(win, files, "Read text in scanned PDF pages", "Recognised on this computer, so it can be searched, selected and read aloud.",
                 () => _pdfOcr, SetPdfOcr, false);
-            SettingsSwitch(win, files, "Word documents in print layout", "Shown on their own pages, as in Word. Off, they read like a book in your theme.",
+            SettingsSwitch(win, files, "Word documents in print layout", "Shows pages as in Word. When off, they read like a book.",
                 () => _docxPrintLayout, SetDocxPrintLayout, false);
 
-            var more = SettingsGroup(win, page, "Library and extras");
-            SettingsButton(win, more, "Library folder", () => string.IsNullOrEmpty(LibraryFolder()) ? "Not chosen yet" : LibraryFolder(),
-                "Choose...", "Choose the Library folder", () => ChooseLibraryFolder(false));
+            var more = SettingsGroup(win, page, "Dictionary and extensions");
             SettingsDictionary(win, more);
-            SettingsButton(win, more, "Extensions", () => "Optional downloads: more voices, narrators, a larger dictionary, voice transcription.",
+            SettingsButton(win, more, "Extensions", () => "More voices, a larger dictionary and voice transcription.",
                 "Open...", "Open Extensions", ShowExtensionsDialog);
 
-            var close = new Button { Content = "Close", Width = 90, Height = 30, HorizontalAlignment = HorizontalAlignment.Right, IsCancel = true };
-            close.Click += (s, e) => win.Close();
-            var foot = DialogTheme.MakeFooter(win, close, new Thickness(22, 10, 22, 10), new Thickness(0));
-
-            var outer = new DockPanel();
-            DockPanel.SetDock(foot, Dock.Bottom);
-            outer.Children.Add(foot);
-            outer.Children.Add(new ScrollViewer
+            // No Close button: X and Esc close it, and every row fits without scrolling on a laptop.
+            return new ScrollViewer
             {
                 Content = page,
                 VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
                 HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
                 Focusable = false
-            });
-            return outer;
+            };
         }
 
         /// <summary>A heading, and the box its rows go in.</summary>
@@ -134,8 +133,8 @@ namespace TypoZen
             {
                 Text = title,
                 FontWeight = FontWeights.SemiBold,
-                FontSize = 12.5,
-                Foreground = win.TryFindResource("TzMuted") as Brush,
+                FontSize = 13.5,
+                Foreground = win.TryFindResource("TzText") as Brush,
                 Margin = new Thickness(2, 10, 0, 5)
             });
             var rows = new StackPanel();
@@ -217,19 +216,29 @@ namespace TypoZen
             return row;
         }
 
-        /// <summary>The dictionary in use, from what is on disk, and the folder more can be put in.</summary>
+        /// <summary>The dictionary in use, from what is on disk; last, the folder more can be put in.</summary>
         private void SettingsDictionary(Window win, StackPanel group)
         {
             TextBlock note;
-            var text = SettingsText(win, "Dictionary", "Extensions has a larger one, or add your own to the folder.", out note);
+            var text = SettingsText(win, "Dictionary", "Used by Look up. Extensions has a larger one.", out note);
             var pick = new ComboBox { Width = 220, Height = 30 };
             AutomationProperties.SetName(pick, "Dictionary");
             var ids = new List<string>();
-            bool filling = false;
+            bool filling = false, keyOnOpenList = false;
+            // Enter closes the list before it reports the choice, so what counts is whether it was open.
+            pick.PreviewKeyDown += (s, e) =>
+            {
+                keyOnOpenList = pick.IsDropDownOpen;
+                win.Dispatcher.BeginInvoke(new Action(() => keyOnOpenList = false));
+            };
             pick.SelectionChanged += (s, e) =>
             {
-                if (filling || pick.SelectedIndex < 0 || pick.SelectedIndex >= ids.Count) return;
-                SetDictionaryChoice(ids[pick.SelectedIndex]);
+                if (filling || pick.SelectedIndex < 0) return;
+                if (pick.SelectedIndex < ids.Count) { SetDictionaryChoice(ids[pick.SelectedIndex]); return; }
+                // "Add your own" is a command, not a choice: the list goes back to the one in use.
+                // Only from the open list -- the arrow keys step onto it when the list is closed.
+                if (pick.IsDropDownOpen || keyOnOpenList) _openDictionariesFolder();
+                win.Dispatcher.BeginInvoke(new Action(SyncSettings));
             };
             _settingsSync.Add(() =>
             {
@@ -245,18 +254,12 @@ namespace TypoZen
                         ids.Add(d.Key);
                         pick.Items.Add(d.Value);
                     }
+                    pick.Items.Add("Add your own...");
                     pick.SelectedIndex = current;
-                    pick.IsEnabled = ids.Count > 1;
                 }
                 finally { filling = false; }
             });
-            var folder = new Button { Content = "Folder...", MinWidth = 90, Height = 30, Margin = new Thickness(8, 0, 0, 0) };
-            AutomationProperties.SetName(folder, "Open the dictionaries folder");
-            folder.Click += (s, e) => OpenDictionariesFolder();
-            var controls = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
-            controls.Children.Add(pick);
-            controls.Children.Add(folder);
-            SettingsAdd(win, group, SettingsRow(text, controls));
+            SettingsAdd(win, group, SettingsRow(text, pick));
         }
 
         /// <summary>A whole row that is one switch, so a click anywhere on it counts; and a scrollbar in the theme.</summary>

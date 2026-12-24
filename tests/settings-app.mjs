@@ -77,6 +77,15 @@ try {
         'the window opens with its ' + SWITCHES.length + ' switches');
     const dict = row(r, 'Dictionary');
     assert(/WordNet/.test(dict.value) && dict.count >= 1, 'and the dictionary in use (' + dict.value + ')');
+    assert(dict.last === 'Add your own...' && dict.count === 2, 'with adding your own last in its list');
+    assert(!r.canMinimise, 'it has no minimise button: minimised, it would leave the main window locked');
+    console.log('  ..   out of sight without scrolling: ' + Math.round(r.hidden) + ' px');
+    for (const [how, opens] of [['arrow', 0], ['enter', 1], ['click', 2]]) {
+        await ask('settings_dictionary_last:' + how);
+        const back = await until(async () => { const v = await ask('settings'); return /WordNet/.test(row(v, 'Dictionary').value) && v; }, 2000);
+        assert(back && back.folderOpens === opens, how + (how === 'arrow' ? ' on the closed list only passes over it' : ' opens the folder, once')
+            + ', and the dictionary in use is still chosen');
+    }
     if (process.env.TZ_SETTINGS_PNG) await ask('settings_render:' + process.env.TZ_SETTINGS_PNG);
     const start = {};
     for (const [name, key] of SWITCHES) {
@@ -120,8 +129,8 @@ try {
 
     console.log('\n=== after a restart ===');
     await ask('settings_press:PDF pages in theme colours');
-    await ask('settings_close');
-    assert(!(await ask('settings')).open, 'it closes');
+    await ask('settings_esc');
+    assert(!(await ask('settings')).open, 'Esc closes it');
     await app.close();
     app = await launchApp({ file: doc });
     page = app.page;

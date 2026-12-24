@@ -404,6 +404,8 @@ namespace TypoZen
             return "missing";
         }
 
+        private int _debugFolderOpens;
+
         /// <summary>
         /// --debug only: Settings (TypoZen_Settings.cs). "settings_open" opens the real window,
         /// "settings_press:&lt;name&gt;" clicks the switch with that name if it is not locked,
@@ -432,6 +434,11 @@ namespace TypoZen
                         Dispatcher.BeginInvoke(new Action(() => press.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent, press))), DispatcherPriority.Normal);
                     }
                 }
+                else if (arg == "settings_esc")
+                {
+                    if (_settingsWindow != null)
+                        _settingsWindow.RaiseEvent(new System.Windows.Input.KeyEventArgs(System.Windows.Input.Keyboard.PrimaryDevice, PresentationSource.FromVisual(_settingsWindow), 0, System.Windows.Input.Key.Escape) { RoutedEvent = System.Windows.Input.Keyboard.KeyDownEvent });
+                }
                 else if (arg == "settings_close") { if (_settingsWindow != null) _settingsWindow.Close(); }
                 else if (_settingsWindow != null)
                 {
@@ -448,6 +455,27 @@ namespace TypoZen
                             break;
                         }
                     }
+                    // The last entry of the dictionary list, by "arrow" (list closed), "enter" or "click" (list
+                    // open). Counts instead of opening File Explorer.
+                    if (arg.StartsWith("settings_dictionary_last:", StringComparison.Ordinal))
+                    {
+                        _openDictionariesFolder = () => _debugFolderOpens++;
+                        foreach (var pick in DebugFind<System.Windows.Controls.ComboBox>(_settingsWindow))
+                        {
+                            string how = arg.Substring("settings_dictionary_last:".Length);
+                            Action<System.Windows.Input.Key> press = k =>
+                            {
+                                foreach (var ev in new[] { System.Windows.Input.Keyboard.PreviewKeyDownEvent, System.Windows.Input.Keyboard.KeyDownEvent })
+                                    pick.RaiseEvent(new System.Windows.Input.KeyEventArgs(System.Windows.Input.Keyboard.PrimaryDevice, PresentationSource.FromVisual(pick), 0, k) { RoutedEvent = ev });
+                            };
+                            if (how == "arrow") { press(System.Windows.Input.Key.End); continue; }
+                            pick.IsDropDownOpen = true;
+                            pick.UpdateLayout();
+                            Dispatcher.Invoke(new Action(() => { }), DispatcherPriority.Input);     // the list is laid out
+                            if (how == "enter") { press(System.Windows.Input.Key.End); press(System.Windows.Input.Key.Return); }
+                            else { pick.SelectedIndex = pick.Items.Count - 1; pick.IsDropDownOpen = false; }    // a click chooses, then closes
+                        }
+                    }
                     if (arg.StartsWith("settings_render:", StringComparison.Ordinal))
                     {
                         var dpi = VisualTreeHelper.GetDpi(_settingsWindow);
@@ -459,14 +487,19 @@ namespace TypoZen
                             { "on", box.IsChecked == true }, { "locked", !box.IsEnabled } });
                     foreach (var pick in DebugFind<System.Windows.Controls.ComboBox>(_settingsWindow))
                         rows.Add(new Dictionary<string, object> { { "name", System.Windows.Automation.AutomationProperties.GetName(pick) },
-                            { "value", Convert.ToString(pick.SelectedItem) }, { "count", pick.Items.Count } });
+                            { "value", Convert.ToString(pick.SelectedItem) }, { "count", pick.Items.Count },
+                            { "last", Convert.ToString(pick.Items[pick.Items.Count - 1]) } });
                 }
             }
             catch (Exception ex) { failed = ex.ToString(); }
+            double hidden = 0;
+            if (_settingsWindow != null)
+                foreach (var sv in DebugFind<System.Windows.Controls.ScrollViewer>(_settingsWindow)) hidden = Math.Max(hidden, sv.ScrollableHeight);
             var over = new List<string>();
             if (_settingsWindow != null) foreach (Window w in _settingsWindow.OwnedWindows) if (w.IsVisible) over.Add(w.Title);
             string json = new System.Web.Script.Serialization.JavaScriptSerializer().Serialize(new Dictionary<string, object> {
                 { "clicked", clicked }, { "failed", failed }, { "over", over }, { "open", _settingsWindow != null && _settingsWindow.IsVisible }, { "rows", rows },
+                { "hidden", hidden }, { "folderOpens", _debugFolderOpens }, { "canMinimise", _settingsWindow != null && _settingsWindow.ResizeMode != ResizeMode.NoResize },
                 { "statusBar", ((UIElement)FindElement("statusBar")).IsVisible },
                 { "sidebarTip", Convert.ToString(((FrameworkElement)FindElement("btnToggleSidebar")).ToolTip) } });
             try { _webView.CoreWebView2.ExecuteScriptAsync("window.__tzMenu = " + json + ";"); } catch { }
