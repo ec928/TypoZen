@@ -62,6 +62,7 @@ try {
     async function keys(list) {
         for (const k of list) {
             if (k === 'UNDO') { await page.keyboard.down('Control'); await page.keyboard.press('z'); await page.keyboard.up('Control'); }
+            else if (k === 'SELECTLEFT') { await page.keyboard.down('Shift'); await page.keyboard.press('ArrowLeft'); await page.keyboard.up('Shift'); }
             else if (k.length > 1) await page.keyboard.press(k);
             else await page.keyboard.type(k);
             await settled(page);
@@ -157,6 +158,18 @@ try {
         return first.concat(rest).join(' | ');
     }, WRAP);
     same(wrapSaid.indexOf('**'), -1, 'Read Aloud says no asterisks: ' + wrapSaid.slice(0, 60));
+
+    console.log('\n=== spaces typed at the start of a line with a marker do not pile up ===');
+    for (const [what, m] of [['bullet', '- '], ['wide bullet', '-   '], ['number', '1. '], ['heading', '## '], ['quote', '> ']])
+        await edit('Top.\n\n' + m + 'Line here\n\nEnd.', 'Line', false, ['Space', 'Space', 'End', 'x', 'y'], 'Top.\n\n' + m + 'Line herexy\n\nEnd.', what);
+    await edit('Top.\n\nLine here\n\nEnd.', 'Line', false, ['Space', 'Space', 'End', 'x', 'y'], 'Top.\n\n  Line herexy\n\nEnd.', 'plain text keeps the two it was given');
+
+    console.log('\n=== a space over the whole of a marked word leaves no empty marks ===');
+    for (const [what, m] of [['bold', '**'], ['italic', '*'], ['struck', '~~'], ['bold with underscores', '__']]) {
+        const over = ['SELECTLEFT', 'SELECTLEFT', 'SELECTLEFT', 'Space'];
+        await edit('Top.\n\n- item with ' + m + 'abc' + m + ' after\n\nEnd.', 'abc', true, over, 'Top.\n\n- item with   after\n\nEnd.', what);
+        await edit('Top.\n\nitem with ' + m + 'abc' + m + ' after\n\nEnd.', 'abc', true, over.concat(['UNDO']), 'Top.\n\nitem with ' + m + 'abc' + m + ' after\n\nEnd.', what + ', and Undo brings it back');
+    }
 
     console.log('\n=== a table edit changes that cell ===');
     await edit('Top.\n\n|a|b|\n|-|:-:|\n|1|2|', '1', true, ['x'], 'Top.\n\n|a|b|\n|-|:-:|\n|1x|2|', 'tight spacing and the separator stay');

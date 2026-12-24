@@ -87,6 +87,22 @@ said 1.2 and gave 1.56. A line of code is now exactly what Line Spacing says.
 Found with it: changing spacing or text size in a long document moved the text being read, by several
 paragraphs in one column and up to a page each time in two. It now stays. Test: `paragraph-spacing-browser.mjs`.
 
+### A space at the start of a list item, heading or quote multiplied — **fixed** (0.33.5)
+
+Two typed spaces were saved as nine, and every letter typed in the line after that added four more. It looked
+right on screen. Five or more after a bullet is a code block in other Markdown apps. In 0.33.4 and earlier too.
+A space there means nothing in Markdown and is no longer saved. Test: `edit-keeps-source-browser.mjs`.
+
+### Space over a whole bold word left `****` in the file — **fixed** (0.33.5)
+
+The space went outside the marks and the empty marks stayed; italic and strikethrough too. Found by random
+typing. Test: `edit-keeps-source-browser.mjs`.
+
+### Windows started a build being tried, not the installed TypoZen — **fixed** (0.33.5)
+
+The copy that ran last took the start-with-Windows entry. A copy the installer did not put there no longer takes
+it from one it did. Test: `fast-start-app.mjs`.
+
 ### About 30 editing defects found by random typing — **fixed** (0.33.4)
 
 Found on 2026-12-24 by `edit-fuzz.mjs` and `edit-fuzz-mixed.mjs`, and by pressing keys at the edges they

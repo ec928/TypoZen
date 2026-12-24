@@ -304,7 +304,8 @@ namespace TypoZen
 
         /// <summary>
         /// Bring the "runs when Windows starts" entry into line with the setting. The copy that
-        /// ran last owns it. Not from a USB stick. The Store package's registry is private to it,
+        /// ran last owns it, but a build being tried does not take it from an installed copy: Windows
+        /// would then start the build. Not from a USB stick. The Store package's registry is private to it,
         /// so it asks Windows through its manifest instead (StoreTask).
         /// </summary>
         internal static void SyncSignInEntry(bool on)
@@ -322,12 +323,27 @@ namespace TypoZen
                 {
                     if (!on) { key.DeleteValue(RunName(), false); return; }
                     if (new DriveInfo(Path.GetPathRoot(exe)).DriveType != DriveType.Fixed) return;
+                    if (!Installed(exe) && Installed(ExeOf(key.GetValue(RunName()) as string))) return;
                     string want = "\"" + exe + "\" " + WaitArg + " " + SignInArg;
                     if (!want.Equals(key.GetValue(RunName()) as string, StringComparison.Ordinal))
                         key.SetValue(RunName(), want, RegistryValueKind.String);
                 }
             }
             catch (Exception ex) { Program.LogFault("fast start entry", ex); }
+        }
+
+        /// <summary>The program in a Run entry: what is between its first two quotes.</summary>
+        private static string ExeOf(string entry)
+        {
+            string[] parts = (entry ?? "").Split('"');
+            return parts.Length > 2 ? parts[1] : "";
+        }
+
+        /// <summary>Put there by the installer, which leaves its uninstaller beside it.</summary>
+        private static bool Installed(string exe)
+        {
+            try { return exe.Length > 0 && File.Exists(exe) && File.Exists(Path.Combine(Path.GetDirectoryName(exe), "unins000.exe")); }
+            catch { return false; }
         }
 
         /// <summary>

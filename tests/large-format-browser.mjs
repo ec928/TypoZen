@@ -53,8 +53,9 @@ try {
         };
         // Where the selection ends, from typing over it (large-selection-browser checks that).
         await selectBig(); await page.keyboard.type('Z'); await quiet();
-        const R = (await doc()).split('\n'), top = R.findIndex(l => l.indexOf('Z') >= 0), tailN = R.length - top - 1;
-        const zLine = R[top];
+        // A selection that ends inside a code block leaves its opening fence above the Z.
+        const R = (await doc()).split('\n'), zAt = R.findIndex(l => l.indexOf('Z') >= 0), top = R.findIndex((l, i) => l !== O[i]), tailN = R.length - zAt - 1;
+        const zLine = R[zAt];
         for (const f of FORMATS) {
             await selectBig();
             await page.evaluate((type) => { freezeFormatSelection(); applyFormatting(type); }, f); await quiet(); await quiet();

@@ -93,8 +93,24 @@ try {
     if (running().length) { console.error('TypoZen is open: close it and run again.'); process.exit(2); }
 
     console.log('\n=== closing leaves a copy waiting ===');
+    // An installed copy (its uninstaller is beside it) has the entry; this build must not take it.
+    const theirs = profileFile('installed');
+    fs.mkdirSync(theirs, { recursive: true });
+    for (const n of ['TypoZen.exe', 'unins000.exe']) fs.writeFileSync(path.join(theirs, n), '');
+    const entry = '"' + path.join(theirs, 'TypoZen.exe') + '" --waiting --sign-in';
+    ps("Set-ItemProperty 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Run' -Name 'TypoZen (test)' -Value '" + entry + "'");
     let pid = launch(['--debug', A]);
     assert(await shown(), 'a normal start with a file');
+    await sleep(1500);
+    assert(runEntry() === entry, 'the start-with-Windows entry stays with the installed copy');
+    fs.rmSync(path.join(theirs, 'unins000.exe'));
+    closeWindow(pid);
+    await until(() => !alive(pid), 10000);
+    unloadWaiting();
+    await until(() => !running().length, 5000, 200);
+    clearLog();
+    pid = launch(['--debug', A]);
+    assert(await shown(), 'and once that is gone,');
     assert(!!await until(() => /TypoZen\.exe" --waiting --sign-in$/.test(runEntry()), 5000, 300), 'the entry that starts it with Windows is there');
     await sleep(400);
     clearLog();
@@ -200,6 +216,9 @@ try {
     fs.mkdirSync(lost, { recursive: true });
     const lostFile = path.join(lost, '0123456789abcdef0123456789abcdef.recovery');
     fs.writeFileSync(lostFile, 'TZRECOVERY1\npath=' + A + '\nle=n\ntrail=n\nenc=\nmode=\ncols=0\nscroll=\nresume=0\n\n# Alpha document\n\nTyped before the power cut.\n');
+    // It rightly does not load when memory is short (MemoryShort), and then there is nothing here to test.
+    const [load, freeMB] = ps("$o=Get-CimInstance Win32_OperatingSystem; '{0} {1}' -f [int](100-100*$o.FreePhysicalMemory/$o.TotalVisibleMemorySize), [int]($o.FreePhysicalMemory/1024)").split(' ').map(Number);
+    if (load >= 84 || freeMB < 1200) { console.log('  SKIP memory is ' + load + '% full: TypoZen does not wait in it'); throw 'skip'; }
     pid = launch(['--waiting', '--sign-in', '--debug'], { TYPOZEN_FAST_START_WAIT_MS: '1500' });
     assert(await waitingCopy() === pid, 'it loads and waits');
     const loadedAt = +(log().match(/(\d+) ms\s+WebView2 environment requested/) || [])[1];
@@ -211,8 +230,8 @@ try {
     assert(p && await until(async () => (await textOf(p)).includes('Typed before the power cut.'), 8000), 'with that text back');
     await detach();
 } catch (e) {
-    failed++;
-    console.error('stopped: ' + (e && e.stack || e));
+    if (e !== 'skip') failed++;
+    if (e !== 'skip') console.error('stopped: ' + (e && e.stack || e));
 }
 /** From the moment the waiting copy was asked to the document, by its own clock. */
 function wakeTime() {

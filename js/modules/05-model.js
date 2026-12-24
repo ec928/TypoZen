@@ -5990,12 +5990,16 @@
             const bulletGap = bulletMatch ? bulletMatch[2] : ' ';
             const olGapMatch = parsedForList ? String(rawForList).match(/^[ \t]*\d+\.(\s*)/) : null;
             const olGap = olGapMatch ? olGapMatch[1] : ' ';
+            // A space typed at the start of the text, after the marker. Markdown gives it no meaning, and
+            // the marker's own spacing read it back from the last save and added it again: two typed
+            // spaces were four, then eight, and every letter after that added more (0.33.5).
+            const afterMarker = (body) => String(body).replace(/^[ \t]+/, '');
             // Headings and quotes keep their own marker spacing, and "## closed ##" its close.
             const wasRaw = String(rawForList == null ? '' : rawForList);
             const headingAs = function (level, body) {
                 const m = wasRaw.match(new RegExp('^#{' + level + '}(\\s+)'));
                 const closeM = m ? wasRaw.match(/\s+#+\s*$/) : null;
-                return coerceBlockRaw('#'.repeat(level) + (m ? m[1] : ' ') + body + (closeM ? closeM[0] : ''));
+                return coerceBlockRaw('#'.repeat(level) + (m ? m[1] : ' ') + afterMarker(body) + (closeM ? closeM[0] : ''));
             };
 
             let clone = block.cloneNode(true);
@@ -6027,6 +6031,8 @@
                 for (let k = 0; k < kids.length; k++) {
                     inner += inlineNodeToMarkdown(kids[k], keepBr);
                 }
+                // Only a space left in it, after Space over a whole bold word: "****" went into the file.
+                if (/^(?:del|s|strike|strong|b|em|i)$/.test(tag) && !inner.trim()) return inner;
                 if (tag === 'del' || tag === 's' || tag === 'strike') {
                     const match = inner.match(/^(\s*)([\s\S]*?)(\s*)$/);
                     return match[1] + '~~' + match[2] + '~~' + match[3];
@@ -6200,7 +6206,7 @@
                 if (/^h[1-6]$/.test(tag)) return headingAs(Number(tag.charAt(1)), plain);
                 if (tag === 'blockquote') {
                     const q = wasRaw.match(/^>\s*/);
-                    return coerceBlockRaw((q ? q[0] : '> ') + plain);
+                    return coerceBlockRaw((q ? q[0] : '> ') + afterMarker(plain));
                 }
                 if (tag === 'ul' && clone.querySelector('.task-list-item')) {
                     const cb = clone.querySelector('input[type="checkbox"]');
@@ -6215,13 +6221,13 @@
                 }
                 if (tag === 'ul') {
                     const li = first.querySelector('li') || first;
-                    return coerceBlockRaw(pad + bullet + bulletGap + (childInlineMd(li) || childText(li)));
+                    return coerceBlockRaw(pad + bullet + bulletGap + afterMarker(childInlineMd(li) || childText(li)));
                 }
                 if (tag === 'ol') {
                     const start = first.getAttribute('start') || '1';
                     const li = first.querySelector('li') || first;
                     const olBody = childInlineMd(li) || childText(li);
-                    return coerceBlockRaw(pad + start + '.' + olGap + olBody);
+                    return coerceBlockRaw(pad + start + '.' + olGap + afterMarker(olBody));
                 }
                 if (tag === 'hr') return (typeof isThematicBreakLine === 'function' && isThematicBreakLine(wasRaw)) ? wasRaw : '---';
             }
