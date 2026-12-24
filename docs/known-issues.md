@@ -74,6 +74,29 @@ Books, PDFs and Reader are not checked.
 
 ## Fixed / mitigated (kept briefly so regressions are recognized)
 
+### Justified never hyphenated — **fixed** (0.33.4, not released yet)
+
+`hyphens: auto` was set and did nothing: WebView2 had no dictionary. Chromium downloads one after
+installation, which TypoZen's switches stop. `hyphen-data\` (US and British English, 110 KB) now ships and is
+copied into the profile before the browser starts (`SeedHyphenation`). `--disable-component-update` had to go,
+because it also stops Chromium reading a dictionary already there; `--component-updater=url-source=` a dead
+local address replaces it, and a network log shows nothing fetched. No slower on a novel or on one paragraph of
+120,000 characters, in any layout. This is not the soft-hyphen attempt that froze the app
+(`excellent_justification_plan.md`). `core-smoke-app` and `packaged-smoke-app` check that a word really breaks.
+
+**Limits:** other languages are not hyphenated. A page laid out before the browser has read the dictionary gets
+none until the next launch: 1 in 18 in a bare WebView2 with no delay, never seen in TypoZen, whose page takes
+longer to load. Looser break limits and `text-wrap: pretty` were tried: little or no gain.
+
+### A word cut in two with no hyphen, in some books — **fixed** (0.33.4, not released yet)
+
+"Othe / r path" (*Feersum Endjinn*), with Justified on or off. The book types two non-breaking spaces after
+every sentence, and a line cannot break there, so short sentences became one word longer than the column. After
+sentence punctuation, two or three are now one ordinary space (`bookSentenceSpaces`, `06-render-epub.js`).
+Ornaments, chapter numbers, longer runs, `<pre>` and Word documents are left alone. 15 of 148 books change, and
+nothing but spacing does. With the dictionary, lines in that book with a gap over 1 em went from 286 to 41 of
+about 3,500. `book-sentence-spaces-browser` covers it.
+
 ### Kokoro was slow to start, and silent after a heading — **fixed** (0.33.3)
 
 No sound comes until a whole piece of text is made, about half as long as it takes to say on the laptop, and

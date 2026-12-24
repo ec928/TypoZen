@@ -46,7 +46,7 @@ foreach ($f in $files) {
 # filenames, which silently dropped anything new -- which is how the .ttf files
 # shipped for months with no OFL.txt beside them, and the OFL requires that text
 # to travel with the faces.
-$dirs = @('css', 'js', 'fonts')
+$dirs = @('css', 'js', 'fonts', 'hyphen-data')
 foreach ($d in $dirs) {
     if (Test-Path $d) {
         Copy-Item $d -Destination "$dist\" -Recurse -Force

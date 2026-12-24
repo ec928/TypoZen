@@ -116,6 +116,17 @@ const cm = await page.evaluate(() => ({
 }));
 check(cm.bundle && cm.mounted, 'Source\'s editor (CodeMirror) is in the package and mounted', JSON.stringify(cm));
 
+const wordLines = await page.evaluate(() => {
+    const p = document.createElement('p');
+    p.className = 'block'; p.lang = 'en'; p.textContent = 'incomprehensibility';
+    p.style.cssText = 'width:80px;margin:0;overflow-wrap:normal;hyphens:auto';
+    document.getElementById('editor').appendChild(p);
+    const n = Math.round(p.offsetHeight / (parseFloat(getComputedStyle(p).lineHeight) || 20));
+    p.remove();
+    return n;
+});
+check(wordLines > 1, 'the package hyphenates: its dictionary reached the browser', wordLines + ' lines');
+
 check(remote.length === 0, 'nothing left the machine', remote.slice(0, 3).join(' '));
 
 browser.disconnect();

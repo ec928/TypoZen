@@ -1,2 +1,4 @@
 # Git Bash cannot run a hook with Windows line endings.
 tools/hooks/* text eol=lf
+# Shipped as Chromium reads them.
+hyphen-data/** -text

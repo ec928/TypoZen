@@ -299,7 +299,7 @@ if (Test-Path (Join-Path $appDir "TypoZen.pdb")) {
 # 0.11.9 MSIX carried 14.5 MB the zip did not -- the Merriweather TTFs the woff2 subsets
 # replaced, stale fonts\fonts, js\js and css\css copies from a hand copy on 2026-09-21,
 # and every build script in tools\. bin\ itself is kept; only these folders are rebuilt.
-$assetDirs = @("css", "js", "fonts")
+$assetDirs = @("css", "js", "fonts", "hyphen-data")
 foreach ($d in $assetDirs) {
     $src = Join-Path $appDir $d
     $dst = Join-Path $binDir $d

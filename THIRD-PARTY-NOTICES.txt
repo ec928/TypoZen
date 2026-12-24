@@ -74,6 +74,20 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 
 
+Hyphenation patterns  --  https://github.com/hyphenation/tex-hyphen
+  hyphen-data\: compiled for Chromium from the hyph-utf8 patterns, unchanged by TypoZen.
+
+  hyph-en-us.hyb, American English. Copyright (C) 1990, 2004, 2005 Gerard D.C. Kuiken
+
+  Copying and distribution of this file, with or without modification,
+  are permitted in any medium without royalty provided the copyright
+  notice and this notice are preserved.
+
+  hyph-en-gb.hyb, British English.
+  Copyright (C) 1992, 1996, 2005, 2016 Dominik Wujastyk, Graham Toal
+  Licensed under the MIT License; the permission notice is the one printed above for
+  CodeMirror, with this copyright notice.
+
 --------------------------------------------------------------------------------
 Apache License, Version 2.0
 --------------------------------------------------------------------------------

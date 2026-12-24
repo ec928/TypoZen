@@ -128,7 +128,7 @@ The **Format** menu (`Alt+O`) lists every formatting command with its shortcut, 
 - **Notepad-style chrome** — document tabs in the **title bar** with min/max/close; the menu bar and, on the same command row, Read Aloud and the view controls (Mode, columns, scroll or pages).
 - **Editor margins:** Narrow / Regular / Wide — real side padding, grouped in **View** with Line Spacing and Paragraph Spacing.
 - **Headings** are separated by generous vertical space (1.25em above, 0.3em below) rather than horizontal rules, with a subtle hairline under `h1` in scroll view only.
-- **Justified & hyphenation** (**View → Justified**) — **off by default, including for books.** When enabled, automatic hyphenation (`6 3 3` break limits using the document or book's declared language) turns on with it so narrow columns do not open rivers of white space.
+- **Justified & hyphenation** (**View → Justified**) — **off by default, including for books.** When enabled, automatic hyphenation (`6 3 3` break limits; US and British English, from the dictionaries that ship with TypoZen) turns on with it so narrow columns do not open rivers of white space.
 - **Word Wrap** (**View**) — applies in **Source** and **scroll Preview** only. On **Pages**, **Reader**, or an **epub**, the menu item is **disabled** (no fake tick); the stored preference returns when wrap can apply again.
 - **Block Hover** (**View**) — whether hovering a paragraph previews its bookmark in the gutter. **On** by default. Turning it off removes the preview only; bookmarks you have set are always drawn.
 - **Zoom:** `Ctrl++` / `Ctrl+-` / `Ctrl+0` or `Ctrl`+scroll.
@@ -463,9 +463,11 @@ Also restored: window size and position, theme, margins, mode, line and paragrap
 **The WebView2 runtime is a different matter, and it is not fully silent.** The environment is created with Chromium's background services disabled:
 
 ```
---disable-background-networking  --disable-component-update
+--disable-background-networking  --component-updater=url-source=http://127.0.0.1:9/
 --disable-sync  --no-first-run  --no-default-browser-check
 ```
+
+The second one points Chromium's component updates at a dead address on this PC, so nothing is fetched. Switching updates off outright also stops Chromium reading the hyphenation dictionary that ships with TypoZen.
 
 Even so, the browser process holds **two TLS connections to Microsoft-owned addresses** from startup, with no page having requested anything. Measured, not assumed — and several further flag combinations (`--disable-domain-reliability`, `--no-pings`, `--no-service-autorun`, `--disable-breakpad`, various `--disable-features`) did **not** remove them.
 
@@ -816,6 +818,7 @@ of them permit commercial use and redistribution:
 | PDF.js (the PDF viewer) | Apache 2.0, with its own component notices | `js/vendor/pdfjs/LICENSE` and beside it |
 | PdfPig and the .NET libraries it needs | Apache 2.0; MIT | `THIRD-PARTY-NOTICES.txt` |
 | CodeMirror 6 (Source mode's editor) | MIT | `THIRD-PARTY-NOTICES.txt` |
+| Hyphenation patterns, US and British English | Free to copy with its notice; MIT | `THIRD-PARTY-NOTICES.txt` |
 | Kokoro (Optional Extension) | Relies on its own license and terms | Fetched on install |
 | Qwen (Optional Extension) | Relies on its own license and terms | Fetched on install |
 | Breeze TTS 2 (Optional Extension) | Code Apache 2.0; model, and the audio it makes, research and non-commercial use only | Fetched on install; summary in `extensions\BreezeTTS\LICENSE.txt` |

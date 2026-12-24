@@ -60,6 +60,30 @@
         window.xhtmlSelfClosingToHtml = xhtmlSelfClosingToHtml;
 
         /**
+         * Two non-breaking spaces typed after every sentence, made one ordinary space.
+         *
+         * A line cannot break at a non-breaking space, so a run of short sentences became one
+         * word as long as the column, cut wherever the line ended ("Othe / r path", Feersum
+         * Endjinn, 2026-12-24), and justified lines counted each pair as two gaps to stretch.
+         * Only after sentence punctuation, and only two or three: ornaments (* * *), chapter
+         * numbers and longer runs that place something are the publisher's, and stay. Search and
+         * Read Aloud already read any run as one space (htmlFragmentToText).
+         */
+        // Inline tags may sit either side of the run or around it (Word writes
+        // "page.<span>&nbsp; </span>The"). Never a block's: an empty <p>&nbsp;</p> is a gap.
+        const SENTENCE_NBSP_RE = /([.!?\u2026:;,\u2014]["'\u201d\u2019)\]]*(?:<\/?(?:span|i|b|em|strong|a|small|u|font|cite)\b[^<>]*>)*)([ \r\n\u00a0]{2,4})(?=(?:<\/?(?:span|i|b|em|strong|a|small|u|font|cite)\b[^<>]*>)*[^\s\u00a0<])/gi;
+        function bookSentenceSpaces(html) {
+            const s = String(html);
+            // As characters first: "&nbsp;" ends in a semicolon, which is not the sentence's.
+            const plain = s.replace(/&nbsp;|&#160;|&#xa0;/gi, '\u00a0');
+            if (plain.indexOf('\u00a0') < 0 || /<pre\b/i.test(plain)) return s;
+            const out = plain.replace(SENTENCE_NBSP_RE, function (m, before, run) {
+                const n = run.split('\u00a0').length - 1;   // four or more place something
+                return n < 1 || n > 3 ? m : before + ' ';
+            });
+            return out === plain ? s : out;
+        }
+        /**
          * SVG written with a namespace prefix -- <svg:svg><svg:image xlink:href="cover.jpg"/>
          * -- is valid XHTML, and some publishers draw the cover that way. An HTML parse knows
          * <svg> but no prefixes, so <svg:svg> became an unknown element: the cover was never
@@ -218,7 +242,9 @@
             } catch (eVp) {}
 
             for (let i = 0; i < data.docs.length; i++) {
-                if (data.docs[i] && data.docs[i].html) data.docs[i].html = xhtmlPrefixedSvgToHtml(xhtmlSelfClosingToHtml(data.docs[i].html));
+                if (!data.docs[i] || !data.docs[i].html) continue;
+                data.docs[i].html = xhtmlPrefixedSvgToHtml(xhtmlSelfClosingToHtml(data.docs[i].html));
+                if (data.source !== 'docx') data.docs[i].html = bookSentenceSpaces(data.docs[i].html);
             }
             const split = bookBlocksFromDocs(data.docs);
             const toc = bookRepairTocByTitle(bookTocToBlockIndices(data.toc, split.docStart),

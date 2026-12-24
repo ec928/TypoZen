@@ -3,7 +3,7 @@
 Work agreed but not built, and open defects, newest decisions first. Product limits and fixed
 defects live in `known-issues.md`; this file is what is still to do.
 
-Open: hyphenation, and resuming Read Aloud. Everything else is built or decided, kept so it is not redone.
+Open: the 0.33.4 release, and resuming Read Aloud. Everything else is built or decided, kept so it is not redone.
 
 ## Fast Start (2026-12-23) -- **built** in 0.32.0
 
@@ -26,16 +26,18 @@ because a package's Run entry is private to it.
 waiting copy is running. If so the update goes in at the next restart. Watch the first one after 0.32.1.
 **To look at on the main PC:** sign-in with it on, and memory there.
 
-## Defect: Justified does not hyphenate in the real app (2026-12-23) -- **open**
+## 0.33.4 -- **built, release on hold** (Ed, 2026-12-24)
 
-Seen on the laptop: with Justified on, a long word that does not fit its line is not broken, though
-the README promises hyphenation. The style is right; WebView2 has no English hyphenation dictionary.
-It is a component Chromium downloads after installation, and `BuildWebView2Options` passes
-`--disable-component-update`. `hyphenation-browser` never showed it: the test browser on the main PC
-has the dictionary, TypoZen's may not.
+Hyphenation with Justified, and words cut in two in some books: both in `known-issues.md`. The licences,
+the packaging lists, the README and the tests are done; the installer and MSIX have not been built with
+them. The Store text still describes 0.33.3, which is the version to upload until this one is released.
 
-**First:** check the main PC, in TypoZen itself. **Then** ship the dictionary for the languages that
-matter, or correct the README. Not component updates: that is TypoZen going online unasked.
+**Before it is released:**
+- Look for defects first, in the real app with real books and large documents (Ed: too many are found
+  after a release).
+- The full gate, then the usual release pass. `packaged-smoke-app` now checks that the package hyphenates.
+- A "What's new" line in `store-listing.md` (it is at 1,493 of 1,500 characters, so something must go).
+- `version-smoke` took 17 to 20 s of its 20 s on the laptop. Make it faster; do not raise the number.
 
 ## Menu redesign (2026-12-23) -- **built** in 0.31.0
 

@@ -173,6 +173,19 @@ try {
     assert(midText.length > 200, 'there is real text at the new position too');
     assert(viewAfter.length > 0 && viewAfter !== viewBefore, 'and it is different text -- the view actually moved');
 
+    // Drawn, not declared: with no dictionary `hyphens: auto` computes and does nothing, which is
+    // how Justified went unhyphenated until 0.33.4.
+    const wordLines = await app.eval(() => {
+        const p = document.createElement('p');
+        p.className = 'block'; p.lang = 'en'; p.textContent = 'incomprehensibility';
+        p.style.cssText = 'width:80px;margin:0;overflow-wrap:normal;hyphens:auto';
+        document.getElementById('editor').appendChild(p);
+        const n = Math.round(p.offsetHeight / (parseFloat(getComputedStyle(p).lineHeight) || 20));
+        p.remove();
+        return n;
+    });
+    assert(wordLines > 1, 'the hyphenation dictionary is there: a long word breaks (' + wordLines + ' lines)');
+
     // No error-banner assertion on purpose: the obvious selectors (.error-banner,
     // .fault-dialog, #error-overlay) do not exist in this app, so a check on them
     // could never fail -- it would inflate the pass count and prove nothing.

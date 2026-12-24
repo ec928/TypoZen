@@ -13,6 +13,8 @@
  *
  *   node tests/hyphenation-browser.mjs
  */
+import fs from 'fs';
+import os from 'os';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import puppeteer from 'puppeteer';
@@ -58,7 +60,12 @@ const measure = (word) => {
     return { lines, style };
 };
 
-const browser = await puppeteer.launch({ headless: 'new', args: ['--no-sandbox'] });
+// The dictionary TypoZen ships, put where the app puts it (SeedHyphenation), with the app's switch.
+const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'typozen-hyph-'));
+fs.cpSync(path.join(appDir, 'hyphen-data'), path.join(profile, 'hyphen-data'), { recursive: true });
+const browser = await puppeteer.launch({ headless: 'new', userDataDir: profile, ignoreDefaultArgs: ['--disable-component-update'],
+    args: ['--no-sandbox', '--component-updater=url-source=http://127.0.0.1:9/'] });
+await new Promise(r => setTimeout(r, 1500));   // a page that asks before it is read never gets it
 try {
     const page = await browser.newPage();
     await page.setViewport({ width: 1280, height: 900 });
@@ -88,16 +95,8 @@ try {
     const on = await page.evaluate(measure, WORD);
     info('hyphens: ' + on.style + ', "' + WORD + '" occupies ' + on.lines + ' line(s)');
     assert(on.style === 'auto', 'the computed value is auto when justified');
-    // The real assertion: not what CSS says, but that the word actually broke. Chrome fetches
-    // its dictionary after installation, so a fresh test profile can have none; then a page with
-    // no TypoZen in it does not break the word either, and this browser cannot judge.
-    const bare = await browser.newPage();
-    await bare.setContent('<html lang="en"><p style="width:80px;font:16px/20px serif;hyphens:auto">' + WORD + '</p>');
-    const canHyphenate = await bare.evaluate(() => document.querySelector('p').getBoundingClientRect().height > 30);
-    await bare.close();
-    if (canHyphenate) assert(on.lines > off.lines,
-        'the word is hyphenated across lines (' + off.lines + ' -> ' + on.lines + ')');
-    else info('SKIPPED, not proven here: this browser has no English hyphenation dictionary');
+    // The real assertion: not what CSS says, but that the word actually broke.
+    assert(on.lines > off.lines, 'the word is hyphenated across lines (' + off.lines + ' -> ' + on.lines + ')');
 
     console.log('\n=== and it goes back ===');
     await page.evaluate(() => handleCommand('set_justify:0'));
@@ -118,6 +117,7 @@ try {
         'and #editor does not override it until a book says otherwise');
 } finally {
     await browser.close();
+    try { fs.rmSync(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); } catch (e) {}
 }
 
 console.log('\npassed=' + passed + ' failed=' + failed);

@@ -45,7 +45,7 @@ namespace TypoZen
         /// with it when the template is prepared for navigation, so a bump here reaches
         /// the file properties and the UI together. Nothing else may hold a copy.
         /// </remarks>
-        internal const string AppVersion = "0.33.3";
+        internal const string AppVersion = "0.33.4";
 
         /// <summary>
         /// Where "Report a problem or suggest a feature" in About goes.
@@ -8107,6 +8107,32 @@ namespace TypoZen
             catch { }   // in use (a browser still closing): try again next start
         }
 
+        /// <summary>
+        /// Put the hyphenation dictionaries TypoZen ships where Chromium looks for them. Without
+        /// them `hyphens: auto` does nothing, so Justified never breaks a word. Must run before the
+        /// browser starts: a page that asks too early gets no hyphenation until the next launch.
+        /// </summary>
+        private void SeedHyphenation(string userDataDir)
+        {
+            try
+            {
+                // Not _appDir: the browser is started before that is set.
+                string source = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "hyphen-data");
+                if (!Directory.Exists(source)) return;
+                foreach (string version in Directory.GetDirectories(source))
+                {
+                    string to = Path.Combine(userDataDir, "EBWebView", "hyphen-data", Path.GetFileName(version));
+                    Directory.CreateDirectory(to);
+                    foreach (string f in Directory.GetFiles(version))
+                    {
+                        string dest = Path.Combine(to, Path.GetFileName(f));
+                        if (!File.Exists(dest) || new FileInfo(dest).Length != new FileInfo(f).Length) File.Copy(f, dest, true);
+                    }
+                }
+            }
+            catch (Exception ex) { Program.PerfMark("hyphenation dictionary not placed: " + ex.Message); }
+        }
+
         private Task<CoreWebView2Environment> StartWebView2Environment()
         {
             try
@@ -8115,6 +8141,7 @@ namespace TypoZen
                 if (!Directory.Exists(userDataDir)) Directory.CreateDirectory(userDataDir);
                 RetireStaleCodeCache(userDataDir);
                 RetireLeftoverEngineCache(userDataDir);
+                SeedHyphenation(userDataDir);
                 return CoreWebView2Environment.CreateAsync(null, userDataDir, BuildWebView2Options());
             }
             catch (Exception ex)
@@ -8144,7 +8171,10 @@ namespace TypoZen
                 + ", MAP " + BreezeNarrator.HostName + " 127.0.0.1"
                 + ", MAP " + BreezeNarrator.PrivateHostName + " 127.0.0.1\""
                 + " --disable-background-networking"
-                + " --disable-component-update"
+                // Not --disable-component-update: that also stops Chromium reading the hyphenation
+                // dictionary already in the profile (SeedHyphenation). Updates are looked for at a
+                // dead local address instead, so nothing is fetched.
+                + " --component-updater=url-source=http://127.0.0.1:9/"
                 + " --disable-sync"
                 + " --no-first-run"
                 + " --no-default-browser-check";
