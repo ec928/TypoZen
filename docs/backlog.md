@@ -3,7 +3,8 @@
 Work agreed but not built, and open defects, newest decisions first. Product limits and fixed
 defects live in `known-issues.md`; this file is what is still to do.
 
-Open: resuming Read Aloud. Everything else is built or decided, kept so it is not redone.
+Open: resuming Read Aloud, and two checks on the main PC (Fast Start, below). Everything else is built or decided,
+kept so it is not redone.
 
 ## Fast Start (2026-12-23) -- **built** in 0.32.0
 
@@ -25,6 +26,12 @@ because a package's Run entry is private to it.
 **Worth knowing for Store updates:** Windows may hold an update back while a package is running, and a
 waiting copy is running. If so the update goes in at the next restart. Watch the first one after 0.32.1.
 **To look at on the main PC:** sign-in with it on, and memory there.
+
+## 0.33.5 -- installed on the laptop 2026-12-24, not released
+
+Paragraph Spacing > Tight is plainly tighter: it also shortens the empty line between paragraphs. Changing
+spacing or text size keeps the text being read in place. Both in `known-issues.md`. Wider steps were tried
+and refused (Ed, 2026-12-24): Normal, Relaxed and Loose stay 3, 7 and 12 px.
 
 ## 0.33.4 -- **released** 2026-12-24
 
@@ -241,7 +248,7 @@ Estimate: ~200–300 lines, nearly all host C#; one focused session.
 
 **Performance priorities (Ed, 2026-10-07):** **cold starts** are the main use case and come
 first, then performance inside the app (opening, reading, typing, scrolling). **Warm starts
-are dropped** -- not worth making faster. (The idea parked for them -- persisting each
+are dropped** -- not worth making faster (changed since: Fast Start, 0.32.0, above). (The idea parked for them -- persisting each
 book's text-size factor -- only ever helped a reopen, and since the chapter-pages branch would
 skip one style read per book.)
 

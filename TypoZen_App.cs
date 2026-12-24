@@ -45,7 +45,7 @@ namespace TypoZen
         /// with it when the template is prepared for navigation, so a bump here reaches
         /// the file properties and the UI together. Nothing else may hold a copy.
         /// </remarks>
-        internal const string AppVersion = "0.33.4";
+        internal const string AppVersion = "0.33.5";
 
         /// <summary>
         /// Where "Report a problem or suggest a feature" in About goes.
@@ -11068,6 +11068,7 @@ namespace TypoZen
                 ",\"justify\":" + (_justified ? "1" : "0") +
                 ",\"lh\":" + lh +
                 ",\"para\":" + para +
+                ",\"code\":" + (dt == DocType.Code ? "1" : "0") +
                 ",\"fs\":" + _fontSize +
                 ",\"cols\":" + (columns == 1 || columns == 2 ? columns : 0) +
                 ",\"dw\":" + widen.ToString("0.###", ci) + ",\"dh\":" + heighten.ToString("0.###", ci) +
@@ -12756,7 +12757,7 @@ namespace TypoZen
             if (!_applyingRestoredSettings) { SaveWindowState(); SaveCurrentTypePrefs(); }
         }
 
-        /// <summary>Gap between paragraphs, in pixels.</summary>
+        /// <summary>Gap between paragraphs, in pixels. On Tight the page also shortens the empty line between two.</summary>
         private void SetParaSpacing(int index)
         {
             _paraSpacing = Clamp4(index);

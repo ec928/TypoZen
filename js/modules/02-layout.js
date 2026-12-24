@@ -5433,9 +5433,10 @@
                 for (let b = 0; b < blocks.length; b++) {
                     if (!any(blocks[b].getClientRects())) continue;
                     const walker = document.createTreeWalker(blocks[b], NodeFilter.SHOW_TEXT);
-                    let n, hasText = false;
+                    let n, hasText = false, before = 0, v = '';
                     while ((n = walker.nextNode())) {
-                        const v = n.nodeValue || '';
+                        before += v.length;
+                        v = n.nodeValue || '';
                         if (!v.trim()) continue;
                         hasText = true;
                         const whole = document.createRange();
@@ -5446,7 +5447,7 @@
                             r.setStart(n, i);
                             r.setEnd(n, i + 1);
                             if (on(r.getClientRects()[0])) {
-                                return { node: n, offset: i, block: DocumentModel.modelIndexOfEl(blocks[b]) };
+                                return { node: n, offset: i, block: DocumentModel.modelIndexOfEl(blocks[b]), inBlock: before + i };
                             }
                         }
                     }
@@ -5464,8 +5465,29 @@
             return null;
         }
 
-        /** Is a position from firstVisibleTextPosition still in the DOM and on screen? */
+        /**
+         * The same position after the page was rebuilt. A long document mounts only a range,
+         * and every relayout makes its elements anew, so the node is gone though the text is
+         * not. Without this each change of spacing or size in two pages held the top of the
+         * page instead of the text being read, and walked back a page at a time (2026-12-24).
+         */
+        function reviveTextPosition(pos) {
+            if (!pos || !pos.node || pos.node.isConnected || !(pos.inBlock >= 0)) return pos;
+            const el = pos.block >= 0 ? elementForModelIndex(pos.block) : null;
+            if (!el) return pos;
+            const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+            let left = pos.inBlock;
+            for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+                const len = (n.nodeValue || '').length;
+                if (left < len) { pos.node = n; pos.offset = left; break; }
+                left -= len;
+            }
+            return pos;
+        }
+
+        /** Is a position from firstVisibleTextPosition still in the document and on screen? */
         function textPositionOnScreen(pos) {
+            reviveTextPosition(pos);
             if (!editor || !pos || !pos.node || !pos.node.isConnected) return false;
             try {
                 const len = (pos.node.nodeValue || '').length;
@@ -6413,7 +6435,7 @@
         // if the node has left the DOM.
         let _gotoText = null;
         function holdTextForCurrentGoto(pos) {
-            _gotoText = (pos && pos.node) ? { gen: _gotoBlockGen, node: pos.node, offset: pos.offset | 0 } : null;
+            _gotoText = (pos && pos.node) ? { gen: _gotoBlockGen, node: pos.node, offset: pos.offset | 0, block: pos.block, inBlock: pos.inBlock } : null;
         }
         /**
          * Land this jump on the LAST character of its block rather than its first line. For the
@@ -6451,6 +6473,7 @@
             if (t && t.end && t.gen === gen) {
                 try { return lastCharRangeOfBlock(block); } catch (eE) { return null; }
             }
+            if (t && t.gen === gen) reviveTextPosition(t);
             if (!t || t.gen !== gen || !t.node || !t.node.isConnected) return null;
             try {
                 const len = (t.node.nodeValue || '').length;
@@ -6491,6 +6514,7 @@
                 _gotoRecheckTimer = null;
             }
             _readingAnchor = -1;
+            _spacingText = null;
             _returnJumpBlock = -1;      // a place in the old document is nowhere in the new one
         }
 

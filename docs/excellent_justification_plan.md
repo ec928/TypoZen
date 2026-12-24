@@ -1,5 +1,10 @@
 # Future Improvements & Architectural Learnings
 
+**Closed 2026-12-24.** All five items below are in the code: Kokoro runs in a worker (`js/kokoro-worker.js`), pictures
+and SVGs in books are bounded and centred, inactive tabs are no longer faded twice, `LockedOpacity` is 0.50, and the
+scrubber thumb is 10 px at 0.78 opacity. The warning about soft hyphens at the end still stands; hyphenation was added
+another way in 0.33.4 (`known-issues.md`).
+
 This document has been re-written after a failed integration attempt by the previous agent. TypoZen has been completely reverted to Claude's stable version 0.12.2. All experimental code, CSS hacks, and JIT Hyphenator scripts have been purged.
 
 The following is a clean hand-off list for future, more reliable AIs to implement. These are isolated, safe improvements that were validated as worthwhile but lost during the rollback.

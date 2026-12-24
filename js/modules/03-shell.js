@@ -1781,6 +1781,36 @@
         let _spacingText = null;
 
         /**
+         * Scrolling Preview: the first block of text in view, and where it stands. Every line
+         * above it changes height with the spacing or the text size, so without this the text
+         * being read slid away -- ten paragraphs in a long file (2026-12-24).
+         */
+        function scrollingBlockAtTop() {
+            if (state.mode === 'source' || !mainContainer || !editor || mainContainer.scrollTop < 1) return null;
+            const edge = mainContainer.getBoundingClientRect().top;
+            for (let el = editor.firstElementChild; el; el = el.nextElementSibling) {
+                if (!el.classList.contains('block') || !el.firstChild) continue;   // an empty line is not read
+                const r = el.getBoundingClientRect();
+                if (r.bottom > edge + 1) return { el: el, top: r.top, edge: edge };
+            }
+            return null;
+        }
+
+        /** Put that block back where it stood. */
+        function holdScrollingBlock(was) {
+            if (!was) return;
+            const mi = DocumentModel.modelIndexOfEl(was.el);
+            // A long file scrolls by its height map, which still holds the old heights: the
+            // next scroll event would read the position from it and move the view again. So
+            // the mounted window is measured first, held on this block.
+            if (DocumentModel.virtEnabled && mi >= 0)
+                mountVirtWindow(false, { anchorIndex: mi, anchorOffset: Math.round(was.edge - was.top) });
+            const el = was.el.isConnected ? was.el : editor.querySelector('.block[data-model-index="' + mi + '"]');
+            const moved = el ? el.getBoundingClientRect().top - was.top : 0;
+            if (Math.abs(moved) >= 1) mainContainer.scrollTop += moved;
+        }
+
+        /**
          * @param {Object<string,string>} props one or more custom properties, applied
          *   together. Together matters: the anchor is read before anything changes, and
          *   reading it forces layout. Setting justification and hyphenation in two calls
@@ -1801,11 +1831,15 @@
                     ? _spacingText : firstVisibleTextPosition();
             }
             _spacingText = textAt;
+            const scrolled = isPaginatedLayout() ? null : scrollingBlockAtTop();
             Object.keys(props).forEach(function (p) {
                 document.documentElement.style.setProperty(p, props[p]);
             });
             if (typeof change === 'function') { try { change(); } catch (eCh) {} }
-            if (!isPaginatedLayout()) return;
+            if (!isPaginatedLayout()) {
+                holdScrollingBlock(scrolled);
+                return;
+            }
 
             // Twice, because once is not enough and measurably so. The first seek runs
             // against a multi-column flow that has been told its lines are taller but has
@@ -1908,6 +1942,18 @@
             style.textContent = css;
         }
 
+        /**
+         * Paragraph Spacing as the page draws it. `px` is the gap below each paragraph.
+         *
+         * Between two Markdown paragraphs stands an empty line, itself a block 1.6em tall, so
+         * the gap alone could never bring them closer than that: Tight looked like Normal.
+         * On Tight the empty line is only as tall as the caret. Not in a code file, where
+         * an empty line is a line of the code.
+         */
+        function paraSpacingProps(px, isCode) {
+            return { '--para': px + 'px', '--blank-h': (px < 2 && !isCode) ? '1.2em' : '1.6em' };
+        }
+
         /** What in profile p differs from what is in force now. */
         function viewProfileDiff(p) {
             const root = document.documentElement.style;
@@ -1927,8 +1973,12 @@
             }
             if (isFinite(p.lh) && p.lh > 0.5 && p.lh < 4 && root.getPropertyValue('--lh') !== String(p.lh))
                 d.props['--lh'] = String(p.lh);
-            if (isFinite(p.para) && p.para >= 0 && p.para < 200 && root.getPropertyValue('--para') !== p.para + 'px')
-                d.props['--para'] = p.para + 'px';
+            if (isFinite(p.para) && p.para >= 0 && p.para < 200) {
+                const ps = paraSpacingProps(p.para, !!p.code);
+                Object.keys(ps).forEach(function (k) {
+                    if (root.getPropertyValue(k) !== ps[k]) d.props[k] = ps[k];
+                });
+            }
             if (Number.isInteger(p.fs)) {
                 const el = document.getElementById("tz-font-size-override");
                 const css = fontSizeOverrideCss(p.fs);
@@ -2217,7 +2267,7 @@
             if (cmd.startsWith("set_para_spacing:")) {
                 const v = parseFloat(cmd.substring(17));
                 if (isFinite(v) && v >= 0 && v < 200) {
-                    applySpacing({ '--para': v + 'px' });
+                    applySpacing(paraSpacingProps(v, isCodeDocument()));
                 }
                 return;
             }
