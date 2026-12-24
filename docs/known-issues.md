@@ -74,7 +74,35 @@ Books, PDFs and Reader are not checked.
 
 ## Fixed / mitigated (kept briefly so regressions are recognized)
 
-### Justified never hyphenated — **fixed** (0.33.4, not released yet)
+### About 30 editing defects found by random typing — **fixed** (0.33.4)
+
+Found on 2026-12-24 by `edit-fuzz.mjs` and `edit-fuzz-mixed.mjs`, and by pressing keys at the edges they
+pointed to. The ones that mattered most:
+
+- **Undo took two steps back.** Shift+Tab on a list item that was not indented threw away typing not yet
+  recorded, so one Ctrl+Z removed it and the edit before it (`recordEditPair`).
+- **Tab over selected list items lost the selection** in a long file; the next letter joined other lines.
+- **"- [ ] task" typed on a new line lost its box**, and a "-" typed and deleted stayed in the file.
+- **Stray `****`, `` `` `` or `[](link)` in the file** after deleting, joining or splitting lines at bold,
+  code or a link; bold joined to bold was left as two pieces; bold on a line starting `***x***` wrote `*****`.
+- **Spaces:** those on an empty line multiplied, those at a line's end were lost on Delete and Enter, and
+  Enter could save no-break spaces.
+- **Rule lines:** Backspace after one, or Delete before one, wrote "---text". It now removes the rule.
+- **Pictures** have no length in characters, so anything that counted characters got their side wrong: Up went
+  to the top of the file, Shift+Up selected everything above, Backspace before one deleted it, words selected
+  with one stayed when it was deleted, and copying words with one lost it (`endOfLinePoint`,
+  `placeCaretAtJoin`, `placeCaretBeforeTail`).
+- **The caret** was too far on after joining onto a heading, list item or bold, and after pasting "# text".
+- Cutting and pasting list items gave "- - a"; copying from mid-line lost bold.
+- Ctrl+H focused the Replace box a moment late, so the first letters typed were lost; and a replacement typed
+  straight after the word to find went into the Find box, because the search took the focus back.
+
+`line-joins-browser` presses the keys for each, in a long and a short file, in two pages and one column.
+
+**Limit:** Down from the line above steps over a line that is only a picture (Chromium). Left, Right, Up and a
+click reach it.
+
+### Justified never hyphenated — **fixed** (0.33.4)
 
 `hyphens: auto` was set and did nothing: WebView2 had no dictionary. Chromium downloads one after
 installation, which TypoZen's switches stop. `hyphen-data\` (US and British English, 110 KB) now ships and is
@@ -88,7 +116,7 @@ local address replaces it, and a network log shows nothing fetched. No slower on
 none until the next launch: 1 in 18 in a bare WebView2 with no delay, never seen in TypoZen, whose page takes
 longer to load. Looser break limits and `text-wrap: pretty` were tried: little or no gain.
 
-### A word cut in two with no hyphen, in some books — **fixed** (0.33.4, not released yet)
+### A word cut in two with no hyphen, in some books — **fixed** (0.33.4)
 
 "Othe / r path" (*Feersum Endjinn*), with Justified on or off. The book types two non-breaking spaces after
 every sentence, and a line cannot break there, so short sentences became one word longer than the column. After

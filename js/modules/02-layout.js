@@ -49,10 +49,19 @@
             return !!(bar && bar.classList.contains('open'));
         }
 
+        /** In the Replace box. The search that runs a moment after Find is typed in took the focus
+         *  back from it, so a replacement typed straight away went into Find (2026-12-24). */
+        function typingReplacement() {
+            return !!document.activeElement && document.activeElement.id === 'replaceInput';
+        }
+
         function focusFindInput(selectAll) {
             const input = document.getElementById('findInput');
             if (!input || !isFindBarOpen()) return false;
+            let again = false;
             const attempt = () => {
+                if (again && typingReplacement()) return true;
+                again = true;
                 try {
                     input.focus({ preventScroll: true });
                 } catch (e) {
@@ -95,9 +104,10 @@
             runFind(input.value, false, { navigate: false });
             try { syncFindReplaceAvailability(); } catch (eRep) {}
             if (focusReplace && replaceInput && !replaceInput.disabled) {
-                requestAnimationFrame(() => {
-                    try { replaceInput.focus(); replaceInput.select(); } catch (e) {}
-                });
+                // Now, as Find does: a frame later, the first letters typed after Ctrl+H went elsewhere.
+                const go = () => { try { replaceInput.focus({ preventScroll: true }); replaceInput.select(); } catch (e) {} };
+                go();
+                if (document.activeElement !== replaceInput) requestAnimationFrame(go);
             } else {
                 focusFindInput(true);
             }
@@ -7512,7 +7522,7 @@
                 clearSourceHighlights();
                 updateFindCount();
                 setFindStatus('');
-                if (isFindBarOpen() && !navigate) focusFindInput(false);
+                if (isFindBarOpen() && !navigate && !typingReplacement()) focusFindInput(false);
                 return;
             }
 
@@ -7561,7 +7571,7 @@
             }
             updateFindCount();
             setFindStatus(findState.matches.length === 0 ? 'No results' : '');
-            if (isFindBarOpen()) focusFindInput(false);
+            if (isFindBarOpen() && !typingReplacement()) focusFindInput(false);
         }
 
         function setFindStatus(text) {
@@ -7742,7 +7752,7 @@
                 clearTimeout(debounce);
                 debounce = setTimeout(() => {
                     runFind(input.value, false, { navigate: false });
-                    focusFindInput(false);
+                    if (!typingReplacement()) focusFindInput(false);
                 }, 60);
             };
             input.addEventListener('input', scheduleFind);

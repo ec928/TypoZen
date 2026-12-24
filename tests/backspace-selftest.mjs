@@ -123,6 +123,7 @@ const fnList = [
     'listIndentPad',
     'setBlockListIndentAttr',
     'resolveListAwareRaw',
+    'rangeHasPicture',
     'isCaretAtStartOfBlock',
     'handleListBackspaceAtStart',
     'isListBackspaceLocked',

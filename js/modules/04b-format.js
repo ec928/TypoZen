@@ -3344,9 +3344,20 @@
         // then ate the space after the image.
         editor.addEventListener('keydown', function (e) {
             if (e.key !== 'Home' && e.key !== 'End') return;
-            if (e.shiftKey || e.ctrlKey || e.altKey || e.metaKey || e.defaultPrevented) return;
+            if (e.ctrlKey || e.altKey || e.metaKey || e.defaultPrevented) return;
             try {
                 const sel = window.getSelection();
+                // With Shift, only for a line that is a picture: there the browser took the
+                // selection away altogether.
+                if (e.shiftKey) {
+                    const line = sel && sel.rangeCount && editor.contains(sel.focusNode) ? getAncestorBlock(sel.focusNode) : null;
+                    const img = line && !/\S/.test(line.textContent || '') ? line.querySelector('img') : null;
+                    if (!img || state.mode === 'source') return;
+                    e.preventDefault();
+                    const at = Array.prototype.indexOf.call(img.parentNode.childNodes, img);
+                    sel.extend(img.parentNode, e.key === 'End' ? at + 1 : at);
+                    return;
+                }
                 if (!sel || !sel.rangeCount || !sel.isCollapsed || typeof sel.modify !== 'function') return;
                 const from = sel.getRangeAt(0).cloneRange();
                 const blockOf = function (n) {
@@ -3356,6 +3367,16 @@
                 const block = blockOf(from.startContainer);
                 if (!block) return;
                 e.preventDefault();
+                // A line that is only a picture: End from before it left the caret before it.
+                const pic = /\S/.test(block.textContent || '') ? null : block.querySelector('img');
+                if (pic) {
+                    const r = document.createRange();
+                    r.selectNodeContents(pic.closest('p, li, blockquote, h1, h2, h3, h4, h5, h6') || block);
+                    r.collapse(e.key === 'Home');
+                    sel.removeAllRanges();
+                    sel.addRange(r);
+                    return;
+                }
                 sel.modify('move', e.key === 'End' ? 'forward' : 'backward', 'lineboundary');
                 if (blockOf(sel.anchorNode) !== block) {
                     sel.modify('move', e.key === 'End' ? 'backward' : 'forward', 'character');

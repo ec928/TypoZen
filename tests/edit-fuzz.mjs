@@ -1,0 +1,195 @@
+/**
+ * Random editing of a long file, with every key checked.
+ *
+ * The scripted suites press the sequences someone thought of. This presses random ones -- letters,
+ * Enter, Backspace, Delete, word keys, arrows, selections, cut, paste, undo, redo, page keys, clicks --
+ * in the middle of a 2,400-line file, and after every key compares the whole document and the caret with
+ * what the key should have made of them. At the end, undo must give back the original file.
+ *
+ * The lines are plain words, so what each key should do is not in doubt.
+ *
+ * Not part of the gate (a run is a minute and different seeds find different things):
+ *
+ *   node tests/edit-fuzz.mjs pages 1          layout (scroll1, scroll2, pages), seed
+ *   FUZZ_SECONDS=120 node tests/edit-fuzz.mjs scroll1 7
+ */
+import path from 'path';
+import { fileURLToPath } from 'url';
+import puppeteer from 'puppeteer';
+import { settled } from './settle.mjs';
+
+const appDir = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
+const layout = process.argv[2] || 'pages';
+let seed = Number(process.argv[3] || 1);
+const SECONDS = Number(process.env.FUZZ_SECONDS || 50);
+const rnd = () => { seed = (seed * 1103515245 + 12345) % 2147483648; return seed / 2147483648; };
+const int = (n) => Math.floor(rnd() * n);
+const pick = (a) => a[int(a.length)];
+
+const LAYOUTS = {
+    scroll1: ['view_set:columns:1', 'view_set:scroll:scroll'],
+    scroll2: ['view_set:columns:2', 'view_set:scroll:scroll'],
+    pages: ['view_set:columns:2', 'view_set:scroll:pagination']
+};
+const WORDS = 'the quick brown fox jumps over a lazy dog while seven wizards quietly boil their morning tea'.split(' ');
+const ORIGINAL = [];
+for (let i = 0; i < 2400; i++) {
+    const n = i % 7 === 3 ? 0 : i % 11 === 5 ? 70 : 4 + (i * 7) % 9;
+    const w = [];
+    for (let k = 0; k < n; k++) w.push(WORDS[(i * 5 + k * 3) % WORDS.length]);
+    ORIGINAL.push(n ? 'L' + i + ' ' + w.join(' ') : '');
+}
+
+const log = [];
+const problems = [];
+function problem(what, detail) {
+    problems.push(what);
+    console.error('  FAIL ' + what + (detail ? '\n         ' + detail : '') + '\n         after: ' + log.slice(-8).join(' | '));
+}
+
+const browser = await puppeteer.launch({ headless: 'new' });
+let ops = 0;
+try {
+    const page = await browser.newPage();
+    await page.setViewport({ width: 1280, height: 900 });
+    page.on('pageerror', e => problem('page threw: ' + e.message));
+    try { await browser.defaultBrowserContext().overridePermissions('file://', ['clipboard-read', 'clipboard-write', 'clipboard-sanitized-write']); } catch (e) { }
+    await page.goto('file:///' + path.join(appDir, 'TypoZen_Template.html').replace(/\\/g, '/'), { waitUntil: 'load' });
+    await page.waitForFunction(() => typeof handleCommand === 'function', { timeout: 15000 });
+    const kb = page.keyboard;
+    const chord = async (mods, key) => { for (const m of mods) await kb.down(m); await kb.press(key); for (const m of mods.slice().reverse()) await kb.up(m); };
+
+    // Document and selection, as model line and character. nbsp is how a space at an edge is shown.
+    const read = () => page.evaluate(() => {
+        const at = (node, off) => {
+            const el = node && (node.nodeType === 1 ? node : node.parentElement);
+            const b = el && el.closest && el.closest('#editor .block[data-model-index]');
+            if (!b) return null;
+            const r = document.createRange();
+            r.selectNodeContents(b);
+            try { r.setEnd(node, off); } catch (e) { return null; }
+            return [+b.getAttribute('data-model-index'), r.toString().replace(/[\u200b\ufeff\n]/g, '').length];
+        };
+        const s = getSelection();
+        return { lines: DocumentModel.blocks.map(b => b.raw), a: at(s.anchorNode, s.anchorOffset), f: at(s.focusNode, s.focusOffset), text: s.toString().length };
+    });
+    // Compared as they are: a no-break space in the file, where none was, is a fault.
+    const clean = (l) => l.slice();
+
+    await page.evaluate(() => handleCommand('view_set:mode:preview'));
+    await page.evaluate(md => loadMarkdownContent(md), ORIGINAL.join('\n'));
+    await settled(page);
+    for (const c of LAYOUTS[layout]) { await page.evaluate(x => handleCommand(x), c); await settled(page); }
+
+    async function clickSomewhere() {
+        const pt = await page.evaluate((r1, r2) => {
+            const on = [...editor.querySelectorAll('.block[data-model-index]')].filter(b => {
+                const r = b.getBoundingClientRect();
+                return r.width > 0 && r.top > 5 && r.bottom < innerHeight - 60 && r.left >= 0 && r.right <= innerWidth;
+            });
+            if (!on.length) return null;
+            const r = on[Math.floor(r1 * on.length)].getBoundingClientRect();
+            return { x: r.left + 3 + r2 * Math.min(r.width - 6, 420), y: r.top + Math.min(r.height / 2, 12) };
+        }, rnd(), rnd());
+        if (pt) await page.mouse.click(pt.x, pt.y);
+        return !!pt;
+    }
+
+    await page.evaluate(i => goToModelBlock(i), 1400);
+    await settled(page);
+    await clickSomewhere();
+    await settled(page);
+
+    let v = await read();
+    const start = Date.now();
+    const cmp = (p, q) => p[0] - q[0] || p[1] - q[1];
+    while (Date.now() - start < SECONDS * 1000 && problems.length < 6) {
+        if (!v.a || !v.f) { problem('no caret in the document'); await clickSomewhere(); await settled(page); v = await read(); if (!v.a) break; continue; }
+        const L = clean(v.lines);
+        let [s, e] = cmp(v.a, v.f) <= 0 ? [v.a, v.f] : [v.f, v.a];
+        const sel = cmp(s, e) !== 0, was = s.join(':') + (sel ? '-' + e.join(':') : '');
+        // A selection can end past what is counted (the ZWSP of an empty line): never past the line.
+        s = [s[0], Math.min(s[1], L[s[0]].length)]; e = [e[0], Math.min(e[1], L[e[0]].length)];
+        const cut = (mid) => {      // replace the selection with lines
+            const r = L.slice(), head = L[s[0]].slice(0, s[1]), tail = L[e[0]].slice(e[1]);
+            const m = mid.slice(); m[0] = head + m[0]; const c = [s[0] + m.length - 1, m[m.length - 1].length]; m[m.length - 1] += tail;
+            r.splice(s[0], e[0] - s[0] + 1, ...m);
+            return { lines: r, caret: c };
+        };
+        let want = null, name, run;
+        const k = int(100);
+        // By design a letter typed over only a line break beside a blank line goes on the blank line.
+        if (k < 31 && sel && s[0] !== e[0] && (!L[s[0]] || !L[e[0]]) && !L.slice(s[0], e[0] + 1).join('\n').slice(s[1]).slice(0, e[0] === s[0] ? undefined : L.slice(s[0], e[0]).join('\n').length + 1 - s[1] + e[1]).trim()) continue;
+        if (k < 8) {       // a burst, as fast as keys can be sent
+            const c = pick(WORDS) + ' ' + pick(WORDS); name = 'burst "' + c + '" Enter Backspace';
+            run = async () => { for (const ch of c) await kb.press(ch === ' ' ? 'Space' : ch); await kb.press('Enter'); await kb.press('Backspace'); }; want = cut([c]);
+            if (!L[e[0]].slice(e[1]).trim()) want = cut([c]), want.lines[want.caret[0]] = want.lines[want.caret[0]].slice(0, want.caret[1]);
+        } else if (k < 26) { const c = pick('abcdefghijklmnopqrstuvwxyz'.split('')); name = 'type ' + c; run = () => kb.press(c); want = cut([c]); }
+        else if (k < 31) { name = 'space'; run = () => kb.press('Space'); want = cut([' ']); }
+        else if (k < 40) { name = 'Enter'; run = () => kb.press('Enter'); want = cut(['', '']); if (!L[e[0]].slice(e[1]).trim()) want.lines[want.caret[0]] = ''; }
+        else if (k < 52) {
+            name = 'Backspace'; run = () => kb.press('Backspace');
+            if (!sel) { if (s[1] > 0) s = [s[0], s[1] - 1]; else if (s[0] > 0) s = [s[0] - 1, L[s[0] - 1].length]; }
+            want = cut(['']);
+        } else if (k < 60) {
+            name = 'Delete'; run = () => kb.press('Delete');
+            if (!sel) { if (e[1] < L[e[0]].length) e = [e[0], e[1] + 1]; else if (e[0] < L.length - 1) e = [e[0] + 1, 0]; }
+            want = cut(['']);
+        } else if (k < 72) { const key = pick(['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End']); name = key; run = () => kb.press(key); want = { lines: L, caret: null }; }
+        else if (k < 82) {
+            const key = pick(['ArrowLeft', 'ArrowRight', 'ArrowDown', 'ArrowUp', 'End', 'Home']), n = 1 + int(4);
+            name = 'Shift+' + key + ' x' + n; run = async () => { for (let i = 0; i < n; i++) await chord(['Shift'], key); }; want = { lines: L, caret: null };
+        } else if (k < 86) {
+            // A line holding only spaces is drawn empty, so which side of them the caret is on is not known.
+            if (!sel && L[e[0]] && !L[e[0]].trim()) continue;
+            const t = pick([['one'], ['one', 'two'], ['one', '', 'three'], ['one', 'two', 'three', 'four']]);
+            name = 'paste ' + t.length; run = async () => { await page.evaluate(x => navigator.clipboard.writeText(x), t.join('\n')); await chord(['Control'], 'v'); }; want = cut(t);
+        } else if (k < 88) { if (!sel) continue; name = 'Ctrl+X'; run = () => chord(['Control'], 'x'); want = cut(['']); }
+        else if (k < 93) { const n = 1 + int(3); name = 'undo then redo x' + n; run = async () => { for (let i = 0; i < n; i++) await chord(['Control'], 'z'); await settled(page); for (let i = 0; i < n; i++) await chord(['Control'], 'y'); }; want = { lines: L, caret: null }; if (!log.some(x => /type|Enter|paste/.test(x))) continue; }
+        else if (k < 96) { const key = pick(['PageDown', 'PageUp']); name = key; run = () => kb.press(key); want = { lines: L, caret: null }; }
+        else { name = 'click'; run = clickSomewhere; want = { lines: L, caret: null }; }
+        log.push(name + '@' + was);
+        await run();
+        // At once, as the next key would find it; only if that is wrong, again once the page is still.
+        await page.evaluate(() => new Promise(r => requestAnimationFrame(() => setTimeout(r, 0))));
+        ops++;
+        v = await read();
+        let got = clean(v.lines);
+        if (!v.f || got.length !== want.lines.length || got.some((x, i) => x !== want.lines[i]) || (want.caret && cmp(v.f, want.caret))) {
+            await settled(page); v = await read(); got = clean(v.lines);
+        }
+        if (/^(Page|click|undo)/.test(name)) { await settled(page); v = await read(); }
+        if (got.length !== want.lines.length || got.some((x, i) => x !== want.lines[i])) {
+            let i = 0; while (got[i] === want.lines[i]) i++;
+            problem('the document after ' + name, `line ${i} of ${got.length} (want ${want.lines.length}): got ${JSON.stringify(got.slice(i, i + 3)).slice(0, 260)}\n         want ${JSON.stringify(want.lines.slice(i, i + 3)).slice(0, 260)}`);
+        } else if (want.caret && got[want.caret[0]].trim() && (!v.f || cmp(v.f, want.caret) !== 0 || cmp(v.a, v.f) !== 0)) {
+            problem('the caret after ' + name, 'got ' + JSON.stringify([v.a, v.f]) + ' want ' + JSON.stringify(want.caret));
+        }
+    }
+
+    const now = (await read()).lines.join('\n'), saved = await page.evaluate(() => getMarkdownContent(false));
+    if (saved !== now) problem('what would be saved is not the document');
+    // A long file keeps its last 48 steps (HistoryManager), so undo is checked on 25 more edits: every
+    // step back must be the document as it was, down to the one before the first of them.
+    await clickSomewhere(); await settled(page);
+    await new Promise(r => setTimeout(r, 900));      // the pause that ends a typing step
+    const before = (await read()).lines.join('\n');
+    log.length = 0;
+    for (let i = 0; i < 25; i++) {
+        const key = pick(['Enter', 'Backspace', 'Delete', 'q', 'Space', 'ArrowLeft', 'ArrowDown', 'ArrowRight', 'Enter', 'z']);
+        log.push(key);
+        await kb.press(key);
+    }
+    await settled(page);
+    let now2 = (await read()).lines.join('\n'), steps = 0;
+    for (; steps < 40 && now2 !== before; steps++) { await chord(['Control'], 'z'); await settled(page); now2 = (await read()).lines.join('\n'); }
+    if (now2 !== before) {
+        const g = now2.split('\n'), w = before.split('\n'); let i = 0; while (g[i] === w[i] && i < g.length) i++;
+        problem('undo did not give back the document (' + steps + ' undos)', `line ${i}: got ${JSON.stringify(g.slice(i, i + 3)).slice(0, 200)} want ${JSON.stringify(w.slice(i, i + 3)).slice(0, 200)}\n         ` + log.join(' '));
+    }
+} finally {
+    await browser.close();
+}
+console.log(layout + ' seed ' + (process.argv[3] || 1) + ': ' + ops + ' operations, ' + problems.length + ' problems');
+console.log(problems.length ? 'EDIT FUZZ FAILED' : 'EDIT FUZZ PASSED');
+process.exit(problems.length ? 1 : 0);

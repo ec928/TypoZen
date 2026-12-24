@@ -1,0 +1,156 @@
+/**
+ * Random editing of the large mixed document (headings, lists, quotes, code, tables, pictures).
+ *
+ * What each key should do there is not as plain as in edit-fuzz.mjs, so this checks what must hold
+ * whatever the key: only the lines beside the caret change, the caret stays in the document, no
+ * no-break space gets into the file, a code block or table is not cut open, nothing throws, loading what
+ * would be saved gives the same text back, and undo gives back the document exactly.
+ *
+ *   node tests/edit-fuzz-mixed.mjs pages 1        layout (scroll1, scroll2, pages), seed; about a minute
+ */
+import fs from 'fs';
+import path from 'path';
+import { fileURLToPath } from 'url';
+import puppeteer from 'puppeteer';
+import { settled } from './settle.mjs';
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const layout = process.argv[2] || 'pages';
+let seed = Number(process.argv[3] || 1);
+const SECONDS = Number(process.env.FUZZ_SECONDS || 50);
+const rnd = () => { seed = (seed * 1103515245 + 12345) % 2147483648; return seed / 2147483648; };
+const int = (n) => Math.floor(rnd() * n);
+const pick = (a) => a[int(a.length)];
+const LAYOUTS = {
+    scroll1: ['view_set:columns:1', 'view_set:scroll:scroll'],
+    scroll2: ['view_set:columns:2', 'view_set:scroll:scroll'],
+    pages: ['view_set:columns:2', 'view_set:scroll:pagination']
+};
+const MD = fs.readFileSync(path.join(here, 'large-scroll-mixed.md'), 'utf8').replace(/\r\n/g, '\n');
+const log = [];
+const problems = [];
+function problem(what, detail) {
+    problems.push(what);
+    console.error('  FAIL ' + what + (detail ? '\n         ' + detail : '') + '\n         after: ' + log.slice(-9).join(' | '));
+}
+/** First and last line that differ: [from, toBefore, toAfter]. */
+function changed(a, b) {
+    let i = 0; while (i < a.length && i < b.length && a[i] === b[i]) i++;
+    if (i === a.length && i === b.length) return null;
+    let x = a.length, y = b.length; while (x > i && y > i && a[x - 1] === b[y - 1]) { x--; y--; }
+    return [i, x, y];
+}
+
+const browser = await puppeteer.launch({ headless: 'new' });
+let ops = 0;
+try {
+    const page = await browser.newPage();
+    await page.setViewport({ width: 1280, height: 900 });
+    page.on('pageerror', e => problem('page threw: ' + e.message));
+    try { await browser.defaultBrowserContext().overridePermissions('file://', ['clipboard-read', 'clipboard-write', 'clipboard-sanitized-write']); } catch (e) { }
+    await page.goto('file:///' + path.join(here, '..', 'TypoZen_Template.html').replace(/\\/g, '/'), { waitUntil: 'load' });
+    await page.waitForFunction(() => typeof handleCommand === 'function', { timeout: 15000 });
+    const kb = page.keyboard;
+    const chord = async (mods, key) => { for (const m of mods) await kb.down(m); await kb.press(key); for (const m of mods.slice().reverse()) await kb.up(m); };
+    const read = () => page.evaluate(() => {
+        const s = getSelection();
+        const line = (node) => {
+            const el = node && (node.nodeType === 1 ? node : node.parentElement);
+            const b = el && el.closest && el.closest('#editor .block[data-model-index]');
+            if (!b) return null;
+            let n = 0; const m = +b.getAttribute('data-model-index');
+            for (let i = 0; i < m; i++) n += DocumentModel.blocks[i].raw.split('\n').length;
+            return { from: n, to: n + DocumentModel.blocks[m].raw.split('\n').length, kind: (b.querySelector('table,pre,li,blockquote,h1,h2,h3,img,hr') || {}).tagName || 'P' };
+        };
+        // Without the file's last blank lines: the app keeps those apart and puts them back on save.
+        return { text: DocumentModel.blocks.map(b => b.raw).join('\n').replace(/\n+$/, ''), a: line(s.anchorNode), f: line(s.focusNode), sel: !s.isCollapsed,
+            typing: document.activeElement === editor };
+    });
+    const clickSomewhere = async () => {
+        const pt = await page.evaluate((r1, r2) => {
+            const on = [...editor.querySelectorAll('.block[data-model-index]')].filter(b => {
+                const r = b.getBoundingClientRect();
+                return r.width > 0 && r.top > 5 && r.top < innerHeight - 90 && r.left >= 0 && r.right <= innerWidth;
+            });
+            const odd = on.filter(b => b.querySelector('table,pre,li,blockquote,h2,strong,img')), from = r2 > 0.4 && odd.length ? odd : on;
+            if (!from.length) return null;
+            const r = from[Math.floor(r1 * from.length)].getBoundingClientRect();
+            return { x: r.left + 6 + r2 * Math.min(r.width - 12, 420), y: Math.min(innerHeight - 70, r.top + 8 + r1 * (Math.min(r.height, 300) - 16)) };
+        }, rnd(), rnd());
+        if (pt) await page.mouse.click(pt.x, pt.y);
+    };
+    await page.evaluate(() => handleCommand('view_set:mode:preview'));
+    await page.evaluate(md => loadMarkdownContent(md), MD);
+    await settled(page);
+    for (const c of LAYOUTS[layout]) { await page.evaluate(x => handleCommand(x), c); await settled(page); }
+    const go = async () => { await page.evaluate(i => goToModelBlock(i), 300 + int(3300)); await settled(page); await clickSomewhere(); await settled(page); };
+    await go();
+
+    const start = Date.now();
+    let v = await read(), earlier = [];
+    while (Date.now() - start < SECONDS * 1000 && problems.length < 6) {
+        // A round: eight or so edits in one place, then undo to where it began.
+        const round = v.text;
+        earlier = log.splice(0);
+        for (let n = 0; n < 9; n++) {
+            if (!v.a || !v.f) { log.push('no caret, click'); await clickSomewhere(); await settled(page); v = await read(); if (!v.a || !v.f) break; }
+            const k = int(100), lo = Math.min(v.a.from, v.f.from), hi = Math.max(v.a.to, v.f.to);
+            let name, run, moves = false;
+            if (k < 20) { const c = pick('abcxyz*_`#->|1.[]'.split('')); name = 'type ' + c; run = () => kb.type(c); }
+            else if (k < 28) { name = 'Space'; run = () => kb.press('Space'); }
+            else if (k < 40) { name = 'Enter'; run = () => kb.press('Enter'); }
+            else if (k < 54) { name = 'Backspace'; run = () => kb.press('Backspace'); }
+            else if (k < 64) { name = 'Delete'; run = () => kb.press('Delete'); }
+            else if (k < 68) { name = 'Tab'; run = () => kb.press('Tab'); }
+            else if (k < 70) { name = 'Shift+Tab'; run = () => chord(['Shift'], 'Tab'); }
+            else if (k < 74) { const c = pick(['b', 'i']); name = 'Ctrl+' + c; run = () => chord(['Control'], c); }
+            else if (k < 78) { const t = pick(['pasted', 'p1\np2', '- a\n- b', '**bold** x']); name = 'paste ' + JSON.stringify(t); run = async () => { await page.evaluate(x => navigator.clipboard.writeText(x), t); await chord(['Control'], 'v'); }; }
+            else if (k < 88) { const key = pick(['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End']); name = key; run = () => kb.press(key); moves = true; }
+            else if (k < 97) { const key = pick(['ArrowLeft', 'ArrowRight', 'ArrowDown', 'ArrowUp', 'End']), m = 1 + int(3); name = 'Shift+' + key + ' x' + m; run = async () => { for (let i = 0; i < m; i++) await chord(['Shift'], key); }; moves = true; }
+            else { name = 'click'; run = clickSomewhere; moves = true; }
+            log.push(name + '@' + v.a.kind + lo + (v.sel ? '-' + hi : ''));
+            await run();
+            await page.evaluate(() => new Promise(r => requestAnimationFrame(() => setTimeout(r, 30))));
+            ops++;
+            const was = v.text.split('\n');
+            v = await read();
+            const now = v.text.split('\n'), d = changed(was, now);
+            if (d && moves) problem(name + ' changed the document', JSON.stringify(was.slice(d[0], d[1])).slice(0, 200) + ' -> ' + JSON.stringify(now.slice(d[0], d[2])).slice(0, 200));
+            // A numbered list renumbers below the caret; this document has none until one is typed.
+            // One of several blank lines gone or added: which one cannot be told from the text.
+            else if (d && (d[0] < lo - 2 || d[1] > hi + 2) && !(d[0] <= hi + 8 && was.slice(d[0], d[1]).concat(now.slice(d[0], d[2]), was.slice(hi + 1, d[0])).every(l => !l.trim()))) problem(name + ' changed lines away from the caret (lines ' + lo + '-' + hi + ')', 'lines ' + d[0] + '-' + d[1] + ': ' + JSON.stringify(was.slice(d[0], d[1])).slice(0, 220) + ' -> ' + JSON.stringify(now.slice(d[0], d[2])).slice(0, 220));
+            const junk = (x) => (x.match(/\*{4,}|~{4,}|(^|[^`])``(?!`)|\]\(\)|\[\]\([^)]/g) || []).length;
+            if (!/^type/.test(name) && junk(v.text.replace(/!\[\]/g, '')) > junk(was.join('\n').replace(/!\[\]/g, ''))) problem(name + ' left empty marks', JSON.stringify(now.slice(d[0], d[2])).slice(0, 300) + ' was ' + JSON.stringify(was.slice(d[0], d[1])).slice(0, 300));
+            if (/\u00a0/.test(v.text)) { problem(name + ' put a no-break space in the file', JSON.stringify(now.find(x => /\u00a0/.test(x))).slice(0, 200)); break; }
+            if (!v.f) { await settled(page); v = await read(); if (!v.f && !v.sel) problem('no caret after ' + name); }
+            if (problems.length > 5) break;
+        }
+        await settled(page);
+        v = await read();
+        const kept = v.text;
+        const saved = await page.evaluate(() => getMarkdownContent(false));
+        if (saved.replace(/\n+$/, '') !== kept.replace(/\n+$/, '')) { const d = changed(kept.split('\n'), saved.split('\n')); problem('what would be saved is not the document', d && JSON.stringify(kept.split('\n').slice(d[0], d[0] + 3)).slice(0, 200) + ' saved ' + JSON.stringify(saved.split('\n').slice(d[0], d[0] + 3)).slice(0, 200)); }
+        let steps = 0, near = null;      // the state on the way back that is most like the start
+        const size = (d) => d ? d[1] - d[0] + d[2] - d[0] : 0;
+        for (; steps < 24 && v.text !== round; steps++) { await chord(['Control'], 'z'); await settled(page); v = await read(); const d = changed(round.split('\n'), v.text.split('\n')); if (!near || size(d) < size(near.d)) near = { d, text: v.text, step: steps + 1 }; }
+        if (v.text !== round) {
+            const d = near.d;
+            problem('undo did not give back the document', 'nearest after ' + near.step + ', line ' + d[0] + ': ' + JSON.stringify(near.text.split('\n').slice(d[0], d[2])).slice(0, 200) + ' want ' + JSON.stringify(round.split('\n').slice(d[0], d[1])).slice(0, 200) + '\n         before: ' + earlier.join(' | '));
+        } else if (kept !== round) {
+            for (let i = 0; i < steps; i++) { await chord(['Control'], 'y'); }
+            await settled(page); v = await read();
+            if (v.text !== kept) { const d = changed(kept.split('\n'), v.text.split('\n')); problem('redo did not bring the edits back', 'line ' + d[0] + ': ' + JSON.stringify(v.text.split('\n').slice(d[0], d[2])).slice(0, 200) + ' want ' + JSON.stringify(kept.split('\n').slice(d[0], d[1])).slice(0, 200) + '\n         ' + log.join(' | ')); }
+        }
+        await go();
+        v = await read();
+    }
+    // What is saved loads back as the same text.
+    const end = await page.evaluate(() => getMarkdownContent(false));
+    await page.evaluate(m => loadMarkdownContent(m), end); await settled(page);
+    if (await page.evaluate(() => getMarkdownContent(false)) !== end) problem('loading what was saved changed it');
+} finally {
+    await browser.close();
+}
+console.log(layout + ' seed ' + (process.argv[3] || 1) + ': ' + ops + ' operations, ' + problems.length + ' problems');
+console.log(problems.length ? 'EDIT FUZZ MIXED FAILED' : 'EDIT FUZZ MIXED PASSED');
+process.exit(problems.length ? 1 : 0);

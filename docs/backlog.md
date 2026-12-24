@@ -3,7 +3,7 @@
 Work agreed but not built, and open defects, newest decisions first. Product limits and fixed
 defects live in `known-issues.md`; this file is what is still to do.
 
-Open: the 0.33.4 release, and resuming Read Aloud. Everything else is built or decided, kept so it is not redone.
+Open: resuming Read Aloud. Everything else is built or decided, kept so it is not redone.
 
 ## Fast Start (2026-12-23) -- **built** in 0.32.0
 
@@ -26,20 +26,19 @@ because a package's Run entry is private to it.
 waiting copy is running. If so the update goes in at the next restart. Watch the first one after 0.32.1.
 **To look at on the main PC:** sign-in with it on, and memory there.
 
-## 0.33.4 -- **built, release on hold** (Ed, 2026-12-24)
+## 0.33.4 -- **released** 2026-12-24
 
 Hyphenation with Justified, and words cut in two in some books: both in `known-issues.md`. Settings tidied
 (below, "Menu redesign"). Books are justified by default, as printed ones are (Ed); an existing install keeps
-its saved setting. The licences,
-the packaging lists, the README and the tests are done; the installer and MSIX have not been built with
-them. The Store text still describes 0.33.3, which is the version to upload until this one is released.
+its saved setting.
 
-**Before it is released:**
-- Look for defects first, in the real app with real books and large documents (Ed: too many are found
-  after a release).
-- The full gate, then the usual release pass. `packaged-smoke-app` now checks that the package hyphenates.
-- A "What's new" line in `store-listing.md` (it is at 1,493 of 1,500 characters, so something must go).
-- `version-smoke` took 17 to 20 s of its 20 s on the laptop. Make it faster; do not raise the number.
+**The search for defects before it (Ed: too many are found after a release).** Books, tabs and settings: nothing
+wrong. Editing: about 30 defects, all fixed; listed in `known-issues.md`. They were found by pressing keys at
+random and comparing with what the file should be (`edit-fuzz.mjs`, `edit-fuzz-mixed.mjs`), which is worth running
+before each release: see `testing-strategy.md`.
+
+**Still true:** `version-smoke` takes 15 to 20 s of its 20 s on the laptop. If it goes over, make it faster; do not
+raise the number.
 
 ## Menu redesign (2026-12-23) -- **built** in 0.31.0
 

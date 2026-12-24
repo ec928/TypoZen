@@ -36,7 +36,15 @@ Two fast entry points:
     It runs for 50 seconds with **a new seed each run** (printed; `TZ_SEED=<n>` or the second argument repeats one), about 90 cases of several thousand possible. A pass means those cases passed. It counts words, so it cannot judge markup: when it is changed or a new action is added, read what it saved for a sample of cases.
   - **`key-fuzz.mjs`**: Not random: each of 10 key sequences at the start and end of 25 words, one per block kind (500 fixed cases).
   - **`long-edit-sweep.mjs`**: Eight edits at five positions in each layout of a 900-line file (`SWEEP_LINES=3000` for scrolling Preview's own window).
+  - **`line-joins-browser.mjs`**: Splitting, joining and deleting lines at bold, lists, rules, pictures and spaces: 44 cases, each in a long and a short file, in two pages and one column.
   - **`controls-browser.mjs`**: Presses every visible toolbar/menu control across UI states.
+
+**Before a release, also run random editing** (not in the gate; it found about 30 defects on 2026-12-24 that the gate had passed):
+
+      node tests/edit-fuzz-mixed.mjs <scroll1|scroll2|pages> <seed>
+      node tests/edit-fuzz.mjs <scroll1|scroll2|pages> <seed>
+
+The first types, deletes, pastes, formats and undoes at random in `large-scroll-mixed.md` and checks that only the lines at the caret change, that Undo gives the document back, and that no stray marks are left. The second does it in plain text and compares the file with a model of what it should be. `FUZZ_SECONDS` sets the length, four at a time is fine on the laptop, and the same seed repeats a run. Use new seeds. When one fails, press its last keys in a small document, then add the case to `line-joins-browser.mjs`.
 
 **Rule for new bugs:** Prefer adding the missing gesture, block kind, or invariant to `selection-attack.mjs` (or the core editing suites) rather than creating another isolated one-off `*-selftest.mjs` file.
 

@@ -2214,7 +2214,7 @@
          */
         function removeEmptyInlineMarks(block) {
             try {
-                const marks = block.querySelectorAll('strong, b, em, i, del, s, strike, code, mark, u');
+                const marks = block.querySelectorAll('strong, b, em, i, del, s, strike, code, mark, u, a[href]:not([id]):not([name])');
                 for (let i = marks.length - 1; i >= 0; i--) {
                     const m = marks[i];
                     if (m.closest('pre')) continue;
@@ -2289,6 +2289,29 @@
                     }
                 } catch (eSb) {}
             }
+            // How much of the line is after the paste: where the caret goes when it is drawn again.
+            let afterPaste = 0, picsAfterPaste = 0;
+            try {
+                const b0 = sel && sel.rangeCount ? getAncestorBlock(sel.getRangeAt(0).endContainer) : null;
+                if (b0) {
+                    const rest = document.createRange();
+                    rest.selectNodeContents(b0);
+                    rest.setStart(sel.getRangeAt(0).endContainer, sel.getRangeAt(0).endOffset);
+                    afterPaste = rest.toString().length;
+                    picsAfterPaste = rest.cloneContents().querySelectorAll('img').length;
+                }
+            } catch (eAp) {}
+            // Words selected with a picture: the browser's own replace left a line break, saved as
+            // a space, where the picture was.
+            if (singleBlockReplace && active.querySelector('img') && !active.querySelector('table')) {
+                const r = sel.getRangeAt(0);
+                r.deleteContents();
+                removeEmptyInlineMarks(active);
+                const left = blockHtmlToMarkdown(active);
+                active.setAttribute('data-raw', left);
+                const at = DocumentModel.modelIndexOfEl(active);
+                if (at >= 0) DocumentModel.setBlockRaw(at, left);
+            }
             if (!singleBlockReplace && sel && !sel.isCollapsed && sel.rangeCount > 0 && editor.contains(sel.anchorNode)) {
                 try {
                     active = getAncestorBlock(sel.anchorNode);
@@ -2298,6 +2321,7 @@
                     // the table in two.
                     if (rangeCrossesTableCells(sel.getRangeAt(0))) document.execCommand('delete');
                     else sel.deleteFromDocument();
+                    if (active) removeEmptyInlineMarks(active);
                     if (active && !editor.contains(active)) active = null;
                     if (active && active.classList && active.classList.contains('block')) {
                         try {
@@ -2452,7 +2476,7 @@
                         // caches -- the same write a format makes.
                         writeBlockRaw(active, String(blockTexts[0]));
                         if (typeof focusEditorNoScroll === 'function') focusEditorNoScroll();
-                        if (typeof setCaretAtOffset === 'function') setCaretAtOffset(active, (active.textContent || '').length);
+                        placeCaretBeforeTail(active, 0);
                         updateStats();
                         updateOutline();
                         HistoryManager.commitEdit();
@@ -2481,7 +2505,13 @@
                 try {
                     const curRaw = active && active.classList && active.classList.contains('block')
                         ? (active.getAttribute('data-raw') || '') : null;
-                    const canMapLine = sel && sel.rangeCount && (sel.isCollapsed || singleBlockReplace);
+                    let canMapLine = sel && sel.rangeCount && (sel.isCollapsed || singleBlockReplace);
+                    // It works by offsets, which cannot say which side of a picture the caret is
+                    // on: bold pasted after a picture went before it. Inside a mark it still has to.
+                    if (canMapLine && active.querySelector('img')) {
+                        const at = sel.anchorNode.nodeType === 1 ? sel.anchorNode : sel.anchorNode.parentElement;
+                        if (!at.closest('strong, b, em, i, del, s, strike, code, a')) canMapLine = false;
+                    }
                     if (curRaw != null && canMapLine && /[*_`~\[]/.test(blockTexts[0])
                         && typeof insertMarkdownIntoLine === 'function') {
                         const next = insertMarkdownIntoLine(curRaw, startOff, blockTexts[0], endOff);
@@ -2493,7 +2523,9 @@
                                 if (idx >= 0) DocumentModel.setBlockRaw(idx, next.raw);
                             } catch (eSync) {}
                             if (typeof focusEditorNoScroll === 'function') focusEditorNoScroll();
-                            if (typeof setCaretAtOffset === 'function') setCaretAtOffset(active, startOff + next.addedLength);
+                            // By the text after it: a pasted picture at the end has no length.
+                            if (/!\[/.test(blockTexts[0]) || picsAfterPaste) placeCaretBeforeTail(active, afterPaste, picsAfterPaste);
+                            else if (typeof setCaretAtOffset === 'function') setCaretAtOffset(active, startOff + next.addedLength);
                             updateStats();
                             updateOutline();
                             HistoryManager.commitEdit();
@@ -2527,17 +2559,15 @@
                     // Render the block immediately so WYSIWYG users don't see raw markdown
                     renderBlockPreview(active, raw0);
 
-                    // Restore the caret by adding the length of the *rendered* pasted text.
-                    // renderBlockPreview just replaced the nodes the caret was in. Focusing
+                    // Put the caret back in front of the text that was after it. (It was worked
+                    // out from the pasted text drawn on its own: "# h" pasted after a word was
+                    // counted as the one letter of a heading.) renderBlockPreview just replaced the nodes the caret was in. Focusing
                     // first: a selection set while the editor is blurred draws no caret, and
                     // the next key goes nowhere (the "focus lost after pasting" report).
                     try {
-                        const temp = document.createElement('div');
-                        renderBlockPreview(temp, blockTexts[0]);
-                        const addedLength = (temp.innerText || '').length;
                         if (typeof focusEditorNoScroll === 'function') focusEditorNoScroll();
                         if (typeof setCaretAtOffset === 'function') {
-                            setCaretAtOffset(active, startOff + addedLength);
+                            placeCaretBeforeTail(active, Math.min(afterPaste, visibleLengthOfBlock(active) - startOff), picsAfterPaste);
                         }
                     } catch (eCaret) {}
                 }
@@ -2562,6 +2592,19 @@
                 blockTexts.unshift('');
                 if (!before) pasteBlockTakesLine = true;
             }
+
+            // List items pasted into a list item with nothing in it: a line has one marker, as
+            // above. Cutting two items and pasting them back gave "- - a".
+            try {
+                const emptyRaw = active && active.classList && active.classList.contains('block')
+                    ? normalizeBlockRaw(blockHtmlToMarkdown(active)) : '';
+                if (blockTexts.length > 1 && blockTexts[0].indexOf('\n') < 0
+                    && emptyRaw && structuralMarkerOnly(emptyRaw) && tzStartsWithMarker(blockTexts[0])) {
+                    if (!/^\s/.test(blockTexts[0])) blockTexts[0] = /^\s*/.exec(emptyRaw)[0] + blockTexts[0];
+                    writeBlockRaw(active, '');
+                    setCaretAtOffset(active, 0);
+                }
+            } catch (eOne) {}
 
             // Several lines pasted inside a line split it, as in any editor: the text after the
             // caret moves to the end of the last pasted line. It used to stay where it was, so
@@ -2728,7 +2771,8 @@
                         } catch (eHd) {}
                         focusBlock(currentBlock, headLen);
                     } else
-                    focusBlock(currentBlock, Math.max(0, (currentBlock.innerText || '').length - tailLen));
+                    focusBlock(currentBlock);
+                    placeCaretBeforeTail(currentBlock, tailLen);
                 }
             } else {
                 for (let i = 0; i < blockTexts.length; i++) {
@@ -3600,8 +3644,11 @@
             // blank line went into whatever block the selection happened to be in, or
             // nowhere. selectNodeContents on an empty element is a valid collapsed range.
             if (!found) {
-                range.selectNodeContents(el);
-                range.collapse(false);
+                // The start of a line that is only a picture is before the picture: a letter typed
+                // over lines selected down to one landed after it.
+                const pic = targetOffset === 0 && !/\S/.test(el.textContent || '') ? el.querySelector('img') : null;
+                range.selectNodeContents((pic && pic.closest('p, li, blockquote, h1, h2, h3, h4, h5, h6')) || el);
+                range.collapse(!!pic);
                 sel.removeAllRanges();
                 sel.addRange(range);
             }
@@ -4101,8 +4148,14 @@
                     img = isBs ? imageBesideCaret(range, true) : imageBesideCaret(range, false);
                     // Image-only line: caret in empty block that still has an img
                     if (!img) {
+                        // Only on the side the key deletes: Backspace before a picture joins the
+                        // line above, and Delete after one the line below. Both removed the picture.
                         const imgs = block.querySelectorAll('img');
-                        if (imgs.length === 1) {
+                        const side = document.createRange();
+                        side.selectNodeContents(block);
+                        if (isBs) side.setEnd(range.startContainer, range.startOffset);
+                        else side.setStart(range.startContainer, range.startOffset);
+                        if (imgs.length === 1 && side.intersectsNode(imgs[0])) {
                             const plain = String(block.innerText || '').replace(/[\u200B\uFEFF\s]/g, '');
                             if (!plain) img = imgs[0];
                         }
@@ -4115,7 +4168,30 @@
                 if (typeof e.stopImmediatePropagation === 'function') e.stopImmediatePropagation();
 
                 const pre = getMarkdownContent(false);
-                try { img.remove(); } catch (err) {}
+                // A selection goes whole, words and pictures: only the picture went, and the
+                // words selected with it stayed. Across a table's cells just the picture goes.
+                const cut = document.createRange();
+                cut.selectNode(img);
+                if (!sel.isCollapsed && block.contains(range.startContainer) && block.contains(range.endContainer)
+                    && !block.querySelector('table')) {
+                    cut.setStart(range.startContainer, range.startOffset);
+                    cut.setEnd(range.endContainer, range.endOffset);
+                }
+                const before = document.createRange();
+                before.selectNodeContents(block);
+                before.setEnd(cut.startContainer, cut.startOffset);
+                const head = before.cloneContents();
+                const headText = String(head.textContent || '').replace(/[\u200B\uFEFF]/g, '');
+                const headPics = head.querySelectorAll('img');
+                const lastPic = headPics[headPics.length - 1];
+                let afterPic = false;
+                if (lastPic) {
+                    const r = document.createRange();
+                    r.selectNodeContents(head);
+                    r.setStartAfter(lastPic);
+                    afterPic = r.toString() === '';
+                }
+                try { cut.deleteContents(); removeEmptyInlineMarks(block); } catch (err) {}
                 let raw = '';
                 try { raw = coerceBlockRaw(blockHtmlToMarkdown(block)); } catch (err2) { raw = ''; }
                 // Guarantee markdown image tokens match remaining DOM images
@@ -4127,7 +4203,8 @@
                 writeBlockRaw(block, raw);
                 try {
                     window.isProgrammaticFocus = true;
-                    focusBlock(block, (raw || '').length);
+                    focusBlock(block);
+                    placeCaretAtJoin(block, { offset: headText.length, pics: afterPic ? headPics.length : 0 });
                 } catch (err3) {}
                 const post = getMarkdownContent(false);
                 if (typeof HistoryManager !== 'undefined') HistoryManager.recordEditPair(pre, post);
@@ -4462,20 +4539,27 @@
                 const prevPeek = normalizeBlockRaw(prevMounted ? readBlockRawSafe(prev)
                     : ((DocumentModel.blocks[mi - 1] && DocumentModel.blocks[mi - 1].raw) || ''));
                 if (wouldBreakMultilineBlock(prevPeek, curRaw)) return;
+                if (curRaw !== '' && isThematicBreakLine(prevPeek)) {
+                    removeRuleBeside(block, mi - 1, mi - 1, false);
+                    return;
+                }
 
                 HistoryManager.beginEdit();
-                let joinAt = 0;
+                // Counted on the line as it is drawn. The Markdown's length put the caret too far
+                // on by its marks: "# Title" + "next" left it two letters into "next".
+                let joinAt = { offset: 0, pics: 0 };
+                const curLength = visibleLengthOfBlock(block);
                 let focusEl = prevMounted ? prev : null;
                 if (prevMounted) {
                     const prevRaw = normalizeBlockRaw(readBlockRawSafe(prev));
-                    joinAt = prevRaw.length;
-                    writeBlockRaw(prev, prevRaw + curRaw);
+                    if (prevRaw !== '') joinAt = endOfLinePoint(prev);
+                    writeBlockRaw(prev, joinLineRaws(prevRaw, curRaw));
                     removeBlockEl(block);
                 } else {
                     const prevRaw = normalizeBlockRaw(
                         (DocumentModel.blocks[mi - 1] && DocumentModel.blocks[mi - 1].raw) || '');
-                    joinAt = prevRaw.length;
-                    DocumentModel.setBlockRaw(mi - 1, prevRaw + curRaw);
+                    joinAt = null;
+                    DocumentModel.setBlockRaw(mi - 1, joinLineRaws(prevRaw, curRaw));
                     removeBlockEl(block);
                     const prevIdx = mi - 1;
                     try {
@@ -4506,11 +4590,12 @@
                     // Now, not only on the timeout: focusBlock leaves the caret at the END of
                     // the line, and a second Backspace pressed before the timeout (quick hands,
                     // key repeat) deleted the last letter there instead of the next join.
-                    try { setCaretAtOffset(liveFocus(), joinAt); } catch (err4) {}
+                    if (!joinAt) joinAt = { offset: Math.max(0, visibleLengthOfBlock(liveFocus()) - curLength), pics: 0 };
+                    try { placeCaretAtJoin(liveFocus(), joinAt); } catch (err4) {}
                     setTimeout(function () {
                         const f = liveFocus();
                         if (!f) return;
-                        try { setCaretAtOffset(f, joinAt); } catch (err3) {}
+                        try { placeCaretAtJoin(f, joinAt); } catch (err3) {}
                         ensureCaretVisible(f);
                     }, 0);
                 }
@@ -4560,6 +4645,28 @@
                 }
                 try { setCaretAtOffset(block, atEnd ? (block.textContent || '').length : 0); } catch (eS) { return false; }
                 return true;
+            };
+            /**
+             * Backspace at the start of the line after a rule, or Delete at the end of the line
+             * before it, removes the rule. Joining made one line of text of the two ("---next").
+             * `line` is the index the caret's line has afterwards.
+             */
+            const removeRuleBeside = function (block, rule, line, atEnd) {
+                HistoryManager.beginEdit();
+                const el = elementForModelIndex(rule);
+                if (el && el.isConnected) removeBlockEl(el); else DocumentModel.removeBlockAt(rule);
+                const land = function () {
+                    const at = block.isConnected ? block : elementForModelIndex(line);
+                    if (!at || !at.isConnected) return;
+                    window.isProgrammaticFocus = true;
+                    focusBlock(at);
+                    landCaretInBlock(at, atEnd);
+                };
+                land();
+                setTimeout(land, 0);
+                updateStats();
+                updateOutline();
+                HistoryManager.commitEdit();
             };
             /** From a rule line, the caret goes to the next line it can be on (or the one before). */
             const stepOffRule = function (rule, forward) {
@@ -4688,6 +4795,39 @@
                     };
                     attempt();
                 } catch (eEdgeArrow) {}
+            }, true);
+            // Up beside a picture. The browser finds no line above a caret that is next to one, and
+            // goes to the start of everything mounted: the caret at the top of the file, or in two
+            // pages out of the document, and with Shift every line above selected, for the next
+            // letter to replace (2026-12-24). Go to the last row of the line above.
+            editor.addEventListener('keydown', function onArrowUpFromPicture(e) {
+                try {
+                    if (e.key !== 'ArrowUp' || state.mode === 'source' || e.ctrlKey || e.altKey || e.metaKey || e.defaultPrevented) return;
+                    if (window.isComposing || e.isComposing) return;
+                    const sel = window.getSelection();
+                    const node = sel && sel.rangeCount ? sel.focusNode : null;
+                    if (!node || !editor.contains(node)) return;
+                    const block = getAncestorBlock(node);
+                    if (!e.shiftKey && getAncestorBlock(sel.anchorNode) !== block) return;
+                    if (!block || !block.querySelector('img') || block.querySelector('table')) return;
+                    if (!caretLineEdge(block, node, sel.focusOffset, false)) return;
+                    let to = block.previousElementSibling;
+                    while (to && isRuleBlock(to)) to = to.previousElementSibling;
+                    if (!to || !to.classList.contains('block')) return;
+                    const at = document.createRange();
+                    at.setStart(node, sel.focusOffset); at.collapse(true);
+                    const x = (at.getClientRects()[0] || block.getBoundingClientRect()).left;
+                    const box = to.getBoundingClientRect();
+                    const hit = document.caretRangeFromPoint(Math.min(Math.max(x, box.left + 1), box.right - 1), box.bottom - Math.min(8, box.height / 2));
+                    const there = hit && to.contains(hit.startContainer) ? hit : null;
+                    e.preventDefault();
+                    if (!e.shiftKey) {
+                        if (there) sel.collapse(there.startContainer, there.startOffset);
+                        else landCaretInBlock(to, true);
+                        ensureCaretVisible(to);
+                    } else if (there) sel.extend(there.startContainer, there.startOffset);
+                    else sel.extend(to, 0);
+                } catch (ePic) {}
             }, true);
             // Shift+Ctrl+End / Shift+Ctrl+Home select to the end / start of the FILE. In a long
             // document only a window of it is in the page, and the browser's own selection stopped
@@ -4829,6 +4969,10 @@
                 const nextPeek = normalizeBlockRaw(nextMounted ? readBlockRawSafe(next)
                     : ((DocumentModel.blocks[mi + 1] && DocumentModel.blocks[mi + 1].raw) || ''));
                 if (wouldBreakMultilineBlock(normalizeBlockRaw(readBlockRawSafe(block)), nextPeek)) return;
+                if (normalizeBlockRaw(readBlockRawSafe(block)) !== '' && isThematicBreakLine(nextPeek)) {
+                    removeRuleBeside(block, mi + 1, mi, true);
+                    return;
+                }
 
                 HistoryManager.beginEdit();
                 // readBlockRawSafe, NOT a bare data-raw read. data-raw is transiently blank
@@ -4844,12 +4988,15 @@
                 // get "- one- two". Pulling onto an EMPTY line keeps it, so deleting a blank
                 // line above a list leaves the list item intact.
                 if (curRaw !== '') {
-                    tailRaw = isListLine(tailRaw) ? stripListMarkerKeepBody(tailRaw) : stripBlockPrefix(tailRaw);
+                    // Only the marker: stripBlockPrefix also trims, and "one" + " two" came out "onetwo".
+                    tailRaw = isListLine(tailRaw) ? stripListMarkerKeepBody(tailRaw)
+                        : tailRaw.replace(/^#{1,6}\s+/, '').replace(/^>\s+/, '');
                     if (tailRaw == null) tailRaw = '';
                 }
 
-                const joinAt = curRaw.length;
-                writeBlockRaw(block, curRaw + tailRaw);
+                // On the line as drawn, not its Markdown (see Backspace above).
+                const joinAt = curRaw === '' ? { offset: 0, pics: 0 } : endOfLinePoint(block);
+                writeBlockRaw(block, joinLineRaws(curRaw, tailRaw));
                 if (nextMounted) removeBlockEl(next);
                 else DocumentModel.removeBlockAt(mi + 1);
                 window.isProgrammaticFocus = true;
@@ -4872,10 +5019,10 @@
                 const placeCaret = function () {
                     const b = live();
                     if (!b) return;
-                    if (joinAt === 0 && (b.querySelector('th, td, img') || isRuleBlock(b))) {
+                    if (!joinAt.offset && !joinAt.pics && (b.querySelector('th, td, img') || isRuleBlock(b))) {
                         if (isRuleBlock(b)) stepOffRule(b, true);
                         else landCaretInBlock(b, false);
-                    } else setCaretAtOffset(b, joinAt);
+                    } else placeCaretAtJoin(b, joinAt);
                 };
                 try { placeCaret(); } catch (err2) {}
                 setTimeout(function () {
@@ -5051,10 +5198,22 @@
          * serializer is only for a tail that has marks to keep.
          */
         function tailRangeToMarkdown(tailRange) {
+            // Preview shows edge spaces and runs of them as no-break spaces, and those went into the
+            // file: Enter in "one two  " saved the carried half with two U+00A0 (2026-12-24). As the
+            // line has them where its end is this text, so one that is in the file stays; else spaces.
+            let raw = '';
+            try { raw = normalizeBlockRaw(readBlockRawSafe(getAncestorBlock(tailRange.startContainer))); } catch (eR) {}
+            const asWritten = function (s) {
+                const plain = String(s).replace(/\u00a0/g, ' ');
+                const end = s.length && s.length <= raw.length ? raw.slice(raw.length - s.length) : '';
+                return end && end.replace(/\u00a0/g, ' ') === plain ? end : plain;
+            };
             const text = tailRange.toString();
             const box = document.createElement('div');
             box.appendChild(tailRange.cloneContents());
-            if (!box.querySelector('strong,b,em,i,del,s,strike,code,a,img')) return text;
+            // At the end of bold the copy starts with an empty <strong>: "****" on the new line.
+            removeEmptyInlineMarks(box);
+            if (!box.querySelector('strong,b,em,i,del,s,strike,code,a,img')) return asWritten(text);
             // The clone keeps the block's own wrappers (<h1>, <ul><li>, <blockquote>...), and
             // the tail is a plain new line: take what is inside them.
             let inner = box;
@@ -5079,7 +5238,7 @@
             while (firstLeaf && firstLeaf.nodeType === 1 && firstLeaf.tagName !== 'CODE' && firstLeaf.firstChild) firstLeaf = firstLeaf.firstChild;
             const firstText = firstLeaf && firstLeaf.nodeType === 3 ? firstLeaf.nodeValue : '';
             const lead = (firstText.match(/^[ \t ]*/) || [''])[0].replace(/ /g, ' ');
-            return lead + String(md == null ? '' : md).replace(/^[ \t]+/, '');
+            return asWritten(lead + String(md == null ? '' : md).replace(/^[ \t]+/, ''));
         }
 
         /**
@@ -5521,6 +5680,8 @@
                     const rd = sel.getRangeAt(0);
                     rd.deleteContents();
                     rd.collapse(true);
+                    // Enter over a bold word split its empty bold in two: "a ****" and "**** e".
+                    removeEmptyInlineMarks(block);
                     sel.removeAllRanges();
                     sel.addRange(rd);
                 } catch (eDel) {}
@@ -5739,15 +5900,22 @@
             const out = blockDomToMarkdown(block);
             try {
                 const raw = block.getAttribute('data-raw');
-                if (!raw || raw === out) return out;
+                if (!raw || raw === out) { block._tzSaid = { raw: out, out: out }; return out; }
                 if (typeof DocumentModel !== 'undefined' && DocumentModel.kind === 'epub') return out;
                 // A long file is on screen as plain text before it is formatted; compare like with like.
                 // Against the formatted line, a save in that moment lost a line's leading spaces.
                 const plain = block.hasAttribute('data-tz-paint') && !block.firstElementChild;
-                const before = blockDomToMarkdown(createPreviewBlockEl(raw, plain));
-                if (before === raw) return out;     // the screen holds the whole line: nothing to keep
-                if (before === out) return raw;     // the screen did not change
-                return applyEditToRaw(raw, before, out);
+                // Typed since it was last drawn: what the screen said when this Markdown was made from
+                // it, not a fresh drawing of it. A line of only spaces draws as an empty one, so its
+                // spaces counted as newly typed at every key and every word count, and were added
+                // again each time (two spaces and two Backspaces saved up to seven, 2026-12-24).
+                const said = block._tzSaid;       // forgotten when the line is redrawn (renderBlockPreview)
+                const before = said && said.raw === raw ? said.out : blockDomToMarkdown(createPreviewBlockEl(raw, plain));
+                const next = before === raw ? out       // the screen holds the whole line: nothing to keep
+                    : before === out ? raw              // the screen did not change
+                    : applyEditToRaw(raw, before, out);
+                block._tzSaid = { raw: next, out: out };
+                return next;
             } catch (e) { return out; }
         }
 
@@ -5851,6 +6019,8 @@
                 // A line break in a table cell (tableCellInline, Shift+Enter) saves as the tag it
                 // was written as. Other <br>s are the browser's own placeholders.
                 if (tag === 'br' && node.getAttribute && node.getAttribute('data-md-br')) return node.getAttribute('data-md-br');
+                // Chrome puts one before a picture when the words before it are deleted.
+                if (tag === 'br' && !keepBr && node.nextSibling && node.nextSibling.nodeName === 'IMG') return '';
                 if (tag === 'br') return keepBr ? '\n' : ' ';
                 let inner = '';
                 const kids = node.childNodes;
@@ -6059,6 +6229,14 @@
             // Prefer preserving list/heading markers from data-raw when DOM is ambiguous
             const prev = block.getAttribute('data-raw');
             const prevList = parseListLine(prev);
+            // The line still shows its marker as typed (it is drawn as a list item, heading or
+            // quote later): it is what it shows, not what it was a letter ago. "- [ ] buy milk"
+            // typed on a new line was saved "- buy milk", and a "-" typed and then deleted stayed.
+            if (/^(?:[-*+]|\d+\.|#{1,6}|>)\s/.test(plain)) {
+                block._tzAsTyped = true;
+                return coerceBlockRaw(pad + plain);
+            }
+            if (block._tzAsTyped) return coerceBlockRaw(pad + plain);
             if (prevList) {
                 prevList.body = plain.replace(/^[-*+]\s+/, '').replace(/^\d+\.\s*/, '').replace(/^\[[ xX]?\]\s*/, '');
                 return formatListLine(prevList);

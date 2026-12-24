@@ -90,6 +90,24 @@ async function main() {
             await page.evaluate(() => { try { closeFindBar(); } catch (e) {} });
         }
 
+        // The search runs 60 ms after the last letter in Find, and took the focus back to Find: a
+        // replacement typed at once went into the wrong box (seen on a busy PC, 2026-12-24).
+        console.log('\n=== Replace typed at once after Find ===');
+        for (const mode of ['wysiwyg', 'source']) {
+            await page.evaluate((m) => loadMarkdownContent(m), doc);
+            await page.evaluate((m) => handleCommand('view_set:mode:' + m), mode);
+            await settled(page);
+            await page.evaluate(() => openFindBar('', true));
+            await typeInto(page, '#findInput', 'cat');
+            await page.focus('#replaceInput');
+            await page.keyboard.down('Control'); await page.keyboard.press('KeyA'); await page.keyboard.up('Control');
+            await page.keyboard.type('longer word', { delay: 25 });
+            await settled(page);
+            const boxes = await page.evaluate(() => [document.getElementById('findInput').value, document.getElementById('replaceInput').value]);
+            assert(boxes[0] === 'cat' && boxes[1] === 'longer word', mode + ': each box has what was typed in it (' + boxes.join(' | ') + ')');
+            await page.evaluate(() => { try { closeFindBar(); } catch (e) {} });
+        }
+
         console.log('\n=== Replace All on the large fixture (source) ===');
         const md = fs.readFileSync(path.join(appDir, 'tests', 'large-scroll-mixed.md'), 'utf8');
         await page.evaluate((m) => loadMarkdownContent(m), md);

@@ -2395,6 +2395,8 @@
         function renderBlockPreview(block, rawInput = null) {
             const raw = rawInput !== null ? rawInput : (block.getAttribute('data-raw') || '');
             clearListIndentClasses(block);
+            block._tzSaid = null;
+            block._tzAsTyped = false;       // blockHtmlToMarkdown: what is on screen is this drawing now
 
             // A book's block renders its own markup. Everything below this is the Markdown
             // renderer, and none of it applies: there is no list indent to derive, no fence
