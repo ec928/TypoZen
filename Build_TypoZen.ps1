@@ -344,5 +344,5 @@ foreach ($narr in 'qwen-narrator', 'breeze-narrator') {
 Write-Host "  Copied TypoZen.exe and the runtime assets to staging directory." -ForegroundColor Gray
 
 Write-Host "`n[4/4] Build Complete! TypoZen.exe is ready." -ForegroundColor Green
-Write-Host "You can now run TypoZen.exe directly or from the bin/ staging folder." -ForegroundColor Cyan
+Write-Host "Run it from bin\, not from this folder." -ForegroundColor Cyan
 Write-Host "==========================================" -ForegroundColor Cyan

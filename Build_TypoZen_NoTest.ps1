@@ -254,5 +254,5 @@ if ($LASTEXITCODE -ne 0) {
 }
 
 Write-Host "`n[4/4] Build Complete! TypoZen.exe is ready." -ForegroundColor Green
-Write-Host "You can now run TypoZen.exe directly or open TypoZen.csproj in Visual Studio." -ForegroundColor Cyan
+Write-Host "Copy what changed to bin\ and run it there, not from this folder." -ForegroundColor Cyan
 Write-Host "==========================================" -ForegroundColor Cyan
