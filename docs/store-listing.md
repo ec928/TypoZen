@@ -52,7 +52,7 @@ Free, open-source, and yours to keep.
 
 ## What's new in this version
 
-_Limit 1,500 characters. For the 0.33.2 package, written against 0.28.1, the version live in the
+_Limit 1,500 characters. For the 0.33.3 package, written against 0.28.1, the version live in the
 Store on 2026-12-23. Replace it for each package; the older texts are in git._
 
 - Fast Start: after you close TypoZen, a fresh copy waits in memory, so your next file opens at once. Settings can turn it off.
@@ -71,7 +71,7 @@ Store on 2026-12-23. Replace it for each package; the older texts are in git._
 - Fixed: status bar ran off a narrow window.
 - Fixed: with many tabs, a new one could be hidden.
 - Fixed: Up or Down at the ends of a long file lost the cursor.
-- Kokoro voices: half the disk space, no silence or whispering, long sentences in full.
+- Kokoro voices: half the disk space, quicker to start, no silence or whispering.
 
 ---
 
@@ -82,7 +82,7 @@ Every item is changed or confirmed before Submit; nothing is left for a second p
 | # | Where in Partner Center | What |
 | --- | --- | --- |
 | 1 | Product identity | "TypoZen: ePub & PDF Reader, Markdown Editor" reserved |
-| 2 | Packages | the newest MSIX (0.33.2.0); every other package removed from the submission |
+| 2 | Packages | the newest MSIX (0.33.3.0); every other package removed from the submission |
 | 3 | Store listing: Product name | the new name selected |
 | 4 | Store listing: Description, What's new, Features, Short descriptions, Search terms | this file, as it stands. Feature 20 changed for 0.32.0. Description, Features, Short descriptions and Search terms were last synced on 2026-09-30 |
 | 5 | Store listing: Screenshots | Ed's six, in the order of the captions, with the captions |

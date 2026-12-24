@@ -74,6 +74,15 @@ Books, PDFs and Reader are not checked.
 
 ## Fixed / mitigated (kept briefly so regressions are recognized)
 
+### Kokoro was slow to start, and silent after a heading — **fixed** (0.33.3)
+
+No sound comes until a whole piece of text is made, about half as long as it takes to say on the laptop, and
+the first piece was up to 250 characters: 4 to 5 seconds. A heading was over before the next paragraph's piece
+was made, and what had been made was thrown away and begun again: 7.4 seconds of silence, measured. A reading,
+and a paragraph after a short one, now start with a short piece and build up (`buildSentenceGroups`, `quick`),
+and `makeKokoro` never makes the same piece twice. Measured: 1.4 to 2.2 seconds to the first sound, under 1
+second after a heading. The very first use after an install costs about 6 more, once: the shaders are kept.
+
 ### Kokoro's Standard voice was noise, then silence — **fixed** (0.33.2)
 
 The default download, on an Intel Iris Xe (0.33.0 and 0.33.1 measured, identical). Two faults in the shaders ONNX

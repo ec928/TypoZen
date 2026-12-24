@@ -3645,6 +3645,7 @@ function unloadKokoro() {
     try { if (_kokoroWorker) _kokoroWorker.terminate(); } catch (e) {}
     _kokoroWorker = null;
     _kokoroEngine = null;
+    _kokoroMade = new Map();
     _isKokoroReady = false;
     _isKokoroInitializing = false;
     _prefetchedAudio = null;
@@ -3793,10 +3794,26 @@ let _playQueue = [];
 let _isGenerating = false;
 let _isPlayingChunk = false;
 let _generationId = 0; // Used to instantly cancel stale generations on Stop
-let _prefetchedAudio = null; // { idx, voice, buffers[] } for the next paragraph
+let _prefetchedAudio = null; // { idx, voice, groups[], buffers[] } for the next paragraph
+let _kokoroMade = new Map();  // speech made or being made, so what is asked for twice is made once
+
+/** Kokoro's sound for one piece of text. A paragraph reached before it was ready waits only for the rest. */
+function makeKokoro(text, voice) {
+    const speed = window._tzReadSpeed || 1;
+    const key = voice + '|' + speed + '|' + text;
+    let made = _kokoroMade.get(key);
+    if (!made) {
+        const mine = _kokoroMade;
+        made = _kokoroEngine.generate(text, { voice: voice, speed: speed });
+        mine.set(key, made);
+        made.catch(() => mine.delete(key));
+        if (mine.size > 8) mine.delete(mine.keys().next().value);
+    }
+    return made;
+}
 
 // Pre-generate all audio for the next paragraph while current one is still playing.
-async function prefetchNextKokoro(genId) {
+async function prefetchNextKokoro(genId, playingLength) {
     if (!_ttsChunks || _ttsChunks.length === 0 || !_kokoroEngine) return;
     if (!isPlaying || genId !== _generationId) return;
 
@@ -3805,21 +3822,23 @@ async function prefetchNextKokoro(genId) {
 
     const voice = _kokoroVoice;
     const text = applyTTSOverrides(chunkSpeechText(nextChunk));
-    const groups = buildSentenceGroups(text);
+    // A short paragraph (a heading) is over before a long piece can be made.
+    const groups = buildSentenceGroups(text, playingLength < 250);
     if (groups.length === 0) return;
 
     const buffers = [];
+    const ahead = _prefetchedAudio = { idx: nextChunk.idx, voice: voice, groups: groups, buffers: null };
     for (const group of groups) {
         if (!isPlaying || genId !== _generationId) return; // cancelled
         try {
-            const audio = await _kokoroEngine.generate(group, { voice: voice, speed: window._tzReadSpeed || 1 });
+            const audio = await makeKokoro(group, voice);
             buffers.push(audio);
         } catch (e) { return; }
     }
 
     // Only store if nothing has changed while we were generating
     if (isPlaying && genId === _generationId) {
-        _prefetchedAudio = { idx: nextChunk.idx, voice: voice, buffers: buffers };
+        ahead.buffers = buffers;
     }
 }
 
@@ -3845,8 +3864,14 @@ function splitLongSentence(s, max) {
     return parts;
 }
 
-// Shared sentence grouping logic used by both playKokoroChunk and prefetchNextKokoro.
-function buildSentenceGroups(text) {
+/**
+ * Shared sentence grouping logic used by both playKokoroChunk and prefetchNextKokoro.
+ * `quick`: nothing is playing yet. No sound comes until a whole piece is made, about half as
+ * long as it takes to say on a laptop, and a full one kept the reader waiting 4 to 5 seconds
+ * (Ed, 2026-12-24). Start with a short piece; each one after can be longer, made while the one
+ * before is heard.
+ */
+function buildSentenceGroups(text, quick) {
     const regex = /[^.!?\n]+[.!?\n]+(?:["'\u201d\u2019)\]]*)(?:\s|$)|[^.!?\n]+$/g;
     let sentences = [];
     if (typeof window.nlp === 'function') {
@@ -3859,6 +3884,18 @@ function buildSentenceGroups(text) {
 
     const groups = [];
     let currentGroup = "";
+    for (let limit = 70; quick && limit < 250 && sentences.length; ) {
+        let piece = '';
+        while (piece.length < 25 && sentences.length) {
+            const s = sentences.shift();
+            let head = splitLongSentence(s, limit)[0] || s;
+            if (!/[,;:\u2014\u2013]["'\u201d\u2019)\]]*$/.test(head)) head = s; // only where a reader would pause
+            piece = (piece + ' ' + head).trim();
+            if (head.length < s.length) sentences.unshift(s.slice(head.length).trim());
+        }
+        if (/[a-zA-Z0-9]/.test(piece)) groups.push(piece);
+        limit = Math.max(limit + 20, Math.round(piece.length * 1.8));
+    }
     for (let i = 0; i < sentences.length; i++) {
         const s = sentences[i].trim();
         if (s.length === 0 || !/[a-zA-Z0-9]/.test(s)) continue;
@@ -3875,13 +3912,13 @@ function buildSentenceGroups(text) {
     return groups;
 }
 
-async function processGenerationQueue(genId, voice) {
+async function processGenerationQueue(genId, voice, length) {
     if (_isGenerating) return;
     _isGenerating = true;
     while (_generationQueue.length > 0 && isPlaying && genId === _generationId) {
         const sentence = _generationQueue.shift();
         try {
-            const audio = await _kokoroEngine.generate(sentence, { voice: voice, speed: window._tzReadSpeed || 1 });
+            const audio = await makeKokoro(sentence, voice);
             if (!isPlaying || genId !== _generationId) break;
             _playQueue.push(audio);
             processPlayQueue(genId);
@@ -3895,7 +3932,7 @@ async function processGenerationQueue(genId, voice) {
 
     // Current paragraph is fully generated — start prefetching the next one
     if (isPlaying && genId === _generationId) {
-        prefetchNextKokoro(genId);
+        prefetchNextKokoro(genId, length);
     }
 }
 
@@ -3947,23 +3984,22 @@ async function playKokoroChunk(text, voice, chunkIdx) {
     _isPlayingChunk = false;
 
     // Check if we already pre-generated audio for this chunk
-    if (_prefetchedAudio && _prefetchedAudio.idx === chunkIdx && _prefetchedAudio.voice === voice) {
-        const buffers = _prefetchedAudio.buffers;
-        _prefetchedAudio = null;
-        _playQueue = buffers;
+    const ahead = _prefetchedAudio && _prefetchedAudio.idx === chunkIdx && _prefetchedAudio.voice === voice ? _prefetchedAudio : null;
+    _prefetchedAudio = null;
+    if (ahead && ahead.buffers) {
+        _playQueue = ahead.buffers;
         processPlayQueue(currentGenId);
         // Start prefetching the NEXT paragraph immediately
-        prefetchNextKokoro(currentGenId);
+        prefetchNextKokoro(currentGenId, text.length);
         return;
     }
-    _prefetchedAudio = null;
 
     text = applyTTSOverrides(text);
-    const groups = buildSentenceGroups(text);
+    const groups = ahead ? ahead.groups : buildSentenceGroups(text, true);
     if (groups.length === 0) return;
     
-    _generationQueue = groups;
-    processGenerationQueue(currentGenId, voice);
+    _generationQueue = groups.slice();
+    processGenerationQueue(currentGenId, voice, text.length);
 }
 
 // Called by 03-shell.js when native TTS finishes reading

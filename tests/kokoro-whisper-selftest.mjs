@@ -101,6 +101,31 @@ for (const [what, text] of [['with pauses', long], ['without any', 'and then the
 }
 assert(/dinner;$/.test(Array.from(groupsOf(long))[0]), 'cut where the reader would pause');
 
+// The first sound comes when the first piece is made, so a reading starts with a short one, and
+// each piece is made while the one before is heard: about half as long as it takes to say.
+const para = 'Privacy-first and completely free. There are no accounts, no telemetry, and no data collection. Just open it up and dive straight into your document.';
+for (const [what, text] of [['a paragraph', para], ['a long sentence', long], ['a tiny first sentence', 'Yes. ' + para + ' ' + long]]) {
+    const g = Array.from(groupsOf(text, true));
+    assert(g[0].length <= 95 && g[0].length >= 25 && words(g.join(' ')) === words(text) && g.every(x => x.length <= 290),
+        'a reading starts short, ' + what + ': ' + g.map(x => x.length).join(' + ') + ' characters, nothing lost');
+    assert(g.every((x, i) => !i || x.length <= 1.9 * g.slice(0, i).reduce((n, y) => n + y.length, 0) + 60), '  and no piece outgrows what is heard while it is made');
+    assert(g.every(x => /[.,;:!?\u2014\u2013]$/.test(x)), '  cut only where a reader would pause');
+}
+const flat = 'and then the river '.repeat(8).trim() + '.';
+assert(Array.from(groupsOf(flat, true)).length === 1, 'a sentence with no pause in it is not cut');
+
+// A paragraph reached before it was ready is not made twice.
+const madeBy = (engine) => vm.runInNewContext('let _kokoroMade = new Map();' + take('makeKokoro') + ';makeKokoro', { window: { _tzReadSpeed: 1 }, _kokoroEngine: engine });
+let asked = 0;
+const make = madeBy({ generate: async () => { asked++; return {}; } });
+await Promise.all([make('One.', 'af_heart'), make('One.', 'af_heart')]);
+assert(asked === 1, 'the same piece, asked for twice, is made once');
+await make('One.', 'am_adam');
+assert(asked === 2, 'and again for another voice');
+const fails = madeBy({ generate: async () => { asked++; throw new Error('no'); } });
+await fails('Two.', 'af_heart').catch(() => {}); await fails('Two.', 'af_heart').catch(() => {});
+assert(asked === 4, 'a failure is not kept');
+
 console.log(`\npassed=${passed} failed=${failed}`);
 console.log(failed ? 'KOKORO WHISPER FAILED' : 'KOKORO WHISPER PASSED');
 process.exit(failed ? 1 : 0);
