@@ -74,6 +74,19 @@ Books, PDFs and Reader are not checked.
 
 ## Fixed / mitigated (kept briefly so regressions are recognized)
 
+### Kokoro whispered the later part of a paragraph — **fixed** (0.33.1)
+
+Full-precision Kokoro on an Intel Iris Xe. The pitch comes from a sine whose input grows through a
+passage, and that chip's 32-bit `sin` and `cos` return nonsense past 131,072; the processor's audio
+was right. `js/kokoro-worker.js` rewrites those two shaders to take whole turns off first. **16-bit
+shaders must be left alone**: they are right on the chip, and the rewrite breaks them. Audio now matches
+the processor's 99-100%. `kokoro-whisper-selftest` covers the rewrite; the Standard model was not run.
+
+### Kokoro dropped the end of a very long sentence — **fixed** (0.33.1)
+
+It speaks 25 seconds at a time and says nothing about the rest, from roughly 370 characters. A single
+sentence was never split; `splitLongSentence` (`09-speech.js`) now cuts it at a pause, 250 at most.
+
 ### A PDF came back from a tab switch too large, "121% (fit)" — **fixed** (0.33.0)
 
 The fit was worked out on page 1 before the page being read was shown, and PDF.js gives every

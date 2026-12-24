@@ -3817,6 +3817,28 @@ async function prefetchNextKokoro(genId) {
     }
 }
 
+/**
+ * One sentence in pieces of at most `max` characters. Kokoro speaks 25 seconds at a time and
+ * drops the rest without a word, about 370 characters in (2026-12-24). Cut after a semicolon,
+ * colon or dash if there is one, else a comma, else between words.
+ */
+function splitLongSentence(s, max) {
+    const parts = [];
+    while (s.length > max) {
+        const head = s.slice(0, max);
+        let cut = -1;
+        for (const at of [/[;:\u2014\u2013]["'\u201d\u2019)\]]*(?=\s|\w)/g, /,["'\u201d\u2019)\]]*(?=\s)/g, /\s(?=\S)/g]) {
+            for (const m of head.matchAll(at)) if (m.index + m[0].length >= max * 0.3) cut = m.index + m[0].length;
+            if (cut > 0) break;
+        }
+        if (cut <= 0) cut = max;
+        parts.push(s.slice(0, cut).trim());
+        s = s.slice(cut).trim();
+    }
+    if (s) parts.push(s);
+    return parts;
+}
+
 // Shared sentence grouping logic used by both playKokoroChunk and prefetchNextKokoro.
 function buildSentenceGroups(text) {
     const regex = /[^.!?\n]+[.!?\n]+(?:["'\u201d\u2019)\]]*)(?:\s|$)|[^.!?\n]+$/g;
@@ -3826,6 +3848,8 @@ function buildSentenceGroups(text) {
     }
     if (!sentences || sentences.length === 0) sentences = text.match(regex);
     if (!sentences || sentences.length === 0) return [];
+
+    sentences = [].concat(...Array.from(sentences, s => splitLongSentence(s.trim(), 250)));
 
     const groups = [];
     let currentGroup = "";

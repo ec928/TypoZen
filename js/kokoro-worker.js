@@ -13,6 +13,24 @@ Object.defineProperty(self, 'caches', {
     }
 });
 
+// Kokoro's pitch comes from a sine whose input grows all through a passage. Some graphics chips
+// (measured: Intel Iris Xe, 2026-12-24) return nonsense for sin and cos past 131,072, so the voice
+// lost its pitch partway and whispered the rest. Taking whole turns off first gives the same answer
+// from a small input. 2 pi is in two parts so that nothing is rounded away. Only for 32-bit
+// numbers: 16-bit ones (the Standard model) are right on the chip, and this would break them.
+if (self.GPUDevice) {
+    const create = GPUDevice.prototype.createShaderModule;
+    GPUDevice.prototype.createShaderModule = function(d) {
+        const code = d.code;
+        if (!/=\s*(?:sin|cos)\(a\)/.test(code) || !/inputData\s*:\s*array<vec4<f32>>/.test(code)) return create.call(this, d);
+        const turns = 'floor(a / 6.283185307179586 + 0.5)';
+        return create.call(this, Object.assign({}, d, {
+            code: code.replace(/(=\s*(?:sin|cos))\(a\)/g,
+                (m, fn) => fn + '((a - 6.28125 * ' + turns + ') - 0.0019353071795864769 * ' + turns + ')')
+        }));
+    };
+}
+
 let _kokoroEngine = null;
 
 self.onmessage = async function(e) {
