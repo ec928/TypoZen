@@ -37,13 +37,13 @@ async function until(fn, ms) {
 const DEFAULTS = {
     '': { themeName: 'Gruvbox', margin: 'narrow', lineSpacing: 1, paraSpacing: 1, justified: false, fontSize: 2, wordWrap: true },
     _code: { themeName: 'Tokyo Night', margin: 'narrow', lineSpacing: 0, paraSpacing: 0, justified: false, fontSize: 1, wordWrap: false },
-    _epub: { themeName: 'Rosé Pine Dawn', margin: 'regular', lineSpacing: 2, paraSpacing: 3, justified: false, fontSize: 3, columns: 2 },
+    _epub: { themeName: 'Rosé Pine Dawn', margin: 'regular', lineSpacing: 2, paraSpacing: 3, justified: true, fontSize: 3, columns: 2 },
     _pdf: { themeName: 'Catppuccin Latte' }
 };
 const settings = { libraryTheme: 'Nord' };
 for (const k of Object.keys(DEFAULTS)) Object.assign(settings, {
     ['themeName' + k]: 'Nord', ['margin' + k]: 'wide', ['lineSpacing' + k]: 3, ['paraSpacing' + k]: 2,
-    ['justified' + k]: true, ['fontSize' + k]: 4, ['wordWrap' + k]: k === '_code', ['columns' + k]: 1
+    ['justified' + k]: k !== '_epub', ['fontSize' + k]: 4, ['wordWrap' + k]: k === '_code', ['columns' + k]: 1
 });
 fs.writeFileSync(profileFile('settings.json'), JSON.stringify(settings), 'utf8');
 fs.writeFileSync(profileFile('window_state.json'), JSON.stringify({ pdfThemeColours: true }), 'utf8');

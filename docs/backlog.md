@@ -29,7 +29,8 @@ waiting copy is running. If so the update goes in at the next restart. Watch the
 ## 0.33.4 -- **built, release on hold** (Ed, 2026-12-24)
 
 Hyphenation with Justified, and words cut in two in some books: both in `known-issues.md`. Settings tidied
-(below, "Menu redesign"). The licences,
+(below, "Menu redesign"). Books are justified by default, as printed ones are (Ed); an existing install keeps
+its saved setting. The licences,
 the packaging lists, the README and the tests are done; the installer and MSIX have not been built with
 them. The Store text still describes 0.33.3, which is the version to upload until this one is released.
 
@@ -201,7 +202,7 @@ The following view settings are saved per document type and can be customized by
 |---|---|---|---|---|---|---|---|---|---|
 | **Code** | the code table in `js/modules/08-code.js` (HTML in Source, XML, XAML, CSS, JSON, JS/TS, C#, …) plus `.log` and `.csv` | Tokyo Night | Tight | Tight | Narrow | off | Normal | off | n/a |
 | **Documents** | `.md`, `.txt`, untitled | Gruvbox | Normal | Normal | Narrow | off | Normal | on | n/a |
-| **ePub** | `.epub` | Rosé Pine Dawn | Relaxed | Loose | Regular | off | Large | n/a | Inherits from ePub TypePrefs |
+| **ePub** | `.epub` | Rosé Pine Dawn | Relaxed | Loose | Regular | on (since 0.33.4) | Large | n/a | Inherits from ePub TypePrefs |
 | **PDF** | `.pdf` | Catppuccin Latte | — | — | — | — | — | — | n/a |
 
 These are the out-of-box defaults. PDF takes the theme only: PDF.js lays the page out itself.

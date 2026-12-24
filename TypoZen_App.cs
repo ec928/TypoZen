@@ -10010,7 +10010,7 @@ namespace TypoZen
                 PrefsEPub.LineSpacing = 2;
                 PrefsEPub.ParaSpacing = 3;
                 PrefsEPub.Margin = "regular";
-                PrefsEPub.Justified = false;
+                PrefsEPub.Justified = true;     // as printed books are (Ed, 2026-12-24); only a file with no saved choice
                 PrefsEPub.FontSize = 3;
                 PrefsEPub.Columns = 2;
 
@@ -12817,14 +12817,12 @@ namespace TypoZen
         }
 
         /// <summary>
-        /// Off by default, for books as much as for Markdown.
+        /// On by default for books, off for everything else (HostPrefs).
         ///
-        /// Every test book asks to be justified -- Xeelee on 96 rules, Matter on 7 -- and
-        /// that is the publisher describing a printed measure they set with hyphenation
-        /// and a typesetter's eye. A browser has neither: it justifies by stretching word
-        /// spaces alone, over a measure that changes with the window, so a narrow column
-        /// of a novel comes out with rivers of white running down it. applyBookStyles
-        /// rewrites those declarations to read the same custom property this sets, so the
+        /// Printed books are justified and most ebooks ask to be. It was off for books until
+        /// 0.33.4 because nothing was hyphenated (SeedHyphenation): lines were filled by
+        /// stretching word spaces alone, and a narrow column had rivers of white. applyBookStyles
+        /// rewrites a book's own declarations to read the same custom property this sets, so the
         /// choice is one switch over both kinds of document and the publisher's centred
         /// and right-aligned rules are left exactly as written.
         /// </summary>

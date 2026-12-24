@@ -186,6 +186,10 @@ try {
     });
     assert(wordLines > 1, 'the hyphenation dictionary is there: a long word breaks (' + wordLines + ' lines)');
 
+    const align = () => app.eval(() => getComputedStyle(document.documentElement).getPropertyValue('--tz-align').trim());
+    const bookAlign = await align();
+    assert(bookAlign === 'justify', 'a book is justified unless told otherwise (' + bookAlign + ')');
+
     // No error-banner assertion on purpose: the obvious selectors (.error-banner,
     // .fault-dialog, #error-overlay) do not exist in this app, so a check on them
     // could never fail -- it would inflate the pass count and prove nothing.

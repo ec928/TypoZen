@@ -768,8 +768,8 @@
             /* Hyphenation follows justification, because on a screen the two are one
                decision. A browser justifies by stretching word spaces and nothing else,
                so an unhyphenated justified column opens rivers of white -- which is the
-               whole reason Justified defaults to off. With hyphens the same column sets
-               tightly, and the setting becomes a real choice rather than a compromise.
+               reason Justified was off for books until they were hyphenated. With hyphens
+               the same column sets tightly, and it is the default for books.
                Ragged-right keeps `manual`: there is no gap to close, and a hyphen the
                reader did not ask for is just a smaller version of the same imposition.
 
@@ -783,6 +783,9 @@
             hyphens: var(--tz-hyphens, manual);
             hyphenate-limit-chars: 6 3 3;
         }
+        /* A heading that wraps is neither stretched nor hyphenated. Not text-align: left, which
+           would undo a book that centres its headings from a box around them. */
+        #editor :is(h1, h2, h3, h4, h5, h6) { text-justify: none; hyphens: manual; }
         /* The reader's margins, not the publisher's -- the same rule applyBookStyles
            already applies to leading, ink and justification.
            A book's html/body rules are rewritten onto #editor (06-render-epub.js), so

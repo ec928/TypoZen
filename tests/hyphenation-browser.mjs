@@ -99,6 +99,23 @@ try {
     assert(on.lines > off.lines, 'the word is hyphenated across lines (' + off.lines + ' -> ' + on.lines + ')');
 
     console.log('\n=== and it goes back ===');
+    console.log('\n=== a heading is left alone ===');
+    // Where the first line ends, against the box: stretched, it reaches the edge.
+    const short = await page.evaluate(() => ['p', 'h2'].map(tag => {
+        const e = document.createElement(tag);
+        e.className = 'block';
+        e.textContent = 'one two three four five six seven eight nine ten eleven twelve';
+        e.style.cssText = 'width:260px;margin:0;padding:0;font-size:16px;font-weight:400;letter-spacing:0';
+        document.getElementById('editor').appendChild(e);
+        const r = document.createRange();
+        r.selectNodeContents(e);
+        const lines = [...r.getClientRects()], box = e.getBoundingClientRect();
+        const v = { lines: lines.length, gap: Math.round(box.right - lines[0].right), hyphens: getComputedStyle(e).hyphens };
+        e.remove();
+        return v;
+    }));
+    assert(short[0].lines > 1 && short[0].gap <= 1, 'control: a paragraph reaches the edge (' + JSON.stringify(short[0]) + ')');
+    assert(short[1].lines > 1 && short[1].gap > 4 && short[1].hyphens === 'manual', 'a heading is not stretched or hyphenated (' + JSON.stringify(short[1]) + ')');
     await page.evaluate(() => handleCommand('set_justify:0'));
     await settled(page);
     const back = await page.evaluate(measure, WORD);
