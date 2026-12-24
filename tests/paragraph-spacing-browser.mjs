@@ -1,8 +1,9 @@
 /**
- * Paragraph Spacing in a document: Tight is plainly tight, and the reader stays put.
+ * Paragraph Spacing in a document: 1, 1.3, 1.6 and 2 lines, and the reader stays put.
  *
  * Between two Markdown paragraphs stands an empty line, itself a line tall, so until 0.33.5
- * Tight and Normal looked the same (Ed, 2026-12-24). On Tight that line is now shorter. Measured here as the space between
+ * Tight and Normal looked the same (Ed, 2026-12-24). That line now makes up the space asked for,
+ * at every line spacing. Measured here as the space between
  * the last line of one paragraph and the first line of the next, in Preview and Source, in a
  * file long enough that only part of it is mounted. A change of spacing or text size also moved
  * the text being read: ten paragraphs in one column, a page at a time in two. Books: reading-chrome-browser.mjs.
@@ -16,6 +17,7 @@ import { settled } from './settle.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const STEPS = [1, 3, 7, 12];   // ParaSpacingPresets, TypoZen_App.cs
+const LINES = [1, 1.3, 1.6, 2];
 let passed = 0, failed = 0;
 const ok = (c, m, got) => { if (c) { passed++; console.log('  OK   ' + m); } else { failed++; console.error('  FAIL ' + m + '  ' + JSON.stringify(got)); } };
 
@@ -59,12 +61,13 @@ async function layout(name, cmds, selector) {
     const page = await open(cmds, text);
     const source = selector.includes('cm-line');
     if (!source) { await page.evaluate(() => goToModelBlock(1300)); await settled(page); }
-    const gaps = [];
-    for (const v of STEPS) { await set(page, v); gaps.push(await page.evaluate(gapInLines, selector)); }
-    ok(gaps.every((g, i) => g != null && (!i || g - gaps[i - 1] > 0.2)), name + ': each step is wider, in lines ' + gaps.join(' / '), gaps);
-    ok(gaps[0] < 1.05 && gaps[1] - gaps[0] > 0.35, name + ': Tight is plainly tighter than Normal', gaps);
+    for (const lh of [1.2, 1.4, 1.8]) {
+        await page.evaluate(x => handleCommand('set_line_spacing:' + x), lh);
+        const gaps = [];
+        for (const v of STEPS) { await set(page, v); gaps.push(await page.evaluate(gapInLines, selector)); }
+        ok(gaps.every((g, i) => g != null && Math.abs(g - LINES[i]) < 0.04), name + ', line spacing ' + lh + ': ' + gaps.join(' / ') + ' lines', gaps);
+    }
     await page.browser().close();
-    return gaps;
 }
 
 /** The text at the top of the view must still be there after a change of spacing or size. */
@@ -93,31 +96,44 @@ async function staysPut(name, cmds, roundTrip) {
     await page.browser().close();
 }
 
+/** An empty line typed on and emptied again is the same line. */
+async function emptied() {
+    const page = await open(['view_set:columns:1'], 'one\n\ntwo');
+    const height = () => page.evaluate(() => editor.querySelector('.block[data-model-index="1"]').getBoundingClientRect().height);
+    await set(page, STEPS[0]);
+    const before = await height();
+    await page.evaluate(() => focusBlock(editor.querySelector('.block[data-model-index="1"]'), 0));
+    await page.keyboard.type('ab'); await settled(page);
+    const typed = await height();
+    await page.keyboard.press('Backspace'); await page.keyboard.press('Backspace'); await settled(page);
+    ok(typed > before + 4 && Math.abs(await height() - before) < 0.5, 'an empty line typed on and emptied is as short as before', { before, typed, after: await height() });
+    await page.browser().close();
+}
+
 async function code() {
     const page = await open(['view_set:columns:1'], 'a\n\nb\n\nc');
-    const blank = () => page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--blank-h'));
-    await set(page, STEPS[0]);
-    const doc = await blank();
     await page.evaluate(() => { state.docExt = 'js'; });
-    await set(page, STEPS[0]);
-    ok(doc === '1.2em' && await blank() === '1.6em', 'a code file keeps its empty lines whole on Tight', { doc, code: await blank() });
+    for (const v of STEPS) {
+        await set(page, v);
+        const step = await page.evaluate(() => { const t = [...document.querySelectorAll('#editor .block')].map(b => b.getBoundingClientRect().top); return [t[1] - t[0], t[2] - t[1]]; });
+        ok(Math.abs(step[0] - step[1]) < 0.1, 'in a code file an empty line is as tall as a line of code (' + v + ' px)', step);
+    }
     await page.browser().close();
 }
 
 // Four at a time: more browsers than that starve each other.
-const results = [...await Promise.all([
+await Promise.all([
     layout('two pages', ['view_set:columns:2', 'view_set:scroll:pagination'], '#editor .block'),
     layout('one column', ['view_set:columns:1'], '#editor .block'),
     layout('Source', ['view_set:columns:1', 'view_set:mode:source'], '#source-cm .cm-line'),
-    code()
-])];
+    code().then(emptied)
+]);
 await Promise.all([
     staysPut('two pages', ['view_set:columns:2', 'view_set:scroll:pagination']),
     staysPut('two columns, scrolling', ['view_set:columns:2', 'view_set:scroll:scroll']),
     staysPut('one column', ['view_set:columns:1']),
     staysPut('one column, back from Source', ['view_set:columns:1'], true)
 ]);
-ok(results[1].every((g, i) => Math.abs(g - results[2][i]) < 0.12), 'Preview and Source space paragraphs alike', results.slice(1, 3));
 console.log(passed + ' passed, ' + failed + ' failed');
 console.log(failed ? 'PARAGRAPH SPACING FAILED' : 'PARAGRAPH SPACING PASSED');
 process.exit(failed ? 1 : 0);

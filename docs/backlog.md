@@ -29,9 +29,12 @@ waiting copy is running. If so the update goes in at the next restart. Watch the
 
 ## 0.33.5 -- installed on the laptop 2026-12-24, not released
 
-Paragraph Spacing > Tight is plainly tighter: it also shortens the empty line between paragraphs. Changing
-spacing or text size keeps the text being read in place. Both in `known-issues.md`. Wider steps were tried
-and refused (Ed, 2026-12-24): Normal, Relaxed and Loose stay 3, 7 and 12 px.
+Changing spacing or text size keeps the text being read in place (`known-issues.md`).
+**Spacing values (Ed, 2026-12-24)**, set beside Notepad (1.17) and Word (about 1.3 to 1.5). Tight / Normal /
+Relaxed / Loose:
+- Line Spacing: 1.2 / 1.4 / 1.6 / 1.8 of the text size (was 1.4 / 1.6 / 1.8 / 2.0), for every kind of document.
+- Paragraph Spacing: 1 / 1.3 / 1.6 / 2 lines between two paragraphs of a document, at any line spacing. In a
+  book, which has no empty lines, it stays 1 / 3 / 7 / 12 px.
 
 ## 0.33.4 -- **released** 2026-12-24
 
@@ -208,7 +211,7 @@ The following view settings are saved per document type and can be customized by
 |---|---|---|---|---|---|---|---|---|---|
 | **Code** | the code table in `js/modules/08-code.js` (HTML in Source, XML, XAML, CSS, JSON, JS/TS, C#, …) plus `.log` and `.csv` | Tokyo Night | Tight | Tight | Narrow | off | Normal | off | n/a |
 | **Documents** | `.md`, `.txt`, untitled | Gruvbox | Normal | Normal | Narrow | off | Normal | on | n/a |
-| **ePub** | `.epub` | Rosé Pine Dawn | Relaxed | Loose | Regular | on (since 0.33.4) | Large | n/a | Inherits from ePub TypePrefs |
+| **ePub** | `.epub` | Rosé Pine Dawn | Relaxed | Normal (Loose until 0.33.5) | Regular | on (since 0.33.4) | Large | n/a | Inherits from ePub TypePrefs |
 | **PDF** | `.pdf` | Catppuccin Latte | — | — | — | — | — | — | n/a |
 
 These are the out-of-box defaults. PDF takes the theme only: PDF.js lays the page out itself.

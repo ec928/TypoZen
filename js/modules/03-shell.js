@@ -1943,15 +1943,23 @@
         }
 
         /**
-         * Paragraph Spacing as the page draws it. `px` is the gap below each paragraph.
+         * Paragraph Spacing as the page draws it. `px` is the gap below each paragraph, and all
+         * there is between two paragraphs of a book.
          *
-         * Between two Markdown paragraphs stands an empty line, itself a block 1.6em tall, so
-         * the gap alone could never bring them closer than that: Tight looked like Normal.
-         * On Tight the empty line is only as tall as the caret. Not in a code file, where
-         * an empty line is a line of the code.
+         * In a document an empty line stands between them, a block of its own, and it was a
+         * line tall on every step, so the setting hardly showed. The whole space between the two
+         * is now PARA_LINES lines of text (Ed, 2026-12-24), whatever the line spacing: the
+         * empty line is what that leaves after the paragraphs' own padding (2px each) and gap. In
+         * a code file an empty line is a line of the code, as tall as the rest.
          */
+        const PARA_LINES = { 1: 1, 3: 1.3, 7: 1.6, 12: 2 };      // by ParaSpacingPresets, TypoZen_App.cs
         function paraSpacingProps(px, isCode) {
-            return { '--para': px + 'px', '--blank-h': (px < 2 && !isCode) ? '1.2em' : '1.6em' };
+            const line = 'var(--lh, 1.4) * 1em';
+            return {
+                '--para': px + 'px',
+                '--blank-h': isCode ? 'calc(' + line + ' + ' + (4 + px) + 'px)'
+                    : 'calc(' + line + ' * ' + (PARA_LINES[px] || 1.3) + ' - ' + (4 + px) + 'px)'
+            };
         }
 
         /** What in profile p differs from what is in force now. */

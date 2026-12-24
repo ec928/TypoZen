@@ -43,9 +43,9 @@ function assert(cond, msg) {
 function info(msg) { console.log('  ..   ' + msg); }
 
 // The presets the View menu offers, and the defaults they are centred on.
-const LINE = [1.4, 1.6, 1.8, 2.0];
+const LINE = [1.2, 1.4, 1.6, 1.8];
 const PARA = [1, 3, 7, 12];
-const LINE_DEFAULT = 1.6;
+const LINE_DEFAULT = 1.4;
 const PARA_DEFAULT = 3;
 
 /**
@@ -182,7 +182,7 @@ async function main() {
             assert(rising, 'each preset sets its lines further apart than the one below it');
 
             // The presets are ratios of a font size the theme owns, so the painted gaps
-            // should sit in the same ratios. Loose over Normal is 2.0/1.6 = 1.25.
+            // should sit in the same ratios. Loose over Normal is 1.8/1.4 = 1.29.
             const want = LINE[3] / LINE[1];
             const got = leading[3] / leading[1];
             assert(Math.abs(got - want) < 0.06,

@@ -37,7 +37,7 @@ async function until(fn, ms) {
 const DEFAULTS = {
     '': { themeName: 'Gruvbox', margin: 'narrow', lineSpacing: 1, paraSpacing: 1, justified: false, fontSize: 2, wordWrap: true },
     _code: { themeName: 'Tokyo Night', margin: 'narrow', lineSpacing: 0, paraSpacing: 0, justified: false, fontSize: 1, wordWrap: false },
-    _epub: { themeName: 'Rosé Pine Dawn', margin: 'regular', lineSpacing: 2, paraSpacing: 3, justified: true, fontSize: 3, columns: 2 },
+    _epub: { themeName: 'Rosé Pine Dawn', margin: 'regular', lineSpacing: 2, paraSpacing: 1, justified: true, fontSize: 3, columns: 2 },
     _pdf: { themeName: 'Catppuccin Latte' }
 };
 const settings = { libraryTheme: 'Nord' };

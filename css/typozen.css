@@ -28,7 +28,7 @@
                whatever font size the theme asks for, and inherited, so a book gets it too --
                the publisher's own line-height is stripped when a book's stylesheet is
                applied, which is what leaves this in charge. */
-            line-height: var(--lh, 1.6);
+            line-height: var(--lh, 1.4);
             overflow: hidden;
             display: flex;
             height: 100vh;
@@ -1287,11 +1287,11 @@
            bottom padding plus its Paragraph Spacing gap below (a margin there; padding here,
            since CodeMirror measures line boxes and ignores margins). List items pack tight,
            as .block.list-block does, with li's own 3px below. An empty line is an empty
-           .block: --blank-h tall padding included, then the gap. So a line sits at the same
-           height in both views. */
+           .block: --blank-h tall, and no more. So a line sits at the same height in both
+           views. */
         #source-cm .cm-line { padding: 2px 0 calc(2px + var(--para, 3px)); }
         #source-cm .cm-line.tzsp-li { padding: 1px 0 4px; }   /* 1px, and li's 3px margin */
-        #source-cm .cm-line.tzsp-blank { padding: 0 0 var(--para, 3px); line-height: var(--blank-h, 1.6em); }
+        #source-cm .cm-line.tzsp-blank { padding: 0; line-height: var(--blank-h, 1.82em); }
         #source-cm .cm-content ::selection { background-color: var(--select-bg); }
         /* Markdown in Source (CodeMirror, 01a-source.js). Every rule is Preview's rule for
            the same thing, so an element means one thing in both views: headings in the
@@ -2599,11 +2599,19 @@
             border-radius: 6px;
             outline: none;
             transition: background-color 0.15s ease, opacity 0.3s ease;
-            /* An empty line is an empty block, so this is its height (paraSpacingProps). */
-            min-height: var(--blank-h, 1.6em);
+            min-height: calc(var(--lh, 1.4) * 1em);
             word-wrap: break-word;
             color: var(--tx, #F4F4F5);
             cursor: text;
+        }
+        /* An empty line, and with it the space between two paragraphs (paraSpacingProps). One
+           emptied by typing holds a <br>, and is the same line. */
+        .block:is(:empty, [data-raw=""]:has(> br:only-child)) {
+            min-height: var(--blank-h, 1.82em);
+            line-height: var(--blank-h, 1.82em);
+            margin-bottom: 0;
+            padding-top: 0;
+            padding-bottom: 0;
         }
         /* Consecutive list blocks: pack tight (one bullet per .block, no "double spaced" lists) */
         .block.list-block {
@@ -2611,7 +2619,7 @@
             margin-top: 0;
             padding-top: 1px;
             padding-bottom: 1px;
-            min-height: 1.35em;
+            min-height: calc(var(--lh, 1.4) * 1em);
         }
         .block.list-block + .block.list-block {
             margin-top: 0;

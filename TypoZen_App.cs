@@ -10008,7 +10008,7 @@ namespace TypoZen
 
                 PrefsEPub.ThemeName = "Rosé Pine Dawn";
                 PrefsEPub.LineSpacing = 2;
-                PrefsEPub.ParaSpacing = 3;
+                PrefsEPub.ParaSpacing = 1;
                 PrefsEPub.Margin = "regular";
                 PrefsEPub.Justified = true;     // as printed books are (Ed, 2026-12-24); only a file with no saved choice
                 PrefsEPub.FontSize = 3;
@@ -12701,7 +12701,7 @@ namespace TypoZen
         // tighter for readers who want more words per page, two looser for the ones who
         // find dense prose hard to track. Presets rather than a number box -- every value
         // here has been looked at on a real page, which is not true of an open field.
-        private static readonly double[] LineSpacingPresets = { 1.4, 1.6, 1.8, 2.0 };
+        private static readonly double[] LineSpacingPresets = { 1.2, 1.4, 1.6, 1.8 };
         private static readonly int[] ParaSpacingPresets = { 1, 3, 7, 12 };
         private static readonly int[] FontSizePresets = { 13, 16, 20, 24 };
 
@@ -12757,7 +12757,7 @@ namespace TypoZen
             if (!_applyingRestoredSettings) { SaveWindowState(); SaveCurrentTypePrefs(); }
         }
 
-        /// <summary>Gap between paragraphs, in pixels. On Tight the page also shortens the empty line between two.</summary>
+        /// <summary>Gap between paragraphs, in pixels. The page sizes a document's empty lines to match (paraSpacingProps).</summary>
         private void SetParaSpacing(int index)
         {
             _paraSpacing = Clamp4(index);
