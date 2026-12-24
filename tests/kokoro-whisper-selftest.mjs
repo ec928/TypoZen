@@ -5,7 +5,9 @@
  * kokoro-js 1.2.1 sends, and works the rewritten sum out in 32-bit arithmetic. Hearing it needs a
  * graphics card and the installed voices; it was compared with the processor's audio by hand.
  *
- * And it must read a very long sentence to its end.
+ * The Standard (16-bit) model made noise and then nothing: positions counted in 16 bits, and the
+ * angle of 0 / 0 (Ed, 2026-12-24). Both are mended the same way. Sound that is blank is an error,
+ * never played as silence. And it must read a very long sentence to its end.
  */
 import fs from 'fs';
 import path from 'path';
@@ -47,6 +49,37 @@ for (const fn of ['sin', 'cos']) {
     const half = shader(fn, 'f16');
     assert(send({ code: half }).code === half, 'the 16-bit ' + fn + ' is left alone');
 }
+// Positions along the sound, from the engine's ConvTranspose shader. 16-bit numbers skip past 2,048.
+const conv = `let dyCorner = vec2<i32>(i32(r), i32(c)) - uniforms.pads;
+var dotProd = f16(0.0);
+let dyR = (f16(dyRCorner) + f16(wR)) / f16(uniforms.strides[0]);
+if (dyR < 0.0 || dyR >= f16(uniforms.Dy_shape[2]) || fract(dyR) > 0.0) { continue; }
+let dyC = (f16(dyCCorner) + f16(wC)) / f16(uniforms.strides.y);
+if (dyC < 0.0 || dyC >= f16(uniforms.Dy_shape[3]) || fract(dyC) > 0.0) { continue; }`;
+const mended = send({ code: conv }).code;
+assert(mended === conv.replace(/f16\((?!0\.0)/g, 'f32('), 'every position is worked out in 32 bits, and the sound itself is left in 16');
+const conv32 = conv.replace(/f16/g, 'f32');
+assert(send({ code: conv32 }).code === conv32, 'the full-precision one is already right and is left alone');
+for (const type of ['f16', 'f32']) {
+    const at = send({ code: shader('atan', type) }).code;
+    assert(at.includes('=select(atan(a), vec4<' + type + '>(0.0), (bitcast<vec4<u32>>(vec4<f32>(a)) & vec4<u32>(0x7fffffffu)) > vec4<u32>(0x7f800000u));'),
+        type + ' atan of 0 / 0 is 0');
+}
+
+// Blank sound is reported, not played.
+const answer = async (samples) => {
+    const said = [];
+    const s = { GPUDevice, postMessage: (m) => said.push(m) };
+    const ctx = vm.createContext({ self: s, GPUDevice, Object, URL, made: { generate: async () => ({ audio: samples, sampling_rate: 24000 }) } });
+    vm.runInContext(fs.readFileSync(file, 'utf8') + ';_kokoroEngine = made;', ctx);
+    await s.onmessage({ data: { type: 'generate', id: 1, text: 'Hello there', voice: 'af_heart', speed: 1 } });
+    return said[0].type;
+};
+const tone = Float32Array.from({ length: 24000 }, (_, i) => 0.2 * Math.sin(i / 20));
+assert(await answer(tone) === 'generate_done', 'a voice is passed on');
+assert(await answer(new Float32Array(24000)) === 'generate_error', 'silence is an error');
+assert(await answer(tone.map((v, i) => i > 9000 ? NaN : v)) === 'generate_error', 'and so is sound that is not numbers');
+
 const other = shader('exp', 'f32');
 assert(send({ code: other }).code === other, 'and so is every other shader');
 

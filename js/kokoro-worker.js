@@ -13,22 +13,52 @@ Object.defineProperty(self, 'caches', {
     }
 });
 
-// Kokoro's pitch comes from a sine whose input grows all through a passage. Some graphics chips
-// (measured: Intel Iris Xe, 2026-12-24) return nonsense for sin and cos past 131,072, so the voice
-// lost its pitch partway and whispered the rest. Taking whole turns off first gives the same answer
-// from a small input. 2 pi is in two parts so that nothing is rounded away. Only for 32-bit
-// numbers: 16-bit ones (the Standard model) are right on the chip, and this would break them.
+// Three mistakes in the shaders the engine (ONNX Runtime Web) writes, put right on the way to the card.
+//
+// 1. Whispering, with the full-precision model. Kokoro's pitch comes from a sine whose input grows
+//    all through a passage. Some graphics chips (measured: Intel Iris Xe, 2026-12-24) return
+//    nonsense for sin and cos past 131,072, so the voice lost its pitch partway. Taking whole turns
+//    off first gives the same answer from a small input. 2 pi is in two parts so that nothing is
+//    rounded away. Only for 32-bit numbers: 16-bit ones are right, and this would break them.
+//
+// 2. Noise, then silence, with the Standard (16-bit) model. ConvTranspose works out positions in
+//    the model's own number type, and a 16-bit number cannot count past 2,048 without skipping.
+//    Speech is thousands of steps long. Positions are worked out in 32 bits instead.
+//
+// 3. A blank passage, now and then, with the Standard model. The angle of a sound is atan(y / x),
+//    and where both are 0 that is not a number, which spreads to the whole passage. An angle of 0
+//    is right there. Tested on the bits: a compiler may drop a comparison of a number with itself.
+function mendShader(code) {
+    if (/dyCorner/.test(code)) return code.replace(/\bf16\((dyRCorner|dyCCorner|wR|wC|uniforms\.[^()]*)\)/g, 'f32($1)');
+    const type = (code.match(/inputData\s*:\s*array<vec4<(f16|f32)>>/) || [])[1];
+    if (type && /=\s*atan\(a\)/.test(code)) {
+        return code.replace(/=\s*atan\(a\)/g, '=select(atan(a), vec4<' + type + '>(0.0), ' +
+            '(bitcast<vec4<u32>>(vec4<f32>(a)) & vec4<u32>(0x7fffffffu)) > vec4<u32>(0x7f800000u))');
+    }
+    if (/=\s*(?:sin|cos)\(a\)/.test(code) && type === 'f32') {
+        const turns = 'floor(a / 6.283185307179586 + 0.5)';
+        return code.replace(/(=\s*(?:sin|cos))\(a\)/g,
+            (m, fn) => fn + '((a - 6.28125 * ' + turns + ') - 0.0019353071795864769 * ' + turns + ')');
+    }
+    return code;
+}
 if (self.GPUDevice) {
     const create = GPUDevice.prototype.createShaderModule;
     GPUDevice.prototype.createShaderModule = function(d) {
-        const code = d.code;
-        if (!/=\s*(?:sin|cos)\(a\)/.test(code) || !/inputData\s*:\s*array<vec4<f32>>/.test(code)) return create.call(this, d);
-        const turns = 'floor(a / 6.283185307179586 + 0.5)';
-        return create.call(this, Object.assign({}, d, {
-            code: code.replace(/(=\s*(?:sin|cos))\(a\)/g,
-                (m, fn) => fn + '((a - 6.28125 * ' + turns + ') - 0.0019353071795864769 * ' + turns + ')')
-        }));
+        const code = mendShader(d.code);
+        return create.call(this, code === d.code ? d : Object.assign({}, d, { code: code }));
     };
+}
+
+// False for silence, or for sound that is not numbers: a card that gets the sums wrong gives either.
+function hasSound(samples) {
+    let peak = 0;
+    for (let i = 0; i < samples.length; i++) {
+        const v = Math.abs(samples[i]);
+        if (!(v < Infinity)) return false;
+        if (v > peak) peak = v;
+    }
+    return peak > 0.001;
 }
 
 let _kokoroEngine = null;
@@ -67,6 +97,7 @@ self.onmessage = async function(e) {
         try {
             const audio = await _kokoroEngine.generate(data.text, { voice: data.voice, speed: data.speed });
             if (audio && audio.audio) {
+                if (!hasSound(audio.audio)) throw new Error("the voice came out blank on this graphics card");
                 // Transfer the Float32Array buffer back to the main thread for performance
                 self.postMessage({ 
                     type: 'generate_done', 

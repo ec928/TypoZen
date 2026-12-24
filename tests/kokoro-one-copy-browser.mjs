@@ -39,7 +39,7 @@ export class KokoroTTS {
     }
     async generate(text, o) {
         const voice = await cached('kokoro-voices', '/ext/' + o.voice + '.bin');
-        return { audio: new Float32Array(voice.byteLength), sampling_rate: 24000 };
+        return { audio: new Float32Array(voice.byteLength).fill(0.1), sampling_rate: 24000 };
     }
 }`;
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.json': 'application/json' };

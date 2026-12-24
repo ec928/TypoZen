@@ -3779,8 +3779,14 @@ window.playKokoroSample = async function(text, voice, speed = 1.0) {
         _kokoroAudioSource.start();
     } catch (e) {
         console.error("Kokoro sample playback error:", e);
+        sayKokoroFailed(e);
     }
 };
+
+function sayKokoroFailed(e) {
+    showKokoroStatus("Kokoro stopped: " + (e && e.message || e) + ". A Windows voice will still read, and File > Settings > Extensions has Kokoro's other version.");
+    setTimeout(() => { document.getElementById('kokoro-status')?.remove(); }, 12000);
+}
 
 let _generationQueue = [];
 let _playQueue = [];
@@ -3881,6 +3887,8 @@ async function processGenerationQueue(genId, voice) {
             processPlayQueue(genId);
         } catch (e) {
             console.error("Generate error:", e);
+            // Going on without a word left the reader waiting for a voice that never came.
+            if (isPlaying && genId === _generationId) { stopReading(); sayKokoroFailed(e); }
         }
     }
     _isGenerating = false;

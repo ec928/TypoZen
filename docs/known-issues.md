@@ -74,13 +74,22 @@ Books, PDFs and Reader are not checked.
 
 ## Fixed / mitigated (kept briefly so regressions are recognized)
 
+### Kokoro's Standard voice was noise, then silence — **fixed** (0.33.2)
+
+The default download, on an Intel Iris Xe (0.33.0 and 0.33.1 measured, identical). Two faults in the shaders ONNX
+Runtime Web writes for a 16-bit model, both mended in `js/kokoro-worker.js`: ConvTranspose counted
+positions in 16-bit numbers, which skip past 2,048, and atan(0 / 0) was not a number, which blanked the
+whole passage. The first is in the shader, not the chip, so other cards may have had it too (only this one
+was measured). Blank sound now stops the reading with a message; it was played as silence.
+`kokoro-whisper-selftest` covers all three. Any change to the engine or model: listen to both versions.
+
 ### Kokoro whispered the later part of a paragraph — **fixed** (0.33.1)
 
 Full-precision Kokoro on an Intel Iris Xe. The pitch comes from a sine whose input grows through a
 passage, and that chip's 32-bit `sin` and `cos` return nonsense past 131,072; the processor's audio
 was right. `js/kokoro-worker.js` rewrites those two shaders to take whole turns off first. **16-bit
 shaders must be left alone**: they are right on the chip, and the rewrite breaks them. Audio now matches
-the processor's 99-100%. `kokoro-whisper-selftest` covers the rewrite; the Standard model was not run.
+the processor's 99-100%. `kokoro-whisper-selftest` covers the rewrite.
 
 ### Kokoro dropped the end of a very long sentence — **fixed** (0.33.1)
 

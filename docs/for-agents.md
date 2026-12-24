@@ -272,7 +272,8 @@ runs, never at launch, on a lookup or while reading. `Extensions.cs` owns all of
 
 - **Kokoro voices** -> `%LocalAppData%\TypoZen_Cache<disc>\extensions\Kokoro\`, served to
   the page through the `localextensions` virtual host. **fp16 by default**: on a WebGPU
-  card it matches fp32's speed for half the download. Quantised builds hang on WebGPU, and
+  card it matches fp32's speed for half the download. Both need the shader repairs in
+  `js/kokoro-worker.js` (`known-issues.md`). Quantised builds hang on WebGPU, and
   the CPU path generates about twice as slowly as the speech plays -- so there is no
   fallback, and a machine without WebGPU is told to stay on the Windows voices
 - **Wiktionary dictionary** -> `dictionaries\Wiktionary\`, which the existing dictionary
