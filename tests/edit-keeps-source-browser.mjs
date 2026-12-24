@@ -25,6 +25,7 @@ function same(got, want, msg) {
 
 const browser = await puppeteer.launch({ headless: 'new', protocolTimeout: 15000 });
 try {
+    try { await browser.defaultBrowserContext().overridePermissions('file://', ['clipboard-read', 'clipboard-write', 'clipboard-sanitized-write']); } catch (e) { }
     const page = await browser.newPage();
     await padPage(page);   // cases in the middle of a long file (large-pad.mjs)
     await page.setViewport({ width: 1100, height: 900 });
@@ -63,6 +64,8 @@ try {
         for (const k of list) {
             if (k === 'UNDO') { await page.keyboard.down('Control'); await page.keyboard.press('z'); await page.keyboard.up('Control'); }
             else if (k === 'SELECTLEFT') { await page.keyboard.down('Shift'); await page.keyboard.press('ArrowLeft'); await page.keyboard.up('Shift'); }
+            else if (k === 'SELECTRIGHT') { await page.keyboard.down('Shift'); await page.keyboard.press('ArrowRight'); await page.keyboard.up('Shift'); }
+            else if (k.startsWith('PASTE ')) { await page.evaluate(x => navigator.clipboard.writeText(x), k.slice(6)); await page.keyboard.down('Control'); await page.keyboard.press('v'); await page.keyboard.up('Control'); }
             else if (k.length > 1) await page.keyboard.press(k);
             else await page.keyboard.type(k);
             await settled(page);
@@ -170,6 +173,17 @@ try {
         await edit('Top.\n\n- item with ' + m + 'abc' + m + ' after\n\nEnd.', 'abc', true, over, 'Top.\n\n- item with   after\n\nEnd.', what);
         await edit('Top.\n\nitem with ' + m + 'abc' + m + ' after\n\nEnd.', 'abc', true, over.concat(['UNDO']), 'Top.\n\nitem with ' + m + 'abc' + m + ' after\n\nEnd.', what + ', and Undo brings it back');
     }
+
+    console.log('\n=== a selection that starts on a line of only spaces ===');
+    const from = ['Enter', 'Space', 'SELECTRIGHT', 'SELECTRIGHT', 'SELECTRIGHT'];
+    await edit('one\n\nabcdef\n\nend', 'one', true, from.concat(['Z']), 'one\n Zbcdef\n\nend', 'a letter over it goes where the selection was');
+    await edit('one\n\nabcdef\n\nend', 'one', true, from.concat(['Enter']), 'one\n \nbcdef\n\nend', 'Enter splits there');
+    await edit('one\n\nabcdef\n\nend', 'one', true, from.concat(['Delete', 'Z']), 'one\n Zbcdef\n\nend', 'and after Delete the next letter goes there');
+
+    console.log('\n=== formatted text pasted into a list item ===');
+    await edit('top\n\n- a\n- **xd**\n\nend', 'xd', false, ['ArrowRight', 'Enter', 'PASTE **bold** x'], 'top\n\n- a\n- **x**\n- **bold** x**d**\n\nend', 'bold before bold, in a new item');
+    await edit('top\n\n- one **word** b\n\nend', 'or', false, ['PASTE **bold** x'], 'top\n\n- one **wbold** x**ord** b\n\nend', 'bold inside bold');
+    await edit('top\n\n- [ ] one word b\n\nend', 'word', false, ['PASTE **bold** ', 'q'], 'top\n\n- [ ] one **bold** qword b\n\nend', 'into a task, and the next letter follows it');
 
     console.log('\n=== a table edit changes that cell ===');
     await edit('Top.\n\n|a|b|\n|-|:-:|\n|1|2|', '1', true, ['x'], 'Top.\n\n|a|b|\n|-|:-:|\n|1x|2|', 'tight spacing and the separator stay');

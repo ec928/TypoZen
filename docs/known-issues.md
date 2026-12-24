@@ -93,6 +93,15 @@ Two typed spaces were saved as nine, and every letter typed in the line after th
 right on screen. Five or more after a bullet is a code block in other Markdown apps. In 0.33.4 and earlier too.
 A space there means nothing in Markdown and is no longer saved. Test: `edit-keeps-source-browser.mjs`.
 
+### Two more found by random typing — **fixed** (0.33.5)
+
+- A selection that began on a line of only spaces: what was typed over it went one letter too far along
+  ("1while fox303").
+- Bold, links and other formatted text pasted into a list item could leave stray asterisks in the file. List
+  items now take the same route as other lines.
+
+Test: `edit-keeps-source-browser.mjs`.
+
 ### Space over a whole bold word left `****` in the file — **fixed** (0.33.5)
 
 The space went outside the marks and the empty marks stayed; italic and strikethrough too. Found by random

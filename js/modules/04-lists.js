@@ -1055,7 +1055,7 @@
             const tailNodes = unwrap(Array.from(tailRange.extractContents().childNodes));
             let host = el;
             while (host.children.length === 1 && host.firstElementChild
-                   && /^(P|H[1-6]|BLOCKQUOTE|LI|DIV)$/.test(host.firstElementChild.tagName)) {
+                   && /^(P|H[1-6]|BLOCKQUOTE|LI|UL|OL|DIV)$/.test(host.firstElementChild.tagName)) {
                 host = host.firstElementChild;
             }
             const textHost = host.querySelector('.task-text') || host;
@@ -1516,6 +1516,13 @@
                 joined = (typeof concatMarkdown === 'function') ? concatMarkdown(head, tail) : head + tail;
             }
             joined = coerceBlockRaw(joined);
+            // A first line of only spaces: the join dropped them, and the caret, put after them, was
+            // a letter too far on ("1while fox303"). Before a bullet or heading they are not text.
+            let caretAt = String(spec.prefix || '').length;
+            if (caretAt && joined && !spec.headPic && !String(spec.prefix).trim() && !String(allRaws[fromIdx]).trim() && !/^[ \t]/.test(joined)) {
+                if (splitInlineFormatPrefix(joined).prefix) caretAt = 0;
+                else joined = String(spec.prefix).replace(/\u00a0/g, ' ') + joined;
+            }
             // A table or code block at either end stays a block (piecesAcrossBlockEdge).
             let middle = [joined];
             try {
@@ -1544,7 +1551,7 @@
             try {
                 const focusLine = (typeof modelBlockStartLine === 'function')
                     ? modelBlockStartLine(fromIdx) : 1;
-                const loadOpts = { stickyLine: focusLine, stickyCaret: String(spec.prefix || '').length };
+                const loadOpts = { stickyLine: focusLine, stickyCaret: caretAt };
                 if (va) loadOpts.stickyPad = va.top;
                 loadMarkdownContent(postContent, loadOpts);
             } finally {
@@ -1554,7 +1561,7 @@
             clearMultiBlockSelFreeze();
             return {
                 focusIndex: fromIdx,
-                offset: String(spec.prefix || '').length,
+                offset: caretAt,
                 pics: spec.headPic ? 1 : 0
             };
         }
