@@ -249,7 +249,9 @@ try {
     // anywhere in the C# and does nothing -- epub-open-app.mjs asserts on it, which makes
     // that assertion vacuous.
     await app.eval(() => { try { postMsg('debug_save'); } catch (e) {} });
-    for (const end = Date.now() + 6000; Date.now() < end && fs.readFileSync(docPath, 'utf8').indexOf(EDIT) < 0;) await sleep(50);
+    // Not readable for a moment while the app writes it.
+    const saved = () => { try { return fs.readFileSync(docPath, 'utf8').indexOf(EDIT) >= 0; } catch (e) { return false; } };
+    for (const end = Date.now() + 6000; Date.now() < end && !saved();) await sleep(50);
     await until(() => getMarkdownContent(false) === state.lastSavedContent, undefined, 3000);
 
     assert((await isDirty(app)) !== true, 'saving cleared the edited state');

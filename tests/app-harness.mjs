@@ -114,7 +114,10 @@ function ensureProfile() {
     try { fs.rmSync(profileDir, { recursive: true, force: true }); } catch (e) { }
     fs.mkdirSync(profileDir, { recursive: true });
     _profileReady = true;
-    const sweep = () => { try { fs.rmSync(profileDir, { recursive: true, force: true }); } catch (e) { } };
+    // Deleted by a process of its own: the 2 to 3 seconds it takes counted against the version smoke.
+    const sweep = () => {
+        try { spawn('cmd', ['/c', 'rd', '/s', '/q', profileDir], { detached: true, stdio: 'ignore', windowsHide: true }).unref(); } catch (e) { }
+    };
     process.on('exit', sweep);
 }
 
@@ -149,10 +152,7 @@ export function unloadWaiting() {
 
 /** Is this process still there? */
 function pidAlive(pid) {
-    try {
-        const out = execSync('tasklist /FI "PID eq ' + pid + '" /NH', { encoding: 'utf8' });
-        return new RegExp('\\b' + pid + '\\b').test(out);
-    } catch (e) { return false; }
+    return isAlive(pid);    // tasklist took a third of a second to say the same
 }
 
 /** Kill only what this harness started. */
@@ -333,8 +333,9 @@ async function launchAppOnce(options) {
     // Never kill a session we did not start. Single-instance means we genuinely cannot
     // attach while one is open, so say so and stop rather than take the window away.
     // A copy waiting unseen (Fast Start) has no window and nothing to lose: it is asked to go.
-    if (isAppRunning()) unloadWaiting();
-    if (isAppRunning()) {
+    let running = isAppRunning();
+    if (running) { unloadWaiting(); running = isAppRunning(); }
+    if (running) {
         if (process.env.TYPOZEN_E2E_KILL === '1') {
             try { execSync('taskkill /IM TypoZen.exe /F', { stdio: 'ignore' }); } catch (e) { }
             await sleep(600);
