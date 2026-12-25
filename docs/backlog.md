@@ -27,6 +27,11 @@ because a package's Run entry is private to it.
 waiting copy is running. If so the update goes in at the next restart. Watch the first one after 0.32.1.
 **To look at on the main PC:** sign-in with it on, and memory there.
 
+## 0.33.6 -- **released** 2026-12-25
+
+Typing after switching tabs, Find and Replace, ticked tasks lost in Pages, typing after a panel or a jump, links and pictures with brackets, the
+reading place on resizing, and a click on a line number in Source: `known-issues.md`.
+
 ## 0.33.5 -- **released** 2026-12-25
 
 Pasting from Word, Google Docs, Excel and mail, copied code, and pictures and bold when cutting and pasting: `known-issues.md`.

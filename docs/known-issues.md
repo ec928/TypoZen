@@ -76,6 +76,67 @@ Books, PDFs and Reader are not checked.
 
 ## Fixed / mitigated (kept briefly so regressions are recognized)
 
+### After switching tabs, typing went to the wrong line — **fixed** (0.33.6)
+
+In 0.33.5 and earlier. A tab kept where it was being read, not where its caret was: back in it, the next letter went to
+the line at the top of the view, to line 3 of a 4,582-line file, or to where the caret had been in the other document.
+Each tab now keeps its caret or selection (`tzTabCaret`, `caret_at:`), and opening a file records the place in the tab
+it leaves, as clicking a tab did. Typing straight away is not overtaken by the view being put back. Not kept over a
+restart. Test: `tab-caret-app.mjs` (0.33.5 fails all nine cases).
+Unchanged: Undo does not go back past a switch of tabs; each switch loads the text again.
+
+### A ticked task was lost, and typing after a panel or a jump went elsewhere — **fixed** (0.33.6)
+
+All in 0.33.5 and earlier, in long documents. Test: `keep-my-place-browser.mjs`.
+- **A task box ticked in 2-Col or Pages was unticked again** once its page was left, and the tick was not saved. Only the
+  page on screen had it, not the document. It is now also an undo step of its own.
+- **After F1, About, Ctrl+F with nothing found, Ctrl+G or Ctrl+K and then Esc**, the next letter went hundreds of lines
+  away in Pages, or nowhere in scrolling Preview. Leaving the Search sidebar, or showing Outline or Marks, moved the
+  caret to the start of its line. All now go through `returnFocusToText`: the caret goes back to where it was.
+- **After a click in the outline, on a mark, or Return from Jump in Pages**, typing went nowhere or to the top of a
+  page out of sight. The caret now goes to the line jumped to (`caretToJumpTarget`), as in scrolling Preview.
+- **A click on a task box took the keyboard**, and what was typed next went nowhere.
+
+### Links and pictures with brackets in the address, and Edit Link — **fixed** (0.33.6)
+
+Same test. `![](photo (1).png)` showed no picture, and a link to `.../wiki/A_(b)` went to the wrong page: the address
+stopped at the first bracket. Brackets that pair up are now part of it, everywhere links are read (`TZ_MD_DEST`).
+**Edit Link** dropped the link's title and the bold in its text, and in a line with a picture or code changed the wrong
+part. It now changes only what was changed in the dialog.
+A long line of links that are never closed held the app for seconds (2,000 of them, 5.6 s; now 0.03 s).
+
+**The bar under a link (Open, Edit)** stayed up while typing, and came up again by itself when the text was redrawn under
+a mouse that had not moved. It covers the line below, so a click meant for that line did not place the caret, and the
+next letter went to the top of the document. A key now puts it away, and only a move of the mouse shows it. Test: `key-fuzz.mjs`.
+
+### Source to Preview landed two lines high in a long file — **fixed** (0.33.6)
+
+Since 0.33.5's line heights, which are not whole pixels (22.4): each line's height was rounded, and at line 1500 that made
+two lines. Heights are kept to the fraction. Test: `view-alignment-browser.mjs`.
+
+### Resizing the window lost the reading place in scrolling Preview — **fixed** (0.33.6)
+
+The lines above wrap differently at the new width, and in a long file the text slid away by up to thousands of pixels.
+Opening the sidebar did it too. The block at the top of the view is now held (`noteView`, `holdView` in `03-shell.js`).
+
+### Find and Replace: keys went into the document, and Replace went back to the top — **fixed** (0.33.6)
+
+All in 0.33.5 and earlier. Test: `find-keys-browser.mjs`.
+- **After Enter in the find bar, Preview gave the keyboard to the document.** The next Backspace deleted the word
+  found, a letter or a paste overwrote it, and Ctrl+Enter did not replace. A repaint a tenth of a second later selected
+  the hit in the document, which moves the focus. Source was not affected.
+- **Replace went back to the first hit in the document**, and "the" → "then" changed the same word again each time.
+- **The first Enter skipped to the second hit in the document**, wherever the reader was. It now goes to the next hit
+  from there, as the Search sidebar does.
+- **Replace All in Preview went to the top of the document.** Undoing it did too, and in Source left the cursor out of sight.
+- **Ctrl+H with nothing to find** started in Replace. It starts in Find.
+- **Undo in Source of an edit that is off screen** now shows it, as Preview does.
+
+### A click on a line number in Source lost the keyboard — **fixed** (0.33.6)
+
+What was typed next went nowhere, until a click in the text. It now puts the cursor at the start of that line, as a
+click left of a line does in Preview. The margin beside the numbers too. Test: `click-empty-space-browser.mjs`.
+
 ### Paragraph Spacing hardly changed anything — **fixed** (0.33.5)
 
 Reported by Ed on 2026-12-24: the space between paragraphs looked too large, and tightening it did almost

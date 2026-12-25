@@ -65,9 +65,10 @@ Proportionate to the change, not everything every time (Ed, 2026-12-24). The ful
 | PDF | app suites `--app-filter pdf` |
 | Read Aloud | `-Also "narrat\|speech\|voice\|kokoro"`; listen to a page |
 | Window, menus, Settings, Fast Start | the app suite of that name |
+| Tabs, opening and closing files | app suites `--app-filter "tab"` |
 | The installer or package | `Test-Installer.ps1`, `Test-Packaged.ps1` |
 
-**`-Full` (161 suites, 13 minutes on the laptop) is for a change that reaches most of these**, such as the document
+**`-Full` (163 suites, 13 minutes on the laptop) is for a change that reaches most of these**, such as the document
 model or the page's layout, not for reassurance.
 
 **`bin/` is staging, not disposable.** It exists so a build can be proven before it

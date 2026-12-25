@@ -114,11 +114,13 @@
                     // Search handoff wins over last-read restore.
                     if (Date.now() < _externalFindActiveUntil) return;
                     if (typeof DocumentModel === 'undefined') return;
+                    if (tabCaretOvertaken()) return;       // already typing: the view is at the caret
                     if (resumeAt >= DocumentModel.blocks.length) {
                         if (++tries < 12) { _resumeAtTimer = setTimeout(attempt, 400); }
                         return;
                     }
                     if (typeof goToModelBlock === 'function') {
+                        applyTabCaret();
                         goToModelBlock(resumeAt);
                         // Once more when the layout has settled. The first jump happens
                         // while most block heights are still estimates, and on a 3,767-block
@@ -128,6 +130,8 @@
                             _resumeAtTimer = null;
                             try {
                                 if (Date.now() < _externalFindActiveUntil) return;
+                                if (tabCaretOvertaken()) return;
+                                applyTabCaret();
                                 if (resumeAt < DocumentModel.blocks.length) goToModelBlock(resumeAt);
                             } catch (e2) {}
                         }, 700);
@@ -153,6 +157,7 @@
                 try { clearTimeout(_resumeAtTimer); } catch (e) {}
                 _resumeAtTimer = null;
             }
+            setTabCaret('');
             // And the anchor a remount would put the new document on. See forgetReadingAnchor.
             try { forgetReadingAnchor(); } catch (eA) {}
         }
@@ -610,8 +615,47 @@
                         try { PageGeometry.snap(); updatePageIndicator(); } catch (eS) {}
                     }
                 };
+                // Scrolling: a new width wraps every line above differently, and the text being
+                // read slid away -- up to thousands of pixels in a long file when the window was
+                // resized or the sidebar opened (0.33.6). So the block at the top is noted once
+                // scrolling, typing and moving the caret pause, and put back where it stood.
+                let _heldView = null, _heldW = 0, _noteTimer = null, _holdPending = false;
+                const noteView = function () {
+                    _noteTimer = null;
+                    _heldView = isPaginatedLayout() ? null : scrollingBlockAtTop();
+                    if (_heldView) _heldView.at = Date.now();
+                };
+                const noteViewSoon = function () {
+                    if (_noteTimer) clearTimeout(_noteTimer);
+                    _noteTimer = setTimeout(noteView, 120);
+                };
+                if (mainContainer) mainContainer.addEventListener('scroll', noteViewSoon, { passive: true });
+                editor.addEventListener('input', noteViewSoon);
+                document.addEventListener('selectionchange', noteViewSoon);
+                // The reader moving, or a jump, makes the note old at once.
+                const dropView = function () { _heldView = null; noteViewSoon(); };
+                ['wheel', 'keydown', 'pointerdown', 'touchstart'].forEach(function (ev) {
+                    window.addEventListener(ev, dropView, { capture: true, passive: true });
+                });
+                const holdView = function () {
+                    _holdPending = false;
+                    if (!_heldView || state.mode === 'source' || isPaginatedLayout()) return;
+                    if (window.getProgScrollUntil && window.getProgScrollUntil() > _heldView.at + 800) return;   // a jump since
+                    try { holdScrollingBlock(_heldView); } catch (eH) {}
+                    noteViewSoon();
+                };
                 const ro = new ResizeObserver(function () {
-                    if (!isPaginatedLayout()) { _lastPageW = 0; return; }
+                    if (!isPaginatedLayout()) {
+                        _lastPageW = 0;
+                        const w = editor.clientWidth;
+                        if (w !== _heldW && _heldW && w && _heldView && !_holdPending) {
+                            _holdPending = true;
+                            requestAnimationFrame(holdView);
+                        }
+                        _heldW = w;
+                        return;
+                    }
+                    _heldW = 0;
                     try { if (typeof checkWideTables === 'function') checkWideTables(); } catch (e) {}
                     if (_roPending) return;
                     _roPending = true;
@@ -1259,6 +1303,7 @@
                             if (window.__docGen !== loadGen) return;
                             finishLoadContent(content, markDirty, forcePlain);
                             if (resumeAt > 0) scheduleResumeAtBlock(resumeAt);
+                            applyTabCaret();
                             try { postMsg('load_done'); } catch (e0) {}
                         })
                         .catch(function (err) {
@@ -1276,6 +1321,14 @@
                     // After an inline load_content: host already has the path; jump when laid out.
                     const resumeAt = parseInt(msg.substring(10), 10);
                     if (isFinite(resumeAt) && resumeAt > 0) scheduleResumeAtBlock(resumeAt);
+                }
+                else if (msg.startsWith("caret_at:")) {
+                    // The tab's own caret, after its text and resume_at. A text still being
+                    // fetched takes it when it lands.
+                    setTabCaret(msg.substring(9));
+                    applyTabCaret();
+                    // A medium document is still being built: once more when it is.
+                    if (!_resumeAtTimer) _resumeAtTimer = setTimeout(function () { _resumeAtTimer = null; applyTabCaret(); }, 450);
                 }
                 else if (msg.startsWith("definition:")) {
                     // "definition:<installed 0|1>	<word>	<text>	<synonyms>	<answered as>	<pronunciation>"
@@ -3169,9 +3222,7 @@
             // The host may have shown this page over a native tab just for this panel.
             try { postMsg('overlay_closed'); } catch (eP) {}
             try {
-                if (state.mode === 'source' && sourceEditor) sourceEditor.focus();
-                else if (typeof focusEditorNoScroll === 'function') focusEditorNoScroll();
-                else if (editor) editor.focus({ preventScroll: true });
+                returnFocusToText(modal);
             } catch (eC) {}
         }
 

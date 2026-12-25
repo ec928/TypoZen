@@ -33,6 +33,8 @@ try {
     await page.goto('file:///' + path.join(appDir, 'TypoZen_Template.html').replace(/\\/g, '/'), { waitUntil: 'load' });
     await page.waitForFunction(() => typeof handleCommand === 'function' && window.__L.length > 0, { timeout: 15000 });
     const quiet = () => page.evaluate(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(r, 80)))));
+    // A page of selection is still settling: the next Shift+PageDown would be ignored.
+    const pageDone = () => page.waitForFunction(() => !_pageSelectBusy, { timeout: 5000 });
     const doc = () => page.evaluate(() => getMarkdownContent(false).replace(/\n+$/, ''));
     const ctrl = async (k) => { await page.keyboard.down('Control'); await page.keyboard.press(k); await page.keyboard.up('Control'); };
     const O = TEXT.split('\n');
@@ -43,13 +45,13 @@ try {
             await quiet(); await quiet();
             const at = await page.evaluate(async () => {
                 const bi = DocumentModel.blocks.findIndex(b => String(b.raw).indexOf('Line 2002 of') >= 0);
-                goToModelBlock(bi); await new Promise(r => setTimeout(r, 250));
+                goToModelBlock(bi); for (let i = 0; i < 12; i++) { await new Promise(r => setTimeout(r, 250)); if (elementForModelIndex(bi)) break; }
                 const b = document.querySelector('#editor .block[data-model-index="' + bi + '"]'); if (!b) return null;
                 const r = b.getBoundingClientRect(); return { x: r.left + 4, y: r.top + Math.min(r.height / 2, 10) };
             });
             if (!at) throw new Error(layout + ': could not put the cursor on Line 2002');
             await page.mouse.click(at.x, at.y); await page.keyboard.press('Home'); await quiet();
-            await page.keyboard.down('Shift'); for (let i = 0; i < 3; i++) { await page.keyboard.press('PageDown'); await quiet(); } await page.keyboard.up('Shift');
+            await page.keyboard.down('Shift'); for (let i = 0; i < 3; i++) { await page.keyboard.press('PageDown'); await quiet(); await pageDone(); } await page.keyboard.up('Shift');
         };
         // Where the selection ends, from typing over it (large-selection-browser checks that).
         await selectBig(); await page.keyboard.type('Z'); await quiet();

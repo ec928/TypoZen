@@ -2630,11 +2630,13 @@
                 const first = line.trim().indexOf('|') === 0 ? 1 : 0;
                 for (let c = 0; c < now.length; c++) {
                     if (was[c] === now[c]) continue;
-                    if (first + c >= parts.length) return built;
+                    // Past the row's last cell, or on what follows its closing "|": a new row.
+                    const closed = parts[parts.length - 1].trim() === '';
+                    if (first + c >= parts.length - (closed ? 1 : 0)) return built;
                     const m = parts[first + c].match(/^(\s*)([\s\S]*?)(\s*)$/);
                     // An empty cell has no padding of its own to keep, so it gets the usual.
-                    const pad = was[c] === '' ? ' ' : '';
-                    parts[first + c] = (m[1] || pad) + String(now[c]).replace(/\|/g, '\\|') + (m[3] || pad);
+                    const empty = was[c] === '';
+                    parts[first + c] = (empty ? ' ' : m[1]) + String(now[c]).replace(/\|/g, '\\|') + (empty ? ' ' : m[3]);
                 }
                 return parts.join('|');
             };
@@ -2945,7 +2947,7 @@
 
         /** url "title" (already HTML-escaped) as its two parts, so a titled link still works. */
         function splitLinkTitle(dest) {
-            const m = String(dest).match(/^(\S+)(\s+(?:&quot;.*&quot;|&#39;.*&#39;))\s*$/);
+            const m = String(dest).match(/^(\S.*?)(\s+(?:&quot;.*&quot;|&#39;.*&#39;))\s*$/);
             return m ? { url: m[1], title: m[2] } : { url: String(dest), title: '' };
         }
 
@@ -2984,7 +2986,7 @@
 
             // 3. Images BEFORE links: ![alt](src) also matches the link pattern, and the
             //    link rule used to win, so images rendered as "!" + hyperlink.
-            res = res.replace(/!\[(.*?)\]\((.*?)\)/g, function (m, alt, dest) {
+            res = res.replace(TZ_MD_IMAGE, function (m, alt, dest) {
                 const parts = splitLinkTitle(dest);
                 const src = parts.url;
                 const titleAttr = keptSourceAttr('data-md-title', parts.title);
@@ -3034,7 +3036,7 @@
                     '" contenteditable="false" draggable="true" class="zen-img"' +
                     ' style="max-width:100%;border-radius:6px;margin:8px 0;" />';
             });
-            res = res.replace(/\[(.*?)\]\((.*?)\)/g, function (m, label, dest) {
+            res = res.replace(TZ_MD_LINK, function (m, label, dest) {
                 const parts = splitLinkTitle(dest);
                 const u = safeUrl(parts.url, false);
                 // Not clickable, but the source is kept (see images above).
@@ -3123,8 +3125,13 @@
                 } else {
                     raw = raw.replace(/\[[xX]\]/, '[ ]');
                 }
+                // The model too, and as its own undo step. Only the element had it, so in 2-Col
+                // or Pages of a long document the tick was lost when its page was left (0.33.6).
+                HistoryManager.beginEdit();
                 block.setAttribute('data-raw', raw);
                 setBlockListIndentAttr(block, raw);
+                DocumentModel.syncElToModel(block);
+                HistoryManager.commitEdit();
                 updateStats();
             }
         }
@@ -3139,6 +3146,29 @@
             editor.addEventListener('click', function (e) {
                 const t = e.target;
                 if (t && t.classList && t.classList.contains('task-checkbox')) toggleTask(t, e);
+            }, true);
+            // A tick box never takes the keyboard: the caret stays where it was. It used to go
+            // to the box, and what was typed next went nowhere (0.33.6). When the document does not
+            // have the keyboard, it goes to the end of the box's own line.
+            editor.addEventListener('mousedown', function (e) {
+                const t = e.target;
+                if (e.button !== 0 || !t || !t.classList || !t.classList.contains('task-checkbox')) return;
+                e.preventDefault();
+            }, true);
+            editor.addEventListener('click', function (e) {
+                const t = e.target, a = document.activeElement;
+                if (!t || !t.classList || !t.classList.contains('task-checkbox')) return;
+                if (!editor.isContentEditable || (a && (a === editor || editor.contains(a)))) return;
+                const line = t.closest('li') || t.closest('.block');
+                const r = document.createRange();
+                r.selectNodeContents(line);
+                r.collapse(false);
+                const s = window.getSelection();
+                s.removeAllRanges();
+                s.addRange(r);
+                focusEditorNoScroll();
+                updateActiveBlock();
+                rememberEditorCaret();
             }, true);
         }
         // Image load failure: error does not bubble, but it can be captured, and on the

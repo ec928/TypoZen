@@ -55,8 +55,9 @@ try {
             if (mode === 'source') {
                 await page.evaluate((x) => { sourceEditor.focus(); sourceEditor.setSelectionRange(x, x); }, a);
             } else {
-                const el = await page.$('#editor .block[data-model-index="0"]');
-                await el.click(); await page.keyboard.press('Home');
+                // Clicked by place: under load the line can be drawn again between finding it and clicking.
+                const at = await page.evaluate(() => { const r = elementForModelIndex(0).getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; });
+                await page.mouse.click(at[0], at[1]); await page.keyboard.press('Home');
                 for (let i = 0; i < a; i++) await page.keyboard.press('ArrowRight');
             }
             await page.keyboard.down('Shift');

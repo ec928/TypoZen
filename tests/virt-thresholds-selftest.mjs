@@ -117,13 +117,15 @@ console.log('=== shouldVirtualize logic (in-process) ===');
     assert(!shouldVirtualize(799, 15999), 'old 16KB/800 threshold no longer forces virt alone');
 }
 
+const ciAt = mainScript.indexOf('function countMdImages(');
+const COUNT_IMAGES = mainScript.slice(ciAt, mainScript.indexOf('\n        }', ciAt) + 10) + '\n';
 console.log('=== estimate heights (fence vs plain) ===');
 {
     // Pull estimateBlockHeight body by eval of a minimal DocumentModel slice
     const start = mainScript.indexOf('estimateBlockHeight: function');
     const end = mainScript.indexOf('ensureHeights: function');
     assert(start > 0 && end > start, 'can locate estimateBlockHeight');
-    const slice = 'const obj = { rowHeight: 28, ' + mainScript.slice(start, end) + '}; return obj;';
+    const slice = COUNT_IMAGES + 'const obj = { rowHeight: 28, ' + mainScript.slice(start, end) + '}; return obj;';
     const obj = new Function(slice)();
     const plain = obj.estimateBlockHeight('hello world');
     const fence = obj.estimateBlockHeight('```js\n' + 'line\n'.repeat(40) + '```');
@@ -142,7 +144,7 @@ console.log('=== prefix sums monotonic ===');
 {
     const start = mainScript.indexOf('estimateBlockHeight: function');
     const end = mainScript.indexOf('insertBlockAfterIndex: function');
-    const slice = 'const obj = { rowHeight: 28, blocks: [], blockHeights: null, ' +
+    const slice = COUNT_IMAGES + 'const obj = { rowHeight: 28, blocks: [], blockHeights: null, ' +
         mainScript.slice(start, end) + '}; return obj;';
     const obj = new Function(slice)();
     obj.blocks = [

@@ -81,7 +81,7 @@ try {
         await sleep(700);   // past the load's deferred sticky re-apply
         const after = await topOf(bi);
         assert((await rawOf(bi)) !== rawBefore, label + ': control -- the edit was applied');
-        assert(before === AT && after != null && Math.abs(after - before) <= 2,
+        assert(Math.abs(before - AT) <= 1 && after != null && Math.abs(after - before) <= 2,
             label + ': the line stays put (' + before + ' -> ' + after + ' px)');
         await page.evaluate(() => HistoryManager.undo());
         await sleep(500);

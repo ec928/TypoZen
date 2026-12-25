@@ -91,10 +91,8 @@ try {
     const CASES = [
         ['Enter goes to the same column of the next row', 'Wred', false, ['Enter', 'X'],
             w(3, '| Wpear | Wgreen<br>WsoftX |')],
-        // "|  X |": a new row is written "|  |  |" and the letter goes after both spaces, as Tab's
-        // new row has always done. Markdown trims a cell, so it shows and reads as "X".
         ['Enter in the last row adds a row and goes to it', 'Wplum', false, ['Enter', 'X'],
-            TABLE.concat(['|  X |  |'])],
+            TABLE.concat(['| X |  |'])],
         ['Enter in the header goes to the first row', 'Wnotes', false, ['Enter', 'X'],
             w(2, '| Wapple | Wred KpickedX |')],
         ['Shift+Enter in the middle of a cell breaks the line there', 'Kpicked', false, ['Shift+Enter', 'Y'],

@@ -2561,7 +2561,7 @@
         }
 
         function countMdImages(raw) {
-            const m = String(raw == null ? '' : raw).match(/!\[[^\]]*\]\([^)]*\)/g);
+            const m = String(raw == null ? '' : raw).match(TZ_MD_IMAGE);
             return m ? m.length : 0;
         }
 
@@ -2987,7 +2987,7 @@
             raw = String(raw == null ? '' : raw);
             // "~~~" here is the scene break, a rule, not a fence.
             return isMultilineBlockRaw(raw) || tzFenceOpen(raw.split('\n')[0])
-                || /^\s*(?:~~~|\||(?:---+|\*\*\*+|___+)\s*$|>\s*\[![A-Za-z]+\]|!\[[^\]]*\]\([^)]*\)\s*$)/i.test(raw);
+                || /^\s*(?:~~~|\||(?:---+|\*\*\*+|___+)\s*$|>\s*\[![A-Za-z]+\]|!\[[^\]]*\]\((?:[^()]|\([^()]*\))*\)\s*$)/i.test(raw);
         }
 
         /**
@@ -5301,6 +5301,7 @@
                         if (e > n) e = n;
                         sourceEditor.focus();
                         sourceEditor.setSelectionRange(s, e, caret.dir === 'backward' ? 'backward' : 'forward');
+                        try { sourceEditor.reveal(e); } catch (eR) {}   // undone off screen: show it, as Preview does
                         if (typeof rememberEditorCaret === 'function') rememberEditorCaret();
                         if (typeof resizeSourceEditor === 'function') {
                             try { resizeSourceEditor(); } catch (e2) {}

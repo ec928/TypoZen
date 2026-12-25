@@ -46,7 +46,7 @@ try {
         const clickIn = async (marker) => {
             const at = await page.evaluate(async (m) => {
                 const bi = DocumentModel.blocks.findIndex(b => String(b.raw).indexOf(m) >= 0);
-                goToModelBlock(bi); await new Promise(r => setTimeout(r, 250));
+                goToModelBlock(bi); for (let i = 0; i < 12; i++) { await new Promise(r => setTimeout(r, 250)); if (elementForModelIndex(bi)) break; }
                 const b = document.querySelector('#editor .block[data-model-index="' + bi + '"]'); if (!b) return null;
                 const r = b.getBoundingClientRect(); return { x: r.left + 4, y: r.top + Math.min(r.height / 2, 10) };
             }, marker);

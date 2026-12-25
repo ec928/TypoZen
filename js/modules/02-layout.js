@@ -49,6 +49,11 @@
             return !!(bar && bar.classList.contains('open'));
         }
 
+        function findBarHasFocus() {
+            const bar = document.getElementById('findBar');
+            return !!(bar && document.activeElement && bar.contains(document.activeElement));
+        }
+
         /** In the Replace box. The search that runs a moment after Find is typed in took the focus
          *  back from it, so a replacement typed straight away went into Find (2026-12-24). */
         function typingReplacement() {
@@ -102,8 +107,9 @@
                 } catch (e) {}
             }
             runFind(input.value, false, { navigate: false });
+            findFromHere();
             try { syncFindReplaceAvailability(); } catch (eRep) {}
-            if (focusReplace && replaceInput && !replaceInput.disabled) {
+            if (focusReplace && input.value && replaceInput && !replaceInput.disabled) {
                 // Now, as Find does: a frame later, the first letters typed after Ctrl+H went elsewhere.
                 const go = () => { try { replaceInput.focus({ preventScroll: true }); replaceInput.select(); } catch (e) {} };
                 go();
@@ -164,8 +170,11 @@
                     let s = window.getSelection();
                     if (!(s && s.rangeCount && s.anchorNode && editor.contains(s.anchorNode)) && m && kind === 'model'
                         && typeof revealModelMatch === 'function') {
-                        // Not selected yet (its page was not in view): select it while Find is open.
-                        revealModelMatch(m, true, false);
+                        // Drawn but not selected while Find has the keyboard.
+                        const at = findState.ranges && findState.ranges[findState.currentRange];
+                        if (!(at && at.startContainer.isConnected)) revealModelMatch(m, true, false);
+                        range = (findState.ranges && findState.ranges[findState.currentRange]) || null;
+                        if (range) range = range.cloneRange();
                         s = window.getSelection();
                     }
                     if (s && s.rangeCount && s.anchorNode && editor.contains(s.anchorNode)) range = s.getRangeAt(0).cloneRange();
@@ -179,6 +188,7 @@
                     else if (srcSel) sourceEditor.setSelectionRange(srcSel.a, srcSel.b);
                     return;
                 }
+                if (!range) { returnFocusToText(null); return; }   // nothing found: back to the caret
                 try { focusEditorNoScroll(); } catch (eF) { try { editor.focus({ preventScroll: true }); } catch (eF2) {} }
                 if (range && range.startContainer && range.startContainer.isConnected) {
                     const s = window.getSelection();
@@ -358,6 +368,7 @@
             // Leave a breadcrumb so Back to Where You Were can restore reading position.
             try { if (typeof captureReturnJump === 'function') captureReturnJump(); } catch (eRj) {}
             findState.index = index;
+            findState.unseen = false;
             const findBarOpen = isFindBarOpen();
             if (state.mode === 'source' || findState.kind === 'source' || isSourceSurfaceActive()) {
                 const m = findState.matches[findState.index];
@@ -403,7 +414,7 @@
          */
         function imageOnlyLine(text) {
             // Allow optional title, angle-bracket URL, trailing CR from Windows files.
-            const m = /^!\[([^\]]*)\]\(\s*<?([^)\s>]+)>?(?:\s+(?:"[^"]*"|'[^']*'|\([^)]*\)))?\s*\)\s*$/
+            const m = /^!\[([^\]]*)\]\(\s*<?((?:[^()\n>]|\([^()\n]*\))+?)>?(?:\s+(?:"[^"]*"|'[^']*'|\([^)]*\)))?\s*\)\s*$/
                 .exec(String(text == null ? '' : text).trim());
             if (!m) return null;
             return { alt: m[1] || '', src: m[2] || '' };
@@ -2195,6 +2206,7 @@
         let _linkPopHref = '';
         let _linkPopAnchor = null;
         let _linkPopExternal = false;
+        let _linkPopQuiet = null;
         let _linkHoverTimer = null;
 
         function cancelHideLinkPop() {
@@ -2272,8 +2284,12 @@
                 }
                 followLinkTarget(href);
             });
+            // Esc, and typing: it covers the line below the link, and a click meant for that
+            // line landed on it (0.33.6).
             document.addEventListener('keydown', function (e) {
-                if (e.key === 'Escape') hideLinkPop();
+                if (/^(Control|Shift|Alt|Meta)$/.test(e.key)) return;
+                _linkPopQuiet = _linkPopAnchor;
+                hideLinkPop();
             }, true);
             // Anything that moves the document out from under it closes it.
             try {
@@ -2305,9 +2321,13 @@
         // link can be acted on, and no click spent getting to the action.
         (function wireLinkHover() {
             if (!editor) return;
-            editor.addEventListener('mouseover', function (e) {
+            // On a move of the mouse, not mouseover: that fires too when the text is redrawn or
+            // scrolled under a mouse that is still, and the chip came up over the line below.
+            editor.addEventListener('mousemove', function (e) {
                 const a = e.target && e.target.closest ? e.target.closest('a') : null;
-                if (!a) return;
+                if (!a) { _linkPopQuiet = null; return; }
+                if (a === _linkPopQuiet) return;                       // put away with a key: until the mouse leaves
+                if (a === _linkPopAnchor) { cancelHideLinkPop(); return; }
                 if (typeof DocumentModel !== 'undefined' && DocumentModel.kind === 'epub') return;
                 const href = a.getAttribute('href') || '';
                 if (!href) return;
@@ -2337,8 +2357,7 @@
             // Back to the view in use: in Source this focused the hidden Preview editor, and
             // what was typed after Add Link went nowhere.
             try {
-                if (state.mode === 'source' && typeof sourceEditor !== 'undefined' && sourceEditor) sourceEditor.focus();
-                else if (editor) focusEditorNoScroll();
+                returnFocusToText(m);
             } catch (e) {}
         }
 
@@ -2395,7 +2414,7 @@
                 _linkCaretSet = false;            // so closing does not drop it before the link is made
                 closeLinkModal();
                 try {
-                    if (anchor) applyLinkEdit(anchor, t.trim() || u.trim(), u.trim());
+                    if (anchor) applyLinkEdit(anchor, t === (anchor.textContent || '') ? null : (t.trim() || u.trim()), u.trim());
                     else applyLinkAdd(t.trim() || u.trim(), u.trim());
                 } catch (e) {}
                 if (keepCaret) _inlineSelCache = null;
@@ -3591,6 +3610,29 @@
         }
 
         /** Jump to a model block using the layout's own navigation path. */
+        /**
+         * After a jump in Pages (the outline, a mark, Return from Jump, a #link): the caret goes
+         * to the start of the line jumped to, as it does in scrolling Preview. It stayed in the
+         * outline, so typing did nothing, or went to the top of a page out of sight (0.33.6).
+         */
+        function caretToJumpTarget(bi) {
+            if (state.mode === 'source' || !editor || !editor.isContentEditable) return;
+            try {
+                // Its range now, not on the next frame, so a letter typed at once lands there.
+                if (pageWindowingActive()) {
+                    PageChunks.ensure(DocumentModel.blocks.length);
+                    const want = PageChunks.chunkOfBlock(bi);
+                    if (want !== PageChunks.mounted) mountPageChunk(want);
+                }
+                const el = elementForModelIndex(bi);
+                if (!el || !editor.contains(el)) return;
+                focusEditorNoScroll();
+                setCaretAtOffset(el, 0);
+                updateActiveBlock();
+                rememberEditorCaret();
+            } catch (eC) {}
+        }
+
         function goToReadingBlock(bi) {
             bi = bi | 0;
             if (bi < 0) return false;
@@ -3623,6 +3665,7 @@
                         && !(typeof DocumentModel !== 'undefined' && DocumentModel.kind === 'epub')) {
                         if (typeof setEditorEditable === 'function') setEditorEditable(true);
                         editor.focus({ preventScroll: true });
+                        if (isPaginatedLayout()) caretToJumpTarget(bi);
                     }
                 } catch (eF) {}
                 return true;
@@ -4450,8 +4493,7 @@
             _gotoPageGo = null;
             try {
                 if (window.tzPdfActive) return;
-                if (state.mode === 'source' && typeof sourceEditor !== 'undefined' && sourceEditor) sourceEditor.focus();
-                else if (editor) focusEditorNoScroll();
+                returnFocusToText(m);
             } catch (e) {}
         }
 
@@ -5966,6 +6008,10 @@
         function clearWarmPageChunk() {
             _warmPageChunk = null;
         }
+        /** A line's text changed: a range built from the old text must not be put on screen. */
+        function warmPageChunkChanged(index) {
+            if (_warmPageChunk && index >= _warmPageChunk.start && index < _warmPageChunk.end) _warmPageChunk = null;
+        }
 
         function buildPageChunkFragment(c) {
             const n = DocumentModel.blocks.length;
@@ -7198,8 +7244,9 @@
                 // Paginated layout: mainContainer does not scroll; page turn already moved
                 // the view. Only nudge the scroll surface in continuous mode.
                 if (!isPaginatedLayout() && navigate) scrollRangeIntoMain(active);
-                // Select the match only for the Ctrl+F bar, where Replace acts on the
-                // selection and the caret is expected to land in the text.
+                // Select the match only when the text already has the keyboard. Selecting takes the
+                // focus: from the find bar, the next Backspace deleted the hit from the document
+                // (2026-12-25). Replace works from the match, and closing the bar selects it.
                 //
                 // The sidebar is a reading tool, not a caret move, and selecting there hid
                 // the thing it had just been asked to show: the browser paints the native
@@ -7207,7 +7254,7 @@
                 // for one frame and was then covered by the OS selection blue. That flash
                 // was the whole of the reported "dark orange for a split second, then white
                 // on blue".
-                if (navigate && isFindBarOpen()) {
+                if (navigate && isFindBarOpen() && !findBarHasFocus()) {
                     try {
                         const sel = window.getSelection();
                         sel.removeAllRanges();
@@ -7271,6 +7318,7 @@
         });
 
         function revealModelMatch(match, navigate, noFocus) {
+            window.__tzSearchMoved = true;   // the reader has been taken to a hit (commitSearchFocus)
             if (!match || typeof DocumentModel === 'undefined') return;
             const loc = markdownOffsetToBlock(match.start);
             const blockIdx = loc.blockIndex;
@@ -7428,6 +7476,17 @@
                         sourceEditor.focus();
                     }
                 } else {
+                    // Showing Outline or Marks, or leaving Search without going to a hit, is not
+                    // a move: the caret stays, or goes back, where it was. It went to the start
+                    // of the line, and the next letter was typed there (0.33.6).
+                    const moved = window.__tzSearchMoved;
+                    window.__tzSearchMoved = false;
+                    const a = document.activeElement;
+                    if (a === editor && caretIsInMountedLine(window.getSelection())) return;
+                    if (!moved && _editorCaretMemory) {
+                        returnFocusToText(document.getElementById('sidebar'));
+                        return;
+                    }
                     // Use _stickyLineCache to find the block to focus.
                     // It was updated by revealModelMatch during search navigation.
                     let handled = false;
@@ -7529,6 +7588,7 @@
 
         function runFind(query, keepIndex, options) {
             const navigate = !!(options && options.navigate);
+            findState.unseen = false;
             const q = (query == null ? '' : String(query));
             findState.query = q;
             clearFindHighlights();
@@ -7627,7 +7687,11 @@
             const m = matches[idx];
             const next = hay.slice(0, m.start) + rep + hay.slice(m.end);
             applyReplacedDocument(next);
-            runFind(q, false, { navigate: true });
+            // On to the next hit after what was put in. It went back to the first in the document, and
+            // "the" -> "then" changed the same word again each time (2026-12-25).
+            const on = findAllIndices(next, q, opts).findIndex(x => x.start >= m.start + rep.length);
+            findState.index = on < 0 ? 0 : on;
+            runFind(q, true, { navigate: true });
             setFindStatus('Replaced 1');
             focusFindInput(false);
         }
@@ -7655,34 +7719,93 @@
                 last = matches[i].end;
             }
             parts.push(hay.slice(last));
-            applyReplacedDocument(parts.join(''));
+            applyReplacedDocument(parts.join(''), (at) => matches.reduce((n, m) => m.end <= at ? n + rep.length - (m.end - m.start) : n, 0));
             runFind(q, false, { navigate: false });
+            findFromHere();
             setFindStatus('Replaced ' + matches.length);
             focusFindInput(false);
         }
 
-        function applyReplacedDocument(markdown) {
+        /** `shift(offset)`: how far the text before that offset grew or shrank. */
+        function applyReplacedDocument(markdown, shift) {
             if (isReadOnlyFindSurface()) return;
-            if (typeof HistoryManager !== 'undefined') HistoryManager.beginEdit();
+            // Where the reader is: a reload with no line starts at the top of the document, and undo goes
+            // back to the line that was active.
+            let line = 1, block = 0;
+            const activate = () => { const el = elementForModelIndex(block); if (el) setFocusedBlock(el); };
+            if (state.mode !== 'source') {
+                try { line = hardLineFromPreviewViewport() || 1; block = modelLocationFromDocumentLine(line).blockIndex | 0; activate(); } catch (eL) {}
+            }
             if (state.mode === 'source') {
                 const start = sourceEditor.selectionStart;
+                const now = start + (shift ? shift(start) : 0);
+                const caret = (at) => ({ mode: 'source', start: at, end: at, exact: true });
+                HistoryManager.beginEdit();
                 sourceEditor.value = markdown;
                 resizeSourceEditor();
-                try { sourceEditor.setSelectionRange(start, start); } catch (e) {}
+                try { sourceEditor.setSelectionRange(now, now); sourceEditor.reveal(now); } catch (e) {}
+                HistoryManager.commitEdit();
+                HistoryManager.setTopCarets(caret(now), caret(start));
             } else {
+                HistoryManager.beginEdit();
                 // loadMarkdownContent resets history when not restoring — suppress that
                 const wasRestoring = HistoryManager.isRestoring;
                 HistoryManager.isRestoring = true;
                 try {
-                    loadMarkdownContent(markdown);
+                    loadMarkdownContent(markdown, { stickyLine: line, stickyAtTop: true });
+                    settlePagesAfterReload(block);
+                    try { activate(); } catch (eA) {}
                 } finally {
                     HistoryManager.isRestoring = wasRestoring;
                 }
+                HistoryManager.commitEdit();
             }
-            if (typeof HistoryManager !== 'undefined') HistoryManager.commitEdit();
             updateStatsNow();
             updateOutline();
             scheduleSavePreferences();
+        }
+
+        /** Character offset, in the text being searched, of the line with the caret when it is in
+         *  view, or of the line at the top of the view. */
+        function findStartOffset() {
+            if (findState.kind === 'source') {
+                const text = sourceEditor.value, pos = sourceEditor.selectionStart | 0;
+                const top = hardLineFromSourceScrollTop() | 0, line = text.slice(0, pos).split('\n').length;
+                if (line >= top && line < top + 60) return pos;
+                let at = 0;
+                for (let n = 1; n < top; n++) { const e = text.indexOf('\n', at); if (e < 0) break; at = e + 1; }
+                return at;
+            }
+            if (findState.kind !== 'model') return 0;
+            let idx = -1;
+            const el = currentActiveBlock;
+            if (el && el.isConnected && editor.contains(el)) {
+                const r = el.getBoundingClientRect(), v = mainContainer.getBoundingClientRect();
+                if (r.bottom > v.top && r.top < v.bottom && r.right > v.left && r.left < v.right) idx = DocumentModel.modelIndexOfEl(el);
+            }
+            if (idx < 0) idx = modelLocationFromDocumentLine(hardLineFromPreviewViewport()).blockIndex | 0;
+            const book = DocumentModel.kind === 'epub';
+            let at = 0;
+            for (let i = 0; i < idx && i < DocumentModel.blocks.length; i++) {
+                at += (book ? DocumentModel.blockText(i) : String(DocumentModel.blocks[i].raw || '')).length + 1;
+            }
+            return at;
+        }
+
+        /** The hit to start from is the next one from where the reader is, and it has not been shown
+         *  yet: Next goes to it, not past it. (Next used to go to the second hit in the document.) */
+        function findFromHere() {
+            findState.unseen = false;
+            if (!findState.matches.length) return;
+            let from = 0;
+            try { from = findStartOffset(); } catch (e) { from = 0; }
+            const i = findState.matches.findIndex(m => m.start >= from);
+            findState.index = i < 0 ? 0 : i;
+            findState.unseen = true;
+            updateFindCount();
+            if (findState.kind === 'model') {
+                try { highlightModelMatchInMountedDom(findState.matches[findState.index], false); } catch (e) {}
+            } else if (findState.kind === 'source') paintSourceHighlights();
         }
 
         window.findStepGlobal = findStep;
@@ -7693,7 +7816,8 @@
                 focusFindInput(false);
                 return;
             }
-            findState.index = (findState.index + dir + findState.matches.length) % findState.matches.length;
+            if (!(findState.unseen && dir > 0)) findState.index = (findState.index + dir + findState.matches.length) % findState.matches.length;
+            findState.unseen = false;
             if (state.mode === 'source' || findState.kind === 'source') {
                 const m = findState.matches[findState.index];
                 scrollSourceMatchIntoView(m.start, m.end, isFindBarOpen());
@@ -7751,6 +7875,7 @@
                 if (e.key === 'Enter') {
                     e.preventDefault();
                     e.stopPropagation();
+                    searchNow();
                     // Ctrl+Enter = replace one; Alt+Enter = replace all; Enter = next; Shift+Enter = prev
                     if (e.ctrlKey || e.metaKey) replaceCurrentMatch();
                     else if (e.altKey) replaceAllMatches();
@@ -7772,12 +7897,17 @@
             bar.addEventListener('mousedown', (e) => { e.stopPropagation(); });
 
             let debounce = null;
+            const search = () => {
+                debounce = null;
+                runFind(input.value, false, { navigate: false });
+                findFromHere();
+                if (!typingReplacement()) focusFindInput(false);
+            };
+            // A key pressed before the search has run acts on what was typed, not on the last search.
+            const searchNow = () => { if (debounce) { clearTimeout(debounce); search(); } };
             const scheduleFind = () => {
                 clearTimeout(debounce);
-                debounce = setTimeout(() => {
-                    runFind(input.value, false, { navigate: false });
-                    if (!typingReplacement()) focusFindInput(false);
-                }, 60);
+                debounce = setTimeout(search, 60);
             };
             input.addEventListener('input', scheduleFind);
             if (matchCase) matchCase.addEventListener('change', scheduleFind);

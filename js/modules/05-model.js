@@ -431,6 +431,7 @@
                     typeof coerceBlockRaw === 'function' ? coerceBlockRaw(raw) : String(raw == null ? '' : raw);
                 const prev = this.blocks[index].raw;
                 this.blocks[index].raw = next;
+                if (next !== prev && typeof warmPageChunkChanged === 'function') warmPageChunkChanged(index);
                 // Only discard a measured height when the text actually CHANGED.
                 // mountVirtWindow() calls syncMountedToModel() on every scroll frame,
                 // which lands here for every mounted block with identical text. Always
@@ -523,9 +524,9 @@
                 }
                 // Markdown images are often much taller than one text row — avoid 28px
                 // until measured (first scroll into an image region used to jump hard).
-                if (/!\[[^\]]*\]\([^)]+\)/.test(raw)) {
+                if (raw.indexOf('![') >= 0 && countMdImages(raw)) {
                     // Multiple images in one block stack roughly
-                    const n = (raw.match(/!\[[^\]]*\]\([^)]+\)/g) || []).length;
+                    const n = countMdImages(raw);
                     return Math.max(def, Math.min(900, 220 * Math.max(1, n)));
                 }
                 if (/^#{1,6}\s/.test(raw)) return def + 14;
@@ -571,8 +572,10 @@
             setMeasuredHeight: function (index, px) {
                 this.ensureHeights();
                 if (index < 0 || index >= this.blockHeights.length) return;
-                const h = Math.max(14, Math.min(1200, px | 0));
-                if (Math.abs((this.blockHeights[index] || 0) - h) >= 2) {
+                // To the fraction: a line is 22.4px, and rounded lines added up to two lines too
+                // high at line 1500 when switching from Source (0.33.6).
+                const h = Math.max(14, Math.min(1200, +px || 0));
+                if (Math.abs((this.blockHeights[index] || 0) - h) >= 0.05) {
                     this.blockHeights[index] = h;
                 }
             },
@@ -1042,10 +1045,12 @@
         function blockOuterHeight(el) {
             let h = el.offsetHeight;
             try {
+                const exact = el.getBoundingClientRect().height;
+                if (Math.abs(exact - h) < 1) h = exact;      // offsetHeight is rounded
                 const cs = getComputedStyle(el);
                 h += (parseFloat(cs.marginTop) || 0) + (parseFloat(cs.marginBottom) || 0);
             } catch (e) {}
-            return Math.round(h);
+            return h;
         }
 
         function mountVirtWindow(force, opts) {
@@ -4364,7 +4369,7 @@
                 const still = block.querySelectorAll('img').length;
                 if (countMdImages(raw) > still) {
                     // Remove one image token (the one we deleted) — drop last if ambiguous
-                    raw = raw.replace(/!\[[^\]]*\]\([^)]*\)/, '').replace(/[ \t]{2,}/g, ' ').trim();
+                    raw = raw.replace(new RegExp(TZ_MD_IMAGE.source), '').replace(/[ \t]{2,}/g, ' ').trim();
                 }
                 writeBlockRaw(block, raw);
                 try {

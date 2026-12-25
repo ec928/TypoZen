@@ -473,6 +473,19 @@
                     ]
                 })
             });
+            // A click on a line number, or in the margin beside it, took the keyboard away and what was
+            // typed next was lost (2026-12-25). It puts the caret at the start of that line, as a click
+            // left of a line does in Preview.
+            document.addEventListener('mousedown', (e) => {
+                if (e.button !== 0 || !view.dom.isConnected || !view.dom.getClientRects().length) return;
+                const t = e.target, wrap = document.getElementById('editor-wrapper');
+                if (t !== wrap && t !== host && !(t.closest && t.closest('.cm-gutters') && view.dom.contains(t))) return;
+                if (e.clientX > view.contentDOM.getBoundingClientRect().left) return;
+                e.preventDefault();
+                const at = view.lineBlockAtHeight(e.clientY - view.documentTop).from;
+                view.dispatch({ selection: { anchor: e.shiftKey ? view.state.selection.main.anchor : at, head: at }, userEvent: 'select.pointer' });
+                view.focus();
+            });
             applyKind();
             view.scrollDOM.addEventListener('scroll', (e) => fire('scroll', e), { passive: true });
 
@@ -690,6 +703,11 @@
                         effects: CM.EditorView.scrollIntoView(clamp(pos), { y: align || 'start', yMargin: m }),
                         annotations: programmatic.of(true)
                     });
+                },
+                /** Bring `pos` into view, a third of the way down, if it is not in view already. */
+                reveal(pos) {
+                    const c = view.coordsAtPos(clamp(pos)), r = view.scrollDOM.getBoundingClientRect();
+                    if (!c || c.top < r.top || c.bottom > r.bottom) this.scrollToOffset(pos, Math.round(view.scrollDOM.clientHeight / 3));
                 },
                 /**
                  * The 1-based document line at the top of the visible part: from CodeMirror's

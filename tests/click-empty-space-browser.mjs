@@ -174,6 +174,22 @@ try {
     await page.keyboard.type('Q');
     await frame();
     assert(before === await page.evaluate(() => getMarkdownContent(false)), 'Reader: a click under the text changes nothing');
+    console.log('\n##### Source: a line number, and the margin beside it #####');
+    await page.evaluate((m) => finishLoadContent(m, false, false), SHORT);
+    await page.evaluate(() => handleCommand('view_set:mode:source'));
+    await settle();
+    const src = await page.evaluate(() => {
+        const n = [...document.querySelectorAll('.cm-lineNumbers .cm-gutterElement')].find(x => x.textContent === '3').getBoundingClientRect();
+        return { x: n.left + 4, y: n.top + n.height / 2, wrap: document.getElementById('editor-wrapper').getBoundingClientRect().left + 2 };
+    });
+    for (const [where, x] of [['line number', src.x], ['margin', src.wrap]]) {
+        await page.mouse.click(x, src.y);
+        await page.keyboard.type('Z');
+        await frame();
+        const got = await page.evaluate(() => sourceEditor.value.split('\n')[2]);
+        assert(got === 'Zsecond line', 'a click on the ' + where + ' types at the start of its line (' + got + ')');
+        await page.keyboard.press('Backspace');
+    }
     assert(errs.length === 0, 'no page errors anywhere (' + JSON.stringify(errs.slice(0, 3)) + ')');
     assert(dialogs.length === 0, 'no click opened a dialog (' + JSON.stringify(dialogs) + ')');
 } catch (e) {

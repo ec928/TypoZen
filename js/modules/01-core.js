@@ -2,6 +2,18 @@
 // Lines 1-498 of the former monolith. Classic script; shares page globals.
 // Load order is fixed -- see js/modules/load-order.json and TypoZen_Template.html.
 
+// A picture and a link in Markdown: [1] the text, [2] the address. The address may hold
+// brackets that pair up -- "photo (1).png", ".../wiki/A_(b)" -- as every Markdown reader
+// allows; it used to stop at the first ")", so that picture never showed and that link went
+// to the wrong page (0.33.6). Shared by the drawing, the caret counting and the link dialog,
+// which must all see the same links.
+var TZ_MD_DEST = '\\(((?:[^()\\n]|\\([^()\\n]*\\))*|.*?)\\)';
+// The text ends at the first "](": looking past it finds nothing more, and on a long line of
+// unclosed links took seconds (2,000 of them, 5.6 s).
+var TZ_MD_TEXT = '\\[((?:(?!\\]\\().)*)\\]';
+var TZ_MD_IMAGE = new RegExp('!' + TZ_MD_TEXT + TZ_MD_DEST, 'g');
+var TZ_MD_LINK = new RegExp(TZ_MD_TEXT + TZ_MD_DEST, 'g');
+
 // --- STARTUP INSTRUMENTATION (see PerfMark in TypoZen_App.cs) ---
         // Inert unless the host navigates with ?perf=1, which it only does when the
         // TYPOZEN_PERF environment variable is set. Marks are buffered and flushed to the

@@ -488,6 +488,7 @@
                         }
                         if (isPaginatedLayout()) {
                             goToPageHoldingBlock(idx);
+                            caretToJumpTarget(idx);
                         } else {
                             // Handles the virtualized remount, and re-restores across frames.
                             restoreStickyDocumentLine(line);

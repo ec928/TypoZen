@@ -35,7 +35,7 @@ const deadline = setTimeout(() => { console.error('DEADLINE'); process.exit(3); 
 const browser = await puppeteer.launch({ headless: 'new' });
 try {
     const page = await browser.newPage();
-    await page.setViewport({ width: 1280, height: 860 });
+    await page.setViewport({ width: 1280, height: 1000 });
     const errs = [];
     page.on('pageerror', e => errs.push(e.message));
     await page.goto(pathToFileURL(path.join(appDir, 'TypoZen_Template.html')).href, { waitUntil: 'load' });

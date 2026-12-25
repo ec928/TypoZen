@@ -105,6 +105,11 @@ Help: **F1** / **Help → Syntax & Shortcuts** → `#helpModal`. **Help → Abou
 - Match case / whole word shared between Ctrl+F and sidebar (`Alt+S`).
 - Recent searches: last **8**, **global** (not per tab), in `settings.json`.
 - **F3** / **Shift+F3** also step next/prev.
+- **While the find bar has the keyboard it keeps it.** Never select the hit in the document then: selecting moves the focus, and the next key edits the document (0.33.6). Closing the bar selects the hit.
+- **A panel that closes gives the keyboard back with `returnFocusToText(panel)`**, never `editor.focus()` alone: that puts the caret at the top of what is mounted, hundreds of lines away in a long file (0.33.6).
+- **Every path that leaves a tab calls `SnapshotActiveTabView`** after the pull: it records the reading place and the caret, which `ApplyTabToEditor` sends back (`resume_at:`, `caret_at:`).
+- **Anything that writes `data-raw` writes the model too** (`writeBlockRaw`, or `DocumentModel.syncElToModel`): a page left in Pages takes its elements with it.
+- Find starts from where the reader is (`findFromHere`), and the first Next goes to that hit.
 - **Image-only lines** (query hits asset path): jump via block navigation; do **not** text-highlight or fall back to another match. Sidebar badge is clickable.
 - **Highlighter:** only scroll when `currentRange` names this match. Never `ranges[0]` as a substitute target.
 - Search and Marks jumps share **`flashMarkFocus`**. Status Ln after jump: pin sticky / prefer sticky when focus is outside the editor.

@@ -118,7 +118,7 @@
             });
 
             // 2. Images before links. Safe images render 0 visible chars; unsafe render alt as link.
-            mask = mask.replace(/!\[(.*?)\]\((.*?)\)/g, function (m, alt, dest, offset) {
+            mask = mask.replace(TZ_MD_IMAGE, function (m, alt, dest, offset) {
                 const rawDest = raw.slice(offset + 3 + alt.length, offset + m.length - 1);
                 if (isSafeUrlForOffset(rawDest, true)) {
                     for (let k = offset; k < offset + m.length; k++) hidden[k] = true;
@@ -150,7 +150,7 @@
             });
 
             // 3. Links — hide [ and ](dest), keep label exposed for emphasis.
-            mask = mask.replace(/\[(.*?)\]\((.*?)\)/g, function (m, label, dest, offset) {
+            mask = mask.replace(TZ_MD_LINK, function (m, label, dest, offset) {
                 const openStart = offset;
                 const openEnd = offset + 1;
                 const closeStart = openEnd + label.length;
@@ -2663,7 +2663,47 @@
 
         // Counts documents opened: a caret remembered in another document is not this one's.
         let _caretDocGen = 0;
-        function noteFreshDocumentForCaret() { _caretDocGen++; _heldViewCaret = null; }
+        // Nor may it be put back in this one: it was, and a letter went to that line and column.
+        function noteFreshDocumentForCaret() { _caretDocGen++; _heldViewCaret = null; _editorCaretMemory = null; }
+
+        /**
+         * Each tab keeps its caret (0.33.6). The host asks for it when a tab is left (tzTabCaret:
+         * two offsets in the file, "" when there is none) and sends it back with the text
+         * (caret_at:). It was lost: the next letter went to the line at the top of the view, or
+         * to where the caret had been in the other document. Put back without scrolling; the
+         * view has its own place (resume_at), and a key or click here meanwhile wins.
+         */
+        let _tabCaret = null, _tabCaretInput = 0;
+        window.tzTabCaret = function () {
+            try {
+                if (state.mode !== 'source' && !editor.isContentEditable) return '';
+                const c = takeViewCaret(state.mode === 'source' ? '' : DocumentModel.toMarkdown());
+                return c ? c.a + ',' + c.f : '';
+            } catch (e) { return ''; }
+        };
+        ['keydown', 'mousedown'].forEach(function (type) {
+            window.addEventListener(type, function (e) {
+                if (e.type === 'keydown' && (/^(Control|Shift|Alt|Meta)$/.test(e.key) || (e.ctrlKey && e.key === 'Tab'))) return;
+                _tabCaretInput++;
+            }, true);
+        });
+        function setTabCaret(spec) {
+            const m = /^(\d+),(\d+)$/.exec(spec || '');
+            _tabCaret = m ? { a: +m[1], f: +m[2], input: _tabCaretInput } : null;
+        }
+        /** True when the reader has typed or clicked since this tab's caret was put back. */
+        function tabCaretOvertaken() { return !!_tabCaret && _tabCaret.input !== _tabCaretInput; }
+        function applyTabCaret() {
+            if (!_tabCaret || window._isFetching || tabCaretOvertaken() || pageFocusBelongsElsewhere()) return;
+            try {
+                if (DocumentModel.kind === 'epub' || window.tzPdfActive) return;
+                if (state.mode !== 'source' && !editor.isContentEditable) return;
+                const md = state.mode === 'source' ? sourceEditor.value : DocumentModel.toMarkdown();
+                holdViewCaret({ a: Math.min(_tabCaret.a, md.length), f: Math.min(_tabCaret.f, md.length) }, md, 0);
+                _heldViewCaret.seen = false;
+                placeHeldViewCaret(_heldViewCaret);
+            } catch (e) {}
+        }
 
         /**
          * Where each visible character of a line stands in its Markdown. A list of runs, one for
@@ -2997,6 +3037,44 @@
             return false;
         }
         window.restoreEditorFocusAfterChrome = restoreEditorFocusAfterChrome;
+
+        /**
+         * A panel closed (Help, Find, Go to Page, Add Link): the keyboard goes back to the text,
+         * and the caret to where it was. Focusing the editor alone put the caret at the top of
+         * what is mounted, so in a long document the next letter went hundreds of lines away, or
+         * nowhere (0.33.6). A hidden field keeps the keyboard until the next frame: blur it first.
+         * The view does not move: a caret scrolled out of reach stays remembered, and the next
+         * key goes to it (onKeyAfterCaretScrolledAway).
+         */
+        function returnFocusToText(panel) {
+            try { if (panel && panel.contains(document.activeElement)) document.activeElement.blur(); } catch (eB) {}
+            if (state.mode !== 'source' && editor) {
+                if (!editor.isContentEditable) return;      // Reader has no caret to go back to
+                if (pageFocusBelongsElsewhere()) return;
+                const away = function (i) { const el = elementForModelIndex(i); return !(el && editor.contains(el)); };
+                const mem = _editorCaretMemory, fz = _mbSelFreeze, ends = fz && fz.ends;
+                try {
+                    if (ends && ends.a && ends.f && ends.a.index !== ends.f.index && (!mem || (fz.at || 0) >= (mem.at || 0))) {
+                        if (away(ends.a.index) || away(ends.f.index)) {
+                            focusEditorNoScroll();
+                            if (setRememberedSelection(ends.a, ends.f)) return;
+                        }
+                    } else if (mem && mem.kind === 'preview' && away(mem.index)) {
+                        focusEditorNoScroll();
+                        window.getSelection().collapse(editor, 0);
+                        return;
+                    }
+                } catch (eAway) {}
+                const top = mainContainer.scrollTop, left = editor.scrollLeft;
+                restoreEditorFocusAfterChrome();
+                if (mainContainer.scrollTop !== top) mainContainer.scrollTop = top;
+                if (editor.scrollLeft !== left) editor.scrollLeft = left;
+                return;
+            }
+            // Source keeps its own selection without the keyboard. The one remembered can be a few
+            // keys old, and Add Link then replaced part of the words selected.
+            if (!pageFocusBelongsElsewhere() && sourceEditor) sourceEditor.focus();
+        }
 
         /** Paste with no live caret: go back to the one the menu cleared, then insert there. */
         function recoverCaretForPaste() {
@@ -3402,29 +3480,57 @@
          * they hovered. The nth anchor in the rendered block is the nth [text](url) in its
          * raw, which sidesteps mapping a DOM range back onto markdown offsets -- the step
          * that quietly eats a character when a URL contains a bracket.
+         *
+         * Pictures and code are not links and are not counted. What the dialog did not change
+         * is left as it was written: the text's own bold, a picture used as the link, the
+         * link's title. text is null when the text was not changed.
          */
         function applyLinkEdit(a, text, url) {
             if (!a) return false;
             const block = a.closest ? a.closest('.block') : null;
             if (!block) return false;
-            const anchors = Array.prototype.slice.call(block.querySelectorAll('a'));
+            const anchors = Array.prototype.slice.call(block.querySelectorAll('a:not([data-md-img])'));
             const idx = anchors.indexOf(a);
             if (idx < 0) return false;
             const raw = block.getAttribute('data-raw') || '';
-            const re = /\[([^\]]*)\]\(([^)]*)\)/g;
+            const blank = function (m) { return '\uE000'.repeat(m.length); };
+            const mask = raw.replace(/`[^`]*`/g, blank).replace(TZ_MD_IMAGE, blank);
+            const re = new RegExp(TZ_MD_LINK.source, 'g');
             let m, i = 0, hit = null;
-            while ((m = re.exec(raw)) !== null) {
+            while ((m = re.exec(mask)) !== null) {
                 if (i === idx) { hit = m; break; }
                 i++;
             }
             if (!hit) return false;
-            const next = raw.slice(0, hit.index) + '[' + text + '](' + url + ')'
+            const labelAt = hit.index + 1, destAt = labelAt + hit[1].length + 2;
+            const oldDest = raw.slice(destAt, hit.index + hit[0].length - 1);
+            const was = a.getAttribute('href') || '';
+            const title = (oldDest.match(/\s+(?:"[^"]*"|'[^']*')\s*$/) || [''])[0];
+            const label = text == null ? raw.slice(labelAt, destAt - 2) : text;
+            const next = raw.slice(0, labelAt) + label + '](' + (url === was ? oldDest : url + title) + ')'
                        + raw.slice(hit.index + hit[0].length);
-            HistoryManager.beginEdit();
-            writeBlockRaw(block, next);
-            updateStats();
-            updateOutline();
-            HistoryManager.commitEdit();
+            if (next !== raw) {
+                HistoryManager.beginEdit();
+                writeBlockRaw(block, next);
+                updateStats();
+                updateOutline();
+                HistoryManager.commitEdit();
+            }
+            // The caret goes to the end of the link. It was left where the dialog's fields had
+            // put it, which in Pages was the top of a page out of sight.
+            const made = block.querySelectorAll('a:not([data-md-img])')[idx];
+            if (made) {
+                window.isProgrammaticFocus = true;
+                focusBlock(block);
+                const r = document.createRange();
+                r.selectNodeContents(made);
+                r.collapse(false);
+                const sel = window.getSelection();
+                sel.removeAllRanges();
+                sel.addRange(r);
+                updateActiveBlock();
+                rememberEditorCaret();
+            }
             return true;
         }
 

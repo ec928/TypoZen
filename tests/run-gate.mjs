@@ -50,7 +50,8 @@ const FAST_CORE = new Set([
     'keyboard-editing-large-browser.mjs',
     'edit-keeps-source-browser.mjs',
     'format-keeps-source-browser.mjs',
-    'clipboard-roundtrip-browser.mjs', 'cut-paste-browser.mjs',
+    'clipboard-roundtrip-browser.mjs', 'cut-paste-browser.mjs', 'find-keys-browser.mjs',
+    'keep-my-place-browser.mjs',       // panels, jumps, ticks and links give the caret back
     'callout-edit-browser.mjs',
     'undo-selftest.mjs',
     'basic-features-browser.mjs',      // each common feature used the ordinary way

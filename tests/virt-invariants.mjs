@@ -64,6 +64,7 @@ function coerceBlockRaw(raw) {
   return String(raw == null ? '' : raw);
 }
 ${extractFunction('splitMarkdownToBlockRaws')}
+${extractFunction('countMdImages')}
 const DocumentModel = {
   blocks: [],
   _nextId: 1,

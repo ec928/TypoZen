@@ -45,7 +45,7 @@ namespace TypoZen
         /// with it when the template is prepared for navigation, so a bump here reaches
         /// the file properties and the UI together. Nothing else may hold a copy.
         /// </remarks>
-        internal const string AppVersion = "0.33.5";
+        internal const string AppVersion = "0.33.6";
 
         /// <summary>
         /// Where "Report a problem or suggest a feature" in About goes.
@@ -809,6 +809,8 @@ namespace TypoZen
             // diff for a document nobody edited.
             /// <summary>Where reading got to in THIS tab; see the book_position handler.</summary>
             public int ResumeBlock = 0;
+            /// <summary>The caret or selection when this tab was left, as "anchor,focus" offsets in its text.</summary>
+            public string Caret = "";
 
             /// <summary>
             /// 1 or 2 columns for THIS tab; 0 = never chosen (apply path defaults only).
@@ -17358,6 +17360,7 @@ namespace TypoZen
                 RememberEnginePageLoad(tab, content);
             }
             RequestTabResume(tab);
+            if (tab.Caret.Length > 0) try { SendMsg("caret_at:" + tab.Caret); } catch { }
             SendBookmarksForCurrentDocument();
             UpdateStatusDisplay();
             // Session/recent I/O off the open hot path — was adding disk latency on every click.
@@ -17410,7 +17413,7 @@ namespace TypoZen
         {
             if (_activeTabIndex < 0 || _activeTabIndex >= _tabs.Count) return;
             var tab = _tabs[_activeTabIndex];
-            if (tab == null || IsNativeTab(tab)) return;
+            if (tab == null || IsNativeTab(tab) || tab == _awaitingPageTab) return;
 
             // Mode and columns are NOT written here.
             //
@@ -17437,7 +17440,7 @@ namespace TypoZen
             try
             {
                 string r = ExecuteScriptBlocking(
-                    "(function(){ try {" +
+                    "(function(){ var at = (function(){ try {" +
                     "  if (typeof currentReadingBlock === 'function') {" +
                     "    var b = currentReadingBlock();" +
                     "    if (b >= 0) return String(b);" +
@@ -17452,11 +17455,15 @@ namespace TypoZen
                     "    } catch (eL) {}" +
                     "  }" +
                     "  return '0';" +
-                    "} catch(e) { return '0'; } })()",
+                    "} catch(e) { return '0'; } })();" +
+                    " return at + '|' + (" + (IsBookTab(tab) || IsPdfTab(tab) ? "''" : "window.tzTabCaret ? tzTabCaret() : ''") + "); })()",
                     400);
+                string[] place = (r ?? "").Split('|');
                 int bi;
-                if (int.TryParse(r, out bi) && bi > 0)
+                if (int.TryParse(place[0], out bi) && bi > 0)
                     tab.ResumeBlock = bi;
+                // Reader has no caret: keep the one from before it.
+                if (place.Length > 1 && place[1].Length > 0) tab.Caret = place[1];
             }
             catch { }
         }
@@ -18477,6 +18484,7 @@ namespace TypoZen
                                 NotifyEditorSyncFailedForTabOp();
                                 return;
                             }
+                            SnapshotActiveTabView();
                         }
 
                         bool diskDiffers = !string.Equals(_tabs[i].Content ?? "", content, StringComparison.Ordinal);
@@ -18600,6 +18608,7 @@ namespace TypoZen
                     NotifyEditorSyncFailedForTabOp();
                     return;
                 }
+                SnapshotActiveTabView();
 
                 _tabOpInProgress = true;
                 try
@@ -20190,6 +20199,7 @@ namespace TypoZen
                         NotifyEditorSyncFailedForTabOp();
                         return;
                     }
+                    SnapshotActiveTabView();
                 }
                 if (existing < 0) existing = IndexOfTabPath(path);
 

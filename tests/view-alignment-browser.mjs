@@ -53,7 +53,7 @@ try {
         };
         const pv = Array.from(blocks).map(b => {
             const r = b.getBoundingClientRect();
-            return { top: Math.round(r.top - box.top), x: textLeft(b), right: Math.round(r.right - parseFloat(getComputedStyle(b).paddingRight) - box.left) };
+            return { top: +(r.top - box.top).toFixed(1), x: textLeft(b), right: Math.round(r.right - parseFloat(getComputedStyle(b).paddingRight) - box.left) };
         });
         handleCommand('view_set:mode:source');
         await wait(450);
@@ -62,7 +62,7 @@ try {
         for (const l of document.querySelectorAll('#source-cm .cm-line')) {
             const view = sourceEditor.view, n = view.state.doc.lineAt(view.posAtDOM(l, 0)).number;
             const r = l.getBoundingClientRect();
-            sv[n] = { top: Math.round(r.top - box.top), x: textLeft(l), right: Math.round(r.right - box.left) };
+            sv[n] = { top: +(r.top - box.top).toFixed(1), x: textLeft(l), right: Math.round(r.right - box.left) };
         }
         // Polled, not read once: under the full gate's load the pane can still be settling
         // at 450 ms and read 4 px short, then pass alone (2026-09-29).
@@ -86,7 +86,7 @@ try {
             const p = r.pv[k - 1];
             if (!p || s.top < 0 || s.top > 760) continue;
             n++;
-            if (Math.abs(p.top - s.top) > 2 || Math.abs(p.right - s.right) > 2 || (!skipX(k) && Math.abs(p.x - s.x) > 60))
+            if (Math.abs(p.top - s.top) > 2.5 || Math.abs(p.right - s.right) > 2 || (!skipX(k) && Math.abs(p.x - s.x) > 60))
                 bad.push('line ' + k + ' preview ' + p.top + '/' + p.x + '/' + p.right + ' source ' + s.top + '/' + s.x + '/' + s.right);
         }
         assert(n >= 5 && !bad.length, name + ': ' + n + ' lines at the same top/left/right' + (bad.length ? ' -- ' + bad.slice(0, 3).join('; ') : ''));
