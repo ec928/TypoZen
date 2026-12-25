@@ -27,7 +27,10 @@ because a package's Run entry is private to it.
 waiting copy is running. If so the update goes in at the next restart. Watch the first one after 0.32.1.
 **To look at on the main PC:** sign-in with it on, and memory there.
 
-## 0.33.5 -- installed on the laptop 2026-12-24, not released
+## 0.33.5 -- **released** 2026-12-24
+
+Pasting from Word, Google Docs, Excel and mail, copied code, and pictures and bold when cutting and pasting: `known-issues.md`.
+**Parked:** several table cells cut and pasted back as cells. Today they go into one cell. A feature, not a small fix.
 
 Changing spacing or text size keeps the text being read in place (`known-issues.md`).
 **Spacing values (Ed, 2026-12-24)**, set beside Notepad (1.17) and Word (about 1.3 to 1.5). Tight / Normal /

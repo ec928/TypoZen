@@ -61,6 +61,8 @@ right-to-left or vertical text, EPUB 3 footnote markup, MathML, audio and video.
 
 - A file with mixed line endings is saved with whichever kind it has most of.
 - A picture whose name is only mentioned in the text, not shown, stays in the `-assets` folder.
+- Spaces at the end of a line are kept but not drawn, so Delete there joins the next line after them, and Enter leaves
+  them on the line above. No text is lost, and Undo puts it back.
 
 ## Product notes (not defects)
 
@@ -92,6 +94,67 @@ paragraphs in one column and up to a page each time in two. It now stays. Test: 
 Two typed spaces were saved as nine, and every letter typed in the line after that added four more. It looked
 right on screen. Five or more after a bullet is a code block in other Markdown apps. In 0.33.4 and earlier too.
 A space there means nothing in Markdown and is no longer saved. Test: `edit-keeps-source-browser.mjs`.
+
+### "## Issue #42" typed in Preview was saved as "## Issue #42 #" — **fixed** (0.33.5)
+
+In 0.33.4 and earlier too. The "#" just typed was taken for the closing mark some people write ("## Title ##"), which is kept
+but not shown. Found by random typing. Test: `cut-paste-browser.mjs`.
+
+### Pasting a lot of text into a long file held the app for minutes — **fixed** (0.33.5)
+
+In 0.33.4 and earlier too. The lines went in one by one, and the page was laid out again for each: 1,000 lines pasted into a
+4,582-line file took 33 seconds in one column, the whole file nearly three minutes, 13 seconds in two columns. They now go in
+together (`createBlocksAfter`): about a second in every layout. Test: `large-paste-find-browser.mjs`, which now has a time limit.
+
+### Typing straight after Page Up or Page Down went into two places — **fixed** (0.33.5)
+
+The cursor moved once the page had settled, a moment after the key. Letters typed before that went into the old line and
+the rest into the new one, and a click in that moment was undone. In 0.33.4 and earlier too. The next key or click now
+finishes the move first. Found by random typing. Test: `large-navigate-browser.mjs`.
+
+Found the same way: in a long file, Enter with the end of a code block and the start of the text below it selected left no
+cursor, and what was typed next was lost. **Fixed** (0.33.5), same test.
+
+### Pasting from Word, Google Docs, Excel and mail — **fixed** (0.33.5)
+
+In 0.33.4 and earlier too.
+
+- Word: a paragraph was broken wherever Word breaks its own HTML (about every 80 characters), and bullets and numbers
+  came as "·" and "1." with spaces, not as a list.
+- Google Docs: everything was put between `**`, real bold was lost, and nested bullets went flat.
+- Excel: cells ran together when its fragment marker is inside the table.
+- Mail (Gmail, Outlook on the web): blank lines were in the wrong places.
+- Web pages: a list that starts at 3 started at 1, check boxes were lost, code lost its language and gained a blank line,
+  and bold next to a space or other bold showed its asterisks.
+- A heading pasted after words showed its "##".
+
+Not done, parked: several table cells cut and pasted back go into one cell. Undo gives them back.
+
+Tests: `paste-html-selftest.mjs`, `cut-paste-browser.mjs`.
+
+### Copying part of a code block joined its lines — **fixed** (0.33.5)
+
+Copying or cutting some lines of code, but not the whole block, put them on the clipboard as one line with the breaks as
+spaces: pasted back or into another app, the code was broken. In 0.33.4 and earlier too. Also: text that starts or ends
+with a line break kept no spaces at its ends when pasted (an indent, or " two" pasted after a word), and a space alone
+pasted nothing.
+
+Test: `cut-paste-browser.mjs`.
+
+### Pictures and bold when cutting and pasting — **fixed** (0.33.5)
+
+All in 0.33.4 and earlier too.
+
+- Several lines pasted just before or after a picture deleted the picture. So did a cut or delete from after a picture
+  into a code block.
+- Half a bold word cut and pasted back was split: `**bol****d**`.
+- The blank line under a list, cut and pasted back (alone or with lines around it), made list items of the lines after it.
+- End on a clicked picture went to the end of the document.
+
+By design: text cut from outside a code block to inside it does not go back exactly. The two ends stay apart, and the paste
+goes in at the caret.
+
+Test: `cut-paste-browser.mjs`.
 
 ### Two more found by random typing — **fixed** (0.33.5)
 

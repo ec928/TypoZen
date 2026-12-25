@@ -50,7 +50,7 @@ const FAST_CORE = new Set([
     'keyboard-editing-large-browser.mjs',
     'edit-keeps-source-browser.mjs',
     'format-keeps-source-browser.mjs',
-    'clipboard-roundtrip-browser.mjs',
+    'clipboard-roundtrip-browser.mjs', 'cut-paste-browser.mjs',
     'callout-edit-browser.mjs',
     'undo-selftest.mjs',
     'basic-features-browser.mjs',      // each common feature used the ordinary way

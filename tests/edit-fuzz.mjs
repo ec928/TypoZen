@@ -18,7 +18,7 @@ import { fileURLToPath } from 'url';
 import puppeteer from 'puppeteer';
 import { settled } from './settle.mjs';
 
-const appDir = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
+const appDir = process.env.TZ_ROOT || path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const layout = process.argv[2] || 'pages';
 let seed = Number(process.argv[3] || 1);
 const SECONDS = Number(process.env.FUZZ_SECONDS || 50);
@@ -120,13 +120,16 @@ try {
         const k = int(100);
         // By design a letter typed over only a line break beside a blank line goes on the blank line.
         if (k < 31 && sel && s[0] !== e[0] && (!L[s[0]] || !L[e[0]]) && !L.slice(s[0], e[0] + 1).join('\n').slice(s[1]).slice(0, e[0] === s[0] ? undefined : L.slice(s[0], e[0]).join('\n').length + 1 - s[1] + e[1]).trim()) continue;
+        // Only spaces after the caret are not drawn, so a key there acts past them (known-issues.md, "Decided").
+        const unseen = /^\s+$/.test(L[e[0]].slice(e[1]));
         if (k < 8) {       // a burst, as fast as keys can be sent
+            if (unseen) continue;
             const c = pick(WORDS) + ' ' + pick(WORDS); name = 'burst "' + c + '" Enter Backspace';
             run = async () => { for (const ch of c) await kb.press(ch === ' ' ? 'Space' : ch); await kb.press('Enter'); await kb.press('Backspace'); }; want = cut([c]);
             if (!L[e[0]].slice(e[1]).trim()) want = cut([c]), want.lines[want.caret[0]] = want.lines[want.caret[0]].slice(0, want.caret[1]);
         } else if (k < 26) { const c = pick('abcdefghijklmnopqrstuvwxyz'.split('')); name = 'type ' + c; run = () => kb.press(c); want = cut([c]); }
-        else if (k < 31) { name = 'space'; run = () => kb.press('Space'); want = cut([' ']); }
-        else if (k < 40) { name = 'Enter'; run = () => kb.press('Enter'); want = cut(['', '']); if (!L[e[0]].slice(e[1]).trim()) want.lines[want.caret[0]] = ''; }
+        else if (k < 31) { if (unseen) continue; name = 'space'; run = () => kb.press('Space'); want = cut([' ']); }
+        else if (k < 40) { if (unseen) continue; name = 'Enter'; run = () => kb.press('Enter'); want = cut(['', '']); if (!L[e[0]].slice(e[1]).trim()) want.lines[want.caret[0]] = ''; }
         else if (k < 52) {
             name = 'Backspace'; run = () => kb.press('Backspace');
             if (!sel) { if (s[1] > 0) s = [s[0], s[1] - 1]; else if (s[0] > 0) s = [s[0] - 1, L[s[0] - 1].length]; }
@@ -134,6 +137,7 @@ try {
         } else if (k < 60) {
             // As for a paste below: drawn empty, so before or after its spaces is not known.
             if (!sel && L[e[0]] && !L[e[0]].trim()) continue;
+            if (!sel && unseen) continue;
             name = 'Delete'; run = () => kb.press('Delete');
             if (!sel) { if (e[1] < L[e[0]].length) e = [e[0], e[1] + 1]; else if (e[0] < L.length - 1) e = [e[0] + 1, 0]; }
             want = cut(['']);
@@ -143,7 +147,7 @@ try {
             name = 'Shift+' + key + ' x' + n; run = async () => { for (let i = 0; i < n; i++) await chord(['Shift'], key); }; want = { lines: L, caret: null };
         } else if (k < 86) {
             // A line holding only spaces is drawn empty, so which side of them the caret is on is not known.
-            if (!sel && L[e[0]] && !L[e[0]].trim()) continue;
+            if (!sel && L[e[0]] && !L[e[0]].trim() || unseen) continue;
             const t = pick([['one'], ['one', 'two'], ['one', '', 'three'], ['one', 'two', 'three', 'four']]);
             name = 'paste ' + t.length; run = async () => { await page.evaluate(x => navigator.clipboard.writeText(x), t.join('\n')); await chord(['Control'], 'v'); }; want = cut(t);
         } else if (k < 88) { if (!sel) continue; name = 'Ctrl+X'; run = () => chord(['Control'], 'x'); want = cut(['']); }

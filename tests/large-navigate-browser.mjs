@@ -84,6 +84,40 @@ try {
             await page.keyboard.type('Q'); await quiet();
             ok((await doc()).endsWith(O[O.length - 1] + 'Q'), layout + ': PageDown at the end of the file puts the caret at the end of the last line');
         }
+        // Enter over the end of a code block and the line below it: the caret was lost, and so was the next letter.
+        {
+            await page.evaluate((t, c) => { setSourceDocExt('md'); handleCommand('view_set:mode:preview'); c.forEach(x => handleCommand(x)); loadMarkdownContent(t); }, TEXT, cmds);
+            await quiet(); await quiet();
+            const pt = await page.evaluate(async () => {
+                const i = DocumentModel.blocks.findIndex(b => String(b.raw).startsWith('Line 3152 of')); goToModelBlock(i); await new Promise(r => setTimeout(r, 300));
+                const r = document.querySelector('#editor .block[data-model-index="' + i + '"]').getBoundingClientRect(); return { x: r.left + 60, y: r.top + 10 };
+            });
+            await page.mouse.click(pt.x, pt.y); await quiet(); await page.keyboard.press('Home');
+            await page.keyboard.down('Shift'); for (let i = 0; i < 3; i++) await page.keyboard.press('ArrowLeft'); await page.keyboard.up('Shift'); await quiet();
+            await page.keyboard.press('Enter'); await quiet(); await quiet(); await page.keyboard.type('Qz'); await quiet();
+            ok(/fence line 38 of 3\nQz\n```/.test(await doc()), layout + ', Enter over the end of a code block: the next letters go on the new line');
+        }
+        // Typing or clicking before the page has settled (0.33.5): all the letters go into one line.
+        for (const [name, keys, wait, click] of [['PageDown, typing at once', ['PageDown'], 0], ['PageUp and Up, typing 15 ms later', ['PageUp', 'ArrowUp'], 15], ['PageDown, a click, typing', ['PageDown'], 0, true]]) {
+            await page.evaluate((t, c) => { setSourceDocExt('md'); handleCommand('view_set:mode:preview'); c.forEach(x => handleCommand(x)); loadMarkdownContent(t); }, TEXT, cmds);
+            await quiet(); await quiet();
+            const spot = (n) => page.evaluate(async (n) => {
+                if (n) { goToModelBlock(DocumentModel.blocks.findIndex(b => String(b.raw).indexOf('Line 2400 of') >= 0)); await new Promise(r => setTimeout(r, 250)); }
+                const box = document.getElementById('main-container').getBoundingClientRect();
+                const on = [...document.querySelectorAll('#editor .block[data-model-index]')].filter(b => { const r = b.getBoundingClientRect(); return /Line \d+ of/.test(b.textContent) && r.width > 0 && r.top > box.top + 40 && r.bottom < box.bottom - 60 && r.left >= box.left && r.right <= box.right; });
+                const b = on[n ? on.length >> 1 : 0], r = b.getBoundingClientRect(); return { x: r.left + 6, y: r.top + 10, mi: +b.getAttribute('data-model-index') };
+            }, n);
+            const at = await spot(true); await page.mouse.click(at.x, at.y); await quiet();
+            const was = (await doc()).split('\n');
+            for (const k of keys) await page.keyboard.press(k);
+            let to = null; if (click) { to = await spot(false); await page.mouse.click(to.x, to.y); }
+            if (wait) await new Promise(r => setTimeout(r, wait));
+            for (const ch of 'bZqwn') await page.keyboard.press(ch);
+            await pageSettled();
+            const now = (await doc()).split('\n'), diff = now.map((l, i) => l === was[i] ? -1 : i).filter(i => i >= 0);
+            ok(now.length === was.length && diff.length === 1 && now[diff[0]].includes('bZqwn'), layout + ', ' + name + ': all in one line, got ' + JSON.stringify(diff.map(i => now[i].slice(0, 60))));
+            if (to) ok((await caretAt()).mi === to.mi, layout + ', ' + name + ': the caret stays where the click put it');
+        }
         for (const [name, key, times, withCtrl] of MOVES) {
             await page.evaluate((t, c) => { setSourceDocExt('md'); handleCommand('view_set:mode:preview'); c.forEach(x => handleCommand(x)); loadMarkdownContent(t); HistoryManager.resetToCurrent(); }, TEXT, cmds);
             await quiet(); await quiet();

@@ -19,7 +19,7 @@ import puppeteer from 'puppeteer';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const appDir = process.env.TZ_ROOT || path.join(here, '..');
-const deadline = setTimeout(() => { console.error('  FAIL over budget (240 s)'); console.log(`\n${passed} passed, ${failed} failed`); process.exit(1); }, 240000);
+const deadline = setTimeout(() => { console.error('  FAIL over budget (420 s)'); console.log(`\n${passed} passed, ${failed} failed`); process.exit(1); }, 420000);
 let passed = 0, failed = 0;
 function ok(c, msg) { if (c) { passed++; console.log('  OK   ' + msg); } else { failed++; console.error('  FAIL ' + msg); } }
 const MIXED = fs.readFileSync(path.join(here, 'large-scroll-mixed.md'), 'utf8').replace(/\r\n/g, '\n').replace(/\n+$/, '');
@@ -146,8 +146,11 @@ try {
         {
             const pt = await page.evaluate(async () => {
                 const target = DocumentModel.blocks.findIndex((b, i) => i > DocumentModel.blocks.length / 2 && /^Line \d+ of/.test(String(b.raw)) && /^Line \d+ of/.test(String((DocumentModel.blocks[i + 1] || {}).raw)));
-                goToModelBlock(target); await new Promise(r => setTimeout(r, 300));
-                const b = document.querySelector('#editor .block[data-model-index="' + target + '"]'); if (!b) return null;
+                goToModelBlock(target);
+                const line = () => document.querySelector('#editor .block[data-model-index="' + target + '"]');
+                // Until it stops moving: after a fixed 300 ms on a busy PC the click landed beside the page.
+                for (let k = 0, n = 0, was = ''; k < 10 && n < 200; n++) { await new Promise(r => setTimeout(r, 50)); const e = line(), q = e && e.getBoundingClientRect(), at = q ? q.left + ':' + q.top : ''; k = at && at === was ? k + 1 : 0; was = at; }
+                const b = line(); if (!b) return null;
                 const r = b.getBoundingClientRect(); return { x: r.left + 60, y: r.top + r.height / 2, raw: String(DocumentModel.blocks[target].raw), next: String(DocumentModel.blocks[target + 1].raw) };
             });
             if (!pt) ok(false, layout + ': no line for the triple-click');

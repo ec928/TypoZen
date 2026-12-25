@@ -69,6 +69,8 @@ try {
         const want = TEXT.slice(0, p) + TEXT + TEXT.slice(p);
         ok(big === want || noNl(big) === noNl(want), layout + ': the whole file (' + Math.round(TEXT.length / 1024) + ' KB) pasted mid-file: every character there once (' + big.length + ' vs ' + want.length + ' characters, ' + ms + ' ms)');
         ok(Math.abs(big.split('\n').length - want.split('\n').length) <= 2, layout + ': and every line (' + big.split('\n').length + ' vs ' + want.split('\n').length + ')');
+        // Nearly three minutes in one column before 0.33.5, the page held the whole time.
+        ok(ms < 8000, layout + ': in a few seconds (' + ms + ' ms)');
         ok(!(await live()), layout + ': the cursor is in the page after the paste');
         await ctrl('KeyZ'); await quiet(); await quiet();
         ok((await doc()) === TEXT, layout + ': one Undo gives the file back');

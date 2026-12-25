@@ -658,6 +658,23 @@
                 return newIdx;
             },
 
+            /**
+             * Many blocks at once, after `index`. Returns the last one's index. A paste into a long
+             * file put its lines in one by one, and each drew the window again: 1,000 lines held the
+             * page for 33 seconds, 4,582 for nearly three minutes (0.33.5).
+             */
+            insertBlocksAfterIndex: function (index, raws) {
+                const self = this, at = index + 1;
+                const items = raws.map(function (r) { return { id: self._nextId++, raw: coerceBlockRaw(r) }; });
+                this.blocks = this.blocks.slice(0, at).concat(items, this.blocks.slice(at));
+                if (this.blockHeights) {
+                    this.blockHeights = this.blockHeights.slice(0, at)
+                        .concat(items.map(function (b) { return self.estimateBlockHeight(b.raw); }), this.blockHeights.slice(at));
+                }
+                this.shiftMountedModelIndices(at, items.length);
+                return index + items.length;
+            },
+
             removeBlockAt: function (index) {
                 if (index < 0 || index >= this.blocks.length) return;
                 if (this.blocks.length <= 1) {
@@ -1825,9 +1842,15 @@
                 }
             }
 
+            let divsAreLines = false;
+            const LINE_BLOCKS = /^(P|DIV|SECTION|ARTICLE|MAIN|HEADER|FOOTER|ASIDE|FIGURE|FIGCAPTION|DL|DT|DD|ADDRESS|FORM|FIELDSET|BLOCKQUOTE)$/;
             try {
                 const doc = new DOMParser().parseFromString(extractClipboardHtmlFragment(html), 'text/html');
                 try { groupMonospaceBlocks(doc.body); } catch (eG) {}
+                try { tidyPastedHtml(doc.body); } catch (eT) {}
+                // Gmail and Outlook on the web: one <div> a line, and <div><br></div> for a blank one.
+                divsAreLines = Array.prototype.some.call(doc.body.querySelectorAll('div > br:only-child'),
+                    function (b) { return !b.parentElement.textContent.trim(); });
                 const md = walkNode(doc.body).trim();
                 // Collapse runs of 3+ newlines to 2
                 return stripClipboardLeadRepeat(md.replace(/\n{3,}/g, '\n\n'));
@@ -1846,7 +1869,11 @@
                 const close = '<!--EndFragment-->';
                 const a = s.indexOf(open);
                 const b = s.indexOf(close);
-                if (a >= 0 && b > a) return s.slice(a + open.length, b);
+                if (a >= 0 && b > a) {
+                    const part = s.slice(a + open.length, b);
+                    // Excel puts the marker inside its <table>: rows on their own are dropped.
+                    return /^\s*<(col|colgroup|thead|tbody|tr|td|th)\b/i.test(part) ? '<table>' + part + '</table>' : part;
+                }
                 const sm = /StartFragment:(\d+)/i.exec(s);
                 const em = /EndFragment:(\d+)/i.exec(s);
                 if (sm && em) {
@@ -1855,6 +1882,107 @@
                     if (x >= 0 && y > x && y <= s.length) return s.slice(x, y);
                 }
                 return s;
+            }
+
+            /**
+             * What the source's markup means, before any of it becomes Markdown (2026-12-24): Word
+             * breaks its HTML at about 80 characters, writes bullets as text, and Google Docs wraps
+             * everything in a <b> that is not bold.
+             */
+            function tidyPastedHtml(root) {
+                const BLOCK = /^(p|div|h[1-6]|ul|ol|li|table|thead|tbody|tr|td|th|blockquote|pre|hr|section|article|main|header|footer|aside|figure|figcaption|dl|dt|dd|address|form|fieldset|body|br)$/i;
+                const make = function (tag) { return root.ownerDocument.createElement(tag); };
+                const all = function (q) { return Array.prototype.slice.call(root.querySelectorAll(q)); };
+                all('b, strong, i, em').forEach(function (el) {
+                    const st = el.style || {}, w = String(st.fontWeight || '');
+                    const not = /^(b|strong)$/i.test(el.tagName) ? w === 'normal' || (parseInt(w, 10) > 0 && parseInt(w, 10) < 600) : st.fontStyle === 'normal';
+                    if (!not) return;
+                    while (el.firstChild) el.parentNode.insertBefore(el.firstChild, el);
+                    el.remove();
+                });
+                // Word's list items: paragraphs with their bullet or number as words in front.
+                let lists = [], lastItem = null;
+                all('p, div, h1, h2, h3, h4, h5, h6').forEach(function (p) {
+                    const css = p.getAttribute('style') || '', lv = /mso-list:\s*l\d+\s+level(\d+)/i.exec(css);
+                    if (!lv) return;
+                    let mark = '';
+                    Array.prototype.slice.call(p.querySelectorAll('span')).forEach(function (sp) {
+                        if (/mso-list:\s*ignore/i.test(sp.getAttribute('style') || '')) { mark += sp.textContent; sp.remove(); }
+                    });
+                    const ordered = /^\s*\(?[0-9a-z]+[.)]/i.test(mark), level = Math.max(1, parseInt(lv[1], 10));
+                    let prev = p.previousSibling;
+                    while (prev && prev.nodeType !== 1) prev = prev.textContent.trim() && prev.nodeType === 3 ? null : prev.previousSibling;
+                    if (!prev || !lists.length || prev !== lists[0]) { lists = []; lastItem = null; }
+                    lists.length = Math.min(lists.length, level);
+                    if (lists.length && (lists[lists.length - 1].tagName === 'OL') !== ordered && lists.length === level) lists.pop();
+                    if (lists.length < level) {
+                        const list = make(ordered ? 'ol' : 'ul'), n = parseInt(mark.replace(/^\s*\(?/, ''), 10);
+                        if (ordered && n > 1) list.setAttribute('start', n);
+                        if (lists.length && lastItem) lists[lists.length - 1].lastElementChild.appendChild(list);
+                        else { p.parentNode.insertBefore(list, p); lists = []; }
+                        lists.push(list);
+                    }
+                    const li = make('li');
+                    while (p.firstChild) li.appendChild(p.firstChild);
+                    lists[lists.length - 1].appendChild(li);
+                    lastItem = li;
+                    p.remove();
+                });
+                // Google Docs puts a nested list beside its item, not in it.
+                all('ul > ul, ul > ol, ol > ul, ol > ol').forEach(function (list) {
+                    const item = list.previousElementSibling;
+                    if (item && item.tagName === 'LI') item.appendChild(list);
+                });
+                // "<b>one</b><b> two</b>" is one bold run: apart, the asterisks meet and show.
+                all('b + b, strong + strong, b + strong, strong + b, i + i, em + em, i + em, em + i, del + del, s + s').forEach(function (el) {
+                    const before = el.previousSibling;
+                    if (!before || before !== el.previousElementSibling) return;
+                    while (el.firstChild) before.appendChild(el.firstChild);
+                    el.remove();
+                });
+                // Line breaks and runs of spaces in the markup are one space, and none beside a block.
+                root.normalize();
+                const tw = root.ownerDocument.createTreeWalker(root, 4), texts = [];
+                while (tw.nextNode()) texts.push(tw.currentNode);
+                texts.forEach(function (n) {
+                    for (let a = n.parentElement; a; a = a.parentElement) {
+                        if (/^(pre|textarea)$/i.test(a.tagName)) return;
+                        const ws = a.style && a.style.whiteSpace;
+                        if (ws) { if (/^pre/.test(ws)) return; break; }
+                    }
+                    let t = n.nodeValue.replace(/[ \t\r\n\f]+/g, ' ');
+                    const near = function (step) {
+                        for (let a = n; a && a !== root; a = a.parentNode) {
+                            if (a[step]) return a[step].nodeType === 1 && BLOCK.test(a[step].tagName);
+                            if (BLOCK.test(a.parentNode.tagName || '')) return a.parentNode !== root;
+                        }
+                        return false;
+                    };
+                    if (/^ /.test(t) && near('previousSibling')) t = t.slice(1);
+                    if (/ $/.test(t) && near('nextSibling')) t = t.slice(0, -1);
+                    // A no-break space that only holds a space open; one inside "10 km" is kept.
+                    n.nodeValue = t.replace(/(^|[ \u00a0])\u00a0+|\u00a0+(?=[ \u00a0]|$)/g, function (m) { return ' '.repeat(m.length); });
+                });
+            }
+
+            /** `kids` in Markdown marks: line by line, with the spaces at its ends outside them. */
+            function inMarks(kids, mark) {
+                if (!kids.trim()) return kids;
+                return kids.split('\n').map(function (line) {
+                    const m = /^(\s*(?:#{1,6}\s+|>\s?|[-*+]\s+(?:\[[ x]\]\s+)?|\d+\.\s+)?)([\s\S]*?)(\s*)$/.exec(line);
+                    return m && m[2] && !/^(\||```|---$)/.test(m[2]) ? m[1] + mark + m[2] + mark + m[3] : line;
+                }).join('\n');
+            }
+
+            function walkKids(node) {
+                let out = '';
+                Array.prototype.forEach.call(node.childNodes, function (c) {
+                    const md = walkNode(c);
+                    // "Hi Ed,<div>next</div>": a block after words starts a line of its own.
+                    if (md && c.nodeType === 1 && LINE_BLOCKS.test(c.tagName) && out.trim() && !/\n\s*$/.test(out)) out += divsAreLines ? '\n' : '\n\n';
+                    out += md;
+                });
+                return out;
             }
 
             function walkNode(node) {
@@ -1872,7 +2000,7 @@
                     if (node.style && String(node.style.display).toLowerCase() === 'none') return '';
                     if (node.style && String(node.style.visibility).toLowerCase() === 'hidden') return '';
                 } catch (eH) {}
-                let kids = Array.from(node.childNodes).map(walkNode).join('');
+                let kids = walkKids(node);
 
                 // Emphasis carried by CSS rather than by <em>/<strong>.
                 //
@@ -1940,8 +2068,11 @@
                     case 'h6': return '\n###### ' + kids.trim() + '\n\n';
                     case 'p': return kids.trim() + '\n\n';
                     case 'br': return '\n';
-                    case 'strong': case 'b': return '**' + kids + '**';
-                    case 'em': case 'i': return '*' + kids + '*';
+                    case 'strong': case 'b': return inMarks(kids, '**');
+                    case 'em': case 'i': return inMarks(kids, '*');
+                    case 'input':
+                        return node.getAttribute('type') === 'checkbox' && node.closest('li')
+                            ? (node.hasAttribute('checked') ? '[x] ' : '[ ] ') : '';
                     case 'code':
                         // If inside <pre>, don't wrap in backticks (walkNode for <pre> handles it)
                         if (node.parentElement && node.parentElement.tagName === 'PRE') return kids;
@@ -1949,7 +2080,12 @@
                     case 'pre': {
                         let codeEl = node.querySelector('code');
                         let content = codeEl ? codeEl.textContent : node.textContent;
-                        return '\n```\n' + content + '\n```\n\n';
+                        const named = [codeEl, node, node.parentElement].map(function (el) {
+                            const m = el && /(?:^|\s)(?:language-|lang-|highlight-source-)([\w+#.-]+)/.exec(el.getAttribute('class') || '');
+                            return m ? m[1] : '';
+                        }).filter(Boolean)[0] || '';
+                        const fence = /^\s*```/m.test(content) ? '````' : '```';
+                        return '\n' + fence + named + '\n' + content.replace(/\n$/, '') + '\n' + fence + '\n\n';
                     }
                     case 'a': {
                         let href = node.getAttribute('href') || '';
@@ -1976,7 +2112,7 @@
                         return '![' + alt + '](' + src + ')';
                     }
                     case 'hr': return '\n---\n\n';
-                    case 'del': case 's': return '~~' + kids + '~~';
+                    case 'del': case 's': case 'strike': return inMarks(kids, '~~');
                     case 'sup': return '<sup>' + kids + '</sup>';
                     case 'sub': return '<sub>' + kids + '</sub>';
                     // Block containers. Without these a <div> returned its children with no
@@ -1988,7 +2124,7 @@
                     case 'header': case 'footer': case 'aside': case 'nav':
                     case 'figure': case 'figcaption': case 'dl': case 'dd': case 'dt':
                     case 'address': case 'form': case 'fieldset':
-                        return kids.trim() ? kids.trim() + '\n\n' : '\n';
+                        return kids.trim() ? kids.trim() + (divsAreLines && !/(^|\n)[ ]*([-*+] |\d+\. |>|\|)[^\n]*$/.test(kids.trim()) ? '\n' : '\n\n') : '\n';
                     default: return kids;
                 }
             }
@@ -1998,11 +2134,13 @@
                 for (let c = ul.firstElementChild; c; c = c.nextElementSibling) {
                     if (c.tagName === 'LI') items.push(c);
                 }
-                const lines = [];
+                const lines = [], first = ordered ? parseInt(ul.getAttribute('start'), 10) : 1;
                 for (let i = 0; i < items.length; i++) {
-                    let content = walkNode(items[i]).trim().replace(/\n/g, '\n  ');
+                    let prefix = ordered ? ((first >= 0 ? first : 1) + lines.length) + '. ' : '- ';
+                    // A nested list straight under its item, and in as far as the item's words.
+                    let content = walkNode(items[i]).trim().replace(/^(\[[ x]\])\s+/, '$1 ').replace(/\n+(?=\s*([-*+]|\d+\.) )/g, '\n')
+                        .replace(/\n(?=.)/g, '\n' + ' '.repeat(prefix.length));
                     if (!content) continue;
-                    let prefix = ordered ? (lines.length + 1) + '. ' : '- ';
                     lines.push(prefix + content);
                 }
                 return lines.join('\n');
@@ -2098,7 +2236,8 @@
             r.setStart(sel.anchorNode, sel.anchorOffset);
             r.setEnd(block, block.childNodes.length);
             const plain = r.toString();
-            if (!plain) return '';
+            // A picture is not text, but it moves too: lines pasted in front of one deleted it.
+            if (!plain && !r.cloneContents().querySelector('img')) return '';
             const lead = /^[\s ]+/.exec(plain);
             const frag = r.extractContents();
             // The words left behind may now end in an ordinary space, which the browser drops
@@ -2245,9 +2384,12 @@
             // "Line " came back from a paste as "Line" joined to the rest ("Line2000"). Only
             // when the clean-up just trimmed -- not when it dropped a repeated lead block.
             const onlyTrimmed = text === beforeStrip.trim();
-            if (text && (text.indexOf('\n') < 0 || (!fromHtml && onlyTrimmed)) && !breakBefore && !breakAfter)
-                text = (lead ? lead[0] : '') + text + (trail ? trail[0] : '');
-            if (text) text = '\n'.repeat(leadBreaks) + text + '\n'.repeat(trailBreaks);
+            if (!fromHtml && onlyTrimmed) text = beforeStrip.replace(/\r\n?/g, '\n');
+            else {
+                if (text && text.indexOf('\n') < 0 && !breakBefore && !breakAfter)
+                    text = (lead ? lead[0] : '') + text + (trail ? trail[0] : '');
+                if (text) text = '\n'.repeat(leadBreaks) + text + '\n'.repeat(trailBreaks);
+            }
 
             if (state.mode === 'source') {
                 if (!sourceEditor) return;
@@ -2402,6 +2544,11 @@
             // copy of it that had drifted: it closed a fence on any fence line, and a fence
             // straight after a table put the table after the code (2026-11-22).
             const blockTexts = String(text) === '' ? [] : splitMarkdownToBlockRaws(text);
+            // A heading or list item from a web page or Word pasted after words is words there.
+            try {
+                const at = fromHtml && blockTexts.length && active && !active.querySelector('pre') ? getPlainOffsetsInBlock(active) : null;
+                if (at && at.start > 0) blockTexts[0] = blockTexts[0].replace(/^(#{1,6}|[-*+](?: \[[ x]\])?|\d+\.|>)[ ]+/, '');
+            } catch (eMid) {}
             let pasteCaretBeforeTail = '';
             let pasteCaretAfterHead = null;
 
@@ -2415,7 +2562,8 @@
                 // The break the paste ends with ends its last line; it is not a line of its own.
                 if (linesAbove.length && linesAbove[linesAbove.length - 1] === '') linesAbove.pop();
                 let prevBlock = pasteAboveTable;
-                for (let i = 0; i < linesAbove.length; i++) {
+                if (linesAbove.length && DocumentModel.modelIndexOfEl(prevBlock) >= 0) prevBlock = createBlocksAfter(prevBlock, linesAbove);
+                else for (let i = 0; i < linesAbove.length; i++) {
                     const nb = createBlock(linesAbove[i], prevBlock);
                     const nbIdx = DocumentModel.modelIndexOfEl(nb);
                     prevBlock = editor.contains(nb) ? nb : (elementForModelIndex(nbIdx) || nb);
@@ -2441,7 +2589,13 @@
 
             // Several lines pasted inside a fenced code block are code. Splitting them into
             // blocks closed the fence at the caret and left "``` line ```" behind.
-            if (String(text).indexOf('\n') >= 0
+            // A code block with nothing in it (its code was cut with lines above it) and a paste
+            // that brings a code block: the paste takes its place, not a fence inside a fence.
+            const emptied = active && active.getAttribute ? (active.getAttribute('data-raw') || '') : '';
+            if (tzFenceRaw(emptied) && !emptied.split('\n').slice(1, -1).join('').trim() && blockTexts.some(t => tzFenceRaw(t))) {
+                writeBlockRaw(active, '');
+                setCaretAtOffset(active, 0);
+            } else if (String(text).indexOf('\n') >= 0
                 && pasteIntoCodeFence(active, String(text).replace(/\r\n?/g, '\n'))) {
                 updateStats();
                 HistoryManager.commitEdit();
@@ -2710,6 +2864,9 @@
                     const mkRe = /^[ \t]*(#{1,6}\s+|>\s*|[-*+]\s+(?:\[[ xX]?\]\s+)?|\d+\.\s+|```|~~~|\|)/;
                     for (let k = 1; k < blockTexts.length; k++) {
                         const line = String(blockTexts[k] || '');
+                        // A blank line ends the list, as Enter twice does: cutting from an item to
+                        // the lines under the list and pasting it back made items of them.
+                        if (!line.trim() && (k < blockTexts.length - 1 || !cutTail)) break;
                         if (!line.trim() || line.indexOf('\n') >= 0 || mkRe.test(line)) continue;
                         blockTexts[k] = pasteLineMarker.at(k, k === blockTexts.length - 1 && !!cutTail) + line;
                     }
@@ -2738,7 +2895,11 @@
                 // the element does not, so re-find it each time.
                 let currentBlock = active;
                 let lastIdx = -1;
-                for (let i = firstNew; i < blockTexts.length; i++) {
+                const activeIdx = DocumentModel.modelIndexOfEl(active);
+                if (activeIdx >= 0 && blockTexts.length > firstNew) {
+                    lastIdx = activeIdx + blockTexts.length - firstNew;
+                    currentBlock = createBlocksAfter(active, blockTexts.slice(firstNew));
+                } else for (let i = firstNew; i < blockTexts.length; i++) {
                     const newBlock = createBlock(blockTexts[i], currentBlock);
                     lastIdx = DocumentModel.modelIndexOfEl(newBlock);
                     currentBlock = editor.contains(newBlock)
@@ -2754,12 +2915,13 @@
                 }
                 if (currentBlock && editor.contains(currentBlock)) {
                     // The caret goes where the paste ended: before the line's moved tail.
-                    let tailLen = 0;
+                    let tailLen = 0, tailPics = 0;
                     if (pasteCaretBeforeTail) {
                         try {
                             const t = document.createElement('div');
                             renderBlockPreview(t, pasteCaretBeforeTail);
                             tailLen = (t.innerText || '').length;
+                            tailPics = t.querySelectorAll('img').length;
                         } catch (eT) {}
                     }
                     if (pasteCaretAfterHead != null) {
@@ -2772,7 +2934,7 @@
                         focusBlock(currentBlock, headLen);
                     } else
                     focusBlock(currentBlock);
-                    placeCaretBeforeTail(currentBlock, tailLen);
+                    placeCaretBeforeTail(currentBlock, tailLen, tailPics);
                 }
             } else {
                 for (let i = 0; i < blockTexts.length; i++) {
@@ -3726,7 +3888,11 @@
                     // copying four consecutive lines and pasting them gave four lines with a
                     // blank between each.
                     holder.setAttribute('data-source', 'typozen');
-                    holder.appendChild(sel.getRangeAt(0).cloneContents());
+                    // Part of a code block: without its <pre>, Word and mail run the lines together.
+                    const within = sel.getRangeAt(0).commonAncestorContainer;
+                    const pre = (within.nodeType === 1 ? within : within.parentElement).closest('#editor pre');
+                    const into = pre ? holder.appendChild(document.createElement('pre')) : holder;
+                    into.appendChild(sel.getRangeAt(0).cloneContents());
                     e.clipboardData.setData('text/plain', text);
                     // The HTML flavour is cloneContents() of the live range, so it can only
                     // ever carry what is mounted. On a select-all over a virtualised or
@@ -4829,6 +4995,21 @@
                     else sel.extend(to, 0);
                 } catch (ePic) {}
             }, true);
+            // End on a clicked picture, alone on its line, went to the end of the document, for the
+            // same reason. It goes after the picture.
+            editor.addEventListener('keydown', function onEndOnPicture(e) {
+                if (e.key !== 'End' || state.mode === 'source' || e.ctrlKey || e.altKey || e.metaKey || e.defaultPrevented) return;
+                const sel = window.getSelection();
+                const block = sel && sel.focusNode && editor.contains(sel.focusNode) ? getAncestorBlock(sel.focusNode) : null;
+                if (!block || /\S/.test(block.textContent || '') || block.querySelector('table')) return;
+                const imgs = block.querySelectorAll('img');
+                if (!imgs.length) return;
+                const r = document.createRange();
+                r.setStartAfter(imgs[imgs.length - 1]);
+                e.preventDefault();
+                if (e.shiftKey) sel.extend(r.startContainer, r.startOffset);
+                else sel.collapse(r.startContainer, r.startOffset);
+            }, true);
             // Shift+Ctrl+End / Shift+Ctrl+Home select to the end / start of the FILE. In a long
             // document only a window of it is in the page, and the browser's own selection stopped
             // at that window's edge: Delete then removed nothing (scrolling) or the rest of one
@@ -5319,7 +5500,15 @@
                     s.addRange(r);
                 };
                 place();
-                setTimeout(function () { try { place(); ensureCaretVisible(block); } catch (e) {} }, 0);
+                const codeText = function () { const c = block.querySelector('pre'); return c ? c.textContent : ''; };
+                const typed = codeText();
+                setTimeout(function () {
+                    // A long file may have drawn this block again since, and kept the caret: placing
+                    // it in the old one left none at all, and what was typed next was lost. The same
+                    // when another key has come first.
+                    if (!block.isConnected || codeText() !== typed) return;
+                    try { place(); ensureCaretVisible(block); } catch (e) {}
+                }, 0);
             }
             try { refreshLastGoodDocRaws(); } catch (e2) {}
             if (!skipHistory) HistoryManager.commitEdit();
@@ -5829,6 +6018,25 @@
             updateStats();
         }
 
+        /**
+         * Lines after `el`, a block the model knows, all at once: the page is drawn one time.
+         * Returns the last one's element, or null when it is outside the part that is mounted.
+         */
+        function createBlocksAfter(el, raws) {
+            const at = DocumentModel.modelIndexOfEl(el);
+            const last = DocumentModel.insertBlocksAfterIndex(at, raws);
+            if (DocumentModel.virtEnabled) {
+                mountVirtWindow(true);
+                return elementForModelIndex(last);
+            }
+            const all = document.createDocumentFragment();
+            raws.forEach(function (raw, k) { all.appendChild(createPreviewBlockEl(coerceBlockRaw(raw), false, at + 1 + k)); });
+            const end = all.lastChild;
+            editor.insertBefore(all, el.nextSibling);
+            reindexMountedBlocks();
+            return end;
+        }
+
         function createBlock(rawText, insertAfter = null) {
             const block = document.createElement('div');
             block.className = 'block';
@@ -5998,8 +6206,10 @@
             const wasRaw = String(rawForList == null ? '' : rawForList);
             const headingAs = function (level, body) {
                 const m = wasRaw.match(new RegExp('^#{' + level + '}(\\s+)'));
-                const closeM = m ? wasRaw.match(/\s+#+\s*$/) : null;
-                return coerceBlockRaw('#'.repeat(level) + (m ? m[1] : ' ') + afterMarker(body) + (closeM ? closeM[0] : ''));
+                // The close is not on screen, so the drawing says what it was (renderBlockPreview). Read from
+                // the line, a "#" just typed counted as one: "## Issue #42" was saved "## Issue #42 #".
+                const drawn = m && block.querySelector('[data-md-close]');
+                return coerceBlockRaw('#'.repeat(level) + (m ? m[1] : ' ') + afterMarker(body) + (drawn ? drawn.getAttribute('data-md-close') : ''));
             };
 
             let clone = block.cloneNode(true);

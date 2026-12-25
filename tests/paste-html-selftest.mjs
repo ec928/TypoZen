@@ -230,6 +230,30 @@ console.log('--- Firefox Ctrl+A fragment (opening sentence must not reappear at 
         'a trailing copy still wrapped in <strong> is dropped', boldTrail);
 }
 
+console.log('--- what Word, Docs, Excel and mail really put on the clipboard ---');
+{
+    const frag = (h) => '<html><body>\r\n<!--StartFragment-->' + h + '<!--EndFragment-->\r\n</body></html>';
+    const word = (level, mark, words) => `\r\n\r\n<p class=MsoListParagraph style="margin:0;mso-list:l0 level${level} lfo1"><![if !supportLists]><span style="mso-list:Ignore">${mark}<span>&nbsp;&nbsp; </span></span><![endif]>${words}</p>`;
+    eq(htmlToMarkdown(frag('<p class=MsoNormal>A sentence that Word\r\nwraps.<o:p></o:p></p>\r\n\r\n<p class=MsoNormal>Next.</p>')),
+        'A sentence that Word wraps.\n\nNext.', 'Word: a line break in the markup is a space');
+    eq(htmlToMarkdown(frag(word(1, '·', 'Alpha') + word(2, 'o', 'Sub') + word(1, '·', 'Beta') + '\r\n\r\n<p class=MsoNormal>After</p>')),
+        '- Alpha\n  - Sub\n- Beta\n\nAfter', 'Word: bullets are a list, with its levels');
+    eq(htmlToMarkdown(frag(word(1, '1.', 'One') + word(1, '2.', 'Two'))), '1. One\n2. Two', 'Word: so are numbers');
+    eq(htmlToMarkdown('<b style="font-weight:normal;" id="docs-internal-guid-1"><p dir="ltr"><span style="font-weight:400">Plain </span><span style="font-weight:700">bold</span></p>'
+        + '<ul><li><p>One</p></li><ul><li><p>Nested</p></li></ul><li><p>Two</p></li></ul></b>'),
+        'Plain **bold**\n\n- One\n  - Nested\n- Two', 'Google Docs: its wrapper is not bold, and a nested list is nested');
+    eq(htmlToMarkdown('<html><body><table>\r\n<!--StartFragment-->\r\n <col width=64>\r\n <tr>\r\n  <td>Name</td>\r\n  <td>Qty</td>\r\n </tr>\r\n <tr>\r\n  <td>A</td>\r\n  <td>5</td>\r\n </tr>\r\n<!--EndFragment-->\r\n</table></body></html>'),
+        '| Name | Qty |\n| --- | --- |\n| A | 5 |', 'Excel: rows whose table is outside the fragment are a table');
+    eq(htmlToMarkdown('<div dir="ltr">Hi,<div><br></div><div>Line <b>two </b>here</div><div>Three</div><div><ul><li>a</li></ul></div><div>End</div></div>'),
+        'Hi,\n\nLine **two** here\nThree\n- a\n\nEnd', 'Gmail: a div is a line, and an empty one a blank line');
+    eq(htmlToMarkdown('<div><div>Para one</div><div>Para two</div></div>'), 'Para one\n\nPara two', 'other divs are paragraphs, as before');
+    eq(htmlToMarkdown('<ol start="3">\n  <li>three\n    <ul>\n      <li>sub</li>\n    </ul>\n  </li>\n  <li>four</li>\n</ol>'),
+        '3. three\n   - sub\n4. four', 'a list that starts at 3, with a list in it');
+    eq(htmlToMarkdown('<ul><li><input type="checkbox" checked> done</li><li><input type="checkbox"> todo</li></ul>'), '- [x] done\n- [ ] todo', 'check boxes');
+    eq(htmlToMarkdown('<pre><code class="language-js">a\n  b\n</code></pre>'), '```js\na\n  b\n```', 'code keeps its language, with no blank line added');
+    eq(htmlToMarkdown('<p><b>one </b><b>two</b> and <i>it </i>x <strong>a<br>b</strong></p>'), '**one two** and *it* x **a**\n**b**', 'marks meet no spaces, each other or a line break');
+}
+
 console.log('\npassed=' + passed + ' failed=' + failed);
 if (failed) {
     console.error('\nPASTE HTML SELFTEST FAILED');

@@ -336,8 +336,10 @@
                 if (raw != null && inter.toString() === blockRange.toString() && pics.to - pics.from === imgs.length) {
                     lines.push(raw);
                 } else {
-                    // Any newline inside one block is browser filler, never a real line
-                    const shown = String(inter.toString()).replace(/[\r\n]+/g, ' ');
+                    // Any newline inside one block is browser filler, never a real line -- except in
+                    // code, where part of a block was copied as one line.
+                    const shown = b.querySelector('pre') ? String(inter.toString()).replace(/\r\n?/g, '\n')
+                        : String(inter.toString()).replace(/[\r\n]+/g, ' ');
                     let md = null;
                     try {
                         const pre = document.createRange();
@@ -820,6 +822,17 @@
          * puts the caret under the same point of the page that is finally on screen.
          */
         let _pageSelectBusy = false;
+        let _finishPageMove = null;
+        // The next key or click may come before the page has settled. The caret goes to its new
+        // place first: the first letters typed went into the old line and the rest into the new
+        // one, and a click was undone (0.33.5). Another page key scrolls on, above.
+        const finishPageMoveFirst = function (e) {
+            if (!_finishPageMove) return;
+            if (e.type === 'keydown' && /^(PageUp|PageDown|Shift|Control|Alt|Meta|AltGraph)$/.test(e.key)) return;
+            _finishPageMove();
+        };
+        window.addEventListener('keydown', finishPageMoveFirst, true);
+        window.addEventListener('mousedown', finishPageMoveFirst, true);
         function extendSelectionByPage(dir, select) {
             if (select === undefined) select = true;
             if (!editor) return;
@@ -885,13 +898,20 @@
             // The window remounts and the page settles over a few frames; then take the point.
             let frames = 0, still = 0, lastKey = '';
             const settle = function () {
+                if (_finishPageMove !== land) return;
                 frames++;
                 const key = viewKey();
                 still = key === lastKey ? still + 1 : 0;
                 lastKey = key;
                 if (still < 3 && frames < 40) { requestAnimationFrame(settle); return; }
+                land();
+            };
+            const land = function () {
+                _finishPageMove = null;
                 _pageSelectBusy = false;
                 try {
+                    // The lines now on screen may not be mounted yet.
+                    if (!paged && typeof mountVirtWindow === 'function') mountVirtWindow(false);
                     const s = window.getSelection();
                     let node = null, off = 0;
                     const moved = viewKey() !== beforeKey;
@@ -940,6 +960,7 @@
                     }
                 } catch (eX) {}
             };
+            _finishPageMove = land;
             requestAnimationFrame(settle);
         }
 
@@ -965,6 +986,7 @@
                     n = n.nextSibling;
                 }
             };
+            root.normalize();   // an empty text node between two halves of a word kept them apart
             walk(root);
         }
 
@@ -1018,18 +1040,20 @@
             };
             const unwrap = function (nodes) {
                 while (nodes.length === 1 && nodes[0].nodeType === 1
-                       && /^(P|H[1-6]|BLOCKQUOTE|LI|UL|OL|DIV)$/.test(nodes[0].tagName)) {
+                       && (/^(P|H[1-6]|BLOCKQUOTE|LI|UL|OL|DIV)$/.test(nodes[0].tagName) || nodes[0].classList.contains('task-text'))) {
                     nodes = Array.from(nodes[0].childNodes);
                 }
                 return nodes;
             };
             const el = make(raw);
+            const pics = endOff > off ? -1 : el.querySelectorAll('img').length;
             const vis = el.textContent || '';
             off = Math.max(0, Math.min(off | 0, vis.length));
             endOff = endOff != null ? Math.max(off, Math.min(endOff | 0, vis.length)) : off;
             const leadSp = (/^[ \t\u00a0]+/.exec(pasted) || [''])[0].replace(/\u00a0/g, ' ');
             const trailSp = (/[ \t\u00a0]+$/.exec(pasted) || [''])[0].replace(/\u00a0/g, ' ');
             const p = make(pasted);
+            const pastedPics = p.querySelectorAll('img').length;
             const pNodes = unwrap(Array.from(p.childNodes));
             // Rendered, those spaces are no-break spaces: read them as spaces, or each edge
             // space was added a second time.
@@ -1061,6 +1085,12 @@
             const textHost = host.querySelector('.task-text') || host;
             pNodes.forEach(function (n) { textHost.appendChild(n); });
             tailNodes.forEach(function (n) { textHost.appendChild(n); });
+            // A space at the edge of the paste, with bold on both sides, is bold too: one run, not two.
+            [pNodes[0], pNodes[pNodes.length - 1]].forEach(function (n) {
+                const before = n.previousSibling, after = n.nextSibling;
+                if (n.nodeType === 3 && !n.nodeValue.trim() && before && after && before.nodeType === 1
+                    && before.tagName === after.tagName && /^(STRONG|B|EM|I|DEL|S|STRIKE)$/.test(before.tagName)) before.appendChild(n);
+            });
             try {
                 const marks = el.querySelectorAll('strong, b, em, i, del, s, strike, code, mark, u, a');
                 for (let i = marks.length - 1; i >= 0; i--) {
@@ -1072,9 +1102,10 @@
             try { md = blockHtmlToMarkdown(el); } catch (eMd) { return null; }
             if (md == null) return null;
             const check = make(String(md));
-            // Strict on purpose: a paste whose spaces render differently goes to the caller's
-            // own join, which keeps a bold paste inside a bold run (paste-inline-browser).
-            if ((check.textContent || '') !== vis.slice(0, off) + pastedVis + vis.slice(endOff)) return null;
+            const plainSp = function (t) { return String(t || '').replace(/\u00a0/g, ' '); };   // an edge space is drawn as a no-break one
+            if (plainSp(check.textContent) !== plainSp(vis.slice(0, off) + pastedVis + vis.slice(endOff))) return null;
+            // A picture is not in that text: lines pasted after one deleted it.
+            if (pics >= 0 && check.querySelectorAll('img').length !== pics + pastedPics) return null;
             return { raw: String(md), addedLength: pastedVis.length };
         }
 
@@ -1312,7 +1343,7 @@
          * The blocks that replace lines A..F when either end is in a table or code block, or
          * null when neither is (the ordinary join then applies).
          */
-        function piecesAcrossBlockEdge(rawA, prefix, rawF, suffix) {
+        function piecesAcrossBlockEdge(rawA, prefix, rawF, suffix, headPic) {
             rawA = String(rawA == null ? '' : rawA);
             rawF = String(rawF == null ? '' : rawF);
             const aBlock = isTableRaw(rawA) || isFenceRaw(rawA);
@@ -1325,7 +1356,7 @@
             let head;
             if (isTableRaw(rawA)) head = trimTableAt(rawA, aOff, 'start');
             else if (isFenceRaw(rawA)) head = trimFenceAt(rawA, aOff, 'start');
-            else head = aOff ? partialLineMarkdown(rawA, 0, aOff) : '';
+            else head = headPic ? rawA : aOff ? partialLineMarkdown(rawA, 0, aOff) : '';   // a picture before the cut stays
             let tail;
             if (isTableRaw(rawF)) tail = trimTableAt(rawF, fOff, 'end');
             else if (isFenceRaw(rawF)) tail = trimFenceAt(rawF, fOff, 'end');
@@ -1526,7 +1557,7 @@
             // A table or code block at either end stays a block (piecesAcrossBlockEdge).
             let middle = [joined];
             try {
-                const pieces = piecesAcrossBlockEdge(allRaws[fromIdx], spec.prefix, allRaws[toIdx], spec.suffix);
+                const pieces = piecesAcrossBlockEdge(allRaws[fromIdx], spec.prefix, allRaws[toIdx], spec.suffix, spec.headPic);
                 if (pieces) middle = pieces.map(function (p) { return coerceBlockRaw(p); });
             } catch (eEdge) {}
             const out = allRaws.slice(0, fromIdx).concat(middle).concat(allRaws.slice(toIdx + 1));

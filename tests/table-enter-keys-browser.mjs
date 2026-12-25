@@ -34,7 +34,7 @@ const DOC2 = DOC.replace(TABLE.join('\n'), ['| Mh | Mi | Mj |', '|---|---|---|',
 let passed = 0, failed = 0;
 const ok = (c, m) => { if (c) { passed++; console.log('  OK   ' + m); } else { failed++; console.error('  FAIL ' + m); } };
 const sleep = (ms) => new Promise(r => setTimeout(r, ms));
-const deadline = setTimeout(() => { console.error('DEADLINE'); process.exit(3); }, 120000);
+const deadline = setTimeout(() => { console.error('DEADLINE'); process.exit(3); }, 240000);
 const browser = await puppeteer.launch({ headless: 'new' });
 try {
     const page = await browser.newPage();

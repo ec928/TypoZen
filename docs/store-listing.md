@@ -52,24 +52,25 @@ Free, open-source, and yours to keep.
 
 ## What's new in this version
 
-_Limit 1,500 characters. For the 0.33.4 package, written against 0.28.1, the version live in the
+_Limit 1,500 characters. For the 0.33.5 package, written against 0.28.1, the version live in the
 Store on 2026-12-23. Replace it for each package; the older texts are in git._
 
 - Fast Start: after you close TypoZen, a fresh copy waits in memory, so your next file opens at once. Settings can turn it off.
-- The cursor stays where you put it when you switch between Preview, Source and Reader, or change columns or Pages.
+- The cursor stays put when you switch between Preview, Source and Reader, or change the layout.
 - Simpler menus. What you set once is now in File > Settings. View shows what each option is set to, and changes size, spacing and margins with - and +. F12 turns ZenMode on and off.
 - Unsaved typing comes back after a crash.
-- Files that are not UTF-8 are no longer changed without asking: TypoZen asks when you save.
-- Tables: Enter goes to the next row, Shift+Enter starts a new line in the cell, and Up and Down move between rows.
+- TypoZen asks before it changes a file that is not UTF-8.
+- Tables: Enter goes to the next row, Shift+Enter breaks the line, Up and Down move between rows.
 - Open Recent: remove one file with its x. Search matches in the text look like those in the sidebar.
-- Library: covers and titles are kept when a book is online-only or you change folders, and Get missing covers fetches the rest.
+- Library: covers and titles are kept for online-only books, and Get missing covers fetches the rest.
 - Fixed: changes to a web page made in Source could not be saved.
 - Fixed: saving could send a picture the document still used to the Recycle Bin.
 - PDFs fit the window, cannot be pushed off it, and keep their own zoom and theme.
 - Reset View Settings resets everything, in every tab.
 - Fixed: typing was lost after a PDF until you clicked.
 - Books are justified by default, and justified English text is hyphenated.
-- About 30 editing fixes: undo, lists, pictures, bold and the cursor.
+- Pasting from Word, Google Docs, Excel, mail and web pages keeps lists, tables, bold and line breaks.
+- About 40 editing fixes: undo, lists, pictures, bold and the cursor.
 - Kokoro voices: half the disk space, quicker to start, no silence or whispering.
 
 ---
@@ -81,7 +82,7 @@ Every item is changed or confirmed before Submit; nothing is left for a second p
 | # | Where in Partner Center | What |
 | --- | --- | --- |
 | 1 | Product identity | "TypoZen: ePub & PDF Reader, Markdown Editor" reserved |
-| 2 | Packages | the newest MSIX (0.33.4.0); every other package removed from the submission |
+| 2 | Packages | the newest MSIX (0.33.5.0); every other package removed from the submission |
 | 3 | Store listing: Product name | the new name selected |
 | 4 | Store listing: Description, What's new, Features, Short descriptions, Search terms | this file, as it stands. Feature 20 changed for 0.32.0. Description, Features, Short descriptions and Search terms were last synced on 2026-09-30 |
 | 5 | Store listing: Screenshots | Ed's six, in the order of the captions, with the captions |

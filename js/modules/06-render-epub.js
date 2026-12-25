@@ -2466,7 +2466,8 @@
                 block.removeAttribute('data-list-indent');
                 const level = html.match(/^#+/)[0].length;
                 const text = parseInline(html.replace(/^#+\s*/, '').replace(/\s+#+\s*$/, ''));
-                block.innerHTML = `<h${level} id="heading-${Math.random().toString(36).substr(2, 6)}">${text}</h${level}>`;
+                const close = html.match(/\s+#+\s*$/);     // "## closed ##": kept for the file, not shown
+                block.innerHTML = `<h${level} id="heading-${Math.random().toString(36).substr(2, 6)}"${close ? ` data-md-close="${close[0]}"` : ''}>${text}</h${level}>`;
                 return;
             }
 

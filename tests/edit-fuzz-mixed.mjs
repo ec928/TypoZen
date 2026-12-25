@@ -120,7 +120,8 @@ try {
             // One of several blank lines gone or added: which one cannot be told from the text.
             else if (d && (d[0] < lo - 2 || d[1] > hi + 2) && !(d[0] <= hi + 8 && was.slice(d[0], d[1]).concat(now.slice(d[0], d[2]), was.slice(hi + 1, d[0])).every(l => !l.trim()))) problem(name + ' changed lines away from the caret (lines ' + lo + '-' + hi + ')', 'lines ' + d[0] + '-' + d[1] + ': ' + JSON.stringify(was.slice(d[0], d[1])).slice(0, 220) + ' -> ' + JSON.stringify(now.slice(d[0], d[2])).slice(0, 220));
             const junk = (x) => (x.match(/\*{4,}|~{4,}|(^|[^`])``(?!`)|\]\(\)|\[\]\([^)]/g) || []).length;
-            if (!/^type/.test(name) && junk(v.text.replace(/!\[\]/g, '')) > junk(was.join('\n').replace(/!\[\]/g, ''))) problem(name + ' left empty marks', JSON.stringify(now.slice(d[0], d[2])).slice(0, 300) + ' was ' + JSON.stringify(was.slice(d[0], d[1])).slice(0, 300));
+            // Not where asterisks typed by this test already stood three in a row.
+            if (d && !/^type/.test(name) && !/\*{3}/.test(was.slice(d[0], d[1]).join('\n')) && junk(v.text.replace(/!\[\]/g, '')) > junk(was.join('\n').replace(/!\[\]/g, ''))) problem(name + ' left empty marks', JSON.stringify(now.slice(d[0], d[2])).slice(0, 300) + ' was ' + JSON.stringify(was.slice(d[0], d[1])).slice(0, 300));
             if (/\u00a0/.test(v.text)) { problem(name + ' put a no-break space in the file', JSON.stringify(now.find(x => /\u00a0/.test(x))).slice(0, 200)); break; }
             if (!v.f) { await settled(page); v = await read(); if (!v.f && !v.sel) problem('no caret after ' + name); }
             if (problems.length > 5) break;
