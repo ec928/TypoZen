@@ -27,7 +27,7 @@ because a package's Run entry is private to it.
 waiting copy is running. If so the update goes in at the next restart. Watch the first one after 0.32.1.
 **To look at on the main PC:** sign-in with it on, and memory there.
 
-## 0.33.5 -- **released** 2026-12-24
+## 0.33.5 -- **released** 2026-12-25
 
 Pasting from Word, Google Docs, Excel and mail, copied code, and pictures and bold when cutting and pasting: `known-issues.md`.
 **Parked:** several table cells cut and pasted back as cells. Today they go into one cell. A feature, not a small fix.
