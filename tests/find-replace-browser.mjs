@@ -113,6 +113,30 @@ async function main() {
             await page.evaluate(() => closeFindBar());
         }
 
+        // Opening Find makes sure for a moment that its box has the keyboard. On a busy PC a click in the text came
+        // inside that moment, and everything typed went into the box. The frames are held back here to make it so.
+        console.log('\n=== A click in the text straight after Find opens ===');
+        for (const mode of ['wysiwyg', 'source']) {
+            await page.evaluate((m) => loadMarkdownContent(m), doc);
+            await page.evaluate((m) => handleCommand('view_set:mode:' + m), mode);
+            await settled(page);
+            const at = await page.evaluate(() => {
+                const r = (state.mode === 'source' ? document.querySelector('.cm-line') : editor.querySelector('.block')).getBoundingClientRect();
+                window.__frame = window.requestAnimationFrame;
+                window.requestAnimationFrame = (f) => setTimeout(() => window.__frame.call(window, f), 150);
+                document.getElementById('findInput').value = '';
+                openFindBar('cat');
+                return { x: r.left + 20, y: r.top + r.height / 2 };
+            });
+            await page.mouse.click(at.x, at.y);
+            await new Promise(r => setTimeout(r, 450));     // longer than the moment lasts
+            await page.keyboard.press('Home');
+            await page.keyboard.type('so ');
+            const now = await page.evaluate(() => { window.requestAnimationFrame = window.__frame; return [getMarkdownContent(false), document.getElementById('findInput').value]; });
+            assert(now[0] === 'so ' + doc && now[1] === 'cat', mode + ': the click keeps the keyboard in the text (' + JSON.stringify(now) + ')');
+            await page.evaluate(() => closeFindBar());
+        }
+
         // The search runs 60 ms after the last letter in Find, and took the focus back to Find: a
         // replacement typed at once went into the wrong box (seen on a busy PC, 2026-12-24).
         console.log('\n=== Replace typed at once after Find ===');

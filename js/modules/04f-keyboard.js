@@ -13,11 +13,15 @@
             else editor.focus({ preventScroll: true });
         }
 
+        let _pressed = 0;
+        window.addEventListener('pointerdown', () => { _pressed++; }, true);
+
         /**
          * To a box, a list or a button. True when it has it.
          *   select  what is in the box is selected, so that typing replaces it
          *   until   the window can take the keyboard as the box gets it (a menu closing, Alt let go):
-         *           ask again, for about a fifth of a second, until it has it or this says to stop
+         *           ask again, for about a fifth of a second, until it has it or this says to stop.
+         *           A press of the mouse stops it too: the reader has gone where they want to be
          */
         function keyboardTo(el, opts) {
             if (!el) return false;
@@ -30,8 +34,9 @@
             const given = give();
             if (until) {
                 let tries = 0;
+                const pressed = _pressed;
                 const again = function () {
-                    if (document.activeElement === el || ++tries > 6 || until()) return;
+                    if (document.activeElement === el || ++tries > 6 || pressed !== _pressed || until()) return;
                     give();
                     setTimeout(again, 40);
                 };
