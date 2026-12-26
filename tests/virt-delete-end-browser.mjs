@@ -13,6 +13,7 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import puppeteer from 'puppeteer';
 import { settled } from './settle.mjs';
+import { setLayout } from './layouts.mjs';
 
 const appDir = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const N = 3000;
@@ -37,7 +38,7 @@ try {
                                             ['Backspace at the start of the first line', 0, 'Backspace', 'start']]) {
         await page.evaluate(md => loadMarkdownContent(md), LINES.join('\n'));
         await settled(page);
-        await page.evaluate(() => { handleCommand('view_set:columns:1'); handleCommand('view_set:scroll:scroll'); });
+        await setLayout(page, 'scroll');
         await settled(page);
         await page.evaluate(i => goToModelBlock(i), line);
         await settled(page);

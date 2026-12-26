@@ -1949,8 +1949,6 @@
                     change.mode = value;
                 }
                 else if (which === 'layout') change.layout = value;
-                else if (which === 'columns') change.columns = parseInt(value, 10) === 2 ? 2 : 1;
-                else if (which === 'scroll') change.scroll = value;
                 else return;
                 applyViewState(resolveViewState(currentViewState(), change));
                 try { syncScratchEmpty(); } catch (eSc) {}

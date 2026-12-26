@@ -11,17 +11,15 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import { launchApp, evalPatiently } from './app-harness.mjs';
 import { settledApp, sleep } from './settle.mjs';
+import { setLayout } from './layouts.mjs';
 
 if (process.env.RUN_APP_E2E !== '1') { console.log('SKIP (set RUN_APP_E2E=1)'); process.exit(0); }
 const here = path.dirname(fileURLToPath(import.meta.url));
 const started = Date.now();
 const deadline = setTimeout(() => { console.error('  FAIL over budget (8 min)'); process.exit(1); }, 480000);
 const books = fs.readdirSync(here).filter(f => f.toLowerCase().endsWith('.epub') && (!process.env.BOOK || f.includes(process.env.BOOK))).sort((a, b) => fs.statSync(path.join(here, a)).size - fs.statSync(path.join(here, b)).size);
-const LAYOUTS = {
-    'one column, scrolling': ['view_set:columns:1', 'view_set:scroll:scroll'],
-    'two columns, scrolling': ['view_set:columns:2', 'view_set:scroll:scroll'],
-    'two pages': ['view_set:columns:2', 'view_set:scroll:pagination'],
-};
+// A book is always in pages.
+const LAYOUTS = { 'one page': 'page', 'two pages': 'pages' };
 let passed = 0, failed = 0;
 const check = (ok, msg, got) => {
     if (ok) { passed++; return; }
@@ -60,8 +58,8 @@ for (const book of books) {
         await settledApp(app, 15000);
         check(blocks > 0, book + ': it parsed into blocks', blocks);
         const samples = [];
-        for (const [name, cmds] of Object.entries(LAYOUTS)) {
-            await app.eval((cmds) => cmds.forEach(c => handleCommand(c)), cmds);
+        for (const [name, layout] of Object.entries(LAYOUTS)) {
+            await setLayout(app, layout);
             await settledApp(app, 8000);
             for (const f of [0.05, 0.25, 0.5, 0.75, 0.999]) {
                 const at = Math.floor(blocks * f);

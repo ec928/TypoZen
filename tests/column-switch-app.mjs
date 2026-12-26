@@ -16,6 +16,7 @@
  */
 import { settledApp } from './settle.mjs';
 import { launchApp, sleep } from './app-harness.mjs';
+import { setLayout } from './layouts.mjs';
 
 let passed = 0;
 let failed = 0;
@@ -71,7 +72,7 @@ async function main() {
 
         await app.eval(() => handleCommand('view_set:mode:reader'));
         await settledApp(app);
-        await app.eval(() => handleCommand('view_set:columns:2'));
+        await setLayout(app, 'pages');
         await settledApp(app);
 
         console.log('--- 2-column, advance two pages ---');
@@ -92,7 +93,7 @@ async function main() {
             'two page turns advance exactly two pages (' + startPage + ' -> ' + two.page + ')');
 
         console.log('\n--- switch to 1-column ---');
-        await app.eval(() => handleCommand('view_set:columns:1'));
+        await setLayout(app, 'page');
         await settledApp(app);
         const one = await st();
         info('1-col page ' + one.page + ' of ' + one.count + ', top block ' + one.top +
@@ -110,7 +111,7 @@ async function main() {
             two.top + ' is on page ' + holds + ', showing page ' + one.page + ')');
 
         console.log('\n--- switch back to 2-column ---');
-        await app.eval(() => handleCommand('view_set:columns:2'));
+        await setLayout(app, 'pages');
         await settledApp(app);
         const back = await st();
         info('2-col page ' + back.page + ', top block ' + back.top +

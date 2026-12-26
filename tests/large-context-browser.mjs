@@ -4,7 +4,7 @@
  * Each case below was first tested on a ten-line document. A long document is the default for
  * editing (TypoZen/CLAUDE.md): Preview holds only a window of it and rebuilds that window as
  * lines come and go. So every case runs again with 1,500 lines of real-looking text above and
- * below it, the caret in the middle of the file, in scrolling 1-column, 2-column and two-page
+ * below it, the caret in the middle of the file, in scrolling 1-column and two-page
  * Preview (and Source where the case is Source's): the file must come out as the case says,
  * the caret must still be in a line in the page, and the next letter typed must land once.
  *
@@ -13,6 +13,8 @@
 import path from 'path';
 import { fileURLToPath } from 'url';
 import puppeteer from 'puppeteer';
+import { LAYOUTS } from './layouts.mjs';
+import { goToLine } from './settle.mjs';
 
 const appDir = process.env.TZ_ROOT || path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const deadline = setTimeout(() => { console.error('  FAIL over budget (200 s)'); console.log(`\n${passed} passed, ${failed} failed`); process.exit(1); }, 200000);
@@ -40,7 +42,6 @@ const CASES = [
     ['Source: Backspace removes an empty list marker', 'Start\n- \nEnd', 1, ['src:End', 'Backspace'], 'Start\n\nEnd', true],
     ['Source: Enter on a task starts an unchecked task', 'Start\n- [x] done\nEnd', 1, ['src:End', 'Enter', 'type:Z'], 'Start\n- [x] done\n- [ ] Z\nEnd', true],
 ];
-const LAYOUTS = { '1-column': ['view_set:columns:1', 'view_set:scroll:scroll'], '2-column': ['view_set:columns:2', 'view_set:scroll:scroll'], 'two pages': ['view_set:columns:2', 'view_set:scroll:pagination'] };
 
 const browser = await puppeteer.launch({ headless: 'new', protocolTimeout: 30000 });
 try {
@@ -67,30 +68,29 @@ try {
                 }, target);
                 await quiet();
             } else {
-                await page.evaluate((t, c) => { setSourceDocExt('md'); handleCommand('view_set:mode:preview'); c.forEach(x => handleCommand(x)); loadMarkdownContent(t); HistoryManager.resetToCurrent(); }, docText, LAYOUTS[layout]);
+                await page.evaluate((t, c) => { setSourceDocExt('md'); handleCommand('view_set:mode:preview'); handleCommand(c); loadMarkdownContent(t); HistoryManager.resetToCurrent(); }, docText, LAYOUTS[layout]);
                 await quiet(); await quiet();
-                const at = await page.evaluate(async (line) => {
-                    // The block holding that line of the file.
+                // The block holding that line of the file.
+                const [bi, n] = await page.evaluate((line) => {
                     let bi = -1, n = 0;
                     for (let i = 0; i < DocumentModel.blocks.length; i++) { const c = String(DocumentModel.blocks[i].raw).split('\n').length; if (line < n + c) { bi = i; break; } n += c; }
-                    goToModelBlock(bi); await new Promise(r => setTimeout(r, 200));
-                    const ed = document.getElementById('editor'); const v = ed.getBoundingClientRect();
-                    const b = ed.querySelector('.block[data-model-index="' + bi + '"]'); if (!b) return null;
+                    return [bi, n];
+                }, target);
+                const pt = await goToLine(page, bi);
+                const inCode = pt && await page.evaluate((bi, within) => {
+                    const b = editor.querySelector('.block[data-model-index="' + bi + '"]');
                     // Inside a code block: the line within it.
                     const code = b.querySelector('pre code');
                     if (code) {
-                        const within = line - n - 1;
                         const t = code.firstChild; const ls = t.nodeValue.split('\n');
                         let off = 0; for (let k = 0; k < within; k++) off += ls[k].length + 1;
                         const rg = document.createRange(); rg.setStart(t, off); rg.collapse(true);
                         const s = getSelection(); s.removeAllRanges(); s.addRange(rg); editor.focus();
-                        return { code: true };
                     }
-                    const r = Array.from(b.getClientRects()).find(r => r.height > 0 && r.bottom > v.top && r.top < v.bottom);
-                    return r ? { x: r.left + 4, y: r.top + Math.min(r.height / 2, 10) } : null;
-                }, target);
-                if (!at) { ok(false, tag + ': the line was not on screen'); continue; }
-                if (!at.code) { await page.mouse.click(at.x, at.y); await quiet(); }
+                    return !!code;
+                }, bi, target - n - 1);
+                if (!pt) { ok(false, tag + ': the line was not on screen'); continue; }
+                if (!inCode) { await page.mouse.click(pt.x, pt.y); await quiet(); }
             }
             for (const k of keys) {
                 if (k.startsWith('type:')) await page.keyboard.type(k.slice(5));
@@ -127,7 +127,7 @@ try {
     for (const layout of Object.keys(LAYOUTS)) {
         const r = await page.evaluate(async (t, c) => {
             const wait = (ms) => new Promise(res => setTimeout(res, ms));
-            setSourceDocExt('md'); handleCommand('view_set:mode:preview'); c.forEach(x => handleCommand(x)); loadMarkdownContent(t); HistoryManager.resetToCurrent();
+            setSourceDocExt('md'); handleCommand('view_set:mode:preview'); handleCommand(c); loadMarkdownContent(t); HistoryManager.resetToCurrent();
             await wait(200);
             const orig = getMarkdownContent(false);
             openFindBar('', true);

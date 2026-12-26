@@ -42,8 +42,7 @@ try {
         await page.evaluate((d) => {
             localStorage.clear();
             handleCommand('view_set:mode:preview');
-            handleCommand('view_set:columns:1');
-            handleCommand('view_set:scroll:scroll');
+            handleCommand('view_set:layout:scroll');
             loadMarkdownContent(d);
         }, doc);
         await settled(page);

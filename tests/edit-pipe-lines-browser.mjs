@@ -3,7 +3,7 @@
  * (Ed approved, 2026-12-08). Every other such line is a line of its own. They used to be one
  * block whatever they were: a folder tree drawn with "|--" (98 lines of a real user's notes)
  * showed as one paragraph, and a letter typed in a middle line saved the whole run onto one line.
- * Real clicks and keys, in the middle of a large document: two pages, 2-Col scroll, 1-column.
+ * Real clicks and keys, in the middle of a large document: two pages, then 1-column.
  *
  *   node tests/edit-pipe-lines-browser.mjs
  */
@@ -11,6 +11,7 @@ import fs from 'fs';
 import path from 'path';
 import { fileURLToPath, pathToFileURL } from 'url';
 import puppeteer from 'puppeteer';
+import { LAYOUTS } from './layouts.mjs';
 
 const appDir = process.env.TZ_ROOT || path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const LARGE = fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), 'large-scroll-mixed.md'), 'utf8').replace(/\r\n/g, '\n').split('\n');
@@ -66,10 +67,10 @@ try {
         ['a letter typed in the middle row of rows with no separator', 'Wcee', ['X'], ROWS[1], ROWS[1].replace('Wcee', 'XWcee')],
         ['a letter typed in a cell of a real table', 'Wone', ['X'], TABLE[2], TABLE[2].replace('Wone', 'XWone')]
     ];
-    for (const [layout, cols, scroll] of [['two pages', 2, 'pagination'], ['2-Col scroll', 2, 'scroll'], ['1-column', 1, 'scroll']]) {
-        await page.evaluate((c, s) => {
-            handleCommand('view_set:mode:preview'); handleCommand('view_set:columns:' + c); handleCommand('view_set:scroll:' + s);
-        }, cols, scroll);
+    for (const [layout, cmd] of Object.entries(LAYOUTS)) {
+        await page.evaluate((c) => {
+            handleCommand('view_set:mode:preview'); handleCommand(c);
+        }, cmd);
         await open();
         const seen = await page.evaluate(() => {
             const el = (re) => { const i = DocumentModel.blocks.findIndex(b => re.test(b.raw)); return document.querySelector('#editor .block[data-model-index="' + i + '"]'); };

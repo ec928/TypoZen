@@ -22,7 +22,9 @@ and marks' names (`shownTextOfLine`).
 
 **And while looking for faults:** Source searched again after an edit and Preview did not; both use `searchAgainSoon` now.
 
-**Left:** `resolveViewState` still takes `columns` and `scroll`, which only the tests ask for: `backlog.md`, 0.33.8.
+**Left at the release, done since:** `resolveViewState` took `columns` and `scroll`, which only the tests asked for. It takes `mode` and `layout`
+now; the tests set a layout with `tests/layouts.mjs`. Six tests each had their own "go to a line and click it", after a fixed wait: `goToLine` in
+`tests/settle.mjs`.
 
 ## 0.33.7 since v0.33.6: 464 new, code 89fa5c72
 

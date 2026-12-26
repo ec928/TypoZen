@@ -7091,7 +7091,7 @@ namespace TypoZen
             }
             else if (msg.StartsWith("view_state:", StringComparison.Ordinal))
             {
-                // "view_state:<mode>,<columns>,<scroll>,..."
+                // "view_state:<mode>,<columns>,<scroll>"
                 //
                 // Paint synchronously. mode_changed: updates Mode pills on this same
                 // message thread. When view_state was deferred via BeginInvoke, a later

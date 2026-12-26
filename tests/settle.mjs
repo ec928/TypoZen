@@ -140,4 +140,29 @@ export async function untilPage(page, fn, timeoutMs = 8000, arg) {
     return false;
 }
 
+/**
+ * Goes to a line of Preview and gives the point to click on it, once it is on screen and still; null when
+ * it never is. `line` is a block's number, or text the line contains. In pages the jump lands some frames
+ * later: after a fixed 250 ms a busy PC was clicked before the page had turned, and what was typed next
+ * went nowhere (large-edit-more-browser, 2026-12-26). The jump checks its landing once more 280 ms on
+ * (_gotoRecheckTimer): it is not over before that.
+ */
+export function goToLine(page, line, timeoutMs = 8000) {
+    return page.evaluate(async (line, ms) => {
+        const bi = typeof line === 'number' ? line : DocumentModel.blocks.findIndex(b => String(b.raw).indexOf(line) >= 0);
+        if (bi < 0) return null;
+        goToModelBlock(bi);
+        const start = performance.now();
+        for (let was = ''; performance.now() - start < ms;) {
+            await new Promise(r => setTimeout(r, 120));
+            const el = document.querySelector('#editor .block[data-model-index="' + bi + '"]'), v = editor.getBoundingClientRect();
+            const r = el && Array.from(el.getClientRects()).find(r => r.height > 0 && r.left >= v.left && r.left < v.right && r.bottom > v.top && r.top < v.bottom);
+            const now = r ? r.left + ' ' + r.top : '';
+            if (now && now === was && !_gotoRecheckTimer) return { x: r.left + 4, y: r.top + Math.min(r.height / 2, 10) };
+            was = now;
+        }
+        return null;
+    }, line, timeoutMs);
+}
+
 export { sleep };

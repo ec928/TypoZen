@@ -8,6 +8,7 @@
 //   RUN_APP_E2E=1 node tests/scrub-to-end-app.mjs
 import path from 'path';
 import { launchApp, appDir } from './app-harness.mjs';
+import { setLayout } from './layouts.mjs';
 
 let passed = 0, failed = 0;
 function check(ok, msg, got) {
@@ -35,7 +36,7 @@ async function dragThumbTo(app, toEnd) {
 let app;
 try {
     app = await launchApp({ file: path.join(appDir, 'tests', 'alices-adventures-in-wonderland3.epub'), settleMs: 6000 });
-    await app.eval(() => handleCommand('view_set:columns:2'));
+    await setLayout(app, 'pages');
     await pause(1500);
     const spans = await app.eval(() => {
         const el = lineOnPage(DocumentModel.blocks.length - 1);

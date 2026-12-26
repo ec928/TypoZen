@@ -15,6 +15,7 @@ import { fileURLToPath } from 'url';
 import puppeteer from 'puppeteer';
 import { padPage } from './large-pad.mjs';
 import { settled } from './settle.mjs';
+import { layoutCmd } from './layouts.mjs';
 
 const appDir = process.env.TZ_APP_DIR || path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 let passed = 0, failed = 0;
@@ -37,13 +38,13 @@ try {
     await page.goto('file:///' + path.join(appDir, 'TypoZen_Template.html').replace(/\\/g, '/'), { waitUntil: 'load' });
     await page.waitForFunction(() => typeof handleCommand === 'function' && window.__L.length > 0, { timeout: 15000 });
 
-    // EDIT_LAYOUT=scroll2 or pages runs the same edits in 2-Col or two-page Preview.
-    const layout = { scroll2: ['view_set:columns:2', 'view_set:scroll:scroll'], pages: ['view_set:columns:2', 'view_set:scroll:pagination'] }[process.env.EDIT_LAYOUT] || [];
+    // EDIT_LAYOUT=pages runs the same edits in two-page Preview.
+    const layout = layoutCmd(process.env.EDIT_LAYOUT || 'scroll');
     const load = async (d) => {
-        await page.evaluate((d, cmds) => {
+        await page.evaluate((d, cmd) => {
             localStorage.clear();
             handleCommand('view_set:mode:preview');
-            cmds.forEach(c => handleCommand(c));
+            handleCommand(cmd);
             loadMarkdownContent(d);
         }, d, layout);
         await settled(page);

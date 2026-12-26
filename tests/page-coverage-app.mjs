@@ -39,6 +39,7 @@
  *   RUN_APP_E2E=1 node tests/page-coverage-app.mjs
  */
 import { launchApp, sleep } from './app-harness.mjs';
+import { setLayout } from './layouts.mjs';
 
 let passed = 0, failed = 0;
 function assert(cond, msg) {
@@ -128,7 +129,7 @@ try {
         'scrolling never skips a block (' +
         (scrolled.gaps.length ? scrolled.gaps.reduce((s, g) => s + g.missing, 0) + ' skipped' : '0') + ')');
 
-    await app.eval(() => handleCommand('view_set:scroll:pagination'));
+    await setLayout(app, 'page');
     await sleep(2200);
 
     for (const FS of SIZES) {
@@ -136,7 +137,7 @@ try {
         console.log('\n=== ' + cols + ' column' + (cols > 1 ? 's' : '') + ' at ' + FS + 'px ===');
         await app.eval((fs) => document.documentElement.style.setProperty('--fs', fs + 'px'), FS);
         await sleep(1200);
-        await app.eval((c) => handleCommand('view_set:columns:' + c), cols);
+        await setLayout(app, cols === 2 ? 'pages' : 'page');
         await sleep(2600);
         await app.eval(() => PageMap.goto(0));
         await sleep(1400);

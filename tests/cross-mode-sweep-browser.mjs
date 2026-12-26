@@ -3,7 +3,7 @@
  *
  * The editing bugs live where Preview holds only a window of a long document, so this sweeps a
  * LARGE document (large-scroll-mixed.md, 4,582 lines, past the windowing thresholds) in
- * 1-column, 2-column and two-page Preview, and then the README once, small, as the quick
+ * two-page and 1-column Preview, and then the README once, small, as the quick
  * check of the easy case (Ed, 2026-11-22: "use large documents for most edit testing, THEN a
  * quick check on the small doc"). Real keys at seeded positions; for every edit:
  *   - the caret is still in a line that is in the page, and the next typed letter lands
@@ -20,6 +20,7 @@ import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import puppeteer from 'puppeteer';
+import { LAYOUTS } from './layouts.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const appDir = process.env.TZ_ROOT || path.join(here, '..');
@@ -27,11 +28,6 @@ const PER = +(process.env.SWEEP_PER || 1);
 let seed = +(process.env.SWEEP_SEED || 20261122);
 const rnd = () => (seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648;
 const deadline = setTimeout(() => { console.error('  FAIL over budget (280 s)'); report(); process.exit(1); }, 280000);
-const LAYOUTS = {
-    '1-column': ['view_set:columns:1', 'view_set:scroll:scroll'],
-    '2-column': ['view_set:columns:2', 'view_set:scroll:scroll'],
-    'two pages': ['view_set:columns:2', 'view_set:scroll:pagination'],
-};
 // On a line of text (caret at a seeded offset), and on an empty line between lines of text.
 const TEXT_EDITS = ['type', 'enter', 'enter-at-end', 'delete-at-end', 'backspace-start', 'over-word', 'over-2-lines', 'paste-plain-2', 'paste-rich', 'bold-word', 'h2', 'quote', 'list'];
 const EMPTY_EDITS = ['delete-on-empty', 'backspace-on-empty', 'enter-on-empty', 'type-on-empty'];
@@ -75,9 +71,9 @@ try {
     for (const run of RUNS) {
         const text = fs.readFileSync(run.file, 'utf8').replace(/\r\n/g, '\n').replace(/\n+$/, '');
         for (const layout of run.layouts) {
-            const cmds = LAYOUTS[layout];
+            const cmd = LAYOUTS[layout];
             const load = async () => {
-                await page.evaluate((t, c) => { setSourceDocExt('md'); if (state.mode !== 'wysiwyg') handleCommand('view_set:mode:wysiwyg'); c.forEach(x => handleCommand(x)); loadMarkdownContent(t); HistoryManager.resetToCurrent(); }, text, cmds);
+                await page.evaluate((t, c) => { setSourceDocExt('md'); if (state.mode !== 'wysiwyg') handleCommand('view_set:mode:wysiwyg'); handleCommand(c); loadMarkdownContent(t); HistoryManager.resetToCurrent(); }, text, cmd);
                 await quiet(); await quiet();
             };
             await load();

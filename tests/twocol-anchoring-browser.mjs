@@ -23,6 +23,7 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import puppeteer from 'puppeteer';
 import { settled } from './settle.mjs';
+import { setLayout } from './layouts.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const appDir = path.join(__dirname, '..');
@@ -98,7 +99,7 @@ async function main() {
         info('1-col showing blocks ' + oneColBefore.visible[0] + '..' +
              oneColBefore.visible[oneColBefore.visible.length - 1]);
 
-        await page.evaluate(() => handleCommand('view_set:columns:2'));
+        await setLayout(page, 'pages');
         await settled(page);
         const twoColAfter = await page.evaluate(visibleState);
         info('2-col page ' + twoColAfter.page + ' showing blocks ' + twoColAfter.visible[0] + '..' +
@@ -118,7 +119,7 @@ async function main() {
              twoColBefore.firstColumn[0] + '..' +
              twoColBefore.firstColumn[twoColBefore.firstColumn.length - 1]);
 
-        await page.evaluate(() => handleCommand('view_set:columns:1'));
+        await setLayout(page, 'page');
         await settled(page);
         const oneColAfter = await page.evaluate(visibleState);
         info('1-col showing blocks ' + oneColAfter.visible[0] + '..' +
@@ -130,7 +131,7 @@ async function main() {
             overlap(twoColBefore.firstColumn, oneColAfter.visible).length + ' blocks in common)');
 
         console.log('\n=== round trip returns to the original position ===');
-        await page.evaluate(() => handleCommand('view_set:columns:2'));
+        await setLayout(page, 'pages');
         await settled(page);
         const roundTrip = await page.evaluate(visibleState);
         info('back in 2-col at page ' + roundTrip.page + ' (left at page ' + twoColBefore.page + ')');

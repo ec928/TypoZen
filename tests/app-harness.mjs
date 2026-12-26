@@ -20,7 +20,7 @@
  * Usage:
  *   import { launchApp } from './app-harness.mjs';
  *   const app = await launchApp({ file: 'tests/large-scroll-mixed.md' });
- *   await app.eval(() => handleCommand('view_set:columns:2'));
+ *   await app.eval(() => handleCommand('view_set:layout:pages'));
  *   await app.close();
  *
  * options.env is merged into the child environment (TYPOZEN_PROFILE_DIR still wins).
@@ -33,6 +33,7 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import puppeteer from 'puppeteer-core';
 import { settled } from './settle.mjs';
+import { setLayout } from './layouts.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 export const appDir = path.join(__dirname, '..');
@@ -441,18 +442,14 @@ async function launchAppOnce(options) {
     // for everyone would break the thing it measures.
     if (options.view) {
         const v = options.view === true
-            ? { mode: 'preview', scroll: 'scroll', columns: 1 }
+            ? { mode: 'preview', layout: 'scroll' }
             : options.view;
         if (v.mode) {
             await page.evaluate((m) => handleCommand('view_set:mode:' + m), v.mode);
             await settled(page, settleCap > 0 ? settleCap : 8000);
         }
-        if (v.scroll) {
-            await page.evaluate((x) => handleCommand('view_set:scroll:' + x), v.scroll);
-            await settled(page, settleCap > 0 ? settleCap : 8000);
-        }
-        if (v.columns) {
-            await page.evaluate((c) => handleCommand('view_set:columns:' + c), v.columns);
+        if (v.layout) {
+            await setLayout(page, v.layout);
             await settled(page, settleCap > 0 ? settleCap : 8000);
         }
     }

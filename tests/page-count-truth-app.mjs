@@ -19,6 +19,7 @@
  *   RUN_APP_E2E=1 node tests/page-count-truth-app.mjs
  */
 import { launchApp, sleep } from './app-harness.mjs';
+import { setLayout } from './layouts.mjs';
 
 let passed = 0, failed = 0;
 function assert(cond, msg) {
@@ -29,12 +30,9 @@ function info(msg) { console.log('  ..   ' + msg); }
 
 const app = await launchApp({ file: 'tests/large-scroll-mixed.md', settleMs: 6000 });
 try {
-    await app.eval(() => handleCommand('view_set:scroll:pagination'));
-    await sleep(2500);
-
     for (const cols of [1, 2]) {
         console.log('\n=== ' + cols + ' column' + (cols > 1 ? 's' : '') + ' ===');
-        await app.eval((c) => handleCommand('view_set:columns:' + c), cols);
+        await setLayout(app, cols === 2 ? 'pages' : 'page');
         await sleep(3000);
 
         // 1. Every page the map names can be reached, sampled across the document.

@@ -13,6 +13,7 @@ import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import puppeteer from 'puppeteer';
+import { setLayout } from './layouts.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const appDir = path.join(__dirname, '..');
@@ -53,9 +54,10 @@ try {
         return { left: d.left, total: d.totalLeaves, spread: PageMap.current() };
     });
 
-    for (const [name, cols] of [['two pages', 2], ['pages', 1]]) {
+    for (const [name, layout] of [['two pages', 'pages'], ['pages', 'page']]) {
         console.log('\n##### ' + name + ', large document #####');
-        await page.evaluate((c) => { handleCommand('view_set:columns:' + c); handleCommand('view_set:scroll:pagination'); handleCommand('view_set:mode:preview'); }, cols);
+        await page.evaluate(() => handleCommand('view_set:mode:preview'));
+        await setLayout(page, layout);
         await page.evaluate((m) => finishLoadContent(m, false, false), LARGE);
         await settle();
         await page.evaluate(() => goToModelBlock(Math.floor(DocumentModel.blocks.length * 0.3)));
@@ -84,18 +86,18 @@ try {
         assert(await page.evaluate(() => editor.contains(document.activeElement) || document.activeElement === editor),
             name + ': and the keyboard is back in the text');
 
-        const target = cols === 2 ? 41 : 20;
+        const target = layout === 'pages' ? 41 : 20;
         await page.keyboard.down('Control'); await page.keyboard.press('g'); await page.keyboard.up('Control');
         await frame();
         await page.keyboard.type(String(target));   // the current page is selected, so this replaces it
         await page.keyboard.press('Enter');
         await settle();
         let w = await where();
-        const want = cols === 2 ? target - ((target - 1) % 2) : target;
+        const want = layout === 'pages' ? target - ((target - 1) % 2) : target;
         assert(!(await panel()).open && w.left === want, name + ': typing ' + target + ' and Enter goes there (left page ' + w.left + ', want ' + want + ')');
         const ind = await page.evaluate(() => (document.getElementById('page-indicator') || {}).textContent || '');
         // One number, the right-hand page's in 2-Col: the left page's is always one less.
-        assert(ind.trim().startsWith((cols === 2 ? want + 1 : want) + ' / '), name + ': the page number at the foot says so, once (' + ind + ')');
+        assert(ind.trim().startsWith((layout === 'pages' ? want + 1 : want) + ' / '), name + ': the page number at the foot says so, once (' + ind + ')');
         // Typing straight away types on that page. The caret stayed pages back, and the first
         // letter turned the view back there and landed there (2026-12-06).
         const textBefore = await page.evaluate(() => getMarkdownContent(false));
@@ -152,7 +154,7 @@ try {
     }
 
     console.log('\n##### scroll: no pages #####');
-    await page.evaluate(() => { handleCommand('view_set:columns:1'); handleCommand('view_set:scroll:scroll'); });
+    await setLayout(page, 'scroll');
     await settle();
     await page.evaluate(() => focusBlock(document.querySelector('#editor .block')));
     await page.keyboard.down('Control'); await page.keyboard.press('g'); await page.keyboard.up('Control');

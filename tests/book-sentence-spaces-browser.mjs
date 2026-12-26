@@ -12,6 +12,7 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import puppeteer from 'puppeteer';
 import { settled } from './settle.mjs';
+import { setLayout } from './layouts.mjs';
 
 const appDir = process.env.TZ_ROOT || path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const deadline = setTimeout(() => { console.error('  FAIL over budget (60 s)'); process.exit(1); }, 60000);
@@ -77,7 +78,7 @@ try {
 
     await open('epub', [body.join('')]);
     for (const cols of [2, 1]) {
-        await page.evaluate(c => handleCommand('view_set:columns:' + c), cols);
+        await setLayout(page, cols === 2 ? 'pages' : 'page');
         await settled(page);
         // Several widths: where the line happens to end decides whether a word is cut.
         for (const w of [1000, 940, 880, 1100]) {

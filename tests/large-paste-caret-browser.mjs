@@ -10,6 +10,8 @@ import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import puppeteer from 'puppeteer';
+import { LAYOUTS } from './layouts.mjs';
+import { goToLine } from './settle.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const appDir = process.env.TZ_ROOT || path.join(here, '..');
@@ -17,7 +19,6 @@ const deadline = setTimeout(() => { console.error('  FAIL over budget (200 s)');
 let passed = 0, failed = 0;
 function ok(c, msg) { if (c) { passed++; } else { failed++; console.error('  FAIL ' + msg); } }
 const TEXT = fs.readFileSync(path.join(here, 'large-scroll-mixed.md'), 'utf8').replace(/\r\n/g, '\n').replace(/\n+$/, '');
-const LAYOUTS = { '1-column': ['view_set:columns:1', 'view_set:scroll:scroll'], '2-column': ['view_set:columns:2', 'view_set:scroll:scroll'], 'two pages': ['view_set:columns:2', 'view_set:scroll:pagination'] };
 const many = Array.from({ length: 200 }, (_, i) => 'Pasted line ' + i + ' of two hundred.').join('\n\n');
 const PASTES = { 'one line': 'PASTED-ONE', 'a few lines': 'Pasted first.\n\nPasted second.\n\nPasted END-FEW', '200 lines': many + '\n\nPasted END-MANY' };
 
@@ -44,16 +45,11 @@ try {
         return { before: pre.toString(), onScreen, at: [Math.round(q.left), Math.round(q.top)] };
     });
 
-    for (const [layout, cmds] of Object.entries(LAYOUTS)) {
+    for (const [layout, cmd] of Object.entries(LAYOUTS)) {
         for (const [name, clip] of Object.entries(PASTES)) {
-            await page.evaluate((t, c) => { setSourceDocExt('md'); handleCommand('view_set:mode:preview'); c.forEach(x => handleCommand(x)); loadMarkdownContent(t); HistoryManager.resetToCurrent(); }, TEXT, cmds);
+            await page.evaluate((t, c) => { setSourceDocExt('md'); handleCommand('view_set:mode:preview'); handleCommand(c); loadMarkdownContent(t); HistoryManager.resetToCurrent(); }, TEXT, cmd);
             await quiet(); await quiet();
-            const at = await page.evaluate(async () => {
-                const bi = DocumentModel.blocks.findIndex(b => String(b.raw).indexOf('Line 2002 of') === 0);
-                goToModelBlock(bi); await new Promise(r => setTimeout(r, 300));
-                const b = document.querySelector('#editor .block[data-model-index="' + bi + '"]'); if (!b) return null;
-                const r = b.getBoundingClientRect(); return { x: r.left + 4, y: r.top + Math.min(r.height / 2, 10) };
-            });
+            const at = await goToLine(page, 'Line 2002 of');
             if (!at) { ok(false, layout + ': Line 2002 not on screen'); continue; }
             await page.mouse.click(at.x, at.y); await page.keyboard.press('End'); await quiet();
             await page.evaluate((s) => { const dt = new DataTransfer(); dt.setData('text/plain', s); document.getElementById('editor').dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true })); }, clip);

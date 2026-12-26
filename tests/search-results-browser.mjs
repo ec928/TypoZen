@@ -11,6 +11,7 @@ import fs from 'fs';
 import path from 'path';
 import { fileURLToPath, pathToFileURL } from 'url';
 import puppeteer from 'puppeteer';
+import { layoutCmd } from './layouts.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const appDir = process.env.TZ_APP_DIR || path.join(here, '..');
@@ -27,12 +28,12 @@ try {
     await page.setViewport({ width: 1300, height: 850 });
     await page.goto(pathToFileURL(path.join(appDir, 'TypoZen_Template.html')).href);
     await page.waitForFunction(() => typeof handleCommand === 'function');
-    const open = async (md, columns, scroll) => {
-        await page.evaluate((m, c, s) => {
+    const open = async (md, layout) => {
+        await page.evaluate((m, c) => {
             exitSearchMode(); handleCommand('view_set:mode:preview');
-            handleCommand('view_set:columns:' + c); handleCommand('view_set:scroll:' + s);
+            handleCommand(c);
             loadMarkdownContent(m); switchTab('search');
-        }, md, columns, scroll);
+        }, md, layoutCmd(layout));
         await wait(500);
     };
     const type = async (q) => {
@@ -67,9 +68,9 @@ try {
     }
     const doc = big.join('\n\n');
 
-    for (const [name, columns, scroll] of [['two pages', 2, 'pagination'], ['2 columns, scroll', 2, 'scroll'], ['1 column, scroll', 1, 'scroll']]) {
+    for (const [name, layout] of [['two pages', 'pages'], ['1 column, scroll', 'scroll']]) {
         console.log('\n=== ' + name + ', 6,000 lines ===');
-        await open(doc, columns, scroll);
+        await open(doc, layout);
         const took = await type('harbour');
         ok(took < 1200, 'results come as you type (' + took + ' ms after the last key)');
         ok(await page.evaluate(() => document.activeElement.id) === 'sidebarSearchInput', 'and the typing stays in the box');
@@ -97,7 +98,7 @@ try {
 
     console.log('\n=== the text is edited ===');
     for (const mode of ['preview', 'source']) {
-        await open('First line.\n\nThe harbour.\n\nMore.\n\nThe harbour wall.', 1, 'scroll');
+        await open('First line.\n\nThe harbour.\n\nMore.\n\nThe harbour wall.', 'scroll');
         await page.evaluate(m => handleCommand('view_set:mode:' + m), mode);
         await wait(300);
         await type('harbour');
@@ -118,7 +119,7 @@ try {
     }
 
     console.log('\n=== the list itself ===');
-    await open(doc, 1, 'scroll');
+    await open(doc, 'scroll');
     await type('harbou');
     let s = await list();
     ok(s.rows < 400, 'a long list is not all drawn at once', s.rows);
@@ -129,7 +130,7 @@ try {
     let t = await list();
     ok(t.rows > s.rows, 'scrolling to the end adds more rows (' + s.rows + ' -> ' + t.rows + ')');
     ok(t.scroll > 5000, 'and does not go back to the top', t.scroll);
-    await open(doc, 1, 'scroll');
+    await open(doc, 'scroll');
     await type('harbour');
     await page.evaluate(() => findJumpTo(1500)); await wait(200);
     await page.mouse.move(box.x + 60, box.y + 200);
@@ -174,19 +175,19 @@ try {
         ['**bold** at the edge', '**bold', 'bold at the edge']
     ];
     for (const [md, q, want] of cases) {
-        await open('First line.\n\n' + md + '\n\nLast line.', 1, 'scroll');
+        await open('First line.\n\n' + md + '\n\nLast line.', 'scroll');
         await type(q);
         await page.waitForFunction(() => document.querySelector('.search-item'), { timeout: 3000 });
         s = await list();
         ok(s.text[0] === want && s.rows === 1, JSON.stringify(md.split('\n').pop()) + ' says ' + JSON.stringify(want), s.text);
     }
-    await open('word '.repeat(4000) + 'pelican ' + 'word '.repeat(4000), 1, 'scroll');
+    await open('word '.repeat(4000) + 'pelican ' + 'word '.repeat(4000), 'scroll');
     await type('pelican');
     s = await list();
     ok(/pelican/.test(s.text[0]) && s.text[0].length < 260 && s.text[0].startsWith('\u2026'), 'a line of 40,000 characters shows the part with the match', s.text[0].length);
 
     console.log('\n=== Source ===');
-    await open('# The Kestrel, a heading\n\nA kestrel in **words**', 1, 'scroll');
+    await open('# The Kestrel, a heading\n\nA kestrel in **words**', 'scroll');
     await page.evaluate(() => handleCommand('view_set:mode:source'));
     await type('kestrel');
     await page.keyboard.press('Enter'); await wait(300);
@@ -200,7 +201,7 @@ try {
     ok(src.text === 'A kestrel in **words**', 'and rows say what the Source says', src.text);
 
     console.log('\n=== the options ===');
-    await open('The other one, then the end.', 1, 'scroll');
+    await open('The other one, then the end.', 'scroll');
     await type('the');
     const count = () => page.evaluate(() => document.getElementById('sidebarSearchCount').textContent.split('/')[1]);
     ok(await count() === '4', 'four of "the"', await count());
@@ -216,7 +217,7 @@ try {
         const r = [...CSS.highlights.get('typozen-find-current')][0], el = r.startContainer.parentElement.closest('.block');
         return [modelBlockStartLine(DocumentModel.modelIndexOfEl(el)), +document.querySelector('.search-item.active .search-line').textContent];
     });
-    await open(big.slice(0, 60).join('\n\n'), 1, 'scroll');
+    await open(big.slice(0, 60).join('\n\n'), 'scroll');
     await type('harbour');
     await page.keyboard.press('Enter');
     for (let i = 0; i < 10; i++) await page.keyboard.press('ArrowDown');

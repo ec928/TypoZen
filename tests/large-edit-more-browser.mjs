@@ -10,6 +10,8 @@ import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import puppeteer from 'puppeteer';
+import { LAYOUTS } from './layouts.mjs';
+import { goToLine } from './settle.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const appDir = process.env.TZ_ROOT || path.join(here, '..');
@@ -17,7 +19,6 @@ const deadline = setTimeout(() => { console.error('  FAIL over budget (240 s)');
 let passed = 0, failed = 0;
 function ok(c, msg) { if (c) { passed++; } else { failed++; console.error('  FAIL ' + msg); } }
 const TEXT = fs.readFileSync(path.join(here, 'large-scroll-mixed.md'), 'utf8').replace(/\r\n/g, '\n').replace(/\n+$/, '');
-const LAYOUTS = { '1-column': ['view_set:columns:1', 'view_set:scroll:scroll'], '2-column': ['view_set:columns:2', 'view_set:scroll:scroll'], 'two pages': ['view_set:columns:2', 'view_set:scroll:pagination'] };
 const plain = (t) => t.replace(/[*_\s]+/g, '');
 
 const browser = await puppeteer.launch({ headless: 'new', protocolTimeout: 60000 });
@@ -35,15 +36,10 @@ try {
     const undoAll = async (orig, n = 6) => { for (let i = 0; i < n && (await doc()) !== orig; i++) { await ctrl('KeyZ'); await quiet(); } return (await doc()) === orig; };
     const O = TEXT.split('\n');
 
-    for (const [layout, cmds] of Object.entries(LAYOUTS)) {
-        const load = async () => { await page.evaluate((t, c) => { setSourceDocExt('md'); handleCommand('view_set:mode:preview'); c.forEach(x => handleCommand(x)); loadMarkdownContent(t); HistoryManager.resetToCurrent(); }, TEXT, cmds); await quiet(); await quiet(); };
+    for (const [layout, cmd] of Object.entries(LAYOUTS)) {
+        const load = async () => { await page.evaluate((t, c) => { setSourceDocExt('md'); handleCommand('view_set:mode:preview'); handleCommand(c); loadMarkdownContent(t); HistoryManager.resetToCurrent(); }, TEXT, cmd); await quiet(); await quiet(); };
         const clickIn = async (marker, where = 'Home') => {
-            const at = await page.evaluate(async (m) => {
-                const bi = DocumentModel.blocks.findIndex(b => String(b.raw).indexOf(m) >= 0);
-                goToModelBlock(bi); await new Promise(r => setTimeout(r, 250));
-                const b = document.querySelector('#editor .block[data-model-index="' + bi + '"]'); if (!b) return null;
-                const r = b.getBoundingClientRect(); return { x: r.left + 4, y: r.top + Math.min(r.height / 2, 10) };
-            }, marker);
+            const at = await goToLine(page, marker);
             if (!at) throw new Error(layout + ': could not put the cursor on "' + marker + '"');
             await page.mouse.click(at.x, at.y); await page.keyboard.press(where); await quiet();
         };
@@ -145,7 +141,7 @@ try {
     }
 
     // Source: Shift+Ctrl+End from the middle, Delete; Undo.
-    await page.evaluate((t) => { handleCommand('view_set:columns:1'); handleCommand('view_set:scroll:scroll'); loadMarkdownContent(t); HistoryManager.resetToCurrent(); handleCommand('view_set:mode:source'); }, TEXT);
+    await page.evaluate((t) => { handleCommand('view_set:layout:scroll'); loadMarkdownContent(t); HistoryManager.resetToCurrent(); handleCommand('view_set:mode:source'); }, TEXT);
     await page.waitForFunction(() => typeof state !== 'undefined' && state.mode === 'source' && typeof sourceEditor !== 'undefined' && !!sourceEditor, { timeout: 8000 });
     await quiet(); await quiet();
     const okSrc = await page.evaluate(() => {

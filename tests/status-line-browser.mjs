@@ -9,6 +9,7 @@ import fs from 'fs';
 import path from 'path';
 import { createRequire } from 'module';
 import { fileURLToPath, pathToFileURL } from 'url';
+import { layoutCmd } from './layouts.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const pptr = createRequire(import.meta.url)('puppeteer');
@@ -18,8 +19,8 @@ let pass = 0, fail = 0;
 const ok = (c, m, extra) => { c ? pass++ : fail++; console.log((c ? '  OK   ' : '  FAIL ') + m + (c || extra === undefined ? '' : ' | ' + JSON.stringify(extra))); };
 
 const browser = await (pptr.default || pptr).launch({ headless: 'new', args: ['--disable-renderer-backgrounding', '--disable-background-timer-throttling', '--disable-backgrounding-occluded-windows'] });
-async function layout(columns, scroll) {
-    const name = columns + ' column' + (columns > 1 ? 's' : '') + ', ' + scroll + ': ';
+async function run(layout) {
+    const name = layout + ': ';
     const page = await (await browser.createBrowserContext()).newPage();
     await page.setViewport({ width: 1200, height: 760 });
     await page.evaluateOnNewDocument(() => {
@@ -29,12 +30,11 @@ async function layout(columns, scroll) {
     });
     await page.goto(pathToFileURL(path.join(here, '..', 'TypoZen_Template.html')).href);
     await page.waitForFunction(() => typeof handleCommand === 'function');
-    await page.evaluate((md, c, s) => {
+    await page.evaluate((md, c) => {
         handleCommand('view_set:mode:preview');
         loadMarkdownContent(md);
-        handleCommand('view_set:columns:' + c);
-        handleCommand('view_set:scroll:' + s);
-    }, doc, columns, scroll);
+        handleCommand(c);
+    }, doc, layoutCmd(layout));
     await wait(1500);
     const now = async () => {
         await wait(900);
@@ -67,7 +67,7 @@ async function layout(columns, scroll) {
     const back = await now();
     ok(back.says === clicked.cursor, name + 'and back: the cursor\'s line again', back);
 
-    if (scroll === 'pagination') {
+    if (layout !== 'scroll') {
         const room = await page.evaluate(() => {
             const box = mainContainer.getBoundingClientRect(), r = document.createRange();
             const number = document.querySelector('#page-indicator .page-num');
@@ -93,7 +93,7 @@ async function layout(columns, scroll) {
     }
     await page.close();
 }
-await Promise.all([[2, 'pagination'], [2, 'scroll'], [1, 'pagination'], [1, 'scroll']].map((l) => layout(...l)));
+await Promise.all(['pages', 'page', 'scroll'].map(run));
 await browser.close();
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

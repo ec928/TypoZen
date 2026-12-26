@@ -19,6 +19,7 @@
  *   node tests/search-highlight-app.mjs
  */
 import { launchApp } from './app-harness.mjs';
+import { setLayout } from './layouts.mjs';
 
 const sleep = (ms) => new Promise(r => setTimeout(r, ms));
 let passed = 0;
@@ -30,9 +31,9 @@ function assert(cond, msg) {
 function info(msg) { console.log('  ..   ' + msg); }
 
 const LAYOUTS = [
-    { name: '1-column, Scroll',     cols: 1, scroll: 'scroll' },
-    { name: '1-column, Pages',      cols: 1, scroll: 'pagination' },
-    { name: '2-column, Pages',      cols: 2, scroll: 'pagination' }
+    { name: '1-column, Scroll',     layout: 'scroll' },
+    { name: '1-column, Pages',      layout: 'page' },
+    { name: '2-column, Pages',      layout: 'pages' }
 ];
 
 /** Read what is actually on screen and what the highlighter actually holds. */
@@ -113,9 +114,7 @@ try {
 
     for (const layout of LAYOUTS) {
         console.log('\n########## ' + layout.name + ' ##########');
-        await app.eval((c) => handleCommand('view_set:columns:' + c), layout.cols);
-        await sleep(1800);
-        await app.eval((m) => handleCommand('view_set:scroll:' + m), layout.scroll);
+        await setLayout(app, layout.layout);
         await sleep(2800);
 
         // Jump to a match well inside the document, the way clicking a result does.
@@ -130,7 +129,7 @@ try {
         info('sidebar active  : ' + JSON.stringify(s.sidebarActiveText));
 
         const L = layout.name;
-        assert(s.paginated === (layout.scroll === 'pagination'),
+        assert(s.paginated === (layout.layout !== 'scroll'),
             L + ': the app really is in the layout under test');
         assert(s.highlighted > 1,
             L + ': more than one match is highlighted (' + s.highlighted + ')');
@@ -196,9 +195,7 @@ try {
     // assertion follows -- land on the image's own block. What must never happen is the
     // original fault, landing on somebody else's match.
     console.log('\n########## an image result travels to its image ##########');
-    await app.eval((c) => handleCommand('view_set:columns:' + c), 1);
-    await sleep(1200);
-    await app.eval(() => handleCommand('view_set:scroll:scroll'));
+    await setLayout(app, 'scroll');
     await sleep(1800);
 
     const nowhere = await app.eval(async () => {

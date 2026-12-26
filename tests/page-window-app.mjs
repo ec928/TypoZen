@@ -14,6 +14,7 @@
  *   node tests/page-window-app.mjs
  */
 import { launchApp } from './app-harness.mjs';
+import { setLayout } from './layouts.mjs';
 
 const sleep = (ms) => new Promise(r => setTimeout(r, ms));
 let passed = 0, failed = 0;
@@ -40,9 +41,7 @@ try {
     }
 
     // Baseline in a scrolling view, where the whole document is definitely intact.
-    await app.eval(() => handleCommand('view_set:columns:1'));
-    await sleep(1500);
-    await app.eval(() => handleCommand('view_set:scroll:scroll'));
+    await setLayout(app, 'scroll');
     await sleep(2500);
     const base = await app.eval(() => ({
         text: getMarkdownContent(false),
@@ -51,9 +50,7 @@ try {
     info('document: ' + base.blocks + ' blocks, ' + base.text.length + ' chars');
 
     console.log('\n=== entering pagination mounts a range, not the document ===');
-    await app.eval(() => handleCommand('view_set:columns:2'));
-    await sleep(1800);
-    await app.eval(() => handleCommand('view_set:scroll:pagination'));
+    await setLayout(app, 'pages');
     await sleep(3000);
 
     const win = await app.eval(() => ({
@@ -195,12 +192,7 @@ try {
         'the content on screen is from the range that was mounted');
 
     console.log('\n=== leaving pagination restores the whole document ===');
-    // Back to a single column first: the resolver requires pagination in 2-column, so
-    // asking for Scroll while still in 2-col is correctly refused, and a test that did not
-    // know that would have reported the refusal as a windowing bug.
-    await app.eval(() => handleCommand('view_set:columns:1'));
-    await sleep(2000);
-    await app.eval(() => handleCommand('view_set:scroll:scroll'));
+    await setLayout(app, 'scroll');
     await sleep(3500);
     const back = await app.eval(() => ({
         text: getMarkdownContent(false),

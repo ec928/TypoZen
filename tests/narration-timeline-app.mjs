@@ -92,7 +92,7 @@ try {
     console.log('        model load: ' + ((Date.now() - tc) / 1000).toFixed(0) + 's');
 
     // Ed's layout, set through the harness, which waits for each change to settle.
-    app = await launchApp({ file: doc, settleMs: 8000, view: { columns: 2, scroll: 'pagination' } });
+    app = await launchApp({ file: doc, settleMs: 8000, view: { layout: 'pages' } });
     const page = app.page;
 
     // Put paragraph 9 on screen, with no cursor anywhere -- as when simply reading.

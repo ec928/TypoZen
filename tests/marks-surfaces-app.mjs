@@ -124,12 +124,12 @@ try {
     console.log('\n=== the scrubber shows marks only when there are marks ===');
     const ticks = await app.eval(async () => {
         const sleep = (ms) => new Promise(r => setTimeout(r, ms));
-        handleCommand('view_set:scroll:pagination'); await sleep(2500);
+        handleCommand('view_set:layout:page'); await sleep(2500);
         const host = document.getElementById('page-scrubber');
         const withMarks = (host.style.getPropertyValue('--tick-image') || '').length > 0;
         _marks = []; persistMarks(); renderMarks(); await sleep(400);
         const without = (host.style.getPropertyValue('--tick-image') || '').length > 0;
-        handleCommand('view_set:scroll:scroll'); await sleep(1500);
+        handleCommand('view_set:layout:scroll'); await sleep(1500);
         return { withMarks, without };
     });
     info('ticks with marks: ' + ticks.withMarks + ', with none: ' + ticks.without);

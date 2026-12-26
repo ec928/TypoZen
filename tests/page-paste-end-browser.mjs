@@ -12,6 +12,7 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import puppeteer from 'puppeteer';
 import { settled } from './settle.mjs';
+import { setLayout } from './layouts.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const appDir = path.join(__dirname, '..');
@@ -41,10 +42,7 @@ try {
 
     await page.evaluate(md => loadMarkdownContent(md), lines.join('\n'));
     await settled(page);
-    await page.evaluate(() => {
-        handleCommand('view_set:columns:2');
-        handleCommand('view_set:scroll:pagination');
-    });
+    await setLayout(page, 'pages');
     await settled(page);
     // The page turn measures and mounts after this call returns.
     await page.evaluate(() => goToModelBlock(DocumentModel.blocks.length - 1));

@@ -13,6 +13,7 @@
 import fs from 'fs';
 import { execFileSync } from 'child_process';
 import { launchApp, profileFile, sleep } from './app-harness.mjs';
+import { LAYOUTS } from './layouts.mjs';
 
 if (process.env.RUN_APP_E2E !== '1') { console.log('skipped (set RUN_APP_E2E=1)'); process.exit(0); }
 const deadline = setTimeout(() => { console.error('  FAIL over budget (180 s)'); process.exit(1); }, 180000);
@@ -47,8 +48,8 @@ try {
         await page.mouse.click(at.x, at.y); await quiet();
         return true;
     };
-    const reset = async (cmds) => {
-        await page.evaluate((c) => { handleCommand('view_set:mode:preview'); c.forEach(x => handleCommand(x)); }, cmds);
+    const reset = async (cmd) => {
+        await page.evaluate((c) => { handleCommand('view_set:mode:preview'); handleCommand(c); }, cmd);
         await page.evaluate((t) => { loadMarkdownContent(t); HistoryManager.resetToCurrent(); }, BASE);
         await quiet(); await quiet();
     };
@@ -60,9 +61,9 @@ try {
         ['Backspace at the start of a line', 1203, ['Home', 'Backspace'], (t) => /\nZLine 1203 of/.test(t) || /prose\.ZLine 1203/.test(t)],
         ['Down onto a rule', 1500, ['End', 'ArrowDown'], (t) => /Before the rule\n---\nZAfter the rule/.test(t)],
     ];
-    for (const [layout, cmds] of [['scrolling 1-column', ['view_set:columns:1', 'view_set:scroll:scroll']], ['two pages', ['view_set:columns:2', 'view_set:scroll:pagination']]]) {
+    for (const [layout, cmd] of Object.entries(LAYOUTS)) {
         for (const [name, li, keys, holds] of CASES) {
-            await reset(cmds);
+            await reset(cmd);
             if (!(await clickLine(li))) { ok(false, layout + ', ' + name + ': the line was not on screen'); continue; }
             for (const k of keys) { await page.keyboard.press(k); await quiet(); }
             const lost = await caretLive();
@@ -75,15 +76,15 @@ try {
     // Selections past the window, in the real WebView: Ctrl+A then a letter; Shift+Ctrl+End
     // from the middle then Delete (2026-11-22: the letter was dropped; Delete removed nothing
     // or one chunk).
-    for (const [layout, cmds] of [['scrolling 1-column', ['view_set:columns:1', 'view_set:scroll:scroll']], ['two pages', ['view_set:columns:2', 'view_set:scroll:pagination']]]) {
-        await reset(cmds);
+    for (const [layout, cmd] of Object.entries(LAYOUTS)) {
+        await reset(cmd);
         if (await clickLine(1201)) {
             await page.keyboard.down('Control'); await page.keyboard.press('KeyA'); await page.keyboard.up('Control'); await quiet();
             await page.keyboard.type('Z'); await quiet();
             const t = (await page.evaluate(() => getMarkdownContent(false))).replace(/\n+$/, '');
             ok(t === 'Z', layout + ', Ctrl+A then a letter: the document is that letter (' + t.length + ' characters)');
         }
-        await reset(cmds);
+        await reset(cmd);
         if (await clickLine(2000)) {
             await page.keyboard.down('Control'); await page.keyboard.down('Shift'); await page.keyboard.press('End'); await page.keyboard.up('Shift'); await page.keyboard.up('Control'); await quiet();
             await page.keyboard.press('Delete'); await quiet();
@@ -92,14 +93,14 @@ try {
         }
         // Ctrl+End, Enter, a letter: a new last line. Ctrl+Home, a letter: the very start.
         // (2026-11-22: the caret was lost; the letter went nowhere, or back to the old line.)
-        await reset(cmds);
+        await reset(cmd);
         if (await clickLine(2000)) {
             await page.keyboard.down('Control'); await page.keyboard.press('End'); await page.keyboard.up('Control'); await quiet(); await quiet();
             await page.keyboard.press('Enter'); await quiet(); await page.keyboard.type('Z'); await quiet();
             const t = (await page.evaluate(() => getMarkdownContent(false))).replace(/\n+$/, '');
             ok(t.startsWith(BASE.replace(/\n+$/, '')) && /\n+Z$/.test(t), layout + ', Ctrl+End, Enter, a letter: a new last line (' + JSON.stringify(t.slice(-12)) + ')');
         }
-        await reset(cmds);
+        await reset(cmd);
         if (await clickLine(2000)) {
             await page.keyboard.down('Control'); await page.keyboard.press('Home'); await page.keyboard.up('Control'); await quiet(); await quiet();
             await page.keyboard.type('Z'); await quiet();
@@ -107,7 +108,7 @@ try {
             ok(t.startsWith('ZLine 0 of') && t.split('Z').length - 1 === 1, layout + ', Ctrl+Home then a letter: at the very start (' + JSON.stringify(t.slice(0, 12)) + ')');
         }
         // Select All, then a real Ctrl+V of what is on the clipboard: the paste is the document.
-        await reset(cmds);
+        await reset(cmd);
         if (await clickLine(1201)) {
             execFileSync('powershell.exe', ['-NoProfile', '-Command', "Set-Clipboard -Value 'PASTED one'"]);
             await page.keyboard.down('Control'); await page.keyboard.press('KeyA'); await page.keyboard.up('Control'); await quiet();
@@ -116,7 +117,7 @@ try {
             ok(t === 'PASTED one', layout + ', Select All then Ctrl+V: the document is what was pasted (' + JSON.stringify(t.slice(0, 30)) + ')');
         }
     }
-    await reset(['view_set:columns:1', 'view_set:scroll:scroll']);
+    await reset(LAYOUTS['1-column']);
     if (await clickLine(1500)) { await page.keyboard.press('End'); await page.keyboard.press('ArrowDown'); await quiet(); await page.keyboard.type('Z'); await quiet(); }
 
     // What is on the page is what is saved: the last case's Z, on disk.

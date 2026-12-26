@@ -23,6 +23,7 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import puppeteer from 'puppeteer';
 import { settled } from './settle.mjs';
+import { setLayout } from './layouts.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const appDir = path.join(__dirname, '..');
@@ -205,11 +206,11 @@ async function main() {
             await page.setViewport({ width: width, height: 900 });
             await settled(page);
 
-            await page.evaluate(() => handleCommand('view_set:columns:1'));
+            await setLayout(page, 'page');
             await settled(page);
             await checkLayout(page, width + 'px wide, 1 column', 100);
 
-            await page.evaluate(() => handleCommand('view_set:columns:2'));
+            await setLayout(page, 'pages');
             await settled(page);
             await checkLayout(page, width + 'px wide, 2 columns', 100);
         }
@@ -229,7 +230,7 @@ async function main() {
         await settled(page);
         try {
             for (const cols of [1, 2]) {
-                await page.evaluate((c) => handleCommand('view_set:columns:' + c), cols);
+                await setLayout(page, cols === 2 ? 'pages' : 'page');
                 await settled(page);
                 assert(await page.evaluate(() => document.body.classList.contains('nowrap')),
                     'Word Wrap off, ' + cols + ' column: the setting really is applied');

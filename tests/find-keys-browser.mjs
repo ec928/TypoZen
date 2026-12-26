@@ -12,14 +12,15 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import puppeteer from 'puppeteer';
 import { settled, sleep, untilPage } from './settle.mjs';
+import { layoutCmd } from './layouts.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = process.env.TZ_ROOT || path.join(here, '..');
 const MD = fs.readFileSync(path.join(here, 'large-scroll-mixed.md'), 'utf8').replace(/\r\n/g, '\n').replace(/\n+$/, '');
 const LAYOUTS = {
-    pages: ['view_set:columns:2', 'view_set:scroll:pagination'],
-    scroll1: ['view_set:columns:1', 'view_set:scroll:scroll'],
-    source: ['view_set:mode:source']
+    pages: layoutCmd('pages'),
+    scroll: layoutCmd('scroll'),
+    source: 'view_set:mode:source'
 };
 let passed = 0, failed = 0;
 const hardStop = setTimeout(() => { console.error('  FAIL over the 100 s budget'); process.exit(1); }, 100000);
@@ -34,7 +35,7 @@ async function run(lay) {
     await page.waitForFunction(() => typeof handleCommand === 'function', { timeout: 15000 });
     await page.evaluate(() => handleCommand('view_set:mode:preview'));
     await page.evaluate(m => loadMarkdownContent(m), MD); await settled(page);
-    for (const c of LAYOUTS[lay]) { await page.evaluate(x => handleCommand(x), c); await settled(page); }
+    await page.evaluate(x => handleCommand(x), LAYOUTS[lay]); await settled(page);
     const kb = page.keyboard, chord = async (m, k) => { await kb.down(m); await kb.press(k); await kb.up(m); };
     const text = () => page.evaluate(() => getMarkdownContent(false));
     const st = () => page.evaluate(() => ({ at: document.activeElement.id, find: document.getElementById('findInput').value, i: findState.index }));

@@ -9,6 +9,7 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import puppeteer from 'puppeteer';
 import { settled } from './settle.mjs';
+import { setLayout } from './layouts.mjs';
 
 const appDir = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const N = 900;
@@ -27,10 +28,7 @@ function info(msg) { console.log('  ..   ' + msg); }
 async function show(page, bi) {
     await page.evaluate(md => loadMarkdownContent(md), doc);
     await settled(page);
-    await page.evaluate(() => {
-        handleCommand('view_set:columns:2');
-        handleCommand('view_set:scroll:pagination');
-    });
+    await setLayout(page, 'pages');
     await settled(page);
     await page.evaluate(i => goToModelBlock(i), bi);
     await settled(page);

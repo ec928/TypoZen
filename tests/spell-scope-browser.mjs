@@ -142,10 +142,10 @@ try {
         const wait = (ms) => new Promise(res => setTimeout(res, ms));
         setSourceDocExt('md'); handleCommand('view_set:mode:preview');
         finishLoadContent(md, false, false); await wait(800);
-        handleCommand('view_set:columns:2'); await wait(1500);
+        handleCommand('view_set:layout:pages'); await wait(1500);
         const paged = document.body.classList.contains('tz-pages');
         const chars = previewSpellItems().reduce((a, i) => a + i.text.length, 0);
-        handleCommand('view_set:columns:1'); await wait(500);
+        handleCommand('view_set:layout:page'); await wait(500);
         return { paged, chars, total: md.length };
     }, readme);
     assert(cols.paged && cols.chars > 0 && cols.chars < 12000,
@@ -160,7 +160,7 @@ try {
         const real = postMsg;
         window.postMsg = postMsg = function (m) { const s = String(m); if (/^spell_(check|drop):/.test(s)) sent.push(s.split('\n')[0]); return real.apply(this, arguments); };
         setSourceDocExt('md'); handleCommand('view_set:mode:preview');
-        handleCommand('view_set:columns:1'); handleCommand('view_set:scroll:scroll');   // after the 2-Col check
+        handleCommand('view_set:layout:scroll');   // after the 2-Col check
         // Words of its own in every paragraph: checks go by word, and a request holding a
         // word the new screen still needs is rightly kept.
         const own = (i) => { let s = ''; do { s += String.fromCharCode(97 + i % 26); i = Math.floor(i / 26); } while (i); return 'zq' + s; };

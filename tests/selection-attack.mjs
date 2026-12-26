@@ -14,6 +14,7 @@ import fs from 'fs';
 import path from 'path';
 import { fileURLToPath, pathToFileURL } from 'url';
 import puppeteer from 'puppeteer';
+import { layoutCmd } from './layouts.mjs';
 
 const appDir = process.env.TZ_APPDIR || path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const explicitBudget = !!process.argv[2];
@@ -27,7 +28,7 @@ const only = process.argv[4] && process.argv[4] !== '-' ? process.argv[4] : '';
 const outFile = process.argv[5];
 const LAYOUT_LIST = process.env.TZ_LAYOUT
     ? [process.env.TZ_LAYOUT]
-    : (explicitBudget ? ['scroll1'] : ['scroll1', 'scroll2', 'pages']);
+    : (explicitBudget ? ['scroll'] : ['scroll', 'pages']);
 const started = Date.now();
 const sleep = (ms) => new Promise(r => setTimeout(r, ms));
 const rnd = () => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return seed / 0x7fffffff; };
@@ -105,11 +106,9 @@ try {
     const load = async (layout) => {
         await page.evaluate((d, l) => {
             localStorage.clear(); handleCommand('view_set:mode:preview');
-            if (l === 'pages') { handleCommand('view_set:columns:2'); handleCommand('view_set:scroll:pagination'); }
-            else if (l === 'scroll2') { handleCommand('view_set:columns:2'); handleCommand('view_set:scroll:scroll'); }
-            else { handleCommand('view_set:columns:1'); handleCommand('view_set:scroll:scroll'); }
+            handleCommand(l);
             loadMarkdownContent(d);
-        }, DOC, layout);
+        }, DOC, layoutCmd(layout));
         await sleep(90);
     };
     const pointOf = (tok) => page.evaluate((w) => {
@@ -137,7 +136,7 @@ try {
     for (let li = 0; li < LAYOUT_LIST.length; li++) {
         const LAYOUT = LAYOUT_LIST[li];
         const sliceEnd = li === LAYOUT_LIST.length - 1 ? started + budget : Date.now() + sliceMs;
-        await page.setViewport({ width: 1200, height: LAYOUT === 'scroll1' ? 3000 : 900 });
+        await page.setViewport({ width: 1200, height: LAYOUT === 'scroll' ? 3000 : 900 });
         while (Date.now() < sliceEnd) {
         const ia = Math.floor(rnd() * (ALL.length - 1));
         const span = rnd() < 0.5 ? 1 + Math.floor(rnd() * 4) : 1 + Math.floor(rnd() * (ALL.length - ia - 1));

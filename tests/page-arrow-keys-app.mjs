@@ -12,6 +12,7 @@
  *   RUN_APP_E2E=1 node tests/page-arrow-keys-app.mjs
  */
 import { launchApp, sleep } from './app-harness.mjs';
+import { setLayout } from './layouts.mjs';
 
 let passed = 0, failed = 0;
 function assert(cond, msg) {
@@ -40,7 +41,7 @@ const app = await launchApp({ file: 'tests/large-scroll-mixed.md', settleMs: 500
 try {
     // --- Preview, paginated: the arrows belong to the caret -------------------------
     console.log('\n=== paginated Preview: arrows move the caret ===');
-    await app.eval(() => handleCommand('view_set:scroll:pagination'));
+    await setLayout(app, 'page');
     await sleep(3000);
 
     const editable = await app.eval(() => ({

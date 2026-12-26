@@ -36,6 +36,7 @@
  *   node tests/editing-sweep-app.mjs
  */
 import { launchApp } from './app-harness.mjs';
+import { setLayout } from './layouts.mjs';
 
 const sleep = (ms) => new Promise(r => setTimeout(r, ms));
 let passed = 0, failed = 0;
@@ -47,9 +48,9 @@ function assert(cond, msg) {
 function info(msg) { console.log('  ..   ' + msg); }
 
 const LAYOUTS = [
-    { name: '1-col Scroll', cols: 1, scroll: 'scroll' },
-    { name: '1-col Pages',  cols: 1, scroll: 'pagination' },
-    { name: '2-col Pages',  cols: 2, scroll: 'pagination' }
+    { name: '1-col Scroll', layout: 'scroll' },
+    { name: '1-col Pages',  layout: 'page' },
+    { name: '2-col Pages',  layout: 'pages' }
 ];
 
 const app = await launchApp({ file: 'tests/large-scroll-mixed.md' });
@@ -63,9 +64,7 @@ try {
 
     for (const L of LAYOUTS) {
         console.log('\n########## ' + L.name + ' ##########');
-        await app.eval((c) => handleCommand('view_set:columns:' + c), L.cols);
-        await sleep(1800);
-        await app.eval((m) => handleCommand('view_set:scroll:' + m), L.scroll);
+        await setLayout(app, L.layout);
         await sleep(2800);
 
         const r = await app.eval(async () => {

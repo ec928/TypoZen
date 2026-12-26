@@ -25,6 +25,7 @@
  *   RUN_APP_E2E=1 node tests/book-to-markdown-app.mjs
  */
 import { launchApp, sleep } from './app-harness.mjs';
+import { setLayout } from './layouts.mjs';
 
 let passed = 0, failed = 0;
 function assert(cond, msg) {
@@ -73,7 +74,7 @@ async function leaveBookLap(cols) {
         assert(s.paginated === true, cols + '-col: control: the book is paginated');
 
         if (cols === 2) {
-            await app.eval(() => handleCommand('view_set:columns:2'));
+            await setLayout(app, 'pages');
             await sleep(2500);
             s = await app.eval(readState);
             assert(/two-col-layout/.test(s.cls), '2-col: control: the book is in two columns');
@@ -162,7 +163,7 @@ try {
     const hidden = await app.eval(async () => {
         const sleep = (ms) => new Promise(r => setTimeout(r, ms));
         const ed = document.getElementById('editor');
-        handleCommand('view_set:scroll:pagination');
+        handleCommand('view_set:layout:page');
         await sleep(1200);
         const strideVisible = PageGeometry.stride();
         const colVisible = getComputedStyle(ed).columnWidth;

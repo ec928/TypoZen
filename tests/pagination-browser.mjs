@@ -20,6 +20,7 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import puppeteer from 'puppeteer';
 import { settled } from './settle.mjs';
+import { setLayout } from './layouts.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const appDir = path.join(__dirname, '..');
@@ -130,16 +131,13 @@ async function main() {
 
         await checkLayout(page, '1-column pagination');
 
-        await page.evaluate(() => handleCommand('view_set:columns:2'));
+        await setLayout(page, 'pages');
         await settled(page);
         await checkLayout(page, '2-column pagination');
 
         console.log('\n=== page boundaries respect blocks ===');
-        const split = await page.evaluate(() => {
-            // In 1 column a page must start at the top of a block, never mid-block.
-            handleCommand('view_set:columns:1');
-            return null;
-        });
+        // In 1 column a page must start at the top of a block, never mid-block.
+        await setLayout(page, 'page');
         await settled(page);
         // Measured, not derived. Comparing each page offset against prefixHeight() would
         // be circular -- the map is built from prefixHeight, so it can only agree with
@@ -198,7 +196,7 @@ async function main() {
                 };
             });
 
-            await page.evaluate(() => handleCommand('view_set:columns:2'));
+            await setLayout(page, 'pages');
             await settled(page);
             await page.evaluate(() => { PageMap.step(1); });
             await settled(page);
@@ -208,7 +206,7 @@ async function main() {
             info('2-col page ' + two.page + ', top block ' + two.topBlock);
             assert(two.onBoundary, '2-column sits exactly on a page boundary after turning pages');
 
-            await page.evaluate(() => handleCommand('view_set:columns:1'));
+            await setLayout(page, 'page');
             await settled(page);
             const one = await snap();
             info('1-col page ' + one.page + ', top block ' + one.topBlock);
@@ -239,7 +237,7 @@ async function main() {
             //
             // Once every range has been laid out the estimate is gone and the number is
             // exact; that is what page-count-truth-app asserts, against a settled map.
-            await page.evaluate(() => handleCommand('view_set:columns:2'));
+            await setLayout(page, 'pages');
             await settled(page);
             const back = await snap();
             const settledMap = await page.evaluate(() => PageChunks.allMeasured());
@@ -260,7 +258,7 @@ async function main() {
             // than the column therefore moved wholesale to the next one and left most of a
             // page empty behind it -- on the test document, 50 blocks were taller than the
             // 780px column, the worst by 11px. Paginated fences now wrap instead.
-            await page.evaluate(() => handleCommand('view_set:columns:2'));
+            await setLayout(page, 'pages');
             await settled(page);
 
             const tall = await page.evaluate(() => {

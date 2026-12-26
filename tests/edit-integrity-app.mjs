@@ -11,6 +11,7 @@
  *   node tests/edit-integrity-app.mjs
  */
 import { launchApp } from './app-harness.mjs';
+import { setLayout } from './layouts.mjs';
 
 const sleep = (ms) => new Promise(r => setTimeout(r, ms));
 let passed = 0;
@@ -32,9 +33,7 @@ try {
     // .scrollTop and expects virtualisation. Started against a session saved in 2-column
     // Pages, every measurement here read 0 -- horizontal scrolling, virtualisation off --
     // and it reported four product failures that were entirely its own ambient dependency.
-    await app.eval(() => handleCommand('view_set:columns:1'));
-    await sleep(900);
-    await app.eval(() => handleCommand('view_set:scroll:scroll'));
+    await setLayout(app, 'scroll');
     await sleep(1800);
 
     const virt = await app.eval(() => DocumentModel.virtEnabled);

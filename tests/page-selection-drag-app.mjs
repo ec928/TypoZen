@@ -24,6 +24,7 @@
  *   RUN_APP_E2E=1 node tests/page-selection-drag-app.mjs
  */
 import { launchApp, sleep } from './app-harness.mjs';
+import { setLayout } from './layouts.mjs';
 
 let passed = 0, failed = 0;
 function assert(cond, msg) {
@@ -36,12 +37,10 @@ const app = await launchApp({ file: 'tests/large-scroll-mixed.md', settleMs: 800
 try {
     await app.eval(() => handleCommand('view_set:mode:preview'));
     await sleep(1200);
-    await app.eval(() => handleCommand('view_set:scroll:pagination'));
-    await sleep(2500);
 
     for (const cols of [1, 2]) {
         console.log('\n=== ' + cols + '-column ===');
-        await app.eval((c) => handleCommand('view_set:columns:' + c), cols);
+        await setLayout(app, cols === 2 ? 'pages' : 'page');
         await sleep(2500);
 
         // The fix that actually stops it: the editor is not user-scrollable in Pages, so

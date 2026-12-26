@@ -6,7 +6,7 @@
  *   - a drag from a word to the start of the next (nested) item: "- **T013 T014 bullet**"
  *   - Shift+click from mid-line to the start of a line two lines on: "  - **T015 T016 nested**"
  *
- * In the middle of a large document, two pages first, then 2-Col scroll, then 1-column.
+ * In the middle of a large document, two pages first, then 1-column.
  *
  *   node tests/format-line-start-browser.mjs
  */
@@ -14,6 +14,7 @@ import fs from 'fs';
 import path from 'path';
 import { fileURLToPath, pathToFileURL } from 'url';
 import puppeteer from 'puppeteer';
+import { LAYOUTS } from './layouts.mjs';
 
 const appDir = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const LARGE = fs.readFileSync(path.join(appDir, 'tests', 'large-scroll-mixed.md'), 'utf8').replace(/\r\n/g, '\n').split('\n');
@@ -60,14 +61,14 @@ try {
         ['Shift+click from T016 to the start of the T019 line', 'T016', 'T019', 'shift',
             { '  - T015 T016 nested': '  - T015 {T016 nested}', '- [ ] T017 T018 task': '- [ ] {T017 T018 task}' }]
     ];
-    for (const [layout, cols, scroll] of [['two pages', 2, 'pagination'], ['2-Col scroll', 2, 'scroll'], ['1-column', 1, 'scroll']]) {
+    for (const [layout, cmd] of Object.entries(LAYOUTS)) {
         for (const [name, A, B, gesture, want] of CASES) {
             for (const [key, mk] of [['b', '**'], ['i', '*']]) {
                 const label = layout + ', Ctrl+' + key.toUpperCase() + ', ' + name;
-                await page.evaluate((c, s, d) => {
-                    handleCommand('view_set:mode:preview'); handleCommand('view_set:columns:' + c); handleCommand('view_set:scroll:' + s);
+                await page.evaluate((c, d) => {
+                    handleCommand('view_set:mode:preview'); handleCommand(c);
                     loadMarkdownContent(d);
-                }, cols, scroll, DOC);
+                }, cmd, DOC);
                 await sleep(400);
                 await page.evaluate(() => {
                     const i = DocumentModel.blocks.findIndex(b => b.raw.indexOf('T013') >= 0);

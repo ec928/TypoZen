@@ -31,6 +31,7 @@
  *   RUN_APP_E2E=1 node tests/page-reverse-coverage-app.mjs
  */
 import { launchApp, sleep } from './app-harness.mjs';
+import { setLayout } from './layouts.mjs';
 
 let passed = 0, failed = 0;
 function assert(cond, msg) {
@@ -56,9 +57,7 @@ function visibleBlocksSrc() {
 
 const app = await launchApp({ file: 'tests/large-scroll-mixed.md', settleMs: 8000 });
 await sleep(2000);
-await app.eval(() => handleCommand('view_set:scroll:pagination'));
-await sleep(2000);
-await app.eval(() => handleCommand('view_set:columns:2'));
+await setLayout(app, 'pages');
 await sleep(2600);
 
 const total = await app.eval(() => DocumentModel.blocks.length);

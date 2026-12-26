@@ -14,6 +14,7 @@
  *   node tests/search-perf-app.mjs
  */
 import { launchApp } from './app-harness.mjs';
+import { setLayout } from './layouts.mjs';
 
 const sleep = (ms) => new Promise(r => setTimeout(r, ms));
 let passed = 0;
@@ -27,9 +28,7 @@ function info(msg) { console.log('  ..   ' + msg); }
 const app = await launchApp({ file: 'tests/large-scroll-mixed.md' });
 try {
     await sleep(2500);
-    await app.eval(() => handleCommand('view_set:columns:1'));
-    await sleep(900);
-    await app.eval(() => handleCommand('view_set:scroll:scroll'));
+    await setLayout(app, 'scroll');
     await sleep(1500);
     await app.eval(() => handleCommand('toggle_search_sidebar'));
     await sleep(600);

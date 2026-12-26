@@ -14,6 +14,8 @@ import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import puppeteer from 'puppeteer';
+import { LAYOUTS } from './layouts.mjs';
+import { goToLine } from './settle.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const appDir = process.env.TZ_ROOT || path.join(here, '..');
@@ -22,7 +24,7 @@ let passed = 0, failed = 0;
 function ok(c, msg) { if (c) { passed++; console.log('  OK   ' + msg); } else { failed++; console.error('  FAIL ' + msg); } }
 const TEXT = fs.readFileSync(path.join(here, 'large-scroll-mixed.md'), 'utf8').replace(/\r\n/g, '\n').replace(/\n+$/, '');
 const O = TEXT.split('\n');
-const LAYOUTS = { 'scrolling 1-column': ['view_set:columns:1', 'view_set:scroll:scroll'], '2-column': ['view_set:columns:2', 'view_set:scroll:scroll'], 'two pages': ['view_set:columns:2', 'view_set:scroll:pagination'], 'Source': ['view_set:columns:1', 'view_set:scroll:scroll'] };
+const RUNS = { ...LAYOUTS, 'Source': LAYOUTS['1-column'] };
 const noNl = (s) => s.replace(/\n+/g, '');
 
 const browser = await puppeteer.launch({ headless: 'new', protocolTimeout: 90000 });
@@ -39,10 +41,10 @@ try {
     const paste = (s) => page.evaluate((s) => { const dt = new DataTransfer(); dt.setData('text/plain', s); (state.mode === 'source' ? document.activeElement : document.getElementById('editor')).dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true })); }, s);
     const live = () => page.evaluate(() => { if (state.mode === 'source') return ''; const s = getSelection(); if (!s || !s.rangeCount || !s.anchorNode) return 'no selection'; return document.getElementById('editor').contains(s.anchorNode) ? '' : 'caret not in the page'; });
 
-    for (const [layout, cmds] of Object.entries(LAYOUTS)) {
+    for (const [layout, cmd] of Object.entries(RUNS)) {
         const SRC = layout === 'Source';
         const load = async () => {
-            await page.evaluate((t, c, src) => { setSourceDocExt('md'); handleCommand('view_set:mode:preview'); c.forEach(x => handleCommand(x)); loadMarkdownContent(t); HistoryManager.resetToCurrent(); if (src) handleCommand('view_set:mode:source'); }, TEXT, cmds, SRC);
+            await page.evaluate((t, c, src) => { setSourceDocExt('md'); handleCommand('view_set:mode:preview'); handleCommand(c); loadMarkdownContent(t); HistoryManager.resetToCurrent(); if (src) handleCommand('view_set:mode:source'); }, TEXT, cmd, SRC);
             await quiet(); await quiet();
         };
         // The caret at the start of "Line 2002 of ...".
@@ -51,12 +53,7 @@ try {
                 const p = TEXT.indexOf('\nLine 2002 of') + 1;
                 await page.evaluate((p) => { sourceEditor.focus(); sourceEditor.setSelectionRange(p, p); }, p); await quiet(); return p;
             }
-            const pt = await page.evaluate(async () => {
-                const bi = DocumentModel.blocks.findIndex(b => String(b.raw).indexOf('Line 2002 of') === 0);
-                goToModelBlock(bi); await new Promise(r => setTimeout(r, 250));
-                const b = document.querySelector('#editor .block[data-model-index="' + bi + '"]'); if (!b) return null;
-                const r = b.getBoundingClientRect(); return { x: r.left + 4, y: r.top + Math.min(r.height / 2, 10) };
-            });
+            const pt = await goToLine(page, 'Line 2002 of');
             if (!pt) throw new Error(layout + ': Line 2002 not on screen');
             await page.mouse.click(pt.x, pt.y); await page.keyboard.press('Home'); await quiet(); return TEXT.indexOf('\nLine 2002 of') + 1;
         };

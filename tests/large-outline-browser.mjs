@@ -16,6 +16,8 @@ import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import puppeteer from 'puppeteer';
+import { LAYOUTS } from './layouts.mjs';
+import { goToLine } from './settle.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const appDir = process.env.TZ_ROOT || path.join(here, '..');
@@ -36,7 +38,6 @@ const DENSE = (() => {
 })();
 const FILES = process.env.TZ_OUTLINE_FILE === 'mixed' ? { mixed: MIXED } : process.env.TZ_OUTLINE_FILE === 'dense' ? { dense: DENSE } : { dense: DENSE, mixed: MIXED };
 let TEXT = MIXED;
-const LAYOUTS = { 'scrolling 1-column': ['view_set:columns:1', 'view_set:scroll:scroll'], '2-column': ['view_set:columns:2', 'view_set:scroll:scroll'], 'two pages': ['view_set:columns:2', 'view_set:scroll:pagination'] };
 // The headings of a Markdown text, as the outline shows them (outside code fences).
 function headingsOf(md) {
     const out = []; let fence = false;
@@ -99,8 +100,8 @@ try {
     }, title);
 
     for (const [fileName, fileText] of Object.entries(FILES)) { TEXT = fileText;
-    for (const [layout0, cmds] of Object.entries(LAYOUTS)) { const layout = fileName + ", " + layout0;
-        const load = async () => { await page.evaluate((t, c) => { setSourceDocExt('md'); handleCommand('view_set:mode:preview'); c.forEach(x => handleCommand(x)); loadMarkdownContent(t); HistoryManager.resetToCurrent(); }, TEXT, cmds); await quiet(); await openSidebar(); await settleOutline(); };
+    for (const [layout0, cmd] of Object.entries(LAYOUTS)) { const layout = fileName + ", " + layout0;
+        const load = async () => { await page.evaluate((t, c) => { setSourceDocExt('md'); handleCommand('view_set:mode:preview'); handleCommand(c); loadMarkdownContent(t); HistoryManager.resetToCurrent(); }, TEXT, cmd); await quiet(); await openSidebar(); await settleOutline(); };
         await load();
         const titles = await outline();
         ok(titles.length > 100 && JSON.stringify(titles) === JSON.stringify(headingsOf(TEXT)), layout + ': the outline lists the file\'s ' + headingsOf(TEXT).length + ' headings (' + titles.length + ')');
@@ -176,13 +177,7 @@ try {
             ['a line far up made H3', 'Line 13 of', async () => { await page.keyboard.press('Home'); await page.keyboard.down('Shift'); await page.keyboard.press('End'); await page.keyboard.up('Shift'); }],
         ];
         for (const [name, marker, select] of steps) {
-            const pt = await page.evaluate(async (m) => {
-                const bi = DocumentModel.blocks.findIndex(b => String(b.raw).indexOf(m) === 0);
-                if (bi < 0) return null;
-                goToModelBlock(bi); await new Promise(r => setTimeout(r, 250));
-                const b = document.querySelector('#editor .block[data-model-index="' + bi + '"]'); if (!b) return null;
-                const r = b.getBoundingClientRect(); return { x: r.left + 4, y: r.top + Math.min(r.height / 2, 10) };
-            }, marker);
+            const pt = await goToLine(page, marker);
             if (!pt) { ok(false, layout + ', ' + name + ': "' + marker + '" not on screen'); continue; }
             await page.mouse.click(pt.x, pt.y); await quiet();
             await select(); await quiet();

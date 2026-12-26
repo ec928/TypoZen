@@ -14,6 +14,7 @@ import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import puppeteer from 'puppeteer';
+import { LAYOUTS } from './layouts.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const appDir = process.env.TZ_ROOT || path.join(here, '..');
@@ -21,7 +22,6 @@ const deadline = setTimeout(() => { console.error('  FAIL over budget (240 s)');
 let passed = 0, failed = 0;
 function ok(c, msg) { if (c) { passed++; } else { failed++; console.error('  FAIL ' + msg); } }
 const TEXT = fs.readFileSync(path.join(here, 'large-scroll-mixed.md'), 'utf8').replace(/\r\n/g, '\n').replace(/\n+$/, '');
-const LAYOUTS = { '1-column': ['view_set:columns:1', 'view_set:scroll:scroll'], '2-column': ['view_set:columns:2', 'view_set:scroll:scroll'], 'two pages': ['view_set:columns:2', 'view_set:scroll:pagination'] };
 const sortedLines = (t) => t.split('\n').filter(l => l.trim()).sort().join('\n');
 // A selection made with Shift+PageDown ends mid-line, so a cut and paste moves part of a line:
 // compare the characters, not whole lines -- every one still there, none doubled.
@@ -41,8 +41,8 @@ try {
     const live = () => page.evaluate(() => { const s = getSelection(); if (!s || !s.rangeCount || !s.anchorNode) return 'no selection'; return document.getElementById('editor').contains(s.anchorNode) ? '' : 'caret not in the page'; });
     const undoAll = async (orig) => { for (let i = 0; i < 6 && (await doc()) !== orig; i++) { await ctrl('KeyZ'); await quiet(); } return (await doc()) === orig; };
 
-    for (const [layout, cmds] of Object.entries(LAYOUTS)) {
-        const load = async () => { await page.evaluate((t, c) => { setSourceDocExt('md'); handleCommand('view_set:mode:preview'); c.forEach(x => handleCommand(x)); loadMarkdownContent(t); HistoryManager.resetToCurrent(); }, TEXT, cmds); await quiet(); await quiet(); };
+    for (const [layout, cmd] of Object.entries(LAYOUTS)) {
+        const load = async () => { await page.evaluate((t, c) => { setSourceDocExt('md'); handleCommand('view_set:mode:preview'); handleCommand(c); loadMarkdownContent(t); HistoryManager.resetToCurrent(); }, TEXT, cmd); await quiet(); await quiet(); };
         const clickIn = async (marker) => {
             const at = await page.evaluate(async (m) => {
                 const bi = DocumentModel.blocks.findIndex(b => String(b.raw).indexOf(m) >= 0);

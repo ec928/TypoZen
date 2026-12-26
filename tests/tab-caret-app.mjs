@@ -12,6 +12,7 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import { launchApp, profileFile, sleep } from './app-harness.mjs';
 import { settledApp } from './settle.mjs';
+import { setLayout } from './layouts.mjs';
 
 if (process.env.RUN_APP_E2E !== '1') { console.log('skipped (set RUN_APP_E2E=1)'); process.exit(0); }
 const killer = setTimeout(() => { console.log('BUDGET HIT'); process.exit(3); }, 150000);
@@ -34,7 +35,7 @@ const open = async (k) => {
     await p.evaluate(f => postMsg('open_file_path:' + f), FILE[k]);
     await p.waitForFunction(m => !window._isFetching && getMarkdownContent(false).includes(m), { timeout: 8000, polling: 50 }, LINE[k]);
 };
-const view = async (...cmds) => { for (const c of cmds) { await p.evaluate(x => handleCommand(x), c); await settledApp(app, 6000); } };
+const view = async (layout) => { await setLayout(p, layout); await settledApp(app, 6000); };
 
 async function run(name, k, waitMs, wheel) {
     const line = LINE[k];
@@ -68,7 +69,7 @@ async function run(name, k, waitMs, wheel) {
     await kb.down('Control'); await kb.press('s'); await kb.up('Control'); await sleep(600);
 }
 try {
-    await view('view_set:columns:2', 'view_set:scroll:pagination');
+    await view('pages');
     await run('two pages, long document', 'Large', 1500);
     await run('two pages, typed at once', 'Large', 30);
     await run('two pages, caret scrolled away', 'Large', 1500, 40);
@@ -76,7 +77,7 @@ try {
     await run('code in Source', 'Code', 1500);
     await run('code in Source, typed at once', 'Code', 30);
     await open('Large'); await sleep(1300);
-    await view('view_set:columns:1', 'view_set:scroll:scroll');
+    await view('scroll');
     await run('scrolling, long document', 'Large', 1500);
     await run('scrolling, typed at once', 'Large', 30);
     await run('scrolling, caret scrolled away', 'Large', 1500, 40);

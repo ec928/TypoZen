@@ -43,7 +43,7 @@ const reading = () => page.evaluate(() => ({ on: isPlaying, paused: _ttsPaused, 
 try {
     const doc = profileFile('voices.md');
     fs.copyFileSync(path.join(here, 'large-scroll-mixed.md'), doc);
-    app = await launchApp({ file: doc, view: { mode: 'preview', scroll: 'pagination', columns: 2 } });
+    app = await launchApp({ file: doc, view: { mode: 'preview', layout: 'pages' } });
     page = app.page;
     await settledApp(app, 8000);
 

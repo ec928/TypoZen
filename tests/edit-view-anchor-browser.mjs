@@ -20,6 +20,7 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import puppeteer from 'puppeteer';
 import { sleep } from './settle.mjs';
+import { setLayout } from './layouts.mjs';
 
 const appDir = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -136,7 +137,7 @@ try {
     await page.evaluate((m) => loadMarkdownContent(m), big);
     await sleep(800);
     await page.evaluate(() => handleCommand('view_set:mode:preview'));
-    await page.evaluate(() => handleCommand('view_set:columns:2'));
+    await setLayout(page, 'pages');
     await sleep(2000);
     await page.evaluate(() => PageMap.goto(1));
     await sleep(400);

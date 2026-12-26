@@ -11,6 +11,8 @@ import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import puppeteer from 'puppeteer';
+import { LAYOUTS } from './layouts.mjs';
+import { goToLine } from './settle.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const appDir = process.env.TZ_ROOT || path.join(here, '..');
@@ -18,7 +20,6 @@ const deadline = setTimeout(() => { console.error('  FAIL over budget (240 s)');
 let passed = 0, failed = 0;
 function ok(c, msg) { if (c) { passed++; } else { failed++; console.error('  FAIL ' + msg); } }
 const TEXT = fs.readFileSync(path.join(here, 'large-scroll-mixed.md'), 'utf8').replace(/\r\n/g, '\n').replace(/\n+$/, '');
-const LAYOUTS = { '1-column': ['view_set:columns:1', 'view_set:scroll:scroll'], '2-column': ['view_set:columns:2', 'view_set:scroll:scroll'], 'two pages': ['view_set:columns:2', 'view_set:scroll:pagination'] };
 const MOVES = [['Down x400', 'ArrowDown', 400, false], ['Up x400', 'ArrowUp', 400, false], ['PageDown x25', 'PageDown', 25, false], ['PageUp x25', 'PageUp', 25, false], ['Ctrl+Down x60', 'ArrowDown', 60, true]];
 
 const browser = await puppeteer.launch({ headless: 'new', protocolTimeout: 60000 });
@@ -56,17 +57,13 @@ try {
     });
     const caretY = () => page.evaluate(() => { const s = getSelection(); const r = s.getRangeAt(0).cloneRange(); r.collapse(true); const q = r.getClientRects()[0] || getAncestorBlock(s.anchorNode).getBoundingClientRect(); return Math.round(q.top); });
 
-    for (const [layout, cmds] of Object.entries(LAYOUTS)) {
+    for (const [layout, cmd] of Object.entries(LAYOUTS)) {
         // One PageDown: the caret keeps its place on the screen; at the end of the file it
         // goes to the end of the last line.
         {
-            await page.evaluate((t, c) => { setSourceDocExt('md'); handleCommand('view_set:mode:preview'); c.forEach(x => handleCommand(x)); loadMarkdownContent(t); HistoryManager.resetToCurrent(); }, TEXT, cmds);
+            await page.evaluate((t, c) => { setSourceDocExt('md'); handleCommand('view_set:mode:preview'); handleCommand(c); loadMarkdownContent(t); HistoryManager.resetToCurrent(); }, TEXT, cmd);
             await quiet(); await quiet();
-            const at = await page.evaluate(async () => {
-                const bi = DocumentModel.blocks.findIndex(b => String(b.raw).indexOf('Line 2400 of') >= 0);
-                goToModelBlock(bi); await new Promise(r => setTimeout(r, 250));
-                const b = document.querySelector('#editor .block[data-model-index="' + bi + '"]'); const r = b.getBoundingClientRect(); return { x: r.left + 4, y: r.top + Math.min(r.height / 2, 10) };
-            });
+            const at = await goToLine(page, 'Line 2400 of');
             await page.mouse.click(at.x, at.y); await quiet();
             const y0 = await caretY();
             await page.keyboard.press('PageDown'); await pageSettled();
@@ -86,7 +83,7 @@ try {
         }
         // Enter over the end of a code block and the line below it: the caret was lost, and so was the next letter.
         {
-            await page.evaluate((t, c) => { setSourceDocExt('md'); handleCommand('view_set:mode:preview'); c.forEach(x => handleCommand(x)); loadMarkdownContent(t); }, TEXT, cmds);
+            await page.evaluate((t, c) => { setSourceDocExt('md'); handleCommand('view_set:mode:preview'); handleCommand(c); loadMarkdownContent(t); }, TEXT, cmd);
             await quiet(); await quiet();
             const pt = await page.evaluate(async () => {
                 const i = DocumentModel.blocks.findIndex(b => String(b.raw).startsWith('Line 3152 of')); goToModelBlock(i); await new Promise(r => setTimeout(r, 300));
@@ -99,7 +96,7 @@ try {
         }
         // Typing or clicking before the page has settled (0.33.5): all the letters go into one line.
         for (const [name, keys, wait, click] of [['PageDown, typing at once', ['PageDown'], 0], ['PageUp and Up, typing 15 ms later', ['PageUp', 'ArrowUp'], 15], ['PageDown, a click, typing', ['PageDown'], 0, true]]) {
-            await page.evaluate((t, c) => { setSourceDocExt('md'); handleCommand('view_set:mode:preview'); c.forEach(x => handleCommand(x)); loadMarkdownContent(t); }, TEXT, cmds);
+            await page.evaluate((t, c) => { setSourceDocExt('md'); handleCommand('view_set:mode:preview'); handleCommand(c); loadMarkdownContent(t); }, TEXT, cmd);
             await quiet(); await quiet();
             const spot = (n) => page.evaluate(async (n) => {
                 if (n) { goToModelBlock(DocumentModel.blocks.findIndex(b => String(b.raw).indexOf('Line 2400 of') >= 0)); await new Promise(r => setTimeout(r, 250)); }
@@ -119,14 +116,9 @@ try {
             if (to) ok((await caretAt()).mi === to.mi, layout + ', ' + name + ': the caret stays where the click put it');
         }
         for (const [name, key, times, withCtrl] of MOVES) {
-            await page.evaluate((t, c) => { setSourceDocExt('md'); handleCommand('view_set:mode:preview'); c.forEach(x => handleCommand(x)); loadMarkdownContent(t); HistoryManager.resetToCurrent(); }, TEXT, cmds);
+            await page.evaluate((t, c) => { setSourceDocExt('md'); handleCommand('view_set:mode:preview'); handleCommand(c); loadMarkdownContent(t); HistoryManager.resetToCurrent(); }, TEXT, cmd);
             await quiet(); await quiet();
-            const at = await page.evaluate(async () => {
-                const bi = DocumentModel.blocks.findIndex(b => String(b.raw).indexOf('Line 2400 of') >= 0);
-                goToModelBlock(bi); await new Promise(r => setTimeout(r, 250));
-                const b = document.querySelector('#editor .block[data-model-index="' + bi + '"]'); if (!b) return null;
-                const r = b.getBoundingClientRect(); return { x: r.left + 4, y: r.top + Math.min(r.height / 2, 10) };
-            });
+            const at = await goToLine(page, 'Line 2400 of');
             if (!at) throw new Error(layout + ': could not put the cursor on Line 2400');
             await page.mouse.click(at.x, at.y); await quiet();
             if (withCtrl) await page.keyboard.down('Control');
@@ -157,7 +149,7 @@ try {
     }
     // Source: PageDown x5 from line 2400 moves the caret down with the view, on screen, as Preview.
     {
-        await page.evaluate((t) => { handleCommand('view_set:mode:preview'); handleCommand('view_set:columns:1'); handleCommand('view_set:scroll:scroll'); loadMarkdownContent(t); HistoryManager.resetToCurrent(); handleCommand('view_set:mode:source'); }, TEXT);
+        await page.evaluate((t) => { handleCommand('view_set:mode:preview'); handleCommand('view_set:layout:scroll'); loadMarkdownContent(t); HistoryManager.resetToCurrent(); handleCommand('view_set:mode:source'); }, TEXT);
         await page.waitForFunction(() => state.mode === 'source' && sourceEditor && sourceEditor.value.length > 1000, { timeout: 8000 }); await quiet();
         // Go to line 2400, then click a line on screen, as a person does.
         await page.evaluate(() => { try { scrollSourceToHardLine(2400, false); } catch (e) { } }); await quiet(); await quiet();

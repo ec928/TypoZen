@@ -24,7 +24,7 @@ function ok(cond, msg, detail) {
 }
 
 const cases = [
-    { name: 'a book', file: path.join(here, '7-Dune - Frank Herbert.epub'), view: { scroll: 'pagination', columns: 2 }, seek: 600 },
+    { name: 'a book', file: path.join(here, '7-Dune - Frank Herbert.epub'), view: { layout: 'pages' }, seek: 600 },
     { name: 'a Markdown document', file: path.join(here, 'large-scroll-mixed.md') },
     { name: 'a PDF', file: path.join(here, 'pdf-sample.pdf'), pdf: true }
 ];

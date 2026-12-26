@@ -13,15 +13,12 @@ import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import puppeteer from 'puppeteer';
+import { layoutCmd } from './layouts.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const appDir = process.env.TZ_ROOT || path.join(here, '..');
 const FILES = (process.env.FILES || [path.join(here, '..', 'README.md'), path.join(here, '..', 'docs', 'known-issues.md'), path.join(here, 'large-scroll-mixed.md')].join(',')).split(',');
-const LAYOUTS = {
-    'Preview, Scroll': ['view_set:mode:preview', 'view_set:columns:1', 'view_set:scroll:scroll'],
-    'Preview, 2-Col Scroll': ['view_set:mode:preview', 'view_set:columns:2', 'view_set:scroll:scroll'],
-    'Preview, 2-Col Pages': ['view_set:mode:preview', 'view_set:columns:2', 'view_set:scroll:pagination'],
-};
+const LAYOUTS = { 'Preview, Scroll': layoutCmd('scroll'), 'Preview, 2-Col Pages': layoutCmd('pages') };
 let passed = 0, failed = 0;
 function assert(c, msg) { if (c) { passed++; console.log('  OK   ' + msg); } else { failed++; console.error('  FAIL ' + msg); } }
 const browser = await puppeteer.launch({ headless: 'new', protocolTimeout: 120000 });
@@ -36,9 +33,9 @@ try {
     await page.waitForFunction(() => typeof handleCommand === 'function' && window.__L.length > 0, { timeout: 15000 });
     for (const file of FILES) {
         const md = fs.readFileSync(file, 'utf8');
-        for (const [label, cmds] of Object.entries(LAYOUTS)) {
+        for (const [label, cmd] of Object.entries(LAYOUTS)) {
             const tag = path.basename(file) + ', ' + label;
-            await page.evaluate((c) => c.forEach(x => handleCommand(x)), cmds);
+            await page.evaluate((c) => { handleCommand('view_set:mode:preview'); handleCommand(c); }, cmd);
             await page.evaluate((m) => { setSourceDocExt('md'); loadMarkdownContent(m); }, md);
             await new Promise(r => setTimeout(r, 900));
             // A document that is all on screen prints the live editor ('' = already whole);

@@ -5,7 +5,7 @@
  * Right run through the cells and on to the next row. A "<br>" already in a cell shows as a break
  * and saves as written. Before this, Enter in a cell did nothing, Up and Down went across the row,
  * and "<br>" showed as the text "<br>".
- * Real clicks and keys, in the middle of a large document: two pages, 2-Col scroll, 1-column.
+ * Real clicks and keys, in the middle of a large document: two pages, then 1-column.
  *
  *   node tests/table-enter-keys-browser.mjs
  */
@@ -13,6 +13,7 @@ import fs from 'fs';
 import path from 'path';
 import { fileURLToPath, pathToFileURL } from 'url';
 import puppeteer from 'puppeteer';
+import { LAYOUTS } from './layouts.mjs';
 
 const appDir = process.env.TZ_ROOT || path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const LARGE = fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), 'large-scroll-mixed.md'), 'utf8').replace(/\r\n/g, '\n').split('\n');
@@ -131,10 +132,10 @@ try {
         ['Left at the start of a row goes to the end of the one above', 'Wpear', false, ['ArrowLeft', 'X'],
             w(2, '| Wapple | Wred KpickedX |')]
     ];
-    for (const [layout, cols, scroll] of [['two pages', 2, 'pagination'], ['2-Col scroll', 2, 'scroll'], ['1-column', 1, 'scroll']]) {
-        await page.evaluate((c, s) => {
-            handleCommand('view_set:mode:preview'); handleCommand('view_set:columns:' + c); handleCommand('view_set:scroll:' + s);
-        }, cols, scroll);
+    for (const [layout, cmd] of Object.entries(LAYOUTS)) {
+        await page.evaluate((c) => {
+            handleCommand('view_set:mode:preview'); handleCommand(c);
+        }, cmd);
         await open();
         const seen = await page.evaluate(() => {
             const i = DocumentModel.blocks.findIndex(b => /Wsoft/.test(b.raw));

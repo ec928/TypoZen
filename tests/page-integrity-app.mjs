@@ -42,6 +42,7 @@ import { launchApp, sleep } from './app-harness.mjs';
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
+import { setLayout } from './layouts.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const FIXTURE = 'tests/large-scroll-mixed.md';
@@ -69,9 +70,7 @@ assert(before.md.replace(/\n+$/, '') === onDisk,
     'the save payload is the file on disk before any paging (' + before.md.length + ')');
 
 // --- into 2-column pagination and page a long way in ------------------------------
-await app.eval(() => handleCommand('view_set:scroll:pagination'));
-await sleep(2000);
-await app.eval(() => handleCommand('view_set:columns:2'));
+await setLayout(app, 'pages');
 await sleep(2600);
 await app.eval(() => PageMap.goto(0));
 await sleep(1400);

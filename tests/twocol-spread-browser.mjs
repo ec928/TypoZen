@@ -11,6 +11,7 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import puppeteer from 'puppeteer';
 import { settled } from './settle.mjs';
+import { setLayout } from './layouts.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const appDir = path.join(__dirname, '..');
@@ -84,7 +85,7 @@ async function main() {
         await settled(page);
         await page.evaluate(() => handleCommand('view_set:mode:reader'));
         await settled(page);
-        await page.evaluate(() => handleCommand('view_set:columns:2'));
+        await setLayout(page, 'pages');
         await settled(page);
         await page.evaluate(() => PageMap.goto(0));
         await settled(page);

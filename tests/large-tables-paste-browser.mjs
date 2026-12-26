@@ -3,7 +3,7 @@
  *
  * Large documents are the default for editing tests. This puts a table, and lines to paste
  * over, in the middle of a 3,000-line document and presses real keys there in scrolling
- * 1-column, 2-column and two-page Preview: typing, Enter, Tab and Backspace in cells, Delete
+ * 1-column and two-page Preview: typing, Enter, Tab and Backspace in cells, Delete
  * and Backspace beside a table; pasting many lines, a whole table, a code block, and a paste
  * over a selection of several lines. For each: everything outside the edited region is
  * unchanged, the cursor is still in the page, the next letter lands once by the edit, and Undo
@@ -14,6 +14,7 @@
 import path from 'path';
 import { fileURLToPath } from 'url';
 import puppeteer from 'puppeteer';
+import { LAYOUTS } from './layouts.mjs';
 
 const appDir = process.env.TZ_ROOT || path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const deadline = setTimeout(() => { console.error('  FAIL over budget (240 s)'); console.log(`\n${passed} passed, ${failed} failed`); process.exit(1); }, 240000);
@@ -27,7 +28,6 @@ const FRAG = 'Before the table\n\n' + TABLE + '\n\nAfter the table\nSecond line 
 const PASTE_LINES = Array.from({ length: 40 }, (_, i) => 'Pasted line ' + i + ' with words.').join('\n');
 const PASTE_TABLE = '| x | y |\n|---|---|\n| 1 | 2 |\n| 3 | 4 |';
 const PASTE_CODE = B + 'js\nlet pasted = 1;\n\n  more();\n' + B;
-const LAYOUTS = { '1-column': ['view_set:columns:1', 'view_set:scroll:scroll'], '2-column': ['view_set:columns:2', 'view_set:scroll:scroll'], 'two pages': ['view_set:columns:2', 'view_set:scroll:pagination'] };
 // [name, where to put the caret, keys/paste, a check on the fragment after (text between ABOVE and BELOW)]
 const CASES = [
     ['type in a cell', { cell: [2, 0], at: 'end' }, ['type:Qz'], (f) => f.indexOf('| appleQz | 3 | red |') >= 0],
@@ -56,10 +56,10 @@ try {
     const DOC = ABOVE + '\n' + FRAG + '\n' + BELOW;
     // BELOW ends with an empty line, which a saved file does not keep: compare without it.
     const fragOf = (t) => { const s = String(t).replace(/\n+$/, ''); const a = ABOVE + '\n', b = '\n' + BELOW.replace(/\n+$/, ''); return s.startsWith(a) && s.endsWith(b) ? s.slice(a.length, s.length - b.length) : null; };
-    for (const [layout, cmds] of Object.entries(LAYOUTS)) {
+    for (const [layout, cmd] of Object.entries(LAYOUTS)) {
         for (const [name, where, keys, check] of CASES) {
             const tag = name + ' (' + layout + ')';
-            await page.evaluate((t, c) => { setSourceDocExt('md'); handleCommand('view_set:mode:preview'); c.forEach(x => handleCommand(x)); loadMarkdownContent(t); HistoryManager.resetToCurrent(); }, DOC, cmds);
+            await page.evaluate((t, c) => { setSourceDocExt('md'); handleCommand('view_set:mode:preview'); handleCommand(c); loadMarkdownContent(t); HistoryManager.resetToCurrent(); }, DOC, cmd);
             await quiet(); await quiet();
             const orig = await page.evaluate(() => getMarkdownContent(false));
             const placed = await page.evaluate(async (w) => {

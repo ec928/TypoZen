@@ -15,6 +15,7 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import { launchApp, evalPatiently, profileDir } from './app-harness.mjs';
 import { settledApp, sleep } from './settle.mjs';
+import { layoutCmd } from './layouts.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const appDir = path.join(__dirname, '..');
@@ -102,10 +103,9 @@ async function openAndCheck(app, book, deep, opts) {
         // Deliberately scrolling, in Preview, before the book arrives. That is the state a
         // reader is in when they open a book from a document they were editing, and it is the
         // one that used to strand them: Reader implies pages, the loader set the mode without
-        // the pagination, and Reader locks the scroll selector behind it.
+        // the pagination.
         await cmd(app, 'view_set:mode:preview');
-        await cmd(app, 'view_set:columns:1');
-        await cmd(app, 'view_set:scroll:scroll');
+        await cmd(app, layoutCmd('scroll'));
         await evalPatiently(app, (p) => postMsg('open_file_path:' + p),
             path.join(appDir, 'tests', book), { perTry: 20000, timeout: 60000 });
     }
@@ -450,7 +450,7 @@ async function openAndCheck(app, book, deep, opts) {
     // book does across a spread. What would be wrong is a chapter opening half way down one,
     // which is what break-before: column exists to prevent and what this measures. Checked in
     // 2-column because that is the layout where "column" and "page" could come apart.
-    await cmd(app, 'view_set:columns:2');
+    await cmd(app, layoutCmd('pages'));
     await seekFrac(app, 0.5);
     const chapters = await evalPatiently(app, () => {
         const ed = document.getElementById('editor');
@@ -553,8 +553,7 @@ async function openAndCheck(app, book, deep, opts) {
             info('search skipped on a ' + st.text + '-char book (find walk is one sync pass)');
         }
 
-        await cmd(app, 'view_set:columns:2');
-        await cmd(app, 'view_set:scroll:pagination');
+        await cmd(app, layoutCmd('pages'));
         const pageBefore = await evalPatiently(app, () => PageMap.current());
         await kick(app, () => { PageMap.step(1); });
         await waitIdle(app);
@@ -577,8 +576,7 @@ async function openAndCheck(app, book, deep, opts) {
         console.log('\n--- images, links and navigation ---');
         {
             // Every one of these was reported from real use after the loader landed.
-            await cmd(app, 'view_set:columns:1');
-            await cmd(app, 'view_set:scroll:scroll');
+            await cmd(app, layoutCmd('page'));
 
             const carriers = await evalPatiently(app, () => {
                 const out = [];
@@ -805,24 +803,20 @@ async function openAndCheck(app, book, deep, opts) {
             info('mode ' + s2.mode + ', editable ' + s2.editable);
             assert(s2.mode === 'reader', 'a book opens in Reader, not Preview');
             assert(s2.editable === 'false' && s2.readerClass, 'and stays read-only');
-            // Reader is pages only, and Reader locks the scroll selector. Opening a book
-            // while the previous document was scrolling used to land in reader + scroll --
-            // a state the resolver cannot produce and the toolbar cannot leave. The only
+            // Reader is pages only. Opening a book while the previous document was scrolling
+            // used to land in reader + scroll -- a state the resolver cannot produce and the toolbar cannot leave. The only
             // way out was a round trip through Preview and back.
             info('view state on open: ' + s2.view.mode + ', ' + s2.view.columns +
-                '-col, ' + s2.view.scroll + (s2.view.scrollLocked ? ' (scroll locked)' : ''));
+                '-col, ' + s2.view.scroll);
             assert(s2.view.scroll === 'pagination',
                 'and opens paginated, which is what Reader means');
-            assert(!(s2.view.scrollLocked && s2.view.scroll !== 'pagination'),
-                'never in a state the scroll selector is locked out of leaving');
             assert(s2.pageMode,
                 'with the page-mode layout actually applied, not just the flag set');
         }
 
         console.log('\n--- the book’s own typography and page breaks ---');
         {
-            await cmd(app, 'view_set:columns:1');
-            await cmd(app, 'view_set:scroll:scroll');
+            await cmd(app, layoutCmd('page'));
             await seekFrac(app, 0.4);
             const bsSheet = await evalPatiently(app, () => {
                 const sheet = (document.getElementById('book-styles') || {}).textContent || '';
@@ -897,8 +891,7 @@ async function openAndCheck(app, book, deep, opts) {
 
         console.log('\n--- chapters start pages, and page numbers agree ---');
         {
-            await cmd(app, 'view_set:columns:2');
-            await cmd(app, 'view_set:scroll:pagination');
+            await cmd(app, layoutCmd('pages'));
             const measureSpread = () => {
                 const ed = document.getElementById('editor');
                 const frags = [];

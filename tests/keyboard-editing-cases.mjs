@@ -19,6 +19,7 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import puppeteer from 'puppeteer';
 import { sleep } from './settle.mjs';
+import { setLayout } from './layouts.mjs';
 
 const appDir = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const only = process.argv[2] || '';
@@ -177,18 +178,19 @@ try {
     // same cases on the small file. `only` picks one: preview, source, preview-large,
     // pages-large, source-large.
     const VARIANTS = [
-        { key: 'preview-large', mode: 'preview', pad: true, layout: ['view_set:columns:1', 'view_set:scroll:scroll'], label: 'scrolling Preview' },
-        { key: 'pages-large', mode: 'preview', pad: true, layout: ['view_set:columns:2', 'view_set:scroll:pagination'], label: 'two-page Preview' },
-        { key: 'source-large', mode: 'source', pad: true, layout: ['view_set:columns:1', 'view_set:scroll:scroll'], label: 'Source' },
-        { key: 'preview', mode: 'preview', pad: false, layout: ['view_set:columns:1', 'view_set:scroll:scroll'], label: 'Preview' },
-        { key: 'source', mode: 'source', pad: false, layout: ['view_set:columns:1', 'view_set:scroll:scroll'], label: 'Source' },
+        { key: 'preview-large', mode: 'preview', pad: true, layout: 'scroll', label: 'scrolling Preview' },
+        { key: 'pages-large', mode: 'preview', pad: true, layout: 'pages', label: 'two-page Preview' },
+        { key: 'source-large', mode: 'source', pad: true, layout: 'scroll', label: 'Source' },
+        { key: 'preview', mode: 'preview', pad: false, layout: 'scroll', label: 'Preview' },
+        { key: 'source', mode: 'source', pad: false, layout: 'scroll', label: 'Source' },
     ];
     let layoutLabel = '';
     for (const variant of VARIANTS) {
         if (only && only !== variant.key) continue;
         const mode = variant.mode;
         PAD = variant.pad; layoutLabel = variant.label;
-        await page.evaluate((c) => { handleCommand('view_set:mode:preview'); c.forEach(x => handleCommand(x)); }, variant.layout);
+        await page.evaluate(() => handleCommand('view_set:mode:preview'));
+        await setLayout(page, variant.layout);
         await sleep(1500);   // a column switch settles over the host's resize
         console.log('\n=== ' + (PAD ? variant.label + ', long file' : mode) + ' ===');
         const SRC = mode === 'source';
@@ -487,9 +489,10 @@ try {
             const r = document.createRange(); r.setStart(n, 5); r.collapse(true);
             const q = r.getBoundingClientRect(); return { x: q.left + 1, y: q.top + q.height / 2 };
         }, line);
-        for (const [label, cols, to] of [['1-Col, to line 2000', 1, 2000], ['2-Col, to line 1000', 2, 1000]]) {
+        for (const [label, layout, to] of [['1-Col, to line 2000', 'scroll', 2000], ['2-Col, to line 1000', 'pages', 1000]]) {
             try {
-                await page.evaluate((c) => { handleCommand('view_set:mode:preview'); handleCommand('view_set:scroll:scroll'); handleCommand('view_set:columns:' + c); }, cols);
+                await page.evaluate(() => handleCommand('view_set:mode:preview'));
+                await setLayout(page, layout);
                 await sleep(2000);   // a column switch settles over the host's resize, as above
                 await page.evaluate((m) => loadMarkdownContent(m), LONG);
                 await sleep(900);
@@ -557,7 +560,8 @@ try {
         const modelRaws = () => page.evaluate(() => { try { DocumentModel.syncMountedToModel(); } catch (e) {} return DocumentModel.blocks.map(b => b.raw); });
         // Shift+PageDown in a long file selects from the caret, a page at a time (0.20.7).
         try {
-            await page.evaluate(() => { handleCommand('view_set:mode:preview'); handleCommand('view_set:scroll:scroll'); handleCommand('view_set:columns:1'); });
+            await page.evaluate(() => handleCommand('view_set:mode:preview'));
+            await setLayout(page, 'scroll');
             await sleep(2000);
             await page.evaluate((m) => loadMarkdownContent(m), PDOC);
             await sleep(900);
@@ -571,9 +575,10 @@ try {
                 '1-Col, Shift+PageDown x20: the selection starts at the caret on line 26 and runs pages down',
                 cl.length + ' lines from ' + JSON.stringify(cl[0].slice(0, 30)));
         } catch (e) { check(false, '1-Col Shift+PageDown (threw ' + e.message + ')'); }
-        for (const [label, cols] of [['1-Col', 1], ['2-Col', 2]]) {
+        for (const [label, layout] of [['1-Col', 'scroll'], ['2-Col', 'pages']]) {
             try {
-                await page.evaluate((c) => { handleCommand('view_set:mode:preview'); handleCommand('view_set:scroll:scroll'); handleCommand('view_set:columns:' + c); }, cols);
+                await page.evaluate(() => handleCommand('view_set:mode:preview'));
+                await setLayout(page, layout);
                 await sleep(2000);
                 await page.evaluate((m) => loadMarkdownContent(m), PDOC);
                 await sleep(900);
@@ -601,19 +606,19 @@ try {
     // lays text out in columns; typing has to behave the same in both.
     const fs = await import('fs');
     const big = fs.readFileSync(path.join(appDir, 'tests', 'large-scroll-mixed.md'), 'utf8');
-    for (const [name, cols] of [['large document, 1-Col', 1], ['large document, 2-Col', 2]]) {
+    for (const [name, layout] of [['large document, 1-Col', 'scroll'], ['large document, 2-Col', 'pages']]) {
         if (only && only !== 'large') break;
         console.log('\n=== ' + name + ' ===');
         await page.evaluate(() => handleCommand('view_set:mode:preview'));
         await page.evaluate((m) => loadMarkdownContent(m), big);
         await sleep(900);
-        if (cols === 2) { await page.evaluate(() => handleCommand('view_set:columns:2')); await sleep(2000); }
+        await setLayout(page, layout); await sleep(2000);
         const bi = await page.evaluate(() => {
             for (let i = 0; i < DocumentModel.blocks.length; i++)
                 if (/scroll marker row 92\b/.test(DocumentModel.blocks[i].raw)) return i;
             return -1;
         });
-        await page.evaluate((b, c) => { if (c === 2) goToPageHoldingBlock(b); else ensureModelBlockVisible(b, { topPad: 300 }); }, bi, cols);
+        await page.evaluate((b, two) => { if (two) goToPageHoldingBlock(b); else ensureModelBlockVisible(b, { topPad: 300 }); }, bi, layout === 'pages');
         await sleep(800);
         const rawAt = (i) => page.evaluate((x) => DocumentModel.blocks[x].raw, i);
         const before = await rawAt(bi);
@@ -654,12 +659,11 @@ try {
     // An arrow off the last / first line of the file keeps the caret on it. In scrolling
     // 1-Col the browser's own move put it after the window's bottom spacer: no caret, the next
     // letter went nowhere, and Up from there jumped to the top of the file (2026-12-12).
-    for (const [lname, cmds] of [['large document, 1-Col scroll', ['view_set:columns:1', 'view_set:scroll:scroll']],
-                                 ['large document, 2-Col scroll', ['view_set:columns:2', 'view_set:scroll:scroll']],
-                                 ['large document, two pages', ['view_set:columns:2', 'view_set:scroll:pagination']]]) {
+    for (const [lname, layout] of [['large document, 1-Col scroll', 'scroll'], ['large document, two pages', 'pages']]) {
         if (only && only !== 'large') break;
         console.log('\n=== ' + lname + ': arrows at the ends of the file ===');
-        await page.evaluate((c) => { handleCommand('view_set:mode:preview'); for (const x of c) handleCommand(x); }, cmds);
+        await page.evaluate(() => handleCommand('view_set:mode:preview'));
+        await setLayout(page, layout);
         await page.evaluate((m) => loadMarkdownContent(m), big);
         await sleep(1200);
         await page.evaluate(() => editor.focus());

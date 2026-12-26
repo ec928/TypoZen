@@ -14,6 +14,7 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import puppeteer from 'puppeteer';
 import { settled, sleep } from './settle.mjs';
+import { setLayout } from './layouts.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = process.env.TZ_ROOT || path.join(here, '..');
@@ -25,10 +26,7 @@ const lines = fs.readFileSync(path.join(here, 'large-scroll-mixed.md'), 'utf8').
 let at = 2300;
 while (lines[at] !== '' || /^[|>`\-]/.test(lines[at + 1] || '')) at++;
 const MD = [...lines.slice(0, at), '', ...FIX, ...lines.slice(at + 1)].join('\n');
-const LAYOUTS = {
-    pages: ['view_set:columns:2', 'view_set:scroll:pagination'],
-    scroll1: ['view_set:columns:1', 'view_set:scroll:scroll']
-};
+const LAYOUTS = ['pages', 'scroll'];
 let passed = 0, failed = 0;
 const hardStop = setTimeout(() => { console.error('  FAIL over the 100 s budget'); process.exit(1); }, 100000);
 
@@ -42,7 +40,7 @@ async function run(lay, part) {
     await page.waitForFunction(() => typeof handleCommand === 'function', { timeout: 15000 });
     await page.evaluate(() => handleCommand('view_set:mode:preview'));
     await page.evaluate(m => loadMarkdownContent(m), MD); await settled(page);
-    for (const c of LAYOUTS[lay]) { await page.evaluate(x => handleCommand(x), c); await settled(page); }
+    await setLayout(page, lay); await settled(page);
     const kb = page.keyboard, chord = async (m, k) => { await kb.down(m); await kb.press(k); await kb.up(m); };
     const text = () => page.evaluate(() => getMarkdownContent(false));
     const cmd = c => page.evaluate(x => handleCommand(x), c);
@@ -159,7 +157,7 @@ async function run(lay, part) {
     }
     await page.close();
 }
-try { await Promise.all([run('pages', 'panels'), run('scroll1', 'panels'), run('pages', 'edits'), run('scroll1', 'edits'), run('scroll1', 'resize')]); }
+try { await Promise.all([run('pages', 'panels'), run('scroll', 'panels'), run('pages', 'edits'), run('scroll', 'edits'), run('scroll', 'resize')]); }
 catch (e) { failed++; console.error('  FAIL ' + (e.stack || e.message)); }
 clearTimeout(hardStop);
 await browser.close();

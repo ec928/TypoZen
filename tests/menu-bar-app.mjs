@@ -66,7 +66,7 @@ async function press(name, changed, label) {
 try {
     const doc = profileFile('menu-bar-large.md');
     fs.copyFileSync(path.join(__dirname, 'large-scroll-mixed.md'), doc);
-    app = await launchApp({ file: doc, view: { mode: 'preview', scroll: 'pagination', columns: 2 } });
+    app = await launchApp({ file: doc, view: { mode: 'preview', layout: 'pages' } });
     page = app.page;
     await settledApp(app, 8000);
     if (PNG) { await page.evaluate((f) => postMsg('debug_capture:' + f), path.join(PNG, 'window.png')); await sleep(900); }

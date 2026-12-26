@@ -22,6 +22,7 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import { launchApp } from './app-harness.mjs';
 import { settledApp, sleep } from './settle.mjs';
+import { layoutCmd } from './layouts.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -33,9 +34,9 @@ function assert(cond, msg) {
 function info(msg) { console.log('  ..   ' + msg); }
 
 const LAYOUTS = [
-    { name: '1-col Scroll', cols: 1, scroll: 'scroll' },
-    { name: '1-col Pages', cols: 1, scroll: 'pagination' },
-    { name: '2-col Pages', cols: 2, scroll: 'pagination' }
+    { name: '1-col Scroll', layout: 'scroll' },
+    { name: '1-col Pages', layout: 'page' },
+    { name: '2-col Pages', layout: 'pages' }
 ];
 const TRIALS = 3;
 
@@ -46,15 +47,13 @@ try {
 
     for (const L of LAYOUTS) {
         console.log('\n########## ' + L.name + ' ##########');
-        await app.eval(async (c, sc) => {
+        await app.eval(async (c) => {
             const s = (ms) => new Promise(r => setTimeout(r, ms));
-            handleCommand('view_set:columns:' + c);
-            await s(1600);
-            handleCommand('view_set:scroll:' + sc);
+            handleCommand(c);
             await s(2600);
             goToModelBlock(0);
             await s(1200);
-        }, String(L.cols), L.scroll);
+        }, layoutCmd(L.layout));
 
         let landed = 0, removed = 0, restored = 0, tried = 0;
         const notes = [];

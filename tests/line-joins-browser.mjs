@@ -20,6 +20,7 @@ import path from 'path';
 import { fileURLToPath, pathToFileURL } from 'url';
 import puppeteer from 'puppeteer';
 import { settled } from './settle.mjs';
+import { LAYOUTS } from './layouts.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = process.env.TZ_ROOT || path.join(here, '..');
@@ -78,19 +79,15 @@ const CASES = [
     ['bold on a line starting bold-italic', ['***x*** y'], 0, 'End C+b', ['***x* y**']],
     ['undo gives a picture back', ['top', 'PIC', 'end'], 1, 'End S+ArrowUp S+Home |x C+z', ['top', 'PIC', 'end']],
 ];
-const LAYOUTS = [
-    ['two pages', ['view_set:columns:2', 'view_set:scroll:pagination']],
-    ['one column', ['view_set:columns:1', 'view_set:scroll:scroll']],
-];
 const filler = Array.from({ length: 1100 }, (_, i) => i % 2 ? '' : 'filler line ' + i);
 
 let failed = 0, passed = 0;
 // A browser each: pages of one browser take the keyboard focus from each other.
-async function run(size, layoutName, commands) {
+async function run(size, layoutName, command) {
     const browser = await puppeteer.launch({ headless: 'new' });
-    try { await runCases(browser, size, layoutName, commands); } finally { await browser.close(); }
+    try { await runCases(browser, size, layoutName, command); } finally { await browser.close(); }
 }
-async function runCases(browser, size, layoutName, commands) {
+async function runCases(browser, size, layoutName, command) {
     try { await browser.defaultBrowserContext().overridePermissions('file://', ['clipboard-read', 'clipboard-write', 'clipboard-sanitized-write']); } catch (e) { }
     const page = await browser.newPage();
     await page.setViewport({ width: 1280, height: 900 });
@@ -100,7 +97,7 @@ async function runCases(browser, size, layoutName, commands) {
     const kb = page.keyboard, pad = size === 'long' ? filler : ['filler', ''];
     for (const [name, lines, at, keys, want] of CASES) {
         await page.evaluate(md => loadMarkdownContent(md), [...pad, ...lines.map(P), '', ...pad].join('\n'));
-        for (const c of commands) await page.evaluate(x => handleCommand(x), c);
+        await page.evaluate(x => handleCommand(x), command);
         await page.evaluate(i => goToModelBlock(i), at + pad.length);
         await settled(page);
         // On a busy computer the jump takes longer than settled() waits.
@@ -122,7 +119,7 @@ async function runCases(browser, size, layoutName, commands) {
             + JSON.stringify(g.slice(pad.length, pad.length + want.length + 2)).split(pic).join('PIC') + '\n         want ' + JSON.stringify(want));
     }
 }
-await Promise.all(['long', 'short'].flatMap(size => LAYOUTS.map(([n, c]) => run(size, n, c))));
+await Promise.all(['long', 'short'].flatMap(size => Object.entries(LAYOUTS).map(([n, c]) => run(size, n, c))));
 console.log(passed + ' passed, ' + failed + ' failed');
 console.log(failed ? 'LINE JOINS FAILED' : 'LINE JOINS PASSED');
 process.exit(failed ? 1 : 0);

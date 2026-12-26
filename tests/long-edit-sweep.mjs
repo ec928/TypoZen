@@ -12,17 +12,18 @@
  * caret on, so there the check is that nothing outside the edited line and its neighbours
  * moved, and that undo restores the file. On screen, the file must be exactly the edit.
  *
- * About five minutes for all three layouts, so not part of the default gate. Run it after
+ * About five minutes for both layouts, so not part of the default gate. Run it after
  * any change to how Preview mounts, numbers, splits or joins lines:
  *
  *   node tests/long-edit-sweep.mjs                    all layouts, 900 lines
- *   node tests/long-edit-sweep.mjs pages              one layout (scroll1, scroll2, pages)
+ *   node tests/long-edit-sweep.mjs pages              one layout (scroll, pages)
  *   SWEEP_LINES=3000 node tests/long-edit-sweep.mjs   past scrolling Preview's own window
  */
 import path from 'path';
 import { fileURLToPath } from 'url';
 import puppeteer from 'puppeteer';
 import { settled } from './settle.mjs';
+import { setLayout } from './layouts.mjs';
 
 const appDir = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const only = process.argv[2] || '';
@@ -48,11 +49,7 @@ function diff(got, want) {
     return bad.join('; ');
 }
 
-const LAYOUTS = {
-    scroll1: ['view_set:columns:1', 'view_set:scroll:scroll'],
-    scroll2: ['view_set:columns:2', 'view_set:scroll:scroll'],
-    pages: ['view_set:columns:2', 'view_set:scroll:pagination']
-};
+const LAYOUTS = ['scroll', 'pages'];
 
 // What each edit should make of lines[i] (and its neighbours). null: the edit is not
 // well defined there (the line it needs does not exist).
@@ -84,7 +81,7 @@ try {
         await page.evaluate(() => { try { handleCommand('view_set:mode:preview'); } catch (e) {} });
         await page.evaluate(md => loadMarkdownContent(md), ORIGINAL.join('\n'));
         await settled(page);
-        for (const c of LAYOUTS[layout]) { await page.evaluate(x => handleCommand(x), c); await settled(page); }
+        await setLayout(page, layout); await settled(page);
         await page.evaluate(i => goToModelBlock(i), target);
         await settled(page);
     }
@@ -135,7 +132,7 @@ try {
     }
     const offsetFor = edit => edit === 'Enter at end, type NEW' || edit === 'Delete at end' ? -1 : edit === 'Backspace at start' ? 0 : 4;
 
-    for (const layout of Object.keys(LAYOUTS)) {
+    for (const layout of LAYOUTS) {
         if (only && layout !== only) continue;
         console.log('--- ' + layout);
         // Positions: the file's first and last lines, and the edges and middle of a range

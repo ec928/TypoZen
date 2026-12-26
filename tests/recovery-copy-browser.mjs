@@ -15,6 +15,7 @@ import http from 'http';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import puppeteer from 'puppeteer';
+import { layoutCmd } from './layouts.mjs';
 
 const appDir = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const sleep = (ms) => new Promise(r => setTimeout(r, ms));
@@ -103,8 +104,8 @@ try {
 
     let gen = 20;
     for (const [label, cmds] of [
-        ['two pages', ['view_set:mode:preview', 'view_set:columns:2', 'view_set:scroll:pagination']],
-        ['one column, scrolling', ['view_set:mode:preview', 'view_set:columns:1', 'view_set:scroll:scroll']],
+        ['two pages', ['view_set:mode:preview', layoutCmd('pages')]],
+        ['one column, scrolling', ['view_set:mode:preview', layoutCmd('scroll')]],
         ['Source', ['view_set:mode:source']]]) {
         console.log('\n=== typing in the long document: ' + label + ' ===');
         gen++;

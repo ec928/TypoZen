@@ -672,7 +672,7 @@
     }
 
     function postView() {
-        try { postMsg('view_state:reader,' + S.cols + ',' + S.scroll + ',0,0'); } catch (e) { }
+        try { postMsg('view_state:reader,' + S.cols + ',' + S.scroll); } catch (e) { }
     }
 
     /** "scroll", "page", "pages" (two side by side) or "spreads" (two side by side, scrolling). */

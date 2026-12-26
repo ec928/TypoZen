@@ -31,6 +31,7 @@ import puppeteer from 'puppeteer';
 import { JSDOM } from 'jsdom';
 import { readSpine, bookBlocks, readToc } from './epub-zip.mjs';
 import { settled, sleep } from './settle.mjs';
+import { setLayout } from './layouts.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const appDir = path.join(__dirname, '..');
@@ -161,7 +162,7 @@ async function main() {
         await settled(page);
         await page.evaluate(() => handleCommand('view_set:mode:reader'));
         await settled(page);
-        await page.evaluate(() => handleCommand('view_set:columns:1'));
+        await setLayout(page, 'page');
         await settled(page);
 
         // ---- line spacing ----
@@ -249,7 +250,7 @@ async function main() {
         // 2600 blocks out, which is about sixty pages.
         console.log('\n--- a spacing change does not lose the reader ---');
         for (const cols of [1, 2]) {
-            await page.evaluate((c) => handleCommand('view_set:columns:' + c), cols);
+            await setLayout(page, cols === 2 ? 'pages' : 'page');
             await settled(page);
 
             // Seek only once the page map has actually counted.

@@ -10,13 +10,14 @@
  *
  * Not part of the gate (a run is a minute and different seeds find different things):
  *
- *   node tests/edit-fuzz.mjs pages 1          layout (scroll1, scroll2, pages), seed
- *   FUZZ_SECONDS=120 node tests/edit-fuzz.mjs scroll1 7
+ *   node tests/edit-fuzz.mjs pages 1          layout (scroll, pages), seed
+ *   FUZZ_SECONDS=120 node tests/edit-fuzz.mjs scroll 7
  */
 import path from 'path';
 import { fileURLToPath } from 'url';
 import puppeteer from 'puppeteer';
 import { settled } from './settle.mjs';
+import { setLayout } from './layouts.mjs';
 
 const appDir = process.env.TZ_ROOT || path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const layout = process.argv[2] || 'pages';
@@ -26,11 +27,6 @@ const rnd = () => { seed = (seed * 1103515245 + 12345) % 2147483648; return seed
 const int = (n) => Math.floor(rnd() * n);
 const pick = (a) => a[int(a.length)];
 
-const LAYOUTS = {
-    scroll1: ['view_set:columns:1', 'view_set:scroll:scroll'],
-    scroll2: ['view_set:columns:2', 'view_set:scroll:scroll'],
-    pages: ['view_set:columns:2', 'view_set:scroll:pagination']
-};
 const WORDS = 'the quick brown fox jumps over a lazy dog while seven wizards quietly boil their morning tea'.split(' ');
 const ORIGINAL = [];
 for (let i = 0; i < 2400; i++) {
@@ -79,7 +75,7 @@ try {
     await page.evaluate(() => handleCommand('view_set:mode:preview'));
     await page.evaluate(md => loadMarkdownContent(md), ORIGINAL.join('\n'));
     await settled(page);
-    for (const c of LAYOUTS[layout]) { await page.evaluate(x => handleCommand(x), c); await settled(page); }
+    await setLayout(page, layout); await settled(page);
 
     async function clickSomewhere() {
         const pt = await page.evaluate((r1, r2) => {

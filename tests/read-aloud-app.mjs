@@ -113,7 +113,7 @@ try {
 const epubs = fs.readdirSync('tests').filter(f => f.toLowerCase().endsWith('.epub'))
     .map(f => ({ f, s: fs.statSync(path.join('tests', f)).size })).sort((a, b) => a.s - b.s);
 const book = epubs.find(b => /pride/i.test(b.f)) || epubs[0];
-app = await launchApp({ file: path.join('tests', book.f), settleMs: 8000, view: { scroll: 'pages', columns: 1 } });
+app = await launchApp({ file: path.join('tests', book.f), settleMs: 8000, view: { layout: 'page' } });
 try {
     console.log('\n=== a book in Pages: from the cursor to the end of the page ===');
     // Turn pages until one has two paragraphs to choose between: front matter is sparse.
@@ -178,8 +178,7 @@ try {
         assert(false, 'a page with at least two paragraphs to test with');
     }
 
-    console.log('\n=== the same book in scroll ===');
-    await app.eval(async () => { handleCommand('view_set:scroll:scroll'); await new Promise(r => setTimeout(r, 1500)); });
+    console.log('\n=== a cursor in the first paragraph on the page, then left far behind ===');
     const para = await app.eval(firstVisibleBlockText);
     const w = para.split(/\s+/).find(x => /^[A-Za-z]{5,}$/.test(x));
     const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -187,7 +186,7 @@ try {
     assert((r3.text || '').startsWith(w), 'starts at the word the cursor is in (' + w + ')');
     assert((r3.all || '').length > para.length, 'and carries on past that paragraph');
 
-    // Leave the cursor there and scroll well away: it no longer counts.
+    // Leave the cursor there and go well away: it no longer counts.
     const away = await app.eval(async () => {
         // Jump well past the cursor with the app's own navigation.
         const s0 = window.getSelection(), n0 = s0.anchorNode, e0 = n0 && (n0.nodeType === 1 ? n0 : n0.parentElement);
@@ -202,8 +201,8 @@ try {
     });
     if (away.collapsedCaret && !away.caretVisible) {
         const r4 = await app.eval(readFrom, { keep: true, none: true, keepCaret: true });
-        assert(!(r4.text || '').startsWith(w), 'a cursor scrolled out of view is ignored: from the top, as before');
-    } else info('could not scroll the cursor out of view here (' + JSON.stringify(away) + ') -- not checked');
+        assert(!(r4.text || '').startsWith(w), 'a cursor out of view is ignored: from the top, as before');
+    } else info('could not leave the cursor out of view here (' + JSON.stringify(away) + ') -- not checked');
 } finally {
     await app.close();
 }

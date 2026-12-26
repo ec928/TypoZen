@@ -36,7 +36,7 @@ try {
     const undoAll = async (n = 8) => { for (let i = 0; i < n && (await doc()) !== TEXT; i++) { await ctrl('KeyZ'); await quiet(); } return (await doc()) === TEXT; };
     const paste = (s) => page.evaluate((s) => { const dt = new DataTransfer(); dt.setData('text/plain', s); (document.activeElement || document.body).dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true })); }, s);
     const load = async () => {
-        await page.evaluate((t) => { setSourceDocExt('md'); handleCommand('view_set:mode:preview'); handleCommand('view_set:columns:1'); handleCommand('view_set:scroll:scroll'); loadMarkdownContent(t); HistoryManager.resetToCurrent(); handleCommand('view_set:mode:source'); }, TEXT);
+        await page.evaluate((t) => { setSourceDocExt('md'); handleCommand('view_set:mode:preview'); handleCommand('view_set:layout:scroll'); loadMarkdownContent(t); HistoryManager.resetToCurrent(); handleCommand('view_set:mode:source'); }, TEXT);
         await page.waitForFunction(() => state.mode === 'source' && sourceEditor && sourceEditor.value.length > 1000, { timeout: 8000 });
         await quiet(); await quiet();
     };

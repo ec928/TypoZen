@@ -52,10 +52,9 @@ try {
         const sleep = (ms) => new Promise(r => setTimeout(r, ms));
         const host = document.getElementById('page-scrubber');
         handleCommand('view_set:mode:preview'); await sleep(1000);
-        handleCommand('view_set:columns:1'); await sleep(800);
-        handleCommand('view_set:scroll:scroll'); await sleep(1500);
+        handleCommand('view_set:layout:scroll'); await sleep(1500);
         const scrolling = host.style.display !== 'none';
-        handleCommand('view_set:scroll:pagination'); await sleep(2500);
+        handleCommand('view_set:layout:page'); await sleep(2500);
         return { scrolling: scrolling, paginated: host.style.display !== 'none' };
     });
     assert(!md.scrolling,
@@ -104,9 +103,9 @@ try {
         out.midValue = parseInt(range.value, 10);
         out.midCurrent = Math.round(bookProgress() * 1000);
 
-        // A book cannot leave a paginated layout: Reader is pages, and the selectors
-        // refuse to take a read-only document anywhere else.
-        handleCommand('view_set:scroll:scroll');
+        // A book cannot leave a paginated layout: Reader is pages, whatever layout is
+        // asked for.
+        handleCommand('view_set:layout:scroll');
         await sleep(1500);
         out.stillPaginated = isPaginatedLayout() && host.style.display !== 'none';
         return out;
@@ -204,7 +203,7 @@ try {
     // via the scrubber, switch to 2 columns, land on page 381.
     const jump = await app.eval(async () => {
         const sleep = (ms) => new Promise(res => setTimeout(res, ms));
-        handleCommand('view_set:columns:1');
+        handleCommand('view_set:layout:page');
         await sleep(2000);
         for (let i = 0; i < 6; i++) { PageMap.step(1); await sleep(250); }
         await sleep(1000);
@@ -218,7 +217,7 @@ try {
         await sleep(2500);
         const scrubbed = topLeftModelIndexTwoCol();
 
-        handleCommand('view_set:columns:2');
+        handleCommand('view_set:layout:pages');
         await sleep(4000);
         return {
             read: read,

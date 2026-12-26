@@ -11,15 +11,15 @@ import path from 'path';
 import { fileURLToPath, pathToFileURL } from 'url';
 import puppeteer from 'puppeteer';
 import { settled } from './settle.mjs';
+import { layoutCmd } from './layouts.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const app = process.env.TZ_APP_DIR || path.join(here, '..');
 const LAYOUTS = {
-    'two pages': ['mode:preview', 'columns:2', 'scroll:pagination'],
-    '2-Col scroll': ['mode:preview', 'columns:2', 'scroll:scroll'],
-    '1 column': ['mode:preview', 'columns:1', 'scroll:scroll'],
-    'Reader': ['mode:reader', 'columns:1', 'scroll:scroll'],
-    'Source': ['mode:source', 'columns:1', 'scroll:scroll']
+    'two pages': ['view_set:mode:preview', layoutCmd('pages')],
+    '1 column': ['view_set:mode:preview', layoutCmd('scroll')],
+    'Reader': ['view_set:mode:reader', layoutCmd('page')],
+    'Source': ['view_set:mode:source']
 };
 let passed = 0, failed = 0;
 const ok = (c, m, d) => { if (c) { passed++; console.log('  OK   ' + m); } else { failed++; console.error('  FAIL ' + m + '  ' + JSON.stringify(d)); } };
@@ -36,7 +36,7 @@ try {
         await page.goto(pathToFileURL(path.join(app, 'TypoZen_Template.html')).href, { waitUntil: 'load' });
         await page.waitForFunction(() => typeof handleCommand === 'function');
         await page.evaluate(t => loadMarkdownContent(t), md);
-        for (const c of cmds) await page.evaluate(c => handleCommand('view_set:' + c), c);
+        for (const c of cmds) await page.evaluate(c => handleCommand(c), c);
         await settled(page);
         await page.evaluate(() => { switchTab('marks'); goToModelBlock(1200); });
         await settled(page);

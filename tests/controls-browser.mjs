@@ -29,7 +29,7 @@ function check(ok, msg) {
 const FMT = ['bold', 'italic', 'strike', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'list', 'ol', 'checklist', 'quote', 'link', 'table'];
 const CMDS = ['cut', 'select_all', 'mark_toggle', 'show_marks', 'show_outline', 'show_search', 'toggle_focus',
     'toggle_search_sidebar', 'toggle_sidebar', 'toggle_typewriter', 'find', 'find_replace', 'wordwrap_off', 'wordwrap_on',
-    'sidebar_edge:1', 'sidebar_edge:0', 'view_set:mode:source', 'view_set:mode:reader', 'view_set:columns:2'];
+    'sidebar_edge:1', 'sidebar_edge:0', 'view_set:mode:source', 'view_set:mode:reader', 'view_set:layout:pages'];
 // Commands whose whole effect is outside the page (the clipboard, a message to the host),
 // or closes what is not open, so "nothing changed on the page" is right for them. Kept short and named on purpose.
 const NO_PAGE_EFFECT = new Set(['cmd:copy', 'cmd:view_sync', 'cmd:return_jump', 'cmd:sidebar_edge:0']);
@@ -73,7 +73,7 @@ try {
             try { document.getElementById('tableModal').style.display = 'none'; } catch (e) {}
             try { tzSetOverwrite(false); } catch (e) {}
             handleCommand('view_set:mode:preview');
-            handleCommand('view_set:columns:1');
+            handleCommand('view_set:layout:scroll');
             loadMarkdownContent(d);
         }, DOC);
         await settled(page);

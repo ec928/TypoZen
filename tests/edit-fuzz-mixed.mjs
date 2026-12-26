@@ -6,13 +6,14 @@
  * no-break space gets into the file, a code block or table is not cut open, nothing throws, loading what
  * would be saved gives the same text back, and undo gives back the document exactly.
  *
- *   node tests/edit-fuzz-mixed.mjs pages 1        layout (scroll1, scroll2, pages), seed; about a minute
+ *   node tests/edit-fuzz-mixed.mjs pages 1        layout (scroll, pages), seed; about a minute
  */
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import puppeteer from 'puppeteer';
 import { settled } from './settle.mjs';
+import { setLayout } from './layouts.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const layout = process.argv[2] || 'pages';
@@ -21,11 +22,6 @@ const SECONDS = Number(process.env.FUZZ_SECONDS || 50);
 const rnd = () => { seed = (seed * 1103515245 + 12345) % 2147483648; return seed / 2147483648; };
 const int = (n) => Math.floor(rnd() * n);
 const pick = (a) => a[int(a.length)];
-const LAYOUTS = {
-    scroll1: ['view_set:columns:1', 'view_set:scroll:scroll'],
-    scroll2: ['view_set:columns:2', 'view_set:scroll:scroll'],
-    pages: ['view_set:columns:2', 'view_set:scroll:pagination']
-};
 const MD = fs.readFileSync(path.join(here, 'large-scroll-mixed.md'), 'utf8').replace(/\r\n/g, '\n');
 const log = [];
 const problems = [];
@@ -82,7 +78,7 @@ try {
     await page.evaluate(() => handleCommand('view_set:mode:preview'));
     await page.evaluate(md => loadMarkdownContent(md), MD);
     await settled(page);
-    for (const c of LAYOUTS[layout]) { await page.evaluate(x => handleCommand(x), c); await settled(page); }
+    await setLayout(page, layout); await settled(page);
     const go = async () => { await page.evaluate(i => goToModelBlock(i), 300 + int(3300)); await settled(page); await clickSomewhere(); await settled(page); };
     await go();
 

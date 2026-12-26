@@ -117,12 +117,12 @@ try {
                 out.selection = { plays: plays(), on: isPlaying };
                 // A page that opens partway through a paragraph: from the words on it, and it stays
                 await load('A short one.\n\n' + 'Words that go on and on until they need another page or two. '.repeat(400) + '\n\nThe last one.');
-                handleCommand('view_set:columns:2'); handleCommand('view_set:scroll:pagination'); await wait(700);
+                handleCommand('view_set:layout:pages'); await wait(700);
                 PageMap.goto(PageMap.current() + 1); await wait(700);
                 const page = PageMap.current ? PageMap.current() : editor.scrollLeft, left = editor.scrollLeft;
                 window.__posts = []; speakSelection(); await wait(700);
                 out.inside = { page, said: (plays()[0] || '').length, all: 400 * 61, moved: Math.round(editor.scrollLeft - left), left };
-                stopReading(); handleCommand('view_set:columns:1'); handleCommand('view_set:scroll:scroll'); await wait(300);
+                stopReading(); handleCommand('view_set:layout:scroll'); await wait(300);
                 return out;
             });
             check(r.inside.left > 0 && r.inside.said > 100 && r.inside.said < r.inside.all - 300 && r.inside.moved === 0, 'a page opening inside a paragraph is read from its first words, and stays', r.inside);
@@ -193,7 +193,7 @@ try {
                     docs.push({ href: 'c' + c + '.xhtml', dir: '', html: '<html><body>' + h + '</body></html>' });
                     toc.push({ title: 'Chapter ' + c, href: 'c' + c + '.xhtml', depth: 0 });
                 }
-                handleCommand('view_set:columns:2'); handleCommand('view_set:pages:on');
+                handleCommand('view_set:layout:pages');
                 loadBookPayload({ title: 'B', author: 'A', assets: '', css: [], toc: toc, docs: docs });
                 await wait(1500);
                 window.setKokoroVoice('windows_voice', 'Microsoft Hazel'); getSelection().removeAllRanges();

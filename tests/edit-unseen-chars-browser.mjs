@@ -6,7 +6,7 @@
  *   - A run of asterisks or underscores ("' *****" as a comment rule, "Signature: ______"). It drew
  *     as empty bold and italic -- one asterisk on screen for seventeen -- and End + typing saved two
  *     more asterisks than the line had, with the letter in the wrong place.
- * Real clicks and keys, in the middle of a large document: two pages, 2-Col scroll, 1-column.
+ * Real clicks and keys, in the middle of a large document: two pages, then 1-column.
  *
  *   node tests/edit-unseen-chars-browser.mjs
  */
@@ -14,6 +14,7 @@ import fs from 'fs';
 import path from 'path';
 import { fileURLToPath, pathToFileURL } from 'url';
 import puppeteer from 'puppeteer';
+import { LAYOUTS } from './layouts.mjs';
 
 const appDir = process.env.TZ_ROOT || path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const LARGE = fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), 'large-scroll-mixed.md'), 'utf8').replace(/\r\n/g, '\n').split('\n');
@@ -62,11 +63,11 @@ try {
         ['End + typing on a line of asterisks', 'T021', ['End'], STAR_LINE, STAR_LINE + 'X'],
         ['End + typing on a line of underscores', 'T022', ['End'], LINE_LINE, LINE_LINE + 'X']
     ];
-    for (const [layout, cols, scroll] of [['two pages', 2, 'pagination'], ['2-Col scroll', 2, 'scroll'], ['1-column', 1, 'scroll']]) {
-        await page.evaluate((c, s, d) => {
-            handleCommand('view_set:mode:preview'); handleCommand('view_set:columns:' + c); handleCommand('view_set:scroll:' + s);
+    for (const [layout, cmd] of Object.entries(LAYOUTS)) {
+        await page.evaluate((c, d) => {
+            handleCommand('view_set:mode:preview'); handleCommand(c);
             loadMarkdownContent(d);
-        }, cols, scroll, DOC);
+        }, cmd, DOC);
         await sleep(400);
         const premise = await page.evaluate(() => ({ mounted: document.querySelectorAll('#editor .block').length, blocks: DocumentModel.blocks.length }));
         ok(premise.mounted < premise.blocks, layout + ': the document is long enough that Preview holds only part of it (' + premise.mounted + ' of ' + premise.blocks + ')');

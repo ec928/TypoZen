@@ -68,7 +68,7 @@ async function main() {
                 const n = window.__loadDone || 0;
                 send('fetch_and_load_book:' + u + (at > 0 ? '|at=' + at : ''));
                 for (let i = 0; i < 100 && (window.__loadDone || 0) === n; i++) await w(10);
-                send('cmd:view_set:columns:1');
+                send('cmd:view_set:layout:page');
                 if (at > 0) send('resume_at:' + at);
             }
             const out = {};

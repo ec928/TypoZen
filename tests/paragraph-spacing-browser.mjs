@@ -14,6 +14,7 @@ import path from 'path';
 import { fileURLToPath, pathToFileURL } from 'url';
 import puppeteer from 'puppeteer';
 import { settled } from './settle.mjs';
+import { layoutCmd } from './layouts.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const STEPS = [1, 3, 7, 12];   // ParaSpacingPresets, TypoZen_App.cs
@@ -98,7 +99,7 @@ async function staysPut(name, cmds, roundTrip) {
 
 /** An empty line typed on and emptied again is the same line. */
 async function emptied() {
-    const page = await open(['view_set:columns:1'], 'one\n\ntwo');
+    const page = await open([layoutCmd('scroll')], 'one\n\ntwo');
     const height = () => page.evaluate(() => editor.querySelector('.block[data-model-index="1"]').getBoundingClientRect().height);
     await set(page, STEPS[0]);
     const before = await height();
@@ -111,7 +112,7 @@ async function emptied() {
 }
 
 async function code() {
-    const page = await open(['view_set:columns:1'], 'a\n\nb\n\nc');
+    const page = await open([layoutCmd('scroll')], 'a\n\nb\n\nc');
     await page.evaluate(() => { state.docExt = 'js'; });
     for (const v of STEPS) {
         await set(page, v);
@@ -129,16 +130,15 @@ async function code() {
 
 // Four at a time: more browsers than that starve each other.
 await Promise.all([
-    layout('two pages', ['view_set:columns:2', 'view_set:scroll:pagination'], '#editor .block'),
-    layout('one column', ['view_set:columns:1'], '#editor .block'),
-    layout('Source', ['view_set:columns:1', 'view_set:mode:source'], '#source-cm .cm-line'),
+    layout('two pages', [layoutCmd('pages')], '#editor .block'),
+    layout('one column', [layoutCmd('scroll')], '#editor .block'),
+    layout('Source', ['view_set:mode:source'], '#source-cm .cm-line'),
     code().then(emptied)
 ]);
 await Promise.all([
-    staysPut('two pages', ['view_set:columns:2', 'view_set:scroll:pagination']),
-    staysPut('two columns, scrolling', ['view_set:columns:2', 'view_set:scroll:scroll']),
-    staysPut('one column', ['view_set:columns:1']),
-    staysPut('one column, back from Source', ['view_set:columns:1'], true)
+    staysPut('two pages', [layoutCmd('pages')]),
+    staysPut('one column', [layoutCmd('scroll')]),
+    staysPut('one column, back from Source', [layoutCmd('scroll')], true)
 ]);
 console.log(passed + ' passed, ' + failed + ' failed');
 console.log(failed ? 'PARAGRAPH SPACING FAILED' : 'PARAGRAPH SPACING PASSED');

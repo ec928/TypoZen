@@ -26,7 +26,7 @@ Two fast entry points:
 
 - **`.\tests\run-tests.ps1`** (or `.\Build_TypoZen.ps1 -Full`):
   Runs all headless suites, including the randomized property/attack sweeps:
-  - **`selection-attack.mjs`**: Randomized `Shift+click` / drag selections from any block type to any block type across **all three layouts** (`scroll1`, `scroll2`, `pages`), pressing real keys (`Delete`, `Backspace`, `Enter`, `Shift+Enter`, typing, `Ctrl+X/C/V`, `Ctrl+B`, `Ctrl+I`), and applying the bullet, numbered, quote and heading formats as the right-click menu does (`fmt:` messages), and asserting:
+  - **`selection-attack.mjs`**: Randomized `Shift+click` / drag selections from any block type to any block type in **both editing layouts** (`scroll`, `pages`), pressing real keys (`Delete`, `Backspace`, `Enter`, `Shift+Enter`, typing, `Ctrl+X/C/V`, `Ctrl+B`, `Ctrl+I`), and applying the bullet, numbered, quote and heading formats as the right-click menu does (`fmt:` messages), and asserting:
     1. No lost or duplicated tokens
     2. Lines outside the selection stay byte-identical (the lines of a table the selection touches are excused; a numbered list below an Enter may count on)
     3. `Ctrl+Z` restores the exact document in the expected step count
@@ -43,10 +43,12 @@ Two fast entry points:
 **Before a release, also run random editing** (not in the gate; it found about 30 defects on 2026-12-24 that the gate had passed):
 
       node tests/edit-fuzz-all.mjs            every layout, new seeds, about 5 minutes
-      node tests/edit-fuzz-mixed.mjs <scroll1|scroll2|pages> <seed>
-      node tests/edit-fuzz.mjs <scroll1|scroll2|pages> <seed>
+      node tests/edit-fuzz-mixed.mjs <scroll|pages> <seed>
+      node tests/edit-fuzz.mjs <scroll|pages> <seed>
 
 `edit-fuzz-mixed` types, deletes, pastes, formats and undoes at random in `large-scroll-mixed.md` and checks that only the lines at the caret change, that Undo gives the document back, and that no stray marks are left. `edit-fuzz` does it in plain text and compares the file with a model of what it should be. `FUZZ_SECONDS` sets the length, four at a time is fine on the laptop, and the same seed repeats a run. Use new seeds. When one fails, press its last keys in a small document, then add the case to `line-joins-browser.mjs`.
+
+**Layouts:** set one with `setLayout` or `layoutCmd` from `tests/layouts.mjs` (`scroll`, `page`, `pages`; `spreads` for a PDF), the command the app sends. A document has no two-column scrolling: the "2-Col scroll" cases up to 0.33.8 were two pages run twice.
 
 **Rule for new bugs:** Prefer adding the missing gesture, block kind, or invariant to `selection-attack.mjs` (or the core editing suites) rather than creating another isolated one-off `*-selftest.mjs` file.
 

@@ -15,6 +15,7 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import puppeteer from 'puppeteer';
 import { settled, sleep } from './settle.mjs';
+import { setLayout } from './layouts.mjs';
 
 const appDir = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 let passed = 0, failed = 0;
@@ -60,7 +61,7 @@ try {
 
     check('Preview, Scroll', await printed());
     await page.evaluate(() => handleCommand('view_set:mode:reader')); await sleep(800);
-    await page.evaluate(() => handleCommand('view_set:columns:2')); await sleep(1500);
+    await setLayout(page, 'pages'); await sleep(1500);
     assert(await page.evaluate(() => document.body.classList.contains('tz-pages')), 'control: 2-Col Pages is really paginated on screen');
     check('Reader, 2-Col Pages', await printed());
     // Printing must not leave the screen layout changed.
@@ -72,9 +73,9 @@ try {
     console.log('\n=== a long document prints whole ===');
     const fs = await import('fs');
     const big = fs.readFileSync(path.join(appDir, 'tests', 'large-scroll-mixed.md'), 'utf8');
-    for (const [label, setup] of [['Preview, Scroll (virtualised)', () => { handleCommand('view_set:mode:preview'); handleCommand('view_set:columns:1'); handleCommand('view_set:scroll:scroll'); }],
-                                  ['Preview, 2-Col Pages (windowed)', () => { handleCommand('view_set:mode:preview'); handleCommand('view_set:columns:2'); handleCommand('view_set:scroll:pagination'); }]]) {
-        await page.evaluate(setup); await sleep(600);
+    for (const [label, layout] of [['Preview, Scroll (virtualised)', 'scroll'],
+                                  ['Preview, 2-Col Pages (windowed)', 'pages']]) {
+        await page.evaluate(() => handleCommand('view_set:mode:preview')); await setLayout(page, layout); await sleep(600);
         await page.evaluate((m) => loadMarkdownContent(m), big);
         await sleep(1500);
         const before = await page.evaluate(() => ({ total: DocumentModel.blocks.length, mounted: document.getElementById('editor').querySelectorAll('.block').length }));

@@ -48,8 +48,7 @@ try {
     await page.evaluate((doc) => {
         localStorage.clear();
         handleCommand('view_set:mode:preview');
-        handleCommand('view_set:scroll:scroll');
-        handleCommand('view_set:columns:1');
+        handleCommand('view_set:layout:scroll');
         handleCommand('wordwrap_on');
         loadMarkdownContent(doc);
     }, DOC);
@@ -121,8 +120,7 @@ try {
     console.log('\n=== 2-Col Pages: Word Wrap ON and forced OFF ===');
     await page.setViewport({ width: 1100, height: 800 });
     await page.evaluate(() => {
-        handleCommand('view_set:scroll:pagination');
-        handleCommand('view_set:columns:2');
+        handleCommand('view_set:layout:pages');
     });
     await settled(page);
     m = await measure();

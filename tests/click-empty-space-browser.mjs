@@ -19,18 +19,14 @@ import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import puppeteer from 'puppeteer';
+import { setLayout } from './layouts.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const appDir = path.join(__dirname, '..');
 const LARGE = fs.readFileSync(path.join(__dirname, 'large-scroll-mixed.md'), 'utf8').replace(/\r\n/g, '\n');
 const SHORT = 'first line\n\nsecond line\n\nthird line';
-// The hardest first: two pages, then the other paged layouts, 1-column last.
-const LAYOUTS = {
-    'two pages': ['view_set:columns:2', 'view_set:scroll:pagination'],
-    '2-column': ['view_set:columns:2', 'view_set:scroll:scroll'],
-    'pages': ['view_set:columns:1', 'view_set:scroll:pagination'],
-    '1-column': ['view_set:columns:1', 'view_set:scroll:scroll'],
-};
+// The hardest first: two pages, then one page, scrolling last.
+const LAYOUTS = { 'two pages': 'pages', 'one page': 'page', '1-column': 'scroll' };
 
 let passed = 0, failed = 0;
 function assert(cond, msg) {
@@ -101,9 +97,9 @@ try {
                  edLeft: ed.left, edRight: ed.right, mcLeft: mc.left, mcRight: mc.right };
     }, side);
 
-    for (const [name, cmds] of Object.entries(LAYOUTS)) {
+    for (const [name, layout] of Object.entries(LAYOUTS)) {
         console.log('\n##### ' + name + ' #####');
-        for (const c of cmds) await page.evaluate((x) => handleCommand(x), c);
+        await setLayout(page, layout);
         await page.evaluate(() => handleCommand('view_set:mode:preview'));
         await page.evaluate((m) => finishLoadContent(m, false, false), LARGE);
         await settle();
@@ -120,7 +116,7 @@ try {
                 name + ', large: a click left of a line types at its start (line ' + (r.at && r.at.n) + ')');
             assert(r.restored, name + ', large: and Backspace gives the file back');
         }
-        if (/2-column|two pages/.test(name)) {
+        if (layout === 'pages') {
             const R = await pickLine('right');
             assert(!!R && R.left > (L ? L.right : 0), name + ', large: premise, a line on the right page');
             if (R) {
@@ -152,7 +148,7 @@ try {
         r = await clickType(Math.max(geo.mcLeft + 2, geo.secondLeft - 8), geo.secondY);
         assert(r.at && r.at.n === 3 && r.at.text === 'Zsecond line', name + ', short: a click left of a line types at its start (hit ' + r.hit + ', ' + JSON.stringify(r.at) + ')');
         await page.evaluate(() => goToModelBlock(0));
-        if (/2-column|two pages/.test(name)) {
+        if (layout === 'pages') {
             // The empty right page, low down: the nearest line is the last one.
             r = await clickType(Math.min(geo.mcRight - 40, geo.lastLeft + (geo.mcRight - geo.mcLeft) * 0.7), yLow);
             assert(r.at && r.at.n === 5 && r.at.text === 'third lineZ', name + ', short: a click on the empty right page types at the end of the last line (hit ' + r.hit + ', ' + JSON.stringify(r.at) + ')');
@@ -160,7 +156,7 @@ try {
     }
 
     console.log('\n##### Reader: nothing to type into #####');
-    await page.evaluate(() => { handleCommand('view_set:columns:1'); handleCommand('view_set:scroll:scroll'); });
+    await setLayout(page, 'scroll');
     await page.evaluate((m) => finishLoadContent(m, false, false), SHORT);
     await page.evaluate(() => handleCommand('view_set:mode:reader'));
     await settle();

@@ -23,6 +23,7 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import puppeteer from 'puppeteer';
 import { settled, untilPage } from './settle.mjs';
+import { setLayout } from './layouts.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const appDir = path.join(__dirname, '..');
@@ -105,7 +106,7 @@ async function main() {
         assert(s.editorShown, 'the editor is visible');
 
         console.log('\n--- 2-column actually produces two columns ---');
-        await page.evaluate(() => handleCommand('view_set:columns:2'));
+        await setLayout(page, 'pages');
         await settled(page);
         s = await page.evaluate(probe);
         assert(/two-col-layout/.test(s.classes), '2-Column applies the class');
@@ -118,7 +119,7 @@ async function main() {
         assert(s.pageAdvance, '2-Column also turns Pagination on');
 
         console.log('\n--- 1-column undoes it ---');
-        await page.evaluate(() => handleCommand('view_set:columns:1'));
+        await setLayout(page, 'page');
         await settled(page);
         s = await page.evaluate(probe);
         assert(!/two-col-layout/.test(s.classes), '1-Column drops the class');
@@ -133,7 +134,7 @@ async function main() {
         assert(s.pageAdvance, 'Reader forces Pagination');
 
         console.log('\n--- 2-column works in Reader too ---');
-        await page.evaluate(() => handleCommand('view_set:columns:2'));
+        await setLayout(page, 'pages');
         await settled(page);
         s = await page.evaluate(probe);
         eq(s.renderedColumns, 2, 'Reader + 2-Column really renders two columns');
@@ -205,7 +206,7 @@ async function main() {
             await page.evaluate(() => { window.__vs = []; });
 
             // What the host sends when restoring a 2-column session.
-            await page.evaluate(() => handleCommand('view_set:columns:2'));
+            await setLayout(page, 'pages');
             await settled(page);
             let vs = await page.evaluate(() => window.__vs.slice());
             assert(vs.length > 0, 'a host-driven column change reports view_state');
@@ -223,7 +224,7 @@ async function main() {
             await settled(page);
             assert((await page.evaluate(() => window.__vs.slice())).length > 0,
                 'the raw set_column_mode command reports too');
-            await page.evaluate(() => handleCommand('view_set:columns:2'));
+            await setLayout(page, 'pages');
             await settled(page);
             await page.evaluate(() => { window.__vs = []; });
 
@@ -249,7 +250,7 @@ async function main() {
             await settled(page);
             vs = await page.evaluate(() => window.__vs.slice());
             eq(vs.length, 1, 'a selector click reports once, when the state is coherent');
-            assert(/^view_state:reader,\d,pagination,/.test(vs[0]),
+            assert(/^view_state:reader,\d,pagination$/.test(vs[0]),
                 'and reports Reader with Pagination already applied (got ' + vs[0] + ')');
         }
 
@@ -320,10 +321,10 @@ async function main() {
                 () => document.querySelectorAll('#outline-list .outline-item').length);
             assert(headings > 20, 'the fixture really has headings to list (' + headings + ')');
 
-            for (const layout of ['scroll', 'pagination']) {
+            for (const layout of ['scroll', 'pages']) {
                 await page.evaluate(() => handleCommand('view_set:mode:preview'));
                 await settled(page);
-                await page.evaluate((s) => handleCommand('view_set:scroll:' + s), layout);
+                await setLayout(page, layout);
                 await settled(page);
                 // Start at the top so a jump is unambiguous.
                 await page.evaluate(() => {
@@ -361,7 +362,7 @@ async function main() {
             // row, not against a few ms of drift on someone else's machine.
             await page.evaluate(() => handleCommand('view_set:mode:preview'));
             await settled(page);
-            await page.evaluate(() => handleCommand('view_set:scroll:pagination'));
+            await setLayout(page, 'pages');
             await settled(page);
             await page.evaluate(() => {
                 document.querySelector('.sidebar-tab[data-tab="search"]').click();
@@ -422,10 +423,10 @@ async function main() {
             });
 
             const seen = {};
-            for (const layout of ['scroll', 'pagination']) {
+            for (const layout of ['scroll', 'pages']) {
                 await page.evaluate(() => handleCommand('view_set:mode:preview'));
                 await settled(page);
-                await page.evaluate((s) => handleCommand('view_set:scroll:' + s), layout);
+                await setLayout(page, layout);
                 await settled(page);
                 await page.evaluate(() => {
                     document.querySelector('.sidebar-tab[data-tab="search"]').click();
@@ -450,7 +451,7 @@ async function main() {
                     layout + ': the match is on screen after clicking it (block ' + target +
                     ' within ' + v.first + '..' + v.last + ')');
             }
-            assert(JSON.stringify(seen.scroll) === JSON.stringify(seen.pagination),
+            assert(JSON.stringify(seen.scroll) === JSON.stringify(seen.pages),
                 'the results list is identical in Scroll and Pages');
         }
 
@@ -523,9 +524,7 @@ async function main() {
             // flat 1200ms and 1800ms inside the evaluate, which is 3s whether the layout
             // took 200ms or was still moving at 2s. settled() waits for the geometry.
             const clickJump = await (async () => {
-                await page.evaluate(() => handleCommand('view_set:columns:1'));
-                await settled(page);
-                await page.evaluate(() => handleCommand('view_set:scroll:scroll'));
+                await setLayout(page, 'scroll');
                 await settled(page);
 
                 // A string that certainly exists, a long way down: searching for something

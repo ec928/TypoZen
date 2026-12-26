@@ -15,9 +15,9 @@ import { fileURLToPath } from 'url';
 const here = path.dirname(fileURLToPath(import.meta.url));
 const minutes = Number(process.argv[2] || 5), SECONDS = 95, AT_ONCE = 4;
 if (!(minutes > 0)) { console.error('minutes must be a number above 0'); process.exit(2); }
-// The mixed document finds the most and two pages is the hardest layout, so those come up twice.
-const JOBS = [['edit-fuzz-mixed', 'pages'], ['edit-fuzz-mixed', 'scroll2'], ['edit-fuzz', 'pages'], ['edit-fuzz-mixed', 'scroll1'],
-    ['edit-fuzz-mixed', 'pages'], ['edit-fuzz', 'scroll2'], ['edit-fuzz', 'scroll1']];
+// The mixed document finds the most and two pages is the hardest layout, so those come up more often.
+const JOBS = [['edit-fuzz-mixed', 'pages'], ['edit-fuzz-mixed', 'pages'], ['edit-fuzz', 'pages'], ['edit-fuzz-mixed', 'scroll'],
+    ['edit-fuzz-mixed', 'pages'], ['edit-fuzz', 'pages'], ['edit-fuzz', 'scroll']];
 const end = Date.now() + minutes * 60000;
 let next = 0, runs = 0, operations = 0;
 const failed = [];

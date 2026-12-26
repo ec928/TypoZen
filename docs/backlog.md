@@ -3,8 +3,43 @@
 Work agreed but not built, and open defects, newest decisions first. Product limits and fixed
 defects live in `known-issues.md`; this file is what is still to do.
 
-Open: resuming Read Aloud, and two checks on the main PC (Fast Start, below). Everything else is built or decided,
+Open: the code health plan (next), resuming Read Aloud, and two checks on the main PC (Fast Start, below). Everything else is built or decided,
 kept so it is not redone.
+
+## Code health plan (2026-12-26) -- **agreed as a plan, not started**
+
+Start a step when Ed says so. Measured at 0.33.8: exact repeats and near-copies in the app are gone (about 70 lines of
+71,000), so more hunting for duplicates is not worth it. What is left is hidden errors, a few very large functions, and
+tests that each carry their own set-up. None of it changes what TypoZen does, except the faults step 1 finds.
+
+**Rules for every step.** One kind of change per commit, with the full tests run. A test and the code it checks never
+change in the same commit. Moving code and fixing it are separate commits (`tools/Verify-PureMove.ps1` proves a move).
+Each step leaves the app working, so the work can stop after any of them. A release only when it holds something Ed would
+notice.
+
+1. **Hidden errors report themselves. First, in one thin slice across the whole app.** 1,279 places catch an error and say
+   nothing (755 in the page, 524 in the window; 260 are in `TypoZen_App.cs`, 144 in `03-shell.js`). About 290 of the page's
+   wrap TypoZen's own functions, where a fault shows only as something not happening.
+   - Report through the two routines there already are, `tzLogException` and `LogFault`, to the local log only: no message
+     on screen, autosave not turned off, nothing about the document in Privacy Mode, and a repeated fault logged once.
+   - Leave silent, with a word on why, those where failing is normal: deleting a file that may be gone, closing something closed.
+   - Run every suite and read the log; Ed uses it for a few days. Fix what fires. Then remove the catches that never do.
+   - **Done when** the tests run with nothing unexplained in the log, and a new silent catch fails a self-test.
+2. **One set-up for the tests.** 240 of 306 test files have their own pass/fail routine and 118 start their own browser. The app is not
+   touched. Make the shared start page and checks, try them on five suites, then convert the rest in batches. `settle.mjs`
+   (`goToLine`, `settled`) and `layouts.mjs` are the pattern.
+   - **Done when** each converted suite makes as many checks as before, and still fails against a build broken on purpose.
+3. **One area at a time:** its code into its own file, its messages to named functions, its pointless catches out. The two
+   message handlers are `OnPageMessage` (1,100 lines, `TypoZen_App.cs`) and `handleCommand` (680, `03-shell.js`); `TypoZen_App.cs`
+   is 12,800 lines. A small area first (Help and Settings), to prove the method; then saving and sessions, where a mistake costs
+   most; then the web view, menus, and the rest only if it is still worth it.
+4. **Along the way:** unused styles (`.tts-player`, `.tts-btn`, `.tts-div`, `.tts-settings-pop`), unused constants (`FontSizePresets`,
+   `FallbackModel`, `STRIP`), and the obsolete refactoring plan in `architecture.md` (parts 1 to 3), which this replaces.
+
+**Level:** medium thinking, except high for deciding which errors matter (step 1) and for saving and sessions (step 3). A new
+session for each step.
+
+**Not planned:** rewriting the Word, book or PDF readers; a new framework or message format; splitting files only for size.
 
 ## Fast Start (2026-12-23) -- **built** in 0.32.0
 
@@ -63,7 +98,7 @@ reached the words, which stayed in the theme's font; and changing it keeps the p
 **Tidier window** (Ed, 2026-12-26). Pages start 11 px below the toolbar (2 before), in Preview, Reader and books, and hold as many lines: the room is the
 foot's. The status bar is one shade, "Saved" is plain text beside its green dot and
 "Unsaved" stands out. As the window narrows, both groups of buttons in the menu bar turn to icons before either goes. Outline levels step in evenly, its rows are closer together, and the sidebar's
-scroll bar shows while the pointer or the keyboard is in the sidebar. Each tab comes back exactly where it was after TypoZen closes, its caret included (the view used to begin a paragraph higher each time), and a document nobody has clicked in starts with the caret in its first line on screen, not in the corner of the page. Two columns show one page number, at the right. The status bar's text has 6 px above it and 7 below, counting the resize strip (it was 4 and 10), and a maximized window no longer runs a few pixels past the screen's edges. With more tabs than fit, no gap is held before the first tab for an arrow that has nothing to scroll back to. The theme button shows the theme's name alone, in normal weight and slightly faded (90%), and the scrubber's bookmark ticks are as tall as its section marks, clear of the status bar's line. Icons, text, scrubber and status bar share one left edge and one right edge, 16 px from the window's (Narrow margins were 22). `---` is as thin as the line under a title, and the menu bar has one layout control, `Scroll | 1 Page | 2 Pages`, for `1 Col | 2 Col` and `Scroll | Pages` (four pairs, of which a document has three, and Scroll was locked in two columns); each group set into the bar in the page's colour, the chosen button tinted with the accent, by one rule in every theme (light ones had a white button with accent words, too loud); Read Aloud a plain icon; the divider beside the sidebar button, and the Library's over it, 12 px closer to their neighbours at 175%; the window's own buttons 30 units wide with symbols of 8, not 46 and 10, so the close button's cross ends in line with the buttons under it and the tabs have 84 px more; and the bar 30 units high, not 37 (52 px, not 65, on Ed's laptop at 175%). **Still to tidy:** the tests ask for `view_set:columns` and `view_set:scroll`, which nothing else sends; move them to `view_set:layout` and take the two and their locks out of `resolveViewState`. A document's heading no longer has a book's room (1.25em) on top of its blank lines. **Fixed with it:** each document tab keeps its layout, across restarts too (scrolling and 1 Page came back as whichever was used last, and 1 Page not at all after a restart); Source or Reader and back to Preview returns to the layout it had, not to one column scrolling; Reader, from far down a long scrolled document, opens at that place and not hundreds of lines back; typing at the top of a page that begins partway through a paragraph turned back a page; changing to two columns could turn back from the page the caret is on; the status bar's line number went to the
+scroll bar shows while the pointer or the keyboard is in the sidebar. Each tab comes back exactly where it was after TypoZen closes, its caret included (the view used to begin a paragraph higher each time), and a document nobody has clicked in starts with the caret in its first line on screen, not in the corner of the page. Two columns show one page number, at the right. The status bar's text has 6 px above it and 7 below, counting the resize strip (it was 4 and 10), and a maximized window no longer runs a few pixels past the screen's edges. With more tabs than fit, no gap is held before the first tab for an arrow that has nothing to scroll back to. The theme button shows the theme's name alone, in normal weight and slightly faded (90%), and the scrubber's bookmark ticks are as tall as its section marks, clear of the status bar's line. Icons, text, scrubber and status bar share one left edge and one right edge, 16 px from the window's (Narrow margins were 22). `---` is as thin as the line under a title, and the menu bar has one layout control, `Scroll | 1 Page | 2 Pages`, for `1 Col | 2 Col` and `Scroll | Pages` (four pairs, of which a document has three, and Scroll was locked in two columns); each group set into the bar in the page's colour, the chosen button tinted with the accent, by one rule in every theme (light ones had a white button with accent words, too loud); Read Aloud a plain icon; the divider beside the sidebar button, and the Library's over it, 12 px closer to their neighbours at 175%; the window's own buttons 30 units wide with symbols of 8, not 46 and 10, so the close button's cross ends in line with the buttons under it and the tabs have 84 px more; and the bar 30 units high, not 37 (52 px, not 65, on Ed's laptop at 175%). **Tidied after the release:** the tests ask for `view_set:layout` as the app does (`tests/layouts.mjs`), and the old commands for columns and scroll, with their locks, are gone from `resolveViewState`. A document's heading no longer has a book's room (1.25em) on top of its blank lines. **Fixed with it:** each document tab keeps its layout, across restarts too (scrolling and 1 Page came back as whichever was used last, and 1 Page not at all after a restart); Source or Reader and back to Preview returns to the layout it had, not to one column scrolling; Reader, from far down a long scrolled document, opens at that place and not hundreds of lines back; typing at the top of a page that begins partway through a paragraph turned back a page; changing to two columns could turn back from the page the caret is on; the status bar's line number went to the
 top line on screen when the page lost the keyboard, though the shaded line had not moved, and stayed behind when pages were turned.
 
 **Tabs show more of their names** (Ed, 2026-12-26: "READM..." had the widest tab and the fewest letters). The tab you are in has

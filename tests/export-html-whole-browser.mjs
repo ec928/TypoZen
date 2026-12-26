@@ -13,14 +13,12 @@ import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import puppeteer from 'puppeteer';
+import { layoutCmd } from './layouts.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const appDir = process.env.TZ_ROOT || path.join(here, '..');
 const FILES = [path.join(here, '..', 'README.md'), path.join(here, '..', 'docs', 'known-issues.md'), path.join(here, 'large-scroll-mixed.md')];
-const LAYOUTS = {
-    'Preview, Scroll': ['view_set:mode:preview', 'view_set:columns:1', 'view_set:scroll:scroll'],
-    'Preview, 2-Col Pages': ['view_set:mode:preview', 'view_set:columns:2', 'view_set:scroll:pagination'],
-};
+const LAYOUTS = { 'Preview, Scroll': layoutCmd('scroll'), 'Preview, 2-Col Pages': layoutCmd('pages') };
 let passed = 0, failed = 0;
 function assert(c, msg) { if (c) { passed++; console.log('  OK   ' + msg); } else { failed++; console.error('  FAIL ' + msg); } }
 const squash = (s) => String(s || '').replace(/[\s ​﻿]+/g, '');
@@ -40,9 +38,9 @@ try {
     });
     for (const file of FILES) {
         const md = fs.readFileSync(file, 'utf8');
-        for (const [label, cmds] of Object.entries(LAYOUTS)) {
+        for (const [label, cmd] of Object.entries(LAYOUTS)) {
             const tag = path.basename(file) + ', ' + label;
-            await page.evaluate((c) => c.forEach(x => handleCommand(x)), cmds);
+            await page.evaluate((c) => { handleCommand('view_set:mode:preview'); handleCommand(c); }, cmd);
             await page.evaluate((m) => { setSourceDocExt('md'); loadMarkdownContent(m); }, md);
             await new Promise(r => setTimeout(r, 800));
             // Every block, rendered on its own from the model: its first line must be in the export, in order.
@@ -62,7 +60,7 @@ try {
     }
     // A word typed just now is in the export: Preview, then Source without switching back.
     const md = fs.readFileSync(path.join(here, '..', 'README.md'), 'utf8');
-    await page.evaluate((m) => { handleCommand('view_set:columns:1'); handleCommand('view_set:scroll:scroll'); handleCommand('view_set:mode:preview'); loadMarkdownContent(m); }, md);
+    await page.evaluate((m) => { handleCommand('view_set:mode:preview'); handleCommand('view_set:layout:scroll'); loadMarkdownContent(m); }, md);
     await new Promise(r => setTimeout(r, 800));
     const at = await page.evaluate(() => { const b = [...document.querySelectorAll('#editor .block')].find(x => x.querySelector('p') && x.textContent.length > 40 && !x.querySelector('code, a, strong')); b.scrollIntoView(); const r = b.getBoundingClientRect(); return { x: r.left + 5, y: r.top + r.height / 2 }; });
     await page.mouse.click(at.x, at.y); await page.keyboard.press('End'); await page.keyboard.type(' QzPreviewWord');

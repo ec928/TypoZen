@@ -67,7 +67,7 @@ const SWITCHES = [
 try {
     const doc = profileFile('settings-large.md');
     fs.copyFileSync(path.join(__dirname, 'large-scroll-mixed.md'), doc);
-    app = await launchApp({ file: doc, view: { mode: 'preview', scroll: 'pagination', columns: 2 } });
+    app = await launchApp({ file: doc, view: { mode: 'preview', layout: 'pages' } });
     page = app.page;
     await settledApp(app, 8000);
 

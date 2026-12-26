@@ -26,6 +26,7 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import puppeteer from 'puppeteer';
 import { settled, sleep } from './settle.mjs';
+import { setLayout } from './layouts.mjs';
 
 const appDir = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -140,7 +141,7 @@ try {
     await settled(page);
     await page.evaluate(() => handleCommand('view_set:mode:reader'));
     await settled(page);
-    await page.evaluate(() => handleCommand('view_set:columns:2'));
+    await setLayout(page, 'pages');
     await settled(page);
     const paged = await page.evaluate(() => isPaginatedLayout());
     assert(paged, 'control: the layout is paginated');

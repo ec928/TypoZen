@@ -12,6 +12,7 @@ import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import puppeteer from 'puppeteer';
+import { LAYOUTS } from './layouts.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const appDir = process.env.TZ_ROOT || path.join(here, '..');
@@ -19,7 +20,6 @@ const deadline = setTimeout(() => { console.error('  FAIL over budget (240 s)');
 let passed = 0, failed = 0;
 function ok(c, msg) { if (c) { passed++; } else { failed++; console.error('  FAIL ' + msg); } }
 const TEXT = fs.readFileSync(path.join(here, 'large-scroll-mixed.md'), 'utf8').replace(/\r\n/g, '\n').replace(/\n+$/, '');
-const LAYOUTS = { '1-column': ['view_set:columns:1', 'view_set:scroll:scroll'], '2-column': ['view_set:columns:2', 'view_set:scroll:scroll'], 'two pages': ['view_set:columns:2', 'view_set:scroll:pagination'] };
 const FORMATS = ['h2', 'quote', 'list', 'ol', 'checklist', 'italic', 'code', 'strike', 'para'];
 // The words of a stretch of Markdown, without any of its marks.
 const words = (t) => t.replace(/^\s*(#{1,6} |> ?|[-*+] |\d+[.)] |\[[ xX]\] )+/gm, '').replace(/[*_`~#>|\\]/g, '').replace(/\s+/g, '');
@@ -39,9 +39,9 @@ try {
     const ctrl = async (k) => { await page.keyboard.down('Control'); await page.keyboard.press(k); await page.keyboard.up('Control'); };
     const O = TEXT.split('\n');
 
-    for (const [layout, cmds] of Object.entries(LAYOUTS)) {
+    for (const [layout, cmd] of Object.entries(LAYOUTS)) {
         const selectBig = async () => {
-            await page.evaluate((t, c) => { setSourceDocExt('md'); handleCommand('view_set:mode:preview'); c.forEach(x => handleCommand(x)); loadMarkdownContent(t); HistoryManager.resetToCurrent(); }, TEXT, cmds);
+            await page.evaluate((t, c) => { setSourceDocExt('md'); handleCommand('view_set:mode:preview'); handleCommand(c); loadMarkdownContent(t); HistoryManager.resetToCurrent(); }, TEXT, cmd);
             await quiet(); await quiet();
             const at = await page.evaluate(async () => {
                 const bi = DocumentModel.blocks.findIndex(b => String(b.raw).indexOf('Line 2002 of') >= 0);

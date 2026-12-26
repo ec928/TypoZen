@@ -57,7 +57,7 @@ try {
     fs.writeFileSync(doc, BASE); fs.writeFileSync(other, '# Other\n\nAnother file.\n');
 
     console.log('=== typed, then killed ===');
-    await start({ file: doc, view: { mode: 'preview', scroll: 'pagination', columns: 2 } });
+    await start({ file: doc, view: { mode: 'preview', layout: 'pages' } });
     await type(app, ' MARK-ONE');
     ok(copies().length === 1 && read(doc) === BASE, 'a copy is kept, and the file is untouched');
     await crash();

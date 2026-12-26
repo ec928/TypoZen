@@ -101,12 +101,12 @@ try {
     };
     const want = (src) => src.split('\n').find(l => l.includes('@')).replace('@', '\u00a7').replace(/[*`]/g, '');
 
-    const LAYOUTS = [['two pages', 'columns:2', 'scroll:pagination'], ['1 column pages', 'columns:1', 'scroll:pagination'], ['scroll', 'columns:1', 'scroll:scroll']];
+    const LAYOUTS = [['two pages', 'layout:pages'], ['1 column pages', 'layout:page'], ['scroll', 'layout:scroll']];
 
     console.log('\n=== Ed\'s case: the README, line of "Scanned pages are read." ===');
     const L209 = README.split('\n').findIndex(l => l.includes('**Scanned pages are read.**')) + 1;
-    for (const [name, cols, scroll] of LAYOUTS) {
-        await view('mode:preview', cols, scroll);
+    for (const [name, layout] of LAYOUTS) {
+        await view('mode:preview', layout);
         await load(README, L209 - 6);
         await page.evaluate((l) => { if (isPaginatedLayout()) goToPageHoldingBlock(modelLocationFromDocumentLine(l).blockIndex); }, L209);
         await settle();
@@ -125,7 +125,7 @@ try {
     console.log('\n=== every kind of line, in a long file ===');
     const lines = LARGE.split('\n');
     let cut = 2400; while (lines[cut] !== '' || !lines[cut - 1]) cut++;
-    for (const [name, cols, scroll] of LAYOUTS) {
+    for (const [name, layout] of LAYOUTS) {
         const bad = { source: [], back: [] };
         // One column of pages is laid out as two are: a few kinds are enough there.
         for (const [kind, src] of name === '1 column pages' ? KINDS.slice(-3) : KINDS) {
@@ -143,7 +143,7 @@ try {
                 if (m.line !== line || m.text !== want(src) || !seen) bad[trip].push(kind + ' -> Ln ' + m.line + ' (want ' + line + ') ' + JSON.stringify(m.text.slice(0, 60)) + (seen ? '' : ' OFF SCREEN'));
             };
             try {
-                await view('mode:preview', cols, scroll);
+                await view('mode:preview', layout);
                 await load(md, line);
                 await clickAt(run, off);
                 await view('mode:source');
@@ -163,15 +163,15 @@ try {
     const md = lines.slice(0, cut).concat('', P, '', lines.slice(cut)).join('\n'), line = cut + 2, off = 13;
     const wantText = P.slice(0, off) + '\u00a7' + P.slice(off);
     for (const [name, start, steps] of [
-        ['two pages to one column', ['columns:2', 'scroll:pagination'], ['columns:1']],
-        ['one column to two', ['columns:1', 'scroll:scroll'], ['columns:2']],
-        ['Pages to Scroll', ['columns:1', 'scroll:pagination'], ['scroll:scroll']],
-        ['Scroll to Pages', ['columns:1', 'scroll:scroll'], ['scroll:pagination']],
-        ['to Reader and back', ['columns:2', 'scroll:pagination'], ['mode:reader', 'mode:preview']],
-        ['Reader, then Source', ['columns:1', 'scroll:scroll'], ['mode:reader', 'mode:source']],
-        ['Source, then two pages', ['columns:1', 'scroll:scroll'], ['mode:source', 'mode:preview', 'columns:2', 'scroll:pagination']],
+        ['two pages to one', 'layout:pages', ['layout:page']],
+        ['one column to two pages', 'layout:scroll', ['layout:pages']],
+        ['Pages to Scroll', 'layout:page', ['layout:scroll']],
+        ['Scroll to Pages', 'layout:scroll', ['layout:page']],
+        ['to Reader and back', 'layout:pages', ['mode:reader', 'mode:preview']],
+        ['Reader, then Source', 'layout:scroll', ['mode:reader', 'mode:source']],
+        ['Source, then two pages', 'layout:scroll', ['mode:source', 'mode:preview', 'layout:pages']],
     ]) {
-        await view('mode:preview', ...start);
+        await view('mode:preview', start);
         await load(md, line);
         await clickAt(P, off);
         for (const s of steps) await view(s);
@@ -181,7 +181,7 @@ try {
     }
 
     console.log('\n=== a selection, and a cursor left off screen ===');
-    await view('mode:preview', 'columns:1', 'scroll:scroll');
+    await view('mode:preview', 'layout:scroll');
     await load(md, line);
     await clickAt(P, 4);
     await page.keyboard.down('Shift'); for (let i = 0; i < 8; i++) await page.keyboard.press('ArrowRight'); await page.keyboard.up('Shift');

@@ -11,6 +11,7 @@
 import path from 'path';
 import { fileURLToPath } from 'url';
 import puppeteer from 'puppeteer';
+import { layoutCmd, setLayout } from './layouts.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const appDir = path.join(__dirname, '..');
@@ -56,11 +57,11 @@ try {
     await new Promise(r => setTimeout(r, 400));      // the page's own start-up focus
     // A document nobody has clicked in: the caret starts in the text on screen, not in the corner of
     // the page, where Delete did nothing and Right skipped the first line (Ed, 2026-12-26).
-    for (const [cols, scroll, lines] of [[2, 'pagination', 2500], [1, 'pagination', 300], [1, 'continuous', 2500], [1, 'continuous', 300]]) {
-        const name = cols + ' col ' + scroll + ', ' + lines + ' lines: ';
-        const start = await page.evaluate(async (c, s, n) => {
+    for (const [layout, lines] of [['pages', 2500], ['page', 300], ['scroll', 2500], ['scroll', 300]]) {
+        const name = layout + ', ' + lines + ' lines: ';
+        const start = await page.evaluate(async (c, n) => {
             const frame = () => new Promise(r => setTimeout(r, 250));
-            handleCommand('view_set:columns:' + c); handleCommand('view_set:scroll:' + s);
+            handleCommand(c);
             await new Promise(r => setTimeout(r, 900));      // the view being left is put back over several frames
             editor.blur(); getSelection().removeAllRanges();
             loadMarkdownContent('# Title\n\n' + Array.from({ length: n }, (_, i) => 'Line ' + i + ' has some words in it.').join('\n\n') + '\n');
@@ -70,7 +71,7 @@ try {
             const first = at(), carried = window.tzTabCaret();
             goToModelBlock(150); await frame();
             return { first, carried };
-        }, cols, scroll, lines);
+        }, layoutCmd(layout), lines);
         assert(start.first.line === 'Title' && start.first.off === 0 && start.first.shown, name + 'the caret starts in the first line ' + JSON.stringify(start.first));
         assert(start.carried === '', name + 'and is not taken for a place the reader chose');
         const before = await page.evaluate(() => getMarkdownContent(false));
@@ -78,7 +79,7 @@ try {
         const cut = await page.evaluate(() => ({ md: getMarkdownContent(false), shown: viewCaretIsShown(), line: (getAncestorBlock(getSelection().anchorNode) || {}).textContent }));
         assert(cut.md.length === before.length - 1 && cut.shown && /^(ine|Line) \d+ has/.test(cut.line || ''), name + 'after moving on, Delete acts on the first line on screen, blank or not (' + cut.line + ')');
     }
-    await page.evaluate(() => { handleCommand('view_set:columns:1'); handleCommand('view_set:scroll:continuous'); });
+    await setLayout(page, 'scroll');
 
     const pasted = await page.evaluate(() => {
         loadMarkdownContent('Hello world here.\n\nSecond paragraph stays.\n');

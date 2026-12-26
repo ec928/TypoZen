@@ -12,6 +12,7 @@ import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import puppeteer from 'puppeteer';
+import { LAYOUTS } from './layouts.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const appDir = path.join(__dirname, '..');
@@ -63,9 +64,9 @@ try {
         return { top: r.top, bottom: r.bottom, above: p.classList.contains('pop-above'), sel: String(getSelection()) };
     });
 
-    for (const [name, cols, scroll] of [['two pages', 2, 'pagination'], ['1-column', 1, 'scroll']]) {
+    for (const [name, cmd] of Object.entries(LAYOUTS)) {
         console.log('\n##### ' + name + ', large document #####');
-        await page.evaluate((c, s) => { handleCommand('view_set:columns:' + c); handleCommand('view_set:scroll:' + s); handleCommand('view_set:mode:preview'); }, cols, scroll);
+        await page.evaluate((c) => { handleCommand('view_set:mode:preview'); handleCommand(c); }, cmd);
         await page.evaluate((m) => finishLoadContent(m, false, false), LARGE);
         await settle();
         await page.evaluate(() => goToModelBlock(Math.floor(DocumentModel.blocks.length * 0.5)));

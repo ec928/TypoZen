@@ -61,9 +61,7 @@ try {
 
     landed = await app.eval(async (at) => {
         const sleep = (ms) => new Promise(r => setTimeout(r, ms));
-        handleCommand('view_set:columns:2');
-        await sleep(2000);
-        handleCommand('view_set:scroll:pagination');
+        handleCommand('view_set:layout:pages');
         await sleep(2500);
         goToModelBlock(at);
         await sleep(1500);
