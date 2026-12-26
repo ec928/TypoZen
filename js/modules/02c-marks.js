@@ -18,21 +18,15 @@
          * both are reduced to their text, and case is dropped: neither changes which
          * paragraph this is.
          *
-         * Whitespace is removed outright rather than collapsed, which looks excessive and
-         * is not. Reducing markup to text does not agree with itself about spacing:
-         * textContent gives "the <i>Tower</i>, and" as "the Tower, and", while the regex
-         * fallback that runs where DOMParser is unavailable substitutes a space per tag
-         * and gives "the Tower , and". The same sentence would then fingerprint two ways
-         * depending on which path ran, and a mark set under one would not resolve under
-         * the other. Whitespace is not part of a paragraph's identity, so it is not part
-         * of its fingerprint -- which also makes a mark survive a publisher's inline
-         * markup being different from the one it was set on. Caught by
-         * bookmark-anchor-selftest, which is the only reason it is written down here.
+         * Whitespace is removed outright rather than collapsed: a book's markup can put a space
+         * beside a tag or leave it out ("the <i>Tower</i>, and"), and whitespace is no part of
+         * which paragraph this is. So a mark survives a publisher's inline markup being different
+         * from the one it was set on.
          */
         function markFingerprint(raw) {
             let s = String(raw == null ? '' : raw);
             if (s.indexOf('<') >= 0) {
-                try { s = htmlFragmentToText(s); } catch (e) {}
+                s = htmlFragmentToText(s);
             }
             return s.replace(/\s+/g, '').toLowerCase().slice(0, MARK_FP_CHARS);
         }
@@ -69,7 +63,7 @@
         function markNameFromRaw(raw) {
             let s = String(raw == null ? '' : raw);
             if (s.indexOf('<') >= 0) {
-                try { s = htmlFragmentToText(s); } catch (e) {}
+                s = htmlFragmentToText(s);
             }
             s = s.replace(/^[#>\-*+\s]+/, '').replace(/\s+/g, ' ').trim();
             if (s.length <= 48) return s;
@@ -220,10 +214,8 @@
             // Zero until the PDF's text is all in, so marks resolve against the whole of it.
             if (pdfMarks()) return (typeof window.tzPdfTextReady === 'function' && window.tzPdfTextReady())
                 ? window.tzPdfBlocks().length : 0;
-            try {
-                return DocumentModel.blocks
-                    ? DocumentModel.blocks.length : 0;
-            } catch (e) { return 0; }
+            return DocumentModel.blocks
+                ? DocumentModel.blocks.length : 0;
         }
 
         /** Raw text of every block, for fingerprinting. Cached; treat as read-only. */
@@ -242,18 +234,14 @@
             }
             if (_markCacheKind === 'pdf') invalidateMarkCaches();
             let n, kind;
-            try {
-                if (!DocumentModel.blocks) return [];
-                n = DocumentModel.blocks.length;
-                kind = String(DocumentModel.kind || '');
-            } catch (e) { return []; }
+            if (!DocumentModel.blocks) return [];
+            n = DocumentModel.blocks.length;
+            kind = String(DocumentModel.kind || '');
             if (_markRawsCache && _markCacheLen === n && _markCacheKind === kind) {
                 return _markRawsCache;
             }
             let raws;
-            try {
-                raws = DocumentModel.blocks.map(function (b) { return b ? b.raw : ''; });
-            } catch (e) { return []; }
+            raws = DocumentModel.blocks.map(function (b) { return b ? b.raw : ''; });
             _markRawsCache = raws;
             _markFpIndexCache = null;
             _markCacheLen = n;
@@ -286,10 +274,10 @@
         function loadMarksPayload(payload) {
             // The gutter must work whether or not the pane has ever been opened, so it
             // is wired on every document rather than when the tab is first shown.
-            try { wireMarkGutter(); } catch (eG) {}
+            wireMarkGutter();
             _marks = parseMarks(payload);
             sortMarks();
-            try { renderMarks(); } catch (e) {}
+            renderMarks();
 
             // Deliberately NOT resolved here.
             //
@@ -317,7 +305,7 @@
          */
         let _markSettleTimer = null;
         function armMarkSettleWatch() {
-            if (_markSettleTimer) { try { clearTimeout(_markSettleTimer); } catch (eC) {} }
+            if (_markSettleTimer) { clearTimeout(_markSettleTimer); }
             let tries = 0;
             // Seeded, not -1: when the document was already up and stable before the marks
             // arrived (an ordinary tab switch), there is no reason to spend a tick learning
@@ -368,17 +356,15 @@
          * that failed one early resolve stayed lost for the whole session.
          */
         function resolveMarksAfterDocumentLoad() {
-            try {
-                if (!_marks || !_marks.length) return;
-                if (!modelBlockCount()) return;
-                resolveMarksAgainstModel(false);
-                // One that names itself says what is there now, not what was stored with it.
-                _marks.forEach(function (m) {
-                    if (m.block >= 0 && !m.named && !(m.e > m.s)) m.name = markNameAt(m.block);
-                });
-                sortMarks();
-                try { renderMarks(); } catch (eR) {}
-            } catch (e) {}
+            if (!_marks || !_marks.length) return;
+            if (!modelBlockCount()) return;
+            resolveMarksAgainstModel(false);
+            // One that names itself says what is there now, not what was stored with it.
+            _marks.forEach(function (m) {
+                if (m.block >= 0 && !m.named && !(m.e > m.s)) m.name = markNameAt(m.block);
+            });
+            sortMarks();
+            renderMarks();
         }
 
         /** True if any mark still has no block (Marks tab can skip a full fingerprint pass). */
@@ -392,7 +378,7 @@
 
         /** Hand the whole list back to the host, which keys it by the document's path. */
         function persistMarks() {
-            try { postMsg('marks_set:' + serializeMarks(_marks)); } catch (e) {}
+            postMsg('marks_set:' + serializeMarks(_marks));
         }
 
         function markIndexAtBlock(block) {
@@ -417,7 +403,7 @@
             if (at >= 0) {
                 _marks.splice(at, 1);
                 persistMarks();
-                try { renderMarks(); } catch (e) {}
+                renderMarks();
                 return false;
             }
             const raw = (block < raws0.length) ? raws0[block] : '';
@@ -430,25 +416,21 @@
             });
             sortMarks();
             persistMarks();
-            try { renderMarks(); } catch (e) {}
+            renderMarks();
             return true;
         }
 
         /** Where a mark sits, said in whatever unit this document has: page, or line. */
         function markWhereText(bi) {
             if (pdfMarks()) { const p = window.tzPdfBlockPage(bi); return p ? 'p ' + p : ''; }
-            try {
-                if (isPaginatedLayout() && PageMap.pageOfBlock) {
-                    const p = PageMap.pageOfBlock(bi);
-                    if (p >= 0) return 'p ' + (p + 1);
-                }
-            } catch (e) {}
-            try {
-                if (typeof documentLineForBlock === 'function') {
-                    const ln = documentLineForBlock(bi);
-                    if (ln >= 1) return 'ln ' + ln;
-                }
-            } catch (e2) {}
+            if (isPaginatedLayout() && PageMap.pageOfBlock) {
+                const p = PageMap.pageOfBlock(bi);
+                if (p >= 0) return 'p ' + (p + 1);
+            }
+            if (typeof documentLineForBlock === 'function') {
+                const ln = documentLineForBlock(bi);
+                if (ln >= 1) return 'ln ' + ln;
+            }
             return '';
         }
 
@@ -479,7 +461,7 @@
             if (_scrubTickTimer) return;
             _scrubTickTimer = setTimeout(function () {
                 _scrubTickTimer = null;
-                try { paintScrubberTicks(); } catch (e) {}
+                paintScrubberTicks();
             }, 48);
         }
 
@@ -491,25 +473,23 @@
             // on behalf of a list that is empty.
             if (!_marks.length) { host.style.removeProperty('--tick-image'); return; }
             let stops = [];
-            try {
-                if (scrubberIsBookProgress()) {
-                    // Same coordinate as the thumb: position in the text.
-                    for (let i = 0; i < _marks.length; i++) {
-                        if (_marks[i].block >= 0) stops.push(Math.max(0, Math.min(100, bookProgressOfBlock(_marks[i].block) * 100)));
-                    }
-                } else if (isPaginatedLayout() && PageMap.ensure
-                    && PageMap.ensure() && PageMap.pageOfBlock) {
-                    const total = Math.max(1, PageMap.count());
-                    const den = Math.max(1, total - 1);
-                    for (let i = 0; i < _marks.length; i++) {
-                        if (!(_marks[i].block >= 0)) continue;
-                        const p = PageMap.pageOfBlock(_marks[i].block);
-                        if (!(p >= 0)) continue;
-                        const pct = Math.max(0, Math.min(100, (p / den) * 100));
-                        stops.push(pct);
-                    }
+            if (scrubberIsBookProgress()) {
+                // Same coordinate as the thumb: position in the text.
+                for (let i = 0; i < _marks.length; i++) {
+                    if (_marks[i].block >= 0) stops.push(Math.max(0, Math.min(100, bookProgressOfBlock(_marks[i].block) * 100)));
                 }
-            } catch (e) { stops = []; }
+            } else if (isPaginatedLayout() && PageMap.ensure
+                && PageMap.ensure() && PageMap.pageOfBlock) {
+                const total = Math.max(1, PageMap.count());
+                const den = Math.max(1, total - 1);
+                for (let i = 0; i < _marks.length; i++) {
+                    if (!(_marks[i].block >= 0)) continue;
+                    const p = PageMap.pageOfBlock(_marks[i].block);
+                    if (!(p >= 0)) continue;
+                    const pct = Math.max(0, Math.min(100, (p / den) * 100));
+                    stops.push(pct);
+                }
+            }
             if (!stops.length) { host.style.removeProperty('--tick-image'); return; }
             // Dedup exact-pixel stacks so two marks on the same estimated page stay one
             // sliver rather than painting the same gradient twice (no visual change, less
@@ -538,12 +518,10 @@
          */
         /** A reading surface has no caret, so it must never show the caret band. */
         function isReadingSurface() {
-            try {
-                if (editor && (editor.classList.contains('reader-mode')
-                    || editor.classList.contains('book-mode'))) return true;
-                if (DocumentModel.kind === 'epub')
-                    return true;
-            } catch (eR) {}
+            if (editor && (editor.classList.contains('reader-mode')
+                || editor.classList.contains('book-mode'))) return true;
+            if (DocumentModel.kind === 'epub')
+                return true;
             return false;
         }
 
@@ -554,35 +532,31 @@
             if (bi < 0 || !editor) return;
             const gen = ++_markFocusGen;
             if (_markFocusTimer) {
-                try { clearTimeout(_markFocusTimer); } catch (eT) {}
+                clearTimeout(_markFocusTimer);
                 _markFocusTimer = null;
             }
-            try {
-                const prev = editor.querySelectorAll('.block.tz-mark-focus');
-                for (let i = 0; i < prev.length; i++) prev[i].classList.remove('tz-mark-focus');
-            } catch (eC) {}
+            const prev = editor.querySelectorAll('.block.tz-mark-focus');
+            for (let i = 0; i < prev.length; i++) prev[i].classList.remove('tz-mark-focus');
 
             let tries = 0;
             const paint = function (el) {
                 if (isReadingSurface()) {
                     // No gray caret band at all while reading: it disagrees with the flash,
                     // and in a two-column spread it lands in the other column.
-                    try {
-                        const lit = editor.querySelectorAll('.block.focused');
-                        for (let j = 0; j < lit.length; j++) lit[j].classList.remove('focused');
-                    } catch (eL) {}
+                    const lit = editor.querySelectorAll('.block.focused');
+                    for (let j = 0; j < lit.length; j++) lit[j].classList.remove('focused');
                     currentActiveBlock = el;        // not shaded, and still the line the reader is on
                 } else {
                     // Preview: caret band and flash target must be the same block.
-                    try { setFocusedBlock(el); } catch (eF) {}
+                    setFocusedBlock(el);
                 }
-                try { el.classList.add('tz-mark-focus'); } catch (eA) {}
+                el.classList.add('tz-mark-focus');
             };
 
             const apply = function () {
                 if (gen !== _markFocusGen) return;
                 let el = null;
-                try { el = lineOnPage(bi); } catch (eQ) {}
+                el = lineOnPage(bi);
                 if (!el) {
                     // Still mounting (virt window, page turn, book remount).
                     if (++tries < 12) setTimeout(apply, 90);
@@ -594,19 +568,15 @@
                 _markFocusTimer = setTimeout(function () {
                     _markFocusTimer = null;
                     if (gen !== _markFocusGen) return;
-                    try {
-                        const now = editor.querySelector('.block.tz-mark-focus');
-                        if (now) now.classList.remove('tz-mark-focus');
-                    } catch (eR) {}
+                    const now = editor.querySelector('.block.tz-mark-focus');
+                    if (now) now.classList.remove('tz-mark-focus');
                 }, MARK_FLASH_MS);
                 // One confirm: a remount between here and there can replace the element
                 // and take the class with it. Does not restart the clock.
                 setTimeout(function () {
                     if (gen !== _markFocusGen) return;
-                    try {
-                        const live = lineOnPage(bi);
-                        if (live && !live.classList.contains('tz-mark-focus')) paint(live);
-                    } catch (eV) {}
+                    const live = lineOnPage(bi);
+                    if (live && !live.classList.contains('tz-mark-focus')) paint(live);
                 }, 260);
             };
             apply();
@@ -618,15 +588,13 @@
          */
         function pinStatusLineAfterJump(line1Based) {
             const line = Math.max(1, line1Based | 0);
-            try { rememberStickyLine(line); } catch (e0) {}
-            try { _lastCaretLine = line; } catch (e1) {}
-            try { updateStatsNow({ forceCaretLine: line }); } catch (e2) {}
+            rememberStickyLine(line);
+            _lastCaretLine = line;
+            updateStatsNow({ forceCaretLine: line });
             setTimeout(function () {
-                try {
-                    rememberStickyLine(line);
-                    _lastCaretLine = line;
-                    updateStatsNow({ forceCaretLine: line });
-                } catch (e3) {}
+                rememberStickyLine(line);
+                _lastCaretLine = line;
+                updateStatsNow({ forceCaretLine: line });
             }, 180);
         }
 
@@ -645,12 +613,10 @@
         function markTargetBlock(top) {
             if (pdfMarks()) return window.tzPdfReadStart();
             let here = -1;
-            try {
-                here = cursorBlock();
-                if (!(here >= 0)) here = top >= 0 ? top : currentReadingBlock();
-            } catch (e) { return -1; }
+            here = cursorBlock();
+            if (!(here >= 0)) here = top >= 0 ? top : currentReadingBlock();
             if (!(here >= 0)) return -1;
-            try { return markSnapToInk(here, markBlockRaws()); } catch (e2) { return here; }
+            return markSnapToInk(here, markBlockRaws());
         }
 
         /**
@@ -672,27 +638,23 @@
 
         /** The reading surface's box. Read once per sweep — it is a forced layout read. */
         function markSurfaceRect() {
-            try {
-                const host = isPaginatedLayout()
-                    ? editor : (mainContainer || editor);
-                return host ? host.getBoundingClientRect() : null;
-            } catch (e) { return null; }
+            const host = isPaginatedLayout()
+                ? editor : (mainContainer || editor);
+            return host ? host.getBoundingClientRect() : null;
         }
 
         function markBlockVisibleOnScreen(blockIndex, hostRect) {
             if (!(blockIndex >= 0) || !editor) return false;
             const hr = hostRect || markSurfaceRect();
             if (!hr) return false;
-            try {
-                const el = lineOnPage(blockIndex);
-                if (!el) return false;
-                const r = drawnRect(el);
-                if (!r) return false;
-                // Any overlap with the reading surface (left or right column).
-                if (r.bottom <= hr.top + 1 || r.top >= hr.bottom - 1) return false;
-                if (r.right <= hr.left + 1 || r.left >= hr.right - 1) return false;
-                return true;
-            } catch (e) { return false; }
+            const el = lineOnPage(blockIndex);
+            if (!el) return false;
+            const r = drawnRect(el);
+            if (!r) return false;
+            // Any overlap with the reading surface (left or right column).
+            if (r.bottom <= hr.top + 1 || r.top >= hr.bottom - 1) return false;
+            if (r.right <= hr.left + 1 || r.left >= hr.right - 1) return false;
+            return true;
         }
         function nearestMarkIndex(here) {
             if (!_marks.length) return -1;
@@ -778,13 +740,11 @@
                 // The chapter label goes by the top of the view, which marks need too when the
                 // cursor is not on screen: one scan of the mounted blocks for both.
                 let top = -1;
-                try { top = pdfMarks() ? window.tzPdfReadStart(true) : currentReadingBlock(); } catch (eTop) {}
+                top = pdfMarks() ? window.tzPdfReadStart(true) : currentReadingBlock();
                 const here = markTargetBlock(top);
-                try {
-                    postChapterLabel(top);
-                    // And the line in the status bar. A book and a PDF show no line.
-                    if (DocumentModel.kind !== 'epub' && !pdfMarks()) updateCaretLineStatus();
-                } catch (eCh) {}
+                postChapterLabel(top);
+                // And the line in the status bar. A book and a PDF show no line.
+                if (DocumentModel.kind !== 'epub' && !pdfMarks()) updateCaretLineStatus();
                 updateMarkButton(here);
                 // The row that matches what's on screen / nearest — without full rebuild.
                 const rows = document.querySelectorAll('#marks-list .mark-item');
@@ -799,12 +759,12 @@
         }
 
         function renderMarks() {
-            try { paintMarkRibbons(); } catch (e) {}
-            try { paintAnnotations(); } catch (e) {}
-            try { if (typeof paintCodeFences === 'function') paintCodeFences(); } catch (e) {}
+            paintMarkRibbons();
+            paintAnnotations();
+            if (typeof paintCodeFences === 'function') paintCodeFences();
             // Coalesced, same as the page indicator's: renderMarks runs on every resolve
             // and every list change, and the ticks only need to be right once per frame.
-            try { schedulePaintScrubberTicks(); } catch (e) {}
+            schedulePaintScrubberTicks();
             const list = document.getElementById('marks-list');
             if (!list) return;
             const count = document.getElementById('marksCount');
@@ -848,11 +808,9 @@
                 const where = document.createElement('span');
                 where.className = 'mark-where';
                 let chapter = '';
-                try {
-                    if (!lost && !pdfMarks()) {
-                        chapter = chapterTitleForBlock(m.block) || '';
-                    }
-                } catch (e) {}
+                if (!lost && !pdfMarks()) {
+                    chapter = chapterTitleForBlock(m.block) || '';
+                }
                 const isNote = m.e > m.s;
                 // Same badge for a highlight and a place: both are marks, and the page
                 // shows one ribbon for either.
@@ -925,8 +883,8 @@
          * until the next renderMarks() (e.g. clicking a mark in the list).
          */
         function repaintMarkSurface() {
-            try { paintMarkRibbons(); } catch (eR) {}
-            try { paintAnnotations(); } catch (eA) {}
+            paintMarkRibbons();
+            paintAnnotations();
         }
 
         /**
@@ -948,25 +906,23 @@
                reports because the mark is still in the list. Debounced, and only when
                elements were actually added, so typing costs nothing. */
             let pending = null;
-            try {
-                new MutationObserver(function (recs) {
-                    let added = false;
-                    for (let i = 0; i < recs.length && !added; i++) {
-                        added = recs[i].addedNodes && recs[i].addedNodes.length > 0;
-                    }
-                    if (!added || pending) return;
-                    pending = setTimeout(function () {
-                        pending = null;
-                        try { paintMarkRibbons(); } catch (e) {}
-                        try { paintAnnotations(); } catch (e) {}
-                        // Fenced code is painted from here too: blocks mount and unmount
-                        // under virtualisation, and a Highlight range over a detached node
-                        // paints nothing, so it has to be rebuilt on the same signal.
-                        try { if (typeof paintCodeFences === 'function') paintCodeFences(); } catch (e) {}
-                        try { checkWideTables(); } catch (e) {}
-                    }, 60);
-                }).observe(editor, { childList: true, subtree: true });
-            } catch (eObs) {}
+            new MutationObserver(function (recs) {
+                let added = false;
+                for (let i = 0; i < recs.length && !added; i++) {
+                    added = recs[i].addedNodes && recs[i].addedNodes.length > 0;
+                }
+                if (!added || pending) return;
+                pending = setTimeout(function () {
+                    pending = null;
+                    paintMarkRibbons();
+                    paintAnnotations();
+                    // Fenced code is painted from here too: blocks mount and unmount
+                    // under virtualisation, and a Highlight range over a detached node
+                    // paints nothing, so it has to be rebuilt on the same signal.
+                    if (typeof paintCodeFences === 'function') paintCodeFences();
+                    checkWideTables();
+                }, 60);
+            }).observe(editor, { childList: true, subtree: true });
 
             const STRIP = 16;
         }
@@ -991,10 +947,10 @@
                     if (!(bi >= 0)) return;   // unresolved: nowhere to go
                     // Same courtesy search and the outline give: leave a breadcrumb so
                     // Ctrl+Shift+J comes back to where the reader was.
-                    try { captureReturnJump(); } catch (e2) {}
+                    captureReturnJump();
                     _pinnedMarkBlock = bi; // list ↔ page agree after jump (2-col especially)
                     goToReadingBlock(bi);
-                    try { flashMarkFocus(bi); } catch (eF) {}
+                    flashMarkFocus(bi);
                     renderMarks();
                 });
                 // Rename in place. Double-click rather than a button: renaming is the rare
@@ -1017,11 +973,9 @@
                     if (!nameEl) return;
                     nameEl.setAttribute('contenteditable', 'plaintext-only');
                     nameEl.focus();
-                    try {
-                        const r = document.createRange();
-                        r.selectNodeContents(nameEl);
-                        selectRange(r);
-                    } catch (e3) {}
+                    const r = document.createRange();
+                    r.selectNodeContents(nameEl);
+                    selectRange(r);
                     const commit = function (keep) {
                         nameEl.removeAttribute('contenteditable');
                         if (keep) {
@@ -1047,7 +1001,7 @@
                     });
                 });
             }
-            try { wireMarkGutter(); } catch (eG) {}
+            wireMarkGutter();
 
             const add = document.getElementById('markAddBtn');
             if (add && !add.__tzWired) {
@@ -1142,18 +1096,16 @@
                 }
             })(blockEl);
             if (!startNode || !endNode) return null;
-            try {
-                const r = document.createRange();
-                r.setStart(startNode, Math.max(0, Math.min(startOff, startNode.nodeValue.length)));
-                r.setEnd(endNode, Math.max(0, Math.min(endOff, endNode.nodeValue.length)));
-                return r;
-            } catch (err) { return null; }
+            const r = document.createRange();
+            r.setStart(startNode, Math.max(0, Math.min(startOff, startNode.nodeValue.length)));
+            r.setEnd(endNode, Math.max(0, Math.min(endOff, endNode.nodeValue.length)));
+            return r;
         }
 
         /** True when there is text selected inside one block -- the thing to annotate. */
         function selectionInsideOneBlock() {
-            if (pdfMarks()) { try { return window.tzPdfSelectionSpan(); } catch (e) { return null; } }
-            try {
+            if (pdfMarks()) { return window.tzPdfSelectionSpan(); }
+            {
                 const sel = window.getSelection();
                 if (!sel || sel.isCollapsed || !sel.rangeCount) return null;
                 const r = sel.getRangeAt(0);
@@ -1168,7 +1120,7 @@
                 const e = blockOffsetOfPoint(ba, r.endContainer, r.endOffset);
                 if (!(e > s) || s < 0) return null;
                 return { block: mi, s: s, e: e, text: r.toString() };
-            } catch (err) { return null; }
+            }
         }
 
         /** Highlight what is selected. Returns false when nothing usable is selected. */
@@ -1194,14 +1146,14 @@
                 s: pick.s, e: pick.e, note: ''
             });
             sortMarks(); persistMarks(); renderMarks();
-            try { window.getSelection().removeAllRanges(); } catch (e) {}
+            window.getSelection().removeAllRanges();
             return true;
         }
 
         /** Paint every annotation whose block is mounted. */
         function paintAnnotations() {
             let CSSH = null;
-            try { CSSH = (window.CSS && CSS.highlights) ? CSS.highlights : null; } catch (e) {}
+            CSSH = (window.CSS && CSS.highlights) ? CSS.highlights : null;
             if (!CSSH || typeof Highlight === 'undefined') return;
             const ranges = [];
             if (pdfMarks()) {
@@ -1214,14 +1166,12 @@
                     const r = window.tzPdfBlockRange(m.block, m.s, m.e);
                     if (r) ranges.push(r);
                 }
-                try {
-                    CSSH.delete('typozen-mark');
-                    if (ranges.length) CSSH.set('typozen-pdf-mark', new Highlight(...ranges));
-                    else CSSH.delete('typozen-pdf-mark');
-                } catch (e3) {}
+                CSSH.delete('typozen-mark');
+                if (ranges.length) CSSH.set('typozen-pdf-mark', new Highlight(...ranges));
+                else CSSH.delete('typozen-pdf-mark');
                 return;
             }
-            try { CSSH.delete('typozen-pdf-mark'); } catch (e4) {}
+            CSSH.delete('typozen-pdf-mark');
             for (let i = 0; i < _marks.length; i++) {
                 const m = _marks[i];
                 if (!(m.block >= 0) || !(m.e > m.s)) continue;
@@ -1230,15 +1180,13 @@
                 const r = rangeForBlockOffsets(el, m.s, m.e);
                 if (r) ranges.push(r);
             }
-            try {
-                if (ranges.length) CSSH.set('typozen-mark', new Highlight(...ranges));
-                else CSSH.delete('typozen-mark');
-            } catch (e2) {}
+            if (ranges.length) CSSH.set('typozen-mark', new Highlight(...ranges));
+            else CSSH.delete('typozen-mark');
         }
 
         /** 10-pdf.js: a page's text layer was drawn, or the PDF's text is all in. */
-        window.tzPdfMarksRepaint = function () { try { paintAnnotations(); } catch (e) {} };
-        window.tzPdfMarksResolve = function () { try { resolveMarksAfterDocumentLoad(); } catch (e) {} };
+        window.tzPdfMarksRepaint = function () { paintAnnotations(); };
+        window.tzPdfMarksResolve = function () { resolveMarksAfterDocumentLoad(); };
 
         /* ---- Selection popover and dictionary lookup ---------------------------
            Reading a novel and not being able to ask what a word means is a real gap,

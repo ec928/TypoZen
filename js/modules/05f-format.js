@@ -452,20 +452,18 @@
 
         /** The caret (or the end of the selection), in device pixels of the view. */
         function caretPointForMenu() {
-            try {
-                const sel = window.getSelection();
-                if (!sel || !sel.rangeCount) return null;
-                const r = sel.getRangeAt(0).cloneRange();
-                r.collapse(false);
-                let rect = r.getClientRects()[0] || r.getBoundingClientRect();
-                if ((!rect || (!rect.width && !rect.height && !rect.left && !rect.top)) && sel.focusNode) {
-                    const el = sel.focusNode.nodeType === 1 ? sel.focusNode : sel.focusNode.parentElement;
-                    if (el) rect = el.getBoundingClientRect();
-                }
-                if (!rect) return null;
-                const dpr = window.devicePixelRatio || 1;
-                return [Math.round(rect.left * dpr), Math.round(rect.bottom * dpr)];
-            } catch (e) { return null; }
+            const sel = window.getSelection();
+            if (!sel || !sel.rangeCount) return null;
+            const r = sel.getRangeAt(0).cloneRange();
+            r.collapse(false);
+            let rect = r.getClientRects()[0] || r.getBoundingClientRect();
+            if ((!rect || (!rect.width && !rect.height && !rect.left && !rect.top)) && sel.focusNode) {
+                const el = sel.focusNode.nodeType === 1 ? sel.focusNode : sel.focusNode.parentElement;
+                if (el) rect = el.getBoundingClientRect();
+            }
+            if (!rect) return null;
+            const dpr = window.devicePixelRatio || 1;
+            return [Math.round(rect.left * dpr), Math.round(rect.bottom * dpr)];
         }
 
         document.addEventListener('contextmenu', function (e) {
@@ -474,7 +472,7 @@
             // The menu takes focus from the page, so the selection and caret memory are
             // captured now while the editor still owns them.
             rememberSelection(true);
-            try { hideSelPop(); } catch (eH) {}
+            hideSelPop();
             const md = takesMarkdownFormatting();
             const st = md ? formatStateAtCaret() : {};
             st.md = md;

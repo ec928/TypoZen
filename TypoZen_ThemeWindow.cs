@@ -179,7 +179,7 @@ namespace TypoZen
             var box = typed = Dialogs.Box(hex);
             box.Margin = new Thickness(0);
             box.FontFamily = new FontFamily("Consolas, Courier New, monospace");
-            Action paint = () => { try { swatch.Background = new SolidColorBrush((Color)ColorConverter.ConvertFromString(box.Text.Trim())); } catch { } };
+            Action paint = () => { try { swatch.Background = new SolidColorBrush((Color)ColorConverter.ConvertFromString(box.Text.Trim())); } catch (Exception fine) { Fault.Expected("a colour half typed", fine); } };
             paint();
             box.TextChanged += (s, e) => paint();
             box.LostFocus += (s, e) => changed();
@@ -193,7 +193,7 @@ namespace TypoZen
                         var c = (Color)ColorConverter.ConvertFromString(box.Text.Trim());
                         dialog.Color = System.Drawing.Color.FromArgb(c.R, c.G, c.B);
                     }
-                    catch { }
+                    catch (Exception fine) { Fault.Expected("a colour half typed", fine); }
                     if (dialog.ShowDialog() != WinForms.DialogResult.OK) return;
                     box.Text = string.Format("#{0:X2}{1:X2}{2:X2}", dialog.Color.R, dialog.Color.G, dialog.Color.B);
                     changed();

@@ -83,6 +83,13 @@ the file was not touched. In 0.33.7 and 0.33.8, seen in the installed app with a
 `REDRAW_MOST`. Opening one clears the undo history with a function that 0.33.7 had taken out, and an empty `catch` hid the error. They now
 have no undo, as they are read-only. `basic-features-browser`
 
+### Two faults that empty catches hid — **fixed** (after 0.33.8)
+
+Both showed as soon as the page's errors were reported (`backlog.md`, "Code health plan", step 1).
+
+- **Copying part of a line that also has a picture copied nothing,** when the picture was not in the selection. `line-joins-browser`
+- **Deleting the last row under a table's heading lost the caret,** so the next letter went nowhere. It now goes to the heading. `controls-browser`
+
 ### Text that went to the wrong place, or was lost — **fixed** (0.33.8)
 
 Found by random editing and by reading the code before the release. All were in 0.33.7 too.

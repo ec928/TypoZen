@@ -32,8 +32,8 @@
             content = content == null ? '' : String(content);
             // This document's look, held for it (view_profile in 03-shell.js): in force
             // before it is laid out, so it paints once, in its final look.
-            try { takePendingViewProfile(); } catch (eVp) {}
-            try { recoveryDocumentLoaded(); } catch (eRc) {}
+            takePendingViewProfile();
+            recoveryDocumentLoaded();
             // Source-vs-Preview is the HOST's decision, made by document type
             // (.txt/.log/.csv). This used to add "or >= LARGE_DOC_CHARS", a second copy
             // of a size rule the host also had — so every markdown file over 16 KB was
@@ -52,54 +52,42 @@
                 // Keep model in lockstep with the textarea so a stale previous document
                 // (e.g. welcome Markdown) cannot be searched while Source shows the file.
                 try { DocumentModel.fromMarkdown(content); } catch (eM) {
-                    try { window.tzLogException('fromMarkdown load', eM); } catch (eL) {}
+                    window.tzLogException('fromMarkdown load', eM);
                 }
                 if (editor) {
-                    try { editor.innerHTML = ''; } catch (eE) {}
+                    editor.innerHTML = '';
                 }
                 if (wasBookPlain) leaveBookViewForMarkdown(); else clearBookSession();
-                try { DocumentModel.virtEnabled = false; unbindVirtScroll(); } catch (eV) {}
-                try { releaseDocumentStateForHost(); } catch (e0) {}
+                DocumentModel.virtEnabled = false; unbindVirtScroll();
+                releaseDocumentStateForHost();
                 if (sourceEditor) {
                     sourceEditor.value = content;
-                    try {
-                        sourceEditor.setSelectionRange(0, 0);
-                        sourceEditor.scrollTop = 0;
-                    } catch (eSel) {}
+                    sourceEditor.setSelectionRange(0, 0);
+                    sourceEditor.scrollTop = 0;
                 }
                 // Force Source mode so the user sees the full text immediately.
                 // Also apply view_set so host Mode chrome and state.mode stay aligned —
                 // otherwise Ctrl+F still searched the old model while Source showed the file.
-                try {
-                    state.mode = 'source';
-                    try { syncModeSurface(); } catch (eSurf) {}
-                    postMsg('mode_changed:source');
-                    try { postViewState(currentViewState()); } catch (ePv) {}
-                    try { handleCommand('view_set:mode:source'); } catch (eVs) {}
-                } catch (e2) {}
-                try {
-                    if (mainContainer) mainContainer.scrollTop = 0;
-                } catch (eScr) {}
+                state.mode = 'source';
+                syncModeSurface();
+                postMsg('mode_changed:source');
+                postViewState(currentViewState());
+                handleCommand('view_set:mode:source');
+                if (mainContainer) mainContainer.scrollTop = 0;
                 state.lastSavedContent = markDirty ? '\0__session_unsaved__' : content;
                 // Seed undo baseline immediately so typing before a deferred timer cannot
                 // leave the stack without a "loaded file" frame.
                 if (!HistoryManager.isRestoring) {
-                    try {
-                        HistoryManager.startWith(content);
-                    } catch (e3) {}
+                    HistoryManager.startWith(content);
                 }
                 _lastCaretLine = 1;
                 currentActiveBlock = null;
-                try {
-                    invalidateSearchForDocumentChange();
-                } catch (eInv) {}
+                invalidateSearchForDocumentChange();
                 // Different document: bookmark fingerprints cached for the old one are not
                 // this one, and block count alone cannot always tell them apart.
-                try {
-                    invalidateMarkCaches();
-                } catch (eMk) {}
-                setTimeout(function () { try { updateStatsNow(); } catch (eS) {} }, 0);
-                try { scheduleSpellCheck(); } catch (eSp) {}
+                invalidateMarkCaches();
+                setTimeout(function () { updateStatsNow(); }, 0);
+                scheduleSpellCheck();
                 return;
             }
 
@@ -114,11 +102,7 @@
             if (markDirty) {
                 state.lastSavedContent = '\0__session_unsaved__';
             } else {
-                try {
-                    state.lastSavedContent = DocumentModel.toMarkdown();
-                } catch (e) {
-                    state.lastSavedContent = content;
-                }
+                state.lastSavedContent = DocumentModel.toMarkdown();
             }
             if (state.mode === 'source' && sourceEditor) {
                 sourceEditor.value = content;
@@ -127,23 +111,17 @@
                 // Setting the value puts the caret at the end, as a textarea does, and keeps
                 // the last document's scroll: a file opened in Source said Ln 4000/4000
                 // while showing line 1, or opened part-way down.
-                try {
-                    sourceEditor.setSelectionRange(0, 0);
-                    sourceEditor.scrollTop = 0;
-                } catch (eSel) {}
+                sourceEditor.setSelectionRange(0, 0);
+                sourceEditor.scrollTop = 0;
             }
-            try { syncModeSurface(); } catch (eSurf2) {}
-            try { postViewState(currentViewState()); } catch (ePv2) {}
-            try {
-                invalidateSearchForDocumentChange();
-            } catch (eInv2) {}
+            syncModeSurface();
+            postViewState(currentViewState());
+            invalidateSearchForDocumentChange();
             // Fingerprints must be rebuilt against the document that just mounted, before
             // resolveMarksAfterDocumentLoad reads them.
-            try {
-                invalidateMarkCaches();
-            } catch (eMk2) {}
+            invalidateMarkCaches();
             updateStatsNow();
-            try { scheduleSpellCheck(); } catch (eSp2) {}
+            scheduleSpellCheck();
         }
 
         // Invalidate in-flight progressive paints when a new document loads.
@@ -166,7 +144,7 @@
                 // edit that reloads a long file (Delete over a Shift+click range) put the
                 // caret right, and the next key landed at the start of the line.
                 let caretBlock = null, caretOff = 0;
-                try {
+                {
                     const s = window.getSelection();
                     if (s && s.rangeCount && s.isCollapsed && s.anchorNode && editor.contains(s.anchorNode)) {
                         caretBlock = getAncestorBlock(s.anchorNode);
@@ -177,21 +155,19 @@
                             caretOff = pre.toString().length;
                         }
                     }
-                } catch (eC) { caretBlock = null; }
+                }
                 for (; i < end; i++) {
                     const b = blocks[i];
                     if (b.getAttribute('data-tz-dirty') === '1') continue;
                     const raw = b.getAttribute('data-raw') || '';
-                    try {
-                        renderBlockPreview(b, raw);
-                        b.removeAttribute('data-tz-paint');
-                        if (b === caretBlock) setCaretAtOffset(b, caretOff);
-                    } catch (e) {}
+                    renderBlockPreview(b, raw);
+                    b.removeAttribute('data-tz-paint');
+                    if (b === caretBlock) setCaretAtOffset(b, caretOff);
                 }
                 if (i < blocks.length) {
                     requestAnimationFrame(step);
                 } else if (typeof onDone === 'function') {
-                    try { onDone(); } catch (e2) {}
+                    onDone();
                 }
             }
             requestAnimationFrame(step);
@@ -373,9 +349,7 @@
                 // typing..." over page 1 of a 750-page novel. Clearing it here rather than
                 // in the epub loader covers the remount path too, which returns early from
                 // loadMarkdownContent and never reaches finishLoadUi.
-                try {
-                    syncScratchEmpty();
-                } catch (eScratch) {}
+                syncScratchEmpty();
                 return this.blocks.length;
             },
 
@@ -618,14 +592,12 @@
              */
             shiftMountedModelIndices: function (fromIndex, delta) {
                 if (!delta) return;
-                try {
-                    const nodes = editor.querySelectorAll('.block[data-model-index]');
-                    for (let i = 0; i < nodes.length; i++) {
-                        const v = parseInt(nodes[i].getAttribute('data-model-index'), 10);
-                        if (isNaN(v) || v < fromIndex) continue;
-                        nodes[i].setAttribute('data-model-index', String(v + delta));
-                    }
-                } catch (e) {}
+                const nodes = editor.querySelectorAll('.block[data-model-index]');
+                for (let i = 0; i < nodes.length; i++) {
+                    const v = parseInt(nodes[i].getAttribute('data-model-index'), 10);
+                    if (isNaN(v) || v < fromIndex) continue;
+                    nodes[i].setAttribute('data-model-index', String(v + delta));
+                }
                 // The mounted window names the same rows, so it moves too -- and it moves
                 // whether or not the walk above succeeded, or mountVirtWindow would decide
                 // it is already showing the right range and skip the repaint.
@@ -711,7 +683,7 @@
 
         function unbindVirtScroll() {
             if (!_virtScrollBound || !mainContainer) return;
-            try { mainContainer.removeEventListener('scroll', onVirtScroll); } catch (e) {}
+            mainContainer.removeEventListener('scroll', onVirtScroll);
             _virtScrollBound = false;
         }
 
@@ -721,10 +693,10 @@
             _virtScrollRaf = requestAnimationFrame(function () {
                 _virtScrollRaf = null;
                 try { mountVirtWindow(false); } catch (e) {
-                    try { window.tzLogException('mountVirtWindow', e); } catch (eL) {}
+                    window.tzLogException('mountVirtWindow', e);
                 }
                 // Status Ln follows viewport center while scrolling (not first mounted block)
-                try { updateCaretLineStatus(); } catch (e2) {}
+                updateCaretLineStatus();
             });
         }
 
@@ -752,12 +724,10 @@
          */
         function blockOuterHeight(el) {
             let h = el.offsetHeight;
-            try {
-                const exact = el.getBoundingClientRect().height;
-                if (Math.abs(exact - h) < 1) h = exact;      // offsetHeight is rounded
-                const cs = getComputedStyle(el);
-                h += (parseFloat(cs.marginTop) || 0) + (parseFloat(cs.marginBottom) || 0);
-            } catch (e) {}
+            const exact = el.getBoundingClientRect().height;
+            if (Math.abs(exact - h) < 1) h = exact;      // offsetHeight is rounded
+            const cs = getComputedStyle(el);
+            h += (parseFloat(cs.marginTop) || 0) + (parseFloat(cs.marginBottom) || 0);
             return h;
         }
 
@@ -768,7 +738,7 @@
             DocumentModel._virtMounting = true;
             try {
                 opts = opts || {};
-                try { DocumentModel.syncMountedToModel(); } catch (e0) {}
+                DocumentModel.syncMountedToModel();
 
                 const n = DocumentModel.blocks.length;
                 DocumentModel.ensureHeights();
@@ -830,11 +800,9 @@
                     // and the pin resolves one row late — a slow drift while scrolling.
                     // Clamp it into the block as it is now.
                     let off = anchorOffset;
-                    try {
-                        const h = (DocumentModel.blockHeights && DocumentModel.blockHeights[anchorIdx])
-                            || DocumentModel.rowHeight || 28;
-                        if (off > h - 1) off = Math.max(0, h - 1);
-                    } catch (eC) {}
+                    const h = (DocumentModel.blockHeights && DocumentModel.blockHeights[anchorIdx])
+                        || DocumentModel.rowHeight || 28;
+                    if (off > h - 1) off = Math.max(0, h - 1);
                     const target = Math.max(0, DocumentModel.prefixHeight(anchorIdx) + off);
                     if (Math.abs((mainContainer.scrollTop || 0) - target) > 0.5) {
                         mainContainer.scrollTop = target;
@@ -843,14 +811,12 @@
                 }
 
                 function updateSpacersInPlace(start, end) {
-                    try {
-                        const topSp = editor.querySelector('[data-virt-spacer="top"]');
-                        const botSp = editor.querySelector('[data-virt-spacer="bottom"]');
-                        const topH = DocumentModel.prefixHeight(start);
-                        const botH = Math.max(0, DocumentModel.totalHeight() - DocumentModel.prefixHeight(end));
-                        if (topSp) topSp.style.height = topH + 'px';
-                        if (botSp) botSp.style.height = botH + 'px';
-                    } catch (eSp) {}
+                    const topSp = editor.querySelector('[data-virt-spacer="top"]');
+                    const botSp = editor.querySelector('[data-virt-spacer="bottom"]');
+                    const topH = DocumentModel.prefixHeight(start);
+                    const botH = Math.max(0, DocumentModel.totalHeight() - DocumentModel.prefixHeight(end));
+                    if (topSp) topSp.style.height = topH + 'px';
+                    if (botSp) botSp.style.height = botH + 'px';
                 }
 
                 /** Measure mounted blocks only — never rewrite unmeasured heights globally. */
@@ -858,27 +824,25 @@
                     let sum = 0;
                     let count = 0;
                     let heightChanged = false;
-                    try {
-                        const nodes = editor.querySelectorAll('.block');
-                        for (let i = 0; i < nodes.length; i++) {
-                            const mi = DocumentModel.modelIndexOfEl(nodes[i]);
-                            const oh = nodes[i].offsetHeight;
-                            if (mi < 0 || oh <= 12) continue;
-                            const prev = DocumentModel.blockHeights
-                                ? (DocumentModel.blockHeights[mi] || 0) : 0;
-                            DocumentModel.setMeasuredHeight(mi, blockOuterHeight(nodes[i]));
-                            const next = DocumentModel.blockHeights
-                                ? (DocumentModel.blockHeights[mi] || 0) : 0;
-                            if (Math.abs(prev - next) >= 2) heightChanged = true;
-                            sum += next;
-                            count++;
-                        }
-                        if (count > 0) {
-                            // rowHeight only affects *future* estimateBlockHeight defaults,
-                            // not a mass rewrite of the height map (that caused reverse jumps).
-                            DocumentModel.rowHeight = Math.max(18, Math.min(120, Math.round(sum / count)));
-                        }
-                    } catch (eM) {}
+                    const nodes = editor.querySelectorAll('.block');
+                    for (let i = 0; i < nodes.length; i++) {
+                        const mi = DocumentModel.modelIndexOfEl(nodes[i]);
+                        const oh = nodes[i].offsetHeight;
+                        if (mi < 0 || oh <= 12) continue;
+                        const prev = DocumentModel.blockHeights
+                            ? (DocumentModel.blockHeights[mi] || 0) : 0;
+                        DocumentModel.setMeasuredHeight(mi, blockOuterHeight(nodes[i]));
+                        const next = DocumentModel.blockHeights
+                            ? (DocumentModel.blockHeights[mi] || 0) : 0;
+                        if (Math.abs(prev - next) >= 2) heightChanged = true;
+                        sum += next;
+                        count++;
+                    }
+                    if (count > 0) {
+                        // rowHeight only affects *future* estimateBlockHeight defaults,
+                        // not a mass rewrite of the height map (that caused reverse jumps).
+                        DocumentModel.rowHeight = Math.max(18, Math.min(120, Math.round(sum / count)));
+                    }
                     return heightChanged;
                 }
 
@@ -896,7 +860,7 @@
                         win = computeWindow(scrollTop);
                         if (win.start === start && win.end === end) {
                             updateSpacersInPlace(start, end);
-                            try { clampMainScroll(); } catch (eCl0) {}
+                            clampMainScroll();
                             return;
                         }
                         // Window must shift — fall through to full remount
@@ -962,9 +926,9 @@
 
                 restoreSelectionAfterRemount(savedSel);
 
-                try { repaintFindHighlights(); } catch (eF) {}
-                try { clampMainScroll(); } catch (eCl) {}
-                try { if (typeof window.restoreTTSFocus === 'function') window.restoreTTSFocus(); } catch (eTTS) {}
+                repaintFindHighlights();
+                clampMainScroll();
+                if (typeof window.restoreTTSFocus === 'function') window.restoreTTSFocus();
             } finally {
                 DocumentModel._virtMounting = false;
             }
@@ -985,16 +949,14 @@
             const wrap = document.getElementById('editor-wrapper');
             if (!wrap) return;
             let empty = false;
-            try {
-                if (state.mode === 'wysiwyg'
-                    && DocumentModel.kind !== 'epub'
-                    && DocumentModel.blocks
-                    && DocumentModel.blocks.length <= 1) {
-                    const r = DocumentModel.blocks[0] ? String(DocumentModel.blocks[0].raw || '') : '';
-                    empty = !String(r).trim()
-                        && !isScratchHintText(r);
-                }
-            } catch (e) {}
+            if (state.mode === 'wysiwyg'
+                && DocumentModel.kind !== 'epub'
+                && DocumentModel.blocks
+                && DocumentModel.blocks.length <= 1) {
+                const r = DocumentModel.blocks[0] ? String(DocumentModel.blocks[0].raw || '') : '';
+                empty = !String(r).trim()
+                    && !isScratchHintText(r);
+            }
             wrap.classList.toggle('scratch-empty', empty);
         }
         window.syncScratchEmpty = syncScratchEmpty;
@@ -1027,7 +989,7 @@
                 block.textContent = initialRaw;
             } else {
                 try { renderBlockPreview(block, coerceBlockRaw(initialRaw)); }
-                catch (e) { block.textContent = initialRaw; }
+                catch (e) { window.tzLogException('drawing a line', e); block.textContent = initialRaw; }
             }
             return block;
         }
@@ -1046,8 +1008,8 @@
             if (window.tzPdfActive) window.tzClosePdf();
             _contentCache = null;
             tzForgetMissingImages();
-            try { clearWarmPageChunk(); } catch (eW) {}
-            try { releaseDocumentStateForHost(); } catch (e0) {}
+            clearWarmPageChunk();
+            releaseDocumentStateForHost();
             const text = markdown == null ? '' : String(markdown);
             tablePopMoved();
 
@@ -1068,7 +1030,7 @@
             // recalculation of all those elements into a single-column flow, freezing the thread.
             // By emptying the element first, layout recalculation takes 0ms.
             if (editor) {
-                try { editor.innerHTML = ''; } catch(e) {}
+                editor.innerHTML = '';
             }
 
             DocumentModel.fromMarkdown(text);
@@ -1077,18 +1039,16 @@
             // Markdown is editable in Preview. Defend against a stuck reader-mode /
             // contenteditable=false from a previous book tab (leaveBook used to set
             // editable before flipping mode, so ApplyTabView could skip the fix).
-            try {
-                if (state.mode === 'wysiwyg')
-                    setEditorEditable(true);
-            } catch (eEdMd) {}
+            if (state.mode === 'wysiwyg')
+                setEditorEditable(true);
             // Drop any correction left by a book: this document is Markdown and the theme's
             // size is already its size.
-            try { normaliseBookTextSize(); } catch (eF) {}
+            normaliseBookTextSize();
             window.__tzPaintGen = (window.__tzPaintGen || 0) + 1;
             const paintGen = window.__tzPaintGen;
             window.__tzBuildingBlocks = false;
             // A print copy belongs to the document it was made from (tzPreparePrint).
-            try { tzEndPrintCopy(); } catch (ePc) {}
+            tzEndPrintCopy();
 
             if (sourceEditor) {
                 sourceEditor.value = text;
@@ -1125,13 +1085,11 @@
                 if (!stickyWanted) {
                     if (!restoringAtStart) noteFreshDocumentForCaret();
                     _lastCaretLine = 1;
-                    try { rememberStickyLine(1); } catch (eStk) { _stickyLineCache = 1; }
+                    rememberStickyLine(1);
                 }
                 if (!restoringAtStart
                     && !HistoryManager.isRestoring) {
-                    try {
-                        HistoryManager.startWith(text);
-                    } catch (eH) {}
+                    HistoryManager.startWith(text);
                 }
                 _contentCache = text;
             }
@@ -1145,12 +1103,12 @@
                 if (!stickyWanted) setFocusedBlock(editor.querySelector('.block'));
                 seedHistoryAndCache();
                 window.__tzPreviewPainting = false;
-                try { syncScratchEmpty(); } catch (eSc) {}
-                try { updateOutline(); } catch (eO) {}
+                syncScratchEmpty();
+                updateOutline();
                 // Marks may have arrived before this document did; rescue any that had
                 // nothing to resolve against at the time.
-                try { resolveMarksAfterDocumentLoad(); } catch (eRm) {}
-                try { tzRequestPendingImages(editor); tzScheduleImageRescan(); } catch (eI) {}
+                resolveMarksAfterDocumentLoad();
+                tzRequestPendingImages(editor); tzScheduleImageRescan();
                 if (stickyWanted) restoreStickyDocumentLine(stickyWanted, false, stickyPad, stickyExact, stickyCaret);
             }
 
@@ -1158,14 +1116,12 @@
             if (DocumentModel.shouldVirtualize()) {
                 DocumentModel.virtEnabled = true;
                 editor.innerHTML = '';
-                try {
-                    // Only jump to top when this is a fresh open, not a mode-switch restore
-                    if (!stickyWanted && mainContainer) mainContainer.scrollTop = 0;
-                } catch (eScr0) {}
+                // Only jump to top when this is a fresh open, not a mode-switch restore
+                if (!stickyWanted && mainContainer) mainContainer.scrollTop = 0;
                 bindVirtScroll();
                 mountVirtWindow(true);
                 partIsOnPage();
-                if (!stickyWanted) try { updateStatsNow(); } catch (eSt) {}
+                if (!stickyWanted) updateStatsNow();
                 return;
             }
             // (virt path returns above; the full-mount path continues below)
@@ -1190,14 +1146,14 @@
                     mountPageChunk(PageChunks.chunkOfBlock(0));
                     partIsOnPage();
                     if (!stickyWanted) {
-                        try { PageMap.gotoLocal(0); } catch (eG) {}
-                        try { updateStatsNow(); } catch (eSt) {}
+                        PageMap.gotoLocal(0);
+                        updateStatsNow();
                     }
-                    try { updatePageIndicator(); } catch (ePI) {}
+                    updatePageIndicator();
                     return;
                 } catch (eWin) {
                     // Fall through to the whole-document mount, which ensurePageWindow narrows.
-                    try { window.tzLogException('page-window load', eWin); } catch (eL) {}
+                    window.tzLogException('page-window load', eWin);
                     editor.innerHTML = '';
                 }
             }
@@ -1216,28 +1172,24 @@
 
             function finishLoadUi() {
                 // Stamp model indices on full mount
-                try {
-                    const blocks = editor.querySelectorAll('.block');
-                    for (let i = 0; i < blocks.length; i++) {
-                        blocks[i].setAttribute('data-model-index', String(i));
-                    }
-                    setFocusedBlock(blocks[0] || null);   // see above: one adder only
-                } catch (e) {
-                    currentActiveBlock = editor.firstElementChild;
+                const blocks = editor.querySelectorAll('.block');
+                for (let i = 0; i < blocks.length; i++) {
+                    blocks[i].setAttribute('data-model-index', String(i));
                 }
+                setFocusedBlock(blocks[0] || null);   // see above: one adder only
                 seedHistoryAndCache();
-                try { syncScratchEmpty(); } catch (eSc) {}
+                syncScratchEmpty();
             }
 
             function afterPaint() {
                 window.__tzPreviewPainting = false;
-                try { updateOutline(); } catch (eO) {}
-                try { tzRequestPendingImages(editor); tzScheduleImageRescan(); } catch (eI) {}
+                updateOutline();
+                tzRequestPendingImages(editor); tzScheduleImageRescan();
                 // A document opened straight into Pages -- a restored session, which is the
                 // usual way a reader arrives -- has just been mounted whole. Narrow it to a
                 // range now that the paint has finished; doing it earlier is what the
                 // deferred batches buried.
-                try { ensurePageWindow(); } catch (eW) {}
+                ensurePageWindow();
             }
 
             function startPaint() {
@@ -1254,9 +1206,7 @@
                 }
                 if (progressive) {
                     if (outlineList) {
-                        try {
-                            outlineList.innerHTML = '<div class="outline-item" style="opacity:0.5;">Rendering preview…</div>';
-                        } catch (eO2) {}
+                        outlineList.innerHTML = '<div class="outline-item" style="opacity:0.5;">Rendering preview…</div>';
                     }
                     paintBlockPreviewsProgressive(paintGen, afterPaint);
                 } else {
@@ -1282,9 +1232,7 @@
             const CREATE_BATCH = 250;
             let createIdx = 0;
             if (outlineList) {
-                try {
-                    outlineList.innerHTML = '<div class="outline-item" style="opacity:0.5;">Building preview…</div>';
-                } catch (eB) {}
+                outlineList.innerHTML = '<div class="outline-item" style="opacity:0.5;">Building preview…</div>';
             }
             function createStep() {
                 if (paintGen !== window.__tzPaintGen) return;

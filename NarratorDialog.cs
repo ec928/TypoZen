@@ -310,6 +310,13 @@ namespace TypoZen
         private void PlayFrom(string path, double fromSec, double? end)
         {
             if (_clipLimit != null) { _clipLimit.Stop(); _clipLimit = null; }
+            // Windows' simpler player takes a whole WAV that the first one refuses.
+            Func<bool> playsSimply = () =>
+            {
+                if (fromSec > 0 || end.HasValue || !path.EndsWith(".wav", StringComparison.OrdinalIgnoreCase)) return false;
+                try { _player = new SoundPlayer(path); _player.Play(); return true; }
+                catch (Exception fault) { Fault.Report(fault); return false; }
+            };
             try
             {
                 if (_player != null) { _player.Stop(); _player = null; }
@@ -320,10 +327,7 @@ namespace TypoZen
                 mp.MediaFailed += (s, e) =>
                 {
                     if (_clipPlayer != mp) return;
-                    if (fromSec <= 0 && !end.HasValue && path.EndsWith(".wav", StringComparison.OrdinalIgnoreCase))
-                    {
-                        try { _player = new SoundPlayer(path); _player.Play(); return; } catch { }
-                    }
+                    if (playsSimply()) return;
                     Say(fromSec > 0 || end.HasValue ? "Could not play that stretch." : "Could not play audio.");
                 };
                 mp.MediaOpened += (s, e) =>
@@ -370,10 +374,7 @@ namespace TypoZen
             }
             catch (Exception ex)
             {
-                if (fromSec <= 0 && !end.HasValue && path.EndsWith(".wav", StringComparison.OrdinalIgnoreCase))
-                {
-                    try { _player = new SoundPlayer(path); _player.Play(); return; } catch { }
-                }
+                if (playsSimply()) return;
                 Say("Could not play audio: " + ex.Message);
             }
         }
@@ -546,7 +547,7 @@ namespace TypoZen
                     if (System.IO.Directory.Exists(dir)) System.IO.Directory.Delete(dir, true);
                 }
             }
-            catch { }
+            catch (Exception fault) { Fault.Report(fault); }
         }
 
         private void FillAtStart()
@@ -559,7 +560,7 @@ namespace TypoZen
                 if (e.Source != _tabs) return;
                 if (_tabs.SelectedItem != _voicesTab)
                 {
-                    try { if (_clipPlayer != null) _clipPlayer.Stop(); } catch { }
+                    try { if (_clipPlayer != null) _clipPlayer.Stop(); } catch (Exception fine) { Fault.Expected("it may have ended already", fine); }
                 }
             };
 
@@ -646,7 +647,7 @@ namespace TypoZen
                 catch (Exception ex) { show("The narrator did not start: " + ex.Message); }
                 if (gen != _startGen) return;
                 if (!up) { show("The narrator did not start, so Play, Design and Clone are not available now."); return; }
-                try { LoadVoices(); } catch { }
+                try { LoadVoices(); } catch (Exception fault) { Fault.Report(fault); }
                 _win.Dispatcher.BeginInvoke((Action)(() =>
                 {
                     if (gen != _startGen) return;
@@ -688,29 +689,29 @@ namespace TypoZen
             var keepAliveTimer = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMinutes(2) };
             keepAliveTimer.Tick += (s, e) =>
             {
-                if (_side.Engine.Running) Task.Run(() => { try { _side.Engine.SetLogging(!NarratorEngine.PrivateMode); } catch { } });
+                if (_side.Engine.Running) Task.Run(() => { try { _side.Engine.SetLogging(!NarratorEngine.PrivateMode); } catch (Exception fault) { Fault.Report(fault); } });
             };
             keepAliveTimer.Start();
 
             _win.Closed += (s, e) =>
             {
-                try { keepAliveTimer.Stop(); } catch { }
+                try { keepAliveTimer.Stop(); } catch (Exception fault) { Fault.Report(fault); }
                 _dirtyTimer.Stop();
                 ClearCandidates();
                 CastScanArrived = null;
                 GeminiPayloadArrived = null;
                 ChapterInfoArrived = null;
-                try { if (_smartCastRun != null) _smartCastRun.Cancel(); } catch { }
+                try { if (_smartCastRun != null) _smartCastRun.Cancel(); } catch (Exception fine) { Fault.Expected("it may have ended already", fine); }
                 TrialArrived = null;
                 _sample = _sampleBox.Text;
-                try { _sendToPage("cmd:narrator_trial_stop"); } catch { }
+                try { _sendToPage("cmd:narrator_trial_stop"); } catch (Exception fault) { Fault.Report(fault); }
                 var p = _pendingTrial;
                 if (p != null) p.TrySetResult("{\"kind\":\"stopped\"}");
-                try { if (_isRecording) StopRecording(); } catch { }
-                try { SoundRecorder.WasapiLoopbackRecorder.Stop(); } catch { }
-                try { if (_clipLimit != null) _clipLimit.Stop(); } catch { }
-                try { if (_durationProbe != null) { _durationProbe.Close(); _durationProbe = null; } } catch { }
-                try { if (_player != null) _player.Stop(); if (_clipPlayer != null) { _clipPlayer.Stop(); _clipPlayer.Close(); } } catch { }
+                try { if (_isRecording) StopRecording(); } catch (Exception fault) { Fault.Report(fault); }
+                try { SoundRecorder.WasapiLoopbackRecorder.Stop(); } catch (Exception fault) { Fault.Report(fault); }
+                try { if (_clipLimit != null) _clipLimit.Stop(); } catch (Exception fault) { Fault.Report(fault); }
+                try { if (_durationProbe != null) { _durationProbe.Close(); _durationProbe = null; } } catch (Exception fine) { Fault.Expected("it may have ended already", fine); }
+                try { if (_player != null) _player.Stop(); if (_clipPlayer != null) { _clipPlayer.Stop(); _clipPlayer.Close(); } } catch (Exception fine) { Fault.Expected("it may have ended already", fine); }
             };
         }
     }

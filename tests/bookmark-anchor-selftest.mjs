@@ -17,6 +17,7 @@
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
+import { JSDOM } from 'jsdom';
 import './shared-rules.mjs';   // the page's shared rules (tzFence*, block markers) for the extracted functions
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -45,7 +46,7 @@ let src = 'const MARK_FP_CHARS = 80;\n' +
           "const MARK_FS = '\\u001f', MARK_RS = '\\u001e';\n";
 for (const n of names) src += extractFunction(n) + '\n';
 src += 'return {' + names.join(',') + '};';
-const api = new Function(src)();
+const api = new Function('DOMParser', src)(new JSDOM('').window.DOMParser);
 
 let passed = 0, failed = 0;
 function assert(cond, msg) {

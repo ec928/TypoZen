@@ -148,7 +148,7 @@ console.log('\n--- focus handoff is wired in the page script ---');
     const appCs = fs.readFileSync(path.join(appDir, 'TypoZen_App.cs'), 'utf8');
     assert(appCs.indexOf('"focus_webview"') !== -1, 'the host handles focus_webview');
     const hostIdx = appCs.indexOf('msg == "focus_webview"');
-    assert(appCs.slice(hostIdx, hostIdx + 900).indexOf('_webView.Focus()') !== -1,
+    assert(appCs.slice(hostIdx, hostIdx + 900).indexOf('FocusEditorView()') !== -1,
         'the host actually focuses the WebView on that message');
 }
 

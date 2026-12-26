@@ -6,9 +6,10 @@ defects live in `known-issues.md`; this file is what is still to do.
 Open: the code health plan (next), resuming Read Aloud, and two checks on the main PC (Fast Start, below). Everything else is built or decided,
 kept so it is not redone.
 
-## Code health plan (2026-12-26, revised the same day) -- **agreed as a plan, not started**
+## Code health plan (2026-12-26, revised the same day) -- **step 1 done; 2 and 4 under way**
 
-Start a step when Ed says so. **The aim (Ed): quality by design, not a look of quality from testing before a release.** Make a
+Steps 2 and 4 follow step 1 without a release between them, so that the long test runs are done once; step 3 is then decided on what
+those runs show (Ed, 2026-12-26). **The aim (Ed): quality by design, not a look of quality from testing before a release.** Make a
 kind of fault impossible, or make it show itself; test only what the design cannot rule out. The rules are in `architecture.md`,
 "Design principles". What a step puts right, `one-path-selftest` then refuses at every commit, so it cannot come back.
 
@@ -29,15 +30,10 @@ kind of fault impossible, or make it show itself; test only what the design cann
 replaced is deleted in the same change. Each step leaves the app working, so the work can stop after any of them. Test only what
 the change touches. A release only when it holds something Ed would notice.
 
-1. **Errors cannot hide.**
-   - **One handler at each door:** where Windows or the browser calls TypoZen's code (a message, a command, a key, a click, a timer).
-     It writes the fault to the log and says where it was; that one action stops and the window goes on. If a document may be
-     half-changed, autosave stops, as it does today (`DocumentStateSuspect`). The same fault is logged once, and in Privacy Mode nothing is.
-   - **The page's faults go to the log always,** as `FAULT` lines like the window's (`LogFault`). `core-smoke` already fails on
-     one, so every check of the real app then finds them. The browser suites and random editing fail on one too.
-   - **Then the silent catches go,** a file at a time. The doors come first: in the window, an error that nothing catches turns
-     autosave off. The few places where failing is normal (deleting a file that may be gone) use one function that says so.
-   - **Done when** `one-path-selftest` refuses an empty catch, and random editing runs with nothing in the log.
+1. **Errors cannot hide. Done** (after 0.33.8). How it works is in `architecture.md`, "Errors: one door". In the page about 800 silent
+   catches are gone, 30 report, and the few places where failing is normal say when. In the window all 620 or so report or say when: there an
+   error that nothing catches turns automatic saving off, so they were not simply deleted. `one-path-selftest` refuses a new one. Two more
+   faults they had hidden came to light and are put right (`known-issues.md`).
 2. **One owner for each fact.**
    - **The keyboard:** one function gives it to the text, a box or a dialog, and gives it back. Nothing else calls `focus()`.
    - **The layout:** the page holds it once and works the rest out from that. The window keeps one copy of what the page last told it.

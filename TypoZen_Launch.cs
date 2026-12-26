@@ -74,7 +74,7 @@ namespace TypoZen
                 if (string.IsNullOrEmpty(r.FilePath))
                 {
                     try { r.FilePath = Path.GetFullPath(a); }
-                    catch { r.FilePath = a; }
+                    catch (Exception fine) { Fault.Expected("what follows the program name need not be a path", fine); r.FilePath = a; }
                 }
             }
             return r;
@@ -119,14 +119,14 @@ namespace TypoZen
             int tab = line.IndexOf('\t');
             if (tab < 0)
             {
-                try { r.FilePath = Path.GetFullPath(line); } catch { r.FilePath = line; }
+                try { r.FilePath = Path.GetFullPath(line); } catch (Exception fine) { Fault.Expected("what another copy sent need not be a path", fine); r.FilePath = line; }
                 return r;
             }
             string pathPart = line.Substring(0, tab);
             if (!string.IsNullOrWhiteSpace(pathPart))
             {
                 try { r.FilePath = Path.GetFullPath(pathPart.Trim().Trim('"')); }
-                catch { r.FilePath = pathPart.Trim().Trim('"'); }
+                catch (Exception fine) { Fault.Expected("what follows the program name need not be a path", fine); r.FilePath = pathPart.Trim().Trim('"'); }
             }
             string rest = line.Substring(tab + 1);
             string[] parts = rest.Split('\t');
@@ -144,7 +144,7 @@ namespace TypoZen
                 else if (key.Equals("search", StringComparison.OrdinalIgnoreCase))
                 {
                     try { r.Search = Uri.UnescapeDataString(val); }
-                    catch { r.Search = val; }
+                    catch (Exception fine) { Fault.Expected("a % that starts no escape", fine); r.Search = val; }
                 }
                 else if (key.Equals("line", StringComparison.OrdinalIgnoreCase))
                 {

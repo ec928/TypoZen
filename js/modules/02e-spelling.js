@@ -48,27 +48,21 @@
                 off += L;
             }
             if (!aNode || !bNode) return null;
-            try {
-                const r = document.createRange();
-                r.setStart(aNode, Math.max(0, aOff));
-                r.setEnd(bNode, Math.max(0, Math.min(bOff, (bNode.nodeValue || '').length)));
-                return r;
-            } catch (e) { return null; }
+            const r = document.createRange();
+            r.setStart(aNode, Math.max(0, aOff));
+            r.setEnd(bNode, Math.max(0, Math.min(bOff, (bNode.nodeValue || '').length)));
+            return r;
         }
 
         function clearSpellHighlights() {
             _spellHits = [];
-            try {
-                if (window.CSS && CSS.highlights) CSS.highlights.delete('typozen-spell');
-            } catch (e) {}
+            if (window.CSS && CSS.highlights) CSS.highlights.delete('typozen-spell');
         }
 
         function spellingEnabledHere() {
             if (state.mode === 'reader') return false;
-            try {
-                if (DocumentModel.kind === 'epub')
-                    return false;
-            } catch (e) {}
+            if (DocumentModel.kind === 'epub')
+                return false;
             // Code is not spell-checked (Ed, 2026-09-27): every tag and identifier reads as
             // a misspelling, and the Windows checker, on the UI thread, took 13 s over 500
             // characters of minified script -- opening a large HTML file in Source froze
@@ -77,10 +71,8 @@
             return true;
         }
         function isCodeDocument() {
-            try {
-                return !!(state.docExt && typeof window.codeLanguageForPath === 'function'
-                    && window.codeLanguageForPath('x.' + state.docExt));
-            } catch (e) { return false; }
+            return !!(state.docExt && typeof window.codeLanguageForPath === 'function'
+                && window.codeLanguageForPath('x.' + state.docExt));
         }
         window.spellingEnabledHere = spellingEnabledHere;
 
@@ -96,7 +88,7 @@
             // on screen there.
             if (state.mode === 'source') {
                 clearSpellHighlights();
-                try { if (sourceEditor && sourceEditor.recheckSpelling) sourceEditor.recheckSpelling(); } catch (eSrc) {}
+                if (sourceEditor && sourceEditor.recheckSpelling) sourceEditor.recheckSpelling();
                 return;
             }
             if (_spellTimer) clearTimeout(_spellTimer);
@@ -169,7 +161,7 @@
             _spellRequests.forEach(function (req, id) {
                 if (req.dropped || req.texts.some(function (t) { return onScreen.has(t); })) return;
                 req.dropped = true;
-                try { postMsg('spell_drop:' + id); } catch (e) {}
+                postMsg('spell_drop:' + id);
             });
             let open = 0;
             const finish = function () { if (--open === 0 && done) done(); };
@@ -198,13 +190,8 @@
                 _spellRequests.set(id, { words: words, texts: texts.slice(), dones: [finish], sentAt: performance.now() });
                 for (const w of words) _spellWordPending.set(w.word, id);
                 open++;
-                try { tzPerfNow('spell send ' + id + ': ' + words.length + ' words, ' + body.length + ' chars'); } catch (eP) {}
-                try { postMsg('spell_check:' + id + '\n' + body); }
-                catch (e) {
-                    _spellRequests.delete(id);
-                    for (const w of words) _spellWordPending.delete(w.word);
-                    open--;
-                }
+                tzPerfNow('spell send ' + id + ': ' + words.length + ' words, ' + body.length + ' chars');
+                postMsg('spell_check:' + id + '\n' + body);
                 words = []; body = '';
             };
             for (const w of fresh) {
@@ -241,7 +228,7 @@
             const req = _spellRequests.get(id);
             if (!req) return;
             _spellRequests.delete(id);
-            try { tzPerfNow('spell reply ' + id + ' ' + (head[1] || '') + ' after ' + Math.round(performance.now() - (req.sentAt || 0)) + 'ms'); } catch (eP) {}
+            tzPerfNow('spell reply ' + id + ' ' + (head[1] || '') + ' after ' + Math.round(performance.now() - (req.sentAt || 0)) + 'ms');
             const release = function () {
                 for (const w of req.words)
                     if (_spellWordPending.get(w.word) === id) _spellWordPending.delete(w.word);
@@ -324,11 +311,9 @@
                 }
             }
             _spellHits = words;
-            try {
-                if (!window.CSS || !CSS.highlights || typeof Highlight === 'undefined') return;
-                if (ranges.length) CSS.highlights.set('typozen-spell', new Highlight(...ranges));
-                else CSS.highlights.delete('typozen-spell');
-            } catch (e) {}
+            if (!window.CSS || !CSS.highlights || typeof Highlight === 'undefined') return;
+            if (ranges.length) CSS.highlights.set('typozen-spell', new Highlight(...ranges));
+            else CSS.highlights.delete('typozen-spell');
         }
 
         function runSpellCheckNow() {
@@ -378,7 +363,7 @@
             const list = _spellSuggs.get(word);
             if (!list) {
                 box.hidden = true;
-                try { postMsg('spell_suggest:' + word); } catch (e) {}   // applySpellSuggestions fills it
+                postMsg('spell_suggest:' + word);   // applySpellSuggestions fills it
                 return;
             }
             // Not underlined and nothing suggested: spelled correctly, as far as Windows knows.
@@ -450,14 +435,14 @@
                 const fix = t.getAttribute('data-spell-fix');
                 if (fix) { applySpellFix(fix); return; }
                 if (t.getAttribute('data-spell-ignore') && _selPopWord) {
-                    try { postMsg('spell_ignore:' + _selPopWord); } catch (err) {}
+                    postMsg('spell_ignore:' + _selPopWord);
                     spellForget(_selPopWord);
                     hideSelPop();
                     scheduleSpellCheck();
                     return;
                 }
                 if (t.getAttribute('data-spell-add') && _selPopWord) {
-                    try { postMsg('spell_add:' + _selPopWord); } catch (err2) {}
+                    postMsg('spell_add:' + _selPopWord);
                     spellForget(_selPopWord);
                     hideSelPop();
                     scheduleSpellCheck();

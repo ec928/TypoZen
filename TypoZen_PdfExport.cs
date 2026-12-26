@@ -218,7 +218,7 @@ namespace TypoZen
 
             string start = want.Folder;
             if (string.IsNullOrEmpty(start) || !Directory.Exists(start))
-                try { start = Path.GetDirectoryName(_currentFilePath); } catch { start = null; }
+                try { start = Path.GetDirectoryName(_currentFilePath); } catch (Exception fault) { Fault.Report(fault); start = null; }
             string folder = FolderPicker.Pick(this, want.OfPages ? "Save the pages in" : "Save the pictures in", start);
             if (string.IsNullOrEmpty(folder)) return;
             want.Folder = folder;
@@ -347,7 +347,7 @@ namespace TypoZen
             job.Cancel.Click += (s, e) => stop();
             win.Closing += (s, e) => { if (!job.Finished) { e.Cancel = true; stop(); } };
             job.Progress = win;
-            try { win.Show(); } catch { }
+            try { win.Show(); } catch (Exception fault) { Fault.Report(fault); }
         }
 
         private void PdfExportProgress(string body)
@@ -396,7 +396,7 @@ namespace TypoZen
             if (!r.ContainsKey("kind")) r["kind"] = job.Want.Kind;
             _pdfExportJobs.Remove(id);
             job.Finished = true;
-            try { if (job.Progress != null) job.Progress.Close(); } catch { }
+            try { if (job.Progress != null) job.Progress.Close(); } catch (Exception fine) { Fault.Expected("it may have ended already", fine); }
 
             int files = job.Files;                        // what was actually written here
             bool pages = job.Want.OfPages;
@@ -432,7 +432,7 @@ namespace TypoZen
             {
                 r["files"] = files;
                 if (!string.IsNullOrEmpty(job.HostNote)) r["note"] = job.HostNote;
-                try { SendMsg("pdf_export_result:" + Json.Text(r)); } catch { }
+                try { SendMsg("pdf_export_result:" + Json.Text(r)); } catch (Exception fault) { Fault.Report(fault); }
                 return;
             }
             if (files > 0)
@@ -524,7 +524,7 @@ namespace TypoZen
             catch (Exception ex)
             {
                 LogFault("pdf export write", ex);
-                try { e.Response = reply(500, "Error"); } catch { }
+                try { e.Response = reply(500, "Error"); } catch (Exception fault) { Fault.Report(fault); }
             }
         }
 

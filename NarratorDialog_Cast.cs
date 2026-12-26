@@ -273,11 +273,11 @@ namespace TypoZen
                 string who = name ?? "";
                 int cut = who.IndexOf("  (");
                 if (cut > 0) who = who.Substring(0, cut);
-                try { if (_player != null) _player.Stop(); } catch { }
+                try { if (_player != null) _player.Stop(); } catch (Exception fine) { Fault.Expected("it may have ended already", fine); }
                 if (_playing != null)
                 {
                     _playing = null;
-                    try { _sendToPage("cmd:narrator_trial_stop"); } catch { }
+                    try { _sendToPage("cmd:narrator_trial_stop"); } catch (Exception fault) { Fault.Report(fault); }
                     ApplyPlay();
                 }
                 Work("Playing " + who + ":", 12, () =>

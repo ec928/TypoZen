@@ -23,17 +23,13 @@
 
         /** Plain text of the current selection (source or preview). Empty if collapsed. */
         function getSelectionPlainForStats() {
-            try {
-                if (state.mode === 'source' && sourceEditor) {
-                    const a = sourceEditor.selectionStart | 0;
-                    const b = sourceEditor.selectionEnd | 0;
-                    if (a === b) return '';
-                    return sourceEditor.value.slice(Math.min(a, b), Math.max(a, b));
-                }
-                return selectionToPlainText() || '';
-            } catch (e) {
-                return '';
+            if (state.mode === 'source' && sourceEditor) {
+                const a = sourceEditor.selectionStart | 0;
+                const b = sourceEditor.selectionEnd | 0;
+                if (a === b) return '';
+                return sourceEditor.value.slice(Math.min(a, b), Math.max(a, b));
             }
+            return selectionToPlainText() || '';
         }
 
         function countWordsForStats(text) {
@@ -110,17 +106,11 @@
                 _contentCache = content;
             } else if (content == null) {
                 // Prefer model join over DOM walk (same markdown for normal Preview docs).
-                try {
-                    flushActiveBlockToRaw();
-                } catch (eF) {}
-                try {
-                    if (DocumentModel.kind !== 'epub'
-                        && DocumentModel.blocks && DocumentModel.blocks.length) {
-                        content = DocumentModel.toMarkdown();
-                    } else {
-                        content = getMarkdownContent(false);
-                    }
-                } catch (eM) {
+                flushActiveBlockToRaw();
+                if (DocumentModel.kind !== 'epub'
+                    && DocumentModel.blocks && DocumentModel.blocks.length) {
+                    content = DocumentModel.toMarkdown();
+                } else {
                     content = getMarkdownContent(false);
                 }
                 _contentCache = content;
@@ -167,12 +157,12 @@
                 caretLine = forced;
                 if (lines < caretLine) lines = caretLine;
             } else {
-                try { caretLine = getCaretLineNumber(content, lines); } catch (eC) { caretLine = 1; }
+                caretLine = getCaretLineNumber(content, lines);
                 if (caretLine < 1) caretLine = 1;
                 if (caretLine > lines) caretLine = lines;
                 // After search/mark jump, focus often sits on the sidebar. getCaretLineNumber
                 // then returns 1 and the status bar lied (Ln 1 while sticky was mid-doc).
-                try {
+                {
                     const sticky = (_stickyLineCache | 0);
                     if (caretLine <= 1 && sticky > 12) {
                         const ae = document.activeElement;
@@ -182,27 +172,25 @@
                             && isSourceNode(ae));
                         if (!inEd && !inSrc) caretLine = Math.min(sticky, lines);
                     }
-                } catch (ePin) {}
+                }
             }
             _lastCaretLine = caretLine;
             // Only refresh sticky cache while the user is still focused in the editor.
             // After WPF steals focus, getCaretLineNumber may return 1 — must not overwrite cache.
             // Also skip when forceCaretLine is set (restore already set cache).
-            try {
-                if (forced >= 1) {
+            if (forced >= 1) {
+                rememberStickyLine(caretLine);
+            } else if (state.mode === 'source' && isSourceFocused()) {
+                const pos = sourceEditor ? (sourceEditor.selectionStart | 0) : 0;
+                if (!isPoisonedSourceLineOne(caretLine, pos)) {
                     rememberStickyLine(caretLine);
-                } else if (state.mode === 'source' && isSourceFocused()) {
-                    const pos = sourceEditor ? (sourceEditor.selectionStart | 0) : 0;
-                    if (!isPoisonedSourceLineOne(caretLine, pos)) {
-                        rememberStickyLine(caretLine);
-                    }
-                } else if (state.mode !== 'source' && editor
-                    && (document.activeElement === editor || editor.contains(document.activeElement))) {
-                    if (!((caretLine | 0) <= 1 && (_stickyLineCache | 0) > 1)) {
-                        rememberStickyLine(caretLine);
-                    }
                 }
-            } catch (eSt) {}
+            } else if (state.mode !== 'source' && editor
+                && (document.activeElement === editor || editor.contains(document.activeElement))) {
+                if (!((caretLine | 0) <= 1 && (_stickyLineCache | 0) > 1)) {
+                    rememberStickyLine(caretLine);
+                }
+            }
             const readTime = words === 0 ? 0 : Math.max(1, Math.ceil(words / 200));
             // A book is read-only, so it is never dirty. Without this every book opened
             // showing "Unsaved", inviting a save of something that cannot be edited.
@@ -217,7 +205,7 @@
 
             // words, chars, readTime, isDirty, totalLines, caretLine [, selWords, selChars]
             postMsg(`stats:${words},${chars},${readTime},${isDirty},${lines},${caretLine},${selWords},${selChars}`);
-            try { noteRecoveryCopy(content, isDirty); } catch (eRc) {}
+            noteRecoveryCopy(content, isDirty);
             // Prefs only after a real edit. Stats also runs on selection/navigation;
             // scheduling save_prefs there rewrote settings.json on every page turn. Theme/mode/margin/search already call
             // scheduleSavePreferences on their own paths.
@@ -233,9 +221,7 @@
                 }
             }
             // Chapter label for continuous scroll (paginated path updates via page indicator).
-            try {
-                if (!isPaginatedLayout()) postChapterLabel();
-            } catch (eCh) {}
+            if (!isPaginatedLayout()) postChapterLabel();
         }
 
         // --- Crash recovery (host side: TypoZen_Recovery.cs) ---
@@ -316,20 +302,18 @@
                 if (state.mode === 'source' && sourceEditor) {
                     return ((sourceEditor.value || '') !== (state.lastSavedContent || '')) ? '1' : '0';
                 }
-                try {
-                    flushActiveBlockToRaw();
-                } catch (eF) {}
+                flushActiveBlockToRaw();
                 let md = '';
                 try {
                     if (DocumentModel.blocks)
                         md = DocumentModel.toMarkdown();
                     else
                         md = getMarkdownContent(false, { flushActive: false });
-                } catch (eM) {
+                } catch (eM) { window.tzLogException('is it edited, text', eM);
                     return '1';
                 }
                 return (md !== (state.lastSavedContent || '')) ? '1' : '0';
-            } catch (e) {
+            } catch (e) { window.tzLogException('is it edited', e);
                 return '1';
             }
         }
@@ -338,20 +322,14 @@
             // Always flush active before host pull (Save / close / tab leave).
             // Prefer model join when possible (faster than full DOM serialize).
             let content;
-            try {
-                flushActiveBlockToRaw();
-            } catch (eF) {}
-            try {
-                if (state.mode === 'source' && sourceEditor) {
-                    content = sourceEditor.value || '';
-                } else if (DocumentModel.kind !== 'epub'
-                    && DocumentModel.blocks && DocumentModel.blocks.length) {
-                    content = DocumentModel.toMarkdown();
-                } else {
-                    content = getMarkdownContent(false, { flushActive: false });
-                }
-            } catch (e) {
-                content = getMarkdownContent(false, { flushActive: true });
+            flushActiveBlockToRaw();
+            if (state.mode === 'source' && sourceEditor) {
+                content = sourceEditor.value || '';
+            } else if (DocumentModel.kind !== 'epub'
+                && DocumentModel.blocks && DocumentModel.blocks.length) {
+                content = DocumentModel.toMarkdown();
+            } else {
+                content = getMarkdownContent(false, { flushActive: false });
             }
             _contentCache = content;
             // Books are read-only: never report dirty. Comparing to lastSavedContent used
@@ -448,17 +426,15 @@
         let _jumpedHeadingBi = -1;
         (function clearJumpedHeadingOnMove() {
             const clear = function () { _jumpedHeadingBi = -1; };
-            try {
-                const mc = document.getElementById('main-container');
-                if (mc) { mc.addEventListener('wheel', clear, { passive: true, capture: true }); mc.addEventListener('mousedown', clear, true); }
-                document.addEventListener('keydown', function (e) {
-                    if (e.key === 'Shift' || e.key === 'Control' || e.key === 'Alt' || e.key === 'Meta') return;
-                    clear();
-                }, true);
-            } catch (eJh) {}
+            const mc = document.getElementById('main-container');
+            if (mc) { mc.addEventListener('wheel', clear, { passive: true, capture: true }); mc.addEventListener('mousedown', clear, true); }
+            document.addEventListener('keydown', function (e) {
+                if (e.key === 'Shift' || e.key === 'Control' || e.key === 'Alt' || e.key === 'Meta') return;
+                clear();
+            }, true);
         })();
         function jumpToModelBlock(idx) {
-                    try { _jumpedHeadingBi = idx | 0; } catch (eJb) {}
+                    _jumpedHeadingBi = idx | 0;
                     try {
                         captureReturnJump();
                         goToReadingBlock(idx);
@@ -473,11 +449,11 @@
                             // search reveal has already chosen one.
                             setFocusedBlock(el);
                             setTimeout(function () {
-                                try { el.classList.remove('focused'); } catch (e) {}
+                                el.classList.remove('focused');
                             }, 1200);
                         }, 120);
                     } catch (e2) {
-                        window.showDebugTelemetry('outline click failed: ' + e2.message);
+                        window.tzLogException('outline click', e2);
                     }
                         }
 
@@ -517,7 +493,7 @@
             const list = _chapterEntries || [];
             for (let i = 0; i < list.length; i++) {
                 if (slug(list[i].title) === target) {
-                    try { jumpToModelBlock(list[i].bi); } catch (e) { return false; }
+                    jumpToModelBlock(list[i].bi);
                     return true;
                 }
             }
@@ -555,7 +531,7 @@
                 const listRect = outlineList.getBoundingClientRect();
                 const elRect = targetEl.getBoundingClientRect();
                 if (forceScroll || (moved && (elRect.top < listRect.top || elRect.bottom > listRect.bottom))) {
-                    try { targetEl.scrollIntoView({ behavior: 'smooth', block: 'center' }); } catch (e) {}
+                    targetEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
                 }
             }
         };
@@ -589,7 +565,7 @@
         function updateOutlineIfHeadingsChanged() {
             const sig = outlineSignature();
             if (sig !== null && sig === _outlineSig) {
-                try { postChapterLabel(); } catch (eCh) {}
+                postChapterLabel();
                 return;
             }
             updateOutline();
@@ -601,7 +577,7 @@
             if (!outlineList) return;
             const keepTop = outlineList.scrollTop;
             try { buildOutline(); } finally {
-                try { if (keepTop > 0 && outlineList.scrollTop !== keepTop) outlineList.scrollTop = keepTop; } catch (eKt) {}
+                if (keepTop > 0 && outlineList.scrollTop !== keepTop) outlineList.scrollTop = keepTop;
             }
         }
 
@@ -742,7 +718,7 @@
             if (found === 0) {
                 outlineList.innerHTML = '<div class="outline-item" style="opacity:0.5;">' + ((DocumentModel.kind === 'epub') ? 'No headings' : 'No headings yet') + '</div>';
             }
-            try { postChapterLabel(); } catch (eCh2) {}
+            postChapterLabel();
         }
 
         /**
@@ -757,48 +733,44 @@
             const useBookUnits = _bookUnits && _bookUnits.length > 0
                 && (_bookUnits.length > 1 || !(list && list.length > 1));
             let bi = -1;
-            try {
-                // The page first, _readingAnchor only as a fallback -- which is the opposite
-                // of what this did, and the reason the status bar could sit on "Section 7 of
-                // 140" while the reader was in Section 14.
-                //
-                // applySpacing already wrote down why, one module over: the anchor "is a
-                // memory of where the reader was when the layout last changed under them; it
-                // is not refreshed by every page turn, so after a few turns it names a page
-                // they left long ago". Jumping to a bookmark sets it, and then scrolling away
-                // in a continuous layout never touches it again. Which chapter you are in is
-                // a question about this moment, and the DOM is the only thing that knows.
-                //
-                // The fallback still matters: topLeftModelIndexTwoCol returns -1 while a
-                // layout change has left scrollLeft stale, and the remembered anchor is the
-                // right answer for exactly that gap.
-                // A book names the chapter of the page carrying the label -- the right-hand
-                // page in 2-Col -- so the status bar and the label never disagree (Ed,
-                // 2026-10-01: Chapter One on the right, "Prologue" in the status bar). Ahead of
-                // atBlock: refreshMarkState passes the top of the LEFT page after every turn,
-                // and taking it first put the Prologue back a moment after each fix.
-                if (useBookUnits) {
-                    const pos = bookPagePosition();
-                    if (pos && pos.unit) bi = pos.unit.start;
-                }
-                if (!(bi >= 0) && atBlock >= 0) bi = atBlock;
-                if (!(bi >= 0)) bi = currentReadingBlock();
-                if (!(bi >= 0) && typeof _readingAnchor === 'number' && _readingAnchor >= 0) {
-                    bi = _readingAnchor;
-                }
-            } catch (eBi) { bi = -1; }
+            // The page first, _readingAnchor only as a fallback -- which is the opposite
+            // of what this did, and the reason the status bar could sit on "Section 7 of
+            // 140" while the reader was in Section 14.
+            //
+            // applySpacing already wrote down why, one module over: the anchor "is a
+            // memory of where the reader was when the layout last changed under them; it
+            // is not refreshed by every page turn, so after a few turns it names a page
+            // they left long ago". Jumping to a bookmark sets it, and then scrolling away
+            // in a continuous layout never touches it again. Which chapter you are in is
+            // a question about this moment, and the DOM is the only thing that knows.
+            //
+            // The fallback still matters: topLeftModelIndexTwoCol returns -1 while a
+            // layout change has left scrollLeft stale, and the remembered anchor is the
+            // right answer for exactly that gap.
+            // A book names the chapter of the page carrying the label -- the right-hand
+            // page in 2-Col -- so the status bar and the label never disagree (Ed,
+            // 2026-10-01: Chapter One on the right, "Prologue" in the status bar). Ahead of
+            // atBlock: refreshMarkState passes the top of the LEFT page after every turn,
+            // and taking it first put the Prologue back a moment after each fix.
+            if (useBookUnits) {
+                const pos = bookPagePosition();
+                if (pos && pos.unit) bi = pos.unit.start;
+            }
+            if (!(bi >= 0) && atBlock >= 0) bi = atBlock;
+            if (!(bi >= 0)) bi = currentReadingBlock();
+            if (!(bi >= 0) && typeof _readingAnchor === 'number' && _readingAnchor >= 0) {
+                bi = _readingAnchor;
+            }
             if (!(bi >= 0)) bi = 0;
             // A document (not a book): the heading jumped to, else the caret's part of the file
             // (see _jumpedHeadingBi above); the top of the view only when neither applies.
-            try {
-                if (!(DocumentModel.kind === 'epub')) {
-                    if (_jumpedHeadingBi >= 0) bi = _jumpedHeadingBi;
-                    else {
-                        const cb = state.mode === 'source' ? -1 : cursorBlock();
-                        if (cb >= 0) bi = cb;
-                    }
+            if (!(DocumentModel.kind === 'epub')) {
+                if (_jumpedHeadingBi >= 0) bi = _jumpedHeadingBi;
+                else {
+                    const cb = state.mode === 'source' ? -1 : cursorBlock();
+                    if (cb >= 0) bi = cb;
                 }
-            } catch (eCur) {}
+            }
 
             let title = '';
             let chapterBi = -1;
@@ -817,12 +789,12 @@
                 }
             }
             _currentChapterBi = chapterBi;
-            try { if (typeof syncOutlineSelection === 'function') syncOutlineSelection(); } catch (e) {}
+            if (typeof syncOutlineSelection === 'function') syncOutlineSelection();
             if (title === _lastChapterPosted && chapterBi === _lastChapterBiPosted) return;
             _lastChapterPosted = title;
             _lastChapterBiPosted = chapterBi;
             // Host: "chapter:<blockIndex>\t<title>" so the status label is clickable.
-            try { postMsg('chapter:' + (chapterBi >= 0 ? chapterBi : -1) + '\t' + title); } catch (eP) {}
+            postMsg('chapter:' + (chapterBi >= 0 ? chapterBi : -1) + '\t' + title);
         }
 
         /**
@@ -869,7 +841,7 @@
             if (tab !== 'outline' && tab !== 'search' && tab !== 'marks') tab = 'outline';
             if (tab === 'outline') {
                 setTimeout(function() {
-                    try { if (typeof syncOutlineSelection === 'function') syncOutlineSelection(true); } catch (e) {}
+                    if (typeof syncOutlineSelection === 'function') syncOutlineSelection(true);
                 }, 10);
             }
             // Marks list: try to rescue anything still lost, and only then. A rescue pass
@@ -878,13 +850,11 @@
             // can legitimately appear twice. renderMarks already paints ribbons + scrubber
             // ticks, so there is no second repaintMarkSurface.
             if (tab === 'marks') {
-                try {
-                    if (anyMarkUnresolved()) {
-                        resolveMarksAgainstModel(true);
-                        sortMarks();
-                    }
-                } catch (eRe) {}
-                try { wireMarksPane(); renderMarks(); } catch (eMk) {}
+                if (anyMarkUnresolved()) {
+                    resolveMarksAgainstModel(true);
+                    sortMarks();
+                }
+                wireMarksPane(); renderMarks();
             }
             // Reaching Search with the mouse must wire it up too. This used to happen only
             // from the Alt+S handler and from updateSearchSidebar, so clicking the tab gave
@@ -892,7 +862,7 @@
             // and the pane sat on "No results..." while looking perfectly focused.
             if (tab === 'search') {
                 if (typeof syncSearchIndexToLocation === 'function') {
-                    try { syncSearchIndexToLocation(); } catch (eSync) {}
+                    syncSearchIndexToLocation();
                 }
                 const input = document.getElementById('sidebarSearchInput');
                 const list = document.getElementById('search-results-list');
@@ -908,9 +878,7 @@
                 wireSearchResultKeys();
                 updateSearchSidebar();
             } else {
-                try {
-                    if (typeof commitSearchFocus === 'function') commitSearchFocus();
-                } catch (e) {}
+                if (typeof commitSearchFocus === 'function') commitSearchFocus();
             }
             document.querySelectorAll('.sidebar-tab').forEach(t => {
                 t.classList.toggle('active', t.getAttribute('data-tab') === tab);
@@ -919,7 +887,7 @@
                 p.classList.toggle('active', p.id === 'tab-' + tab);
             });
             // Remember Outline vs Search across restarts (global pref, not per tab).
-            try { scheduleSavePreferences(); } catch (eSp) {}
+            scheduleSavePreferences();
         };
         // Wired here rather than as onclick="" in the template: the page's
         // Content-Security-Policy allows no inline script, handlers included.
@@ -936,10 +904,10 @@
             // everything typed there since (2026-11-22). Read it the way Save does.
             if (state.mode === 'source' && sourceEditor) {
                 try { DocumentModel.fromMarkdown(sourceEditor.value); } catch (eSrc) {
-                    try { window.tzLogException('export from source', eSrc); } catch (eL) {}
+                    window.tzLogException('export from source', eSrc);
                 }
             } else {
-                try { DocumentModel.syncMountedToModel(); } catch (eS) {}
+                DocumentModel.syncMountedToModel();
             }
             const holder = document.createElement('div');
             const blocks = DocumentModel.blocks
@@ -949,7 +917,7 @@
                     const raw = blocks[i] ? blocks[i].raw : '';
                     try { holder.appendChild(createPreviewBlockEl(raw, false, i)); }
                     catch (eB) {
-                        try { window.tzLogException('export block ' + i, eB); } catch (eL) {}
+                        window.tzLogException('export block ' + i, eB);
                     }
                 }
             } else if (editor) {

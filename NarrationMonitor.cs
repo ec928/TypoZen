@@ -70,7 +70,7 @@ namespace TypoZen
                                     ToolTip = "Copy every run" };
             copy.Click += (s, e) =>
             {
-                try { Clipboard.SetText(_before.Text); } catch { }
+                try { Clipboard.SetText(_before.Text); } catch (Exception fine) { Fault.Expected("another program can hold the clipboard", fine); }
             };
             var clear = new Button { Content = "Clear", Padding = new Thickness(10, 2, 10, 2), Margin = new Thickness(0, 0, 12, 0),
                                      ToolTip = "Empty the history; the next Read Aloud starts it again" };
@@ -110,7 +110,7 @@ namespace TypoZen
         {
             var w = _win;
             _win = null;
-            if (w != null) try { w.Close(); } catch { }
+            if (w != null) try { w.Close(); } catch (Exception fine) { Fault.Expected("it may have ended already", fine); }
         }
 
         /// <summary>
@@ -261,7 +261,7 @@ namespace TypoZen
                 DateTime tb = b != null && File.Exists(b) ? File.GetLastWriteTime(b) : DateTime.MinValue;
                 return tb > tq ? "breeze" : "qwen";
             }
-            catch { return "qwen"; }
+            catch (Exception fault) { Fault.Report(fault); return "qwen"; }
         }
 
         private static void ShowLog(string engine, bool privacy = false)
@@ -299,7 +299,7 @@ namespace TypoZen
         {
             object o;
             try { return d != null && d.TryGetValue(k, out o) && o != null ? Convert.ToDouble(o) : fallback; }
-            catch { return fallback; }
+            catch (Exception fault) { Fault.Report(fault); return fallback; }
         }
     }
 }

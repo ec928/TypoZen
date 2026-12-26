@@ -59,7 +59,7 @@ namespace TypoZen
             {
                 if (Check != null) return Check();
                 try { return File.Exists(System.IO.Path.Combine(Dir, Marker)); }
-                catch { return false; }
+                catch (Exception fault) { Fault.Report(fault); return false; }
             }
         }
 
@@ -81,7 +81,7 @@ namespace TypoZen
                 if (f.Unzip) continue;                  // an archive is gone once unpacked
                 string local = System.IO.Path.Combine(Dir, f.Path.Replace('/', System.IO.Path.DirectorySeparatorChar));
                 try { if (!File.Exists(local)) missing.Add(f); }
-                catch { missing.Add(f); }
+                catch (Exception fault) { Fault.Report(fault); missing.Add(f); }
             }
             return missing;
         }
@@ -357,7 +357,7 @@ namespace TypoZen
                 for (int i = 0; i < WhisperModels.Length; i++)
                     if (File.Exists(Path.Combine(dir, WhisperModels[i].FileName))) return i;
             }
-            catch { }
+            catch (Exception fault) { Fault.Report(fault); }
             return -1;
         }
 
@@ -476,7 +476,7 @@ namespace TypoZen
                 if (File.Exists(Path.Combine(onnx, "model.onnx"))) return "fp32";
                 if (File.Exists(Path.Combine(onnx, "model_fp16.onnx"))) return "fp16";
             }
-            catch { }
+            catch (Exception fault) { Fault.Report(fault); }
             return "";
         }
 
@@ -500,7 +500,7 @@ namespace TypoZen
             string staging = x.Dir + ".part";
             try
             {
-                try { if (Directory.Exists(staging)) Directory.Delete(staging, true); } catch { }
+                Folders.DeleteFolder(staging);
                 Directory.CreateDirectory(staging);
 
                 long total = x.DownloadBytes, done = 0;
@@ -558,7 +558,7 @@ namespace TypoZen
                 if (!string.IsNullOrEmpty(x.Notice))
                 {
                     try { File.WriteAllText(Path.Combine(staging, "LICENSE.txt"), x.Notice, new UTF8Encoding(false)); }
-                    catch { }
+                    catch (Exception fault) { Fault.Report(fault); }
                 }
                 // Replace rather than merge: a previous install of the other precision
                 // would otherwise leave its model behind, doubling the folder.
@@ -581,7 +581,7 @@ namespace TypoZen
             }
             finally
             {
-                try { if (Directory.Exists(staging)) Directory.Delete(staging, true); } catch { }
+                Folders.DeleteFolder(staging);
             }
         }
 
@@ -599,19 +599,19 @@ namespace TypoZen
                 {
                     foreach (string f in Directory.GetFiles(dir, "*", SearchOption.AllDirectories))
                     {
-                        try { File.SetAttributes(f, FileAttributes.Normal); } catch { }
-                        try { File.Delete(f); } catch { }
+                        try { File.SetAttributes(f, FileAttributes.Normal); } catch (Exception fine) { Fault.Expected("the file may be gone or in use", fine); }
+                        SafeFile.Delete(f);
                     }
                     foreach (string d in Directory.GetDirectories(dir))
                     {
-                        try { Directory.Delete(d, true); } catch { }
+                        Folders.DeleteFolder(d);
                     }
-                    if (removeFolder) { try { Directory.Delete(dir, true); } catch { } }
+                    if (removeFolder) { Folders.DeleteFolder(dir); }
                     bool empty = !Directory.Exists(dir)
                                  || Directory.GetFileSystemEntries(dir).Length == 0;
                     if (empty) return;
                 }
-                catch { }
+                catch (Exception fault) { Fault.Report(fault); }
                 Thread.Sleep(150);
             }
         }
@@ -625,11 +625,11 @@ namespace TypoZen
                 string rel = src.Substring(from.Length).TrimStart(Path.DirectorySeparatorChar);
                 string dest = Path.Combine(to, rel);
                 Directory.CreateDirectory(Path.GetDirectoryName(dest));
-                try { if (File.Exists(dest)) File.Delete(dest); } catch { }
+                SafeFile.Delete(dest);
                 try { File.Move(src, dest); }
-                catch { File.Copy(src, dest, true); }        // across volumes, or a stale handle
+                catch (Exception fine) { Fault.Expected("the folder may be on another drive", fine); File.Copy(src, dest, true); }        // across volumes, or a stale handle
             }
-            try { Directory.Delete(from, true); } catch { }
+            Folders.DeleteFolder(from);
         }
 
         /// <summary>A plain download, left where it is when stopped. got(done, total); total is 0 when the server does not say.</summary>
@@ -734,17 +734,17 @@ namespace TypoZen
                     Task<string> errTask = Task.Run(() => p.StandardError.ReadToEnd());
                     if (!p.WaitForExit(TimeoutMs))
                     {
-                        try { p.Kill(); } catch { }
-                        try { p.WaitForExit(2000); } catch { }
-                        try { outTask.Wait(2000); } catch { }
-                        try { errTask.Wait(2000); } catch { }
+                        try { p.Kill(); } catch (Exception fine) { Fault.Expected("it may have ended already", fine); }
+                        try { p.WaitForExit(2000); } catch (Exception fine) { Fault.Expected("it may have ended already", fine); }
+                        try { outTask.Wait(2000); } catch (Exception fine) { Fault.Expected("it may have ended already", fine); }
+                        try { errTask.Wait(2000); } catch (Exception fine) { Fault.Expected("it may have ended already", fine); }
                         error = "Whisper did not finish. Try a shorter stretch.";
                         return null;
                     }
                     string stdout = "";
                     string stderr = "";
-                    try { stdout = outTask.Result; } catch { }
-                    try { stderr = errTask.Result; } catch { }
+                    try { stdout = outTask.Result; } catch (Exception fault) { Fault.Report(fault); }
+                    try { stderr = errTask.Result; } catch (Exception fault) { Fault.Report(fault); }
                     string words = ReadTranscript(txt, stdout);
                     if (!string.IsNullOrWhiteSpace(words)) return words;
                     error = p.ExitCode != 0
@@ -760,7 +760,7 @@ namespace TypoZen
             }
             finally
             {
-                try { if (File.Exists(txt)) File.Delete(txt); } catch { }
+                SafeFile.Delete(txt);
             }
         }
 
@@ -772,7 +772,7 @@ namespace TypoZen
             {
                 if (File.Exists(txtPath)) raw = File.ReadAllText(txtPath, Encoding.UTF8);
             }
-            catch { }
+            catch (Exception fault) { Fault.Report(fault); }
             if (string.IsNullOrWhiteSpace(raw)) raw = stdout ?? "";
             var parts = raw.Split(new[] { ' ', '\t', '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries);
             return string.Join(" ", parts);

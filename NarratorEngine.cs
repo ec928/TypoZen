@@ -103,7 +103,7 @@ namespace TypoZen
                 if (_logPath == null || PrivateMode) return;
                 File.AppendAllText(_logPath, DateTime.Now.ToString("HH:mm:ss.fff") + "  host    " + msg + Environment.NewLine);
             }
-            catch { }
+            catch (Exception fault) { Fault.Report(fault); }
         }
 
         public const long MaxCacheBytes = 1024L * 1024L * 1024L; // 1 GB cap
@@ -134,17 +134,17 @@ namespace TypoZen
                         f.Delete();
                         total -= len;
                     }
-                    catch { }
+                    catch (Exception fault) { Fault.Report(fault); }
                 }
             }
-            catch { }
+            catch (Exception fault) { Fault.Report(fault); }
         }
 
         /// <summary>Both halves present: the environment in the data folder and the script beside the exe.</summary>
         public bool Installed(string cacheDir, string appDir)
         {
             try { return EnvironmentReady(cacheDir) && File.Exists(ScriptPath(appDir)); }
-            catch { return false; }
+            catch (Exception fault) { Fault.Report(fault); return false; }
         }
 
         public bool Running
@@ -154,7 +154,7 @@ namespace TypoZen
                 lock (_gate)
                 {
                     try { return _process != null && !_process.HasExited; }
-                    catch { return false; }
+                    catch (Exception fine) { Fault.Expected("the narrator may have gone", fine); return false; }
                 }
             }
         }
@@ -166,7 +166,7 @@ namespace TypoZen
         public void SetLogging(bool on)
         {
             try { Call("POST", "/logging", "{\"on\":" + (on ? "true" : "false") + "}", 2000); }
-            catch { }
+            catch (Exception fine) { Fault.Expected("the narrator may have gone", fine); }
         }
 
         /// <summary>
@@ -236,7 +236,7 @@ namespace TypoZen
                 using (var reader = new StreamReader(resp.GetResponseStream()))
                     return Json.Read(reader.ReadToEnd());
             }
-            catch { return null; }
+            catch (Exception fine) { Fault.Expected("the narrator may not be up yet", fine); return null; }
         }
 
         /// <summary>
@@ -267,7 +267,7 @@ namespace TypoZen
                 if (say != null) say(m);
                 List<Action<string>> also;
                 lock (_gate) also = new List<Action<string>>(_sayToo);
-                foreach (var a in also) { try { a(m); } catch { } }
+                foreach (var a in also) { try { a(m); } catch (Exception fault) { Fault.Report(fault); } }
             };
             try
             {
@@ -371,7 +371,7 @@ namespace TypoZen
                         return false;
                     }
                 }
-                catch { }
+                catch (Exception fault) { Fault.Report(fault); }
                 // A clock, so a long load reads as progress rather than a hang.
                 if (waited > 0 && waited % 2 == 0) say(StartingMessage(waited));
                 await Task.Delay(1000, cancel).ConfigureAwait(false);
@@ -398,7 +398,7 @@ namespace TypoZen
             Log("stopping narrator process " + p.Id);
             PostStop();
             try { if (!p.WaitForExit(3000)) p.Kill(); }
-            catch { }
+            catch (Exception fine) { Fault.Expected("it may have ended already", fine); }
         }
 
         /// <summary>
@@ -426,7 +426,7 @@ namespace TypoZen
                 using (var s = req.GetRequestStream()) { s.WriteByte((byte)'{'); s.WriteByte((byte)'}'); }
                 using (req.GetResponse()) { }
             }
-            catch { }
+            catch (Exception fine) { Fault.Expected("the narrator may have gone", fine); }
         }
     }
 }

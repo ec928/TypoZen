@@ -281,10 +281,8 @@ function graduatedBatches(pieces, maxBatches) {
  */
 const NARRATION_RATE_KEY = 'narr_render_rate';
 let _narrRenderRate = (() => {
-    try {
-        const v = parseFloat(localStorage.getItem(NARRATION_RATE_KEY));
-        if (v > 0.005 && v < 0.5) return v;
-    } catch (e) {}
+    const v = parseFloat(localStorage.getItem(NARRATION_RATE_KEY));
+    if (v > 0.005 && v < 0.5) return v;
     return 0.045;
 })();
 const NARRATION_RENDER_MARGIN = 1.15;    // estimates err long by this much; waiting a little beats a gap
@@ -311,7 +309,7 @@ function learnRenderRate(batch, seconds) {
     if (longest < 40 || !(seconds > 0)) return;
     const seen = Math.min(0.5, Math.max(0.005, (seconds - 1) / longest));
     _narrRenderRate = 0.5 * _narrRenderRate + 0.5 * seen;
-    try { localStorage.setItem(NARRATION_RATE_KEY, String(_narrRenderRate)); } catch (e) {}
+    localStorage.setItem(NARRATION_RATE_KEY, String(_narrRenderRate));
     narrLog('render rate: this batch ' + seen.toFixed(3) + 's per character of its longest piece; now using ' +
             _narrRenderRate.toFixed(3));
 }

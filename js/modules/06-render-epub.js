@@ -178,19 +178,19 @@
                 prefix[blocks.length] = c.words;
                 _bookWordPrefix = { blocks: blocks, prefix: prefix };
                 // Chapter marks on the scrubber move to their positions by words.
-                try { updatePageScrubber(); } catch (eSc) {}
-                try { _lastProgressPosted = -1; postBookProgress(); } catch (ePg) {}
+                updatePageScrubber();
+                _lastProgressPosted = -1; postBookProgress();
                 // Two more steps, each short: join the text (its parts are cached), then post
                 // the count without re-scanning it.
                 setTimeout(function () {
                     if (!alive()) return;
                     let text = '';
-                    try { text = DocumentModel.toPlainText(); } catch (eT) {}
+                    text = DocumentModel.toPlainText();
                     state.lastSavedContent = text;
                     _contentCache = text;
                     setTimeout(function () {
                         if (!alive()) return;
-                        try { updateStatsNow({ precount: c }); } catch (eSt) {}
+                        updateStatsNow({ precount: c });
                     }, 0);
                 }, 0);
             };
@@ -202,7 +202,7 @@
             if (window.tzPdfActive) window.tzClosePdf();
             let data = payload;
             if (typeof data === 'string') {
-                try { data = JSON.parse(data); } catch (e) { data = null; }
+                try { data = JSON.parse(data); } catch (e) { window.tzLogException('book data', e); data = null; }
             }
             if (!data || !data.docs || !data.docs.length) {
                 window.showDebugTelemetry('loadBookPayload: empty payload');
@@ -222,24 +222,20 @@
             // catches up (150-230 ms more on every one-column -> two-column switch). Measured
             // here, before the profile restyles the page, while its layout is still clean.
             let sizeHold = null;
-            try {
-                const pv = _pendingViewProfile;
-                if (pv && mainContainer && (Math.abs(+pv.dw || 0) >= 1 || Math.abs(+pv.dh || 0) >= 1)) {
-                    // The host's change is in WPF units: x its DPI scale = device pixels,
-                    // / devicePixelRatio (which includes the zoom) = this page's pixels.
-                    const s = (+pv.dpi > 0 ? +pv.dpi : 1) / (window.devicePixelRatio || 1);
-                    const r = mainContainer.getBoundingClientRect();
-                    sizeHold = { w: r.width + (+pv.dw || 0) * s, h: r.height + (+pv.dh || 0) * s };
-                }
-            } catch (eSh) { sizeHold = null; }
+            const pv = _pendingViewProfile;
+            if (pv && mainContainer && (Math.abs(+pv.dw || 0) >= 1 || Math.abs(+pv.dh || 0) >= 1)) {
+                // The host's change is in WPF units: x its DPI scale = device pixels,
+                // / devicePixelRatio (which includes the zoom) = this page's pixels.
+                const s = (+pv.dpi > 0 ? +pv.dpi : 1) / (window.devicePixelRatio || 1);
+                const r = mainContainer.getBoundingClientRect();
+                sizeHold = { w: r.width + (+pv.dw || 0) * s, h: r.height + (+pv.dh || 0) * s };
+            }
             if (sizeHold) holdPageSizeUntilResize(sizeHold.w, sizeHold.h);
-            try {
-                const vp = takePendingViewProfile();
-                if (vp && (vp.cols === 1 || vp.cols === 2) && editor) {
-                    editor.classList.toggle('two-col-layout', vp.cols === 2);
-                    state.viewColumns = vp.cols;
-                }
-            } catch (eVp) {}
+            const vp = takePendingViewProfile();
+            if (vp && (vp.cols === 1 || vp.cols === 2) && editor) {
+                editor.classList.toggle('two-col-layout', vp.cols === 2);
+                state.viewColumns = vp.cols;
+            }
 
             // The last document off the page, and the last book's leavings with it, before anything
             // below restyles what is there.
@@ -257,7 +253,7 @@
             for (let i = 0; i < split.docStarts.length; i++) _bookDocStarts[split.docStarts[i]] = 1;
             try {
                 _bookUnits = bookBuildUnits(toc, split.blocks, data.landmarks, split.docStart, split.docStarts);
-            } catch (eU) { _bookUnits = []; }
+            } catch (eU) { window.tzLogException('the book\'s chapters', eU); _bookUnits = []; }
             for (let i = 0; i < _bookUnits.length; i++) if (_bookUnits[i].start > 0) _bookUnitStarts[_bookUnits[i].start] = 1;
             _bookPlateBlocks = bookFindPlateBlocks(split.blocks, split.docStarts);
             _bookAssetsBase = String(data.assetsBase || '');
@@ -276,10 +272,8 @@
             //
             // resumeAt is applied after this by the caller, so a book with a remembered
             // position still lands where the reader left it.
-            try {
-                if (editor) editor.scrollLeft = 0;
-                currentTwoColPage = 0;
-            } catch (eReset) {}
+            if (editor) editor.scrollLeft = 0;
+            currentTwoColPage = 0;
 
             // Styles before blocks: the first paint should already be the book's own
             // typography rather than a flash of unstyled text a reader would notice.
@@ -287,13 +281,13 @@
             // divide the publisher's own numbers rather than numbers it divided before.
             _bookCssTexts = data.css || [];
             _bookCssDirs = data.cssDirs || [];
-            try { applyBookStyles(_bookCssTexts, data.assetsBase || ''); } catch (eS) {}
-            try { applyBookLanguage(data.docs); } catch (eLang) {}
+            try { applyBookStyles(_bookCssTexts, data.assetsBase || ''); } catch (eS) { window.tzLogException('the book\'s styles', eS); }
+            try { applyBookLanguage(data.docs); } catch (eLang) { window.tzLogException('the book\'s language', eLang); }
 
             DocumentModel.fromBookBlocks(split.blocks, toc);
             // Ranges laid out together end on unit boundaries, so the whole of a chapter is
             // always laid out at once and its pages can be counted, not estimated.
-            try { PageChunks.setBounds(bookRangeStarts(_bookUnits, split.blocks.length), DocumentModel.blocks); } catch (eB) {}
+            PageChunks.setBounds(bookRangeStarts(_bookUnits, split.blocks.length), DocumentModel.blocks);
             _contentCache = null;
             // Immediately, not thirty lines further down.
             //
@@ -322,8 +316,8 @@
             if (wantBlock > 0) goToModelBlock(wantBlock, { resume: true });
             // Page numbers and the scrubber, now rather than at the first page turn: a book
             // that has just opened is exactly when a reader looks for where they are.
-            try { updatePageIndicator(); } catch (eP) {}
-            try { updateOutline(); } catch (eO) {}
+            updatePageIndicator();
+            updateOutline();
             // The word count needs the whole book's text; built in slices when the page is
             // idle, so the reader can turn pages meanwhile. The count follows when it is done.
             buildBookTextInIdle();
@@ -335,17 +329,13 @@
             //
             // Drop the fingerprint cache first: it was built from the previous document's
             // blocks, and this is the point at which the book is the model.
-            try {
-                invalidateMarkCaches();
-            } catch (eMkC) {}
-            try { resolveMarksAfterDocumentLoad(); } catch (eMk) {}
+            invalidateMarkCaches();
+            resolveMarksAfterDocumentLoad();
             // Search results belonged to the previous tab/document — re-run or clear.
-            try {
-                invalidateSearchForDocumentChange();
-            } catch (eInv) {}
+            invalidateSearchForDocumentChange();
 
             // A Word document can also be shown in Print Layout (11-print-layout.js).
-            try { if (window.tzPrintLayout) window.tzPrintLayout.load(data); } catch (ePl) {}
+            if (window.tzPrintLayout) window.tzPrintLayout.load(data);
 
             const ms = (typeof performance !== 'undefined')
                 ? Math.round(performance.now() - t0) : 0;
@@ -377,11 +367,8 @@
             // from. new URL then does the ../ walking, so a chapter in Text/ reaching into
             // Images/ resolves the way the publisher wrote it.
             const base = _bookAssetsBase + String(docDir || '');
-            try {
-                return new URL(h.replace(/^\.\//, ''), base).href;
-            } catch (e) {
-                return base + h.replace(/^(\.\/|\/)/, '');
-            }
+            return tzMayFail('a book can hold an address that is none', () => new URL(h.replace(/^\.\//, ''), base).href,
+                base + h.replace(/^(\.\/|\/)/, ''));
         }
 
         /** The directory of the spine document a mounted block came from. */
@@ -454,7 +441,7 @@
                     if (!raw) continue;
                     const abs = bookResolveUrl(raw, dir);
                     if (abs === raw) continue;
-                    try { el.setAttributeNS(XLINK, 'xlink:href', abs); } catch (eNs) {}
+                    el.setAttributeNS(XLINK, 'xlink:href', abs);
                     el.setAttribute('href', abs);
                 }
 
@@ -480,7 +467,7 @@
                     a.removeAttribute('href');   // nothing navigates away from the book
                     a.style.cursor = 'pointer';
                 }
-            } catch (e) {}
+            } catch (e) { window.tzLogException('the book\'s pictures and links', e); }
         }
 
         /**
@@ -639,7 +626,7 @@
                 // Print Layout over the Reader goes there too.
                 if (window.tzPrintLayout) window.tzPrintLayout.followBlock(bi);
             } catch (e) {
-                window.showDebugTelemetry('goToModelBlock: ' + e.message);
+                window.tzLogException('goToModelBlock', e);
             }
         }
 
@@ -659,8 +646,7 @@
         function bookBlocksFromHtml(html) {
             const out = [];
             let doc;
-            try { doc = new DOMParser().parseFromString(String(html || ''), 'text/html'); }
-            catch (e) { return out; }
+            doc = new DOMParser().parseFromString(String(html || ''), 'text/html');
             const body = doc.body;
             if (!body) return out;
 
@@ -699,7 +685,7 @@
         /** A TOC href reduced to something comparable: no fragment, no ./, decoded. */
         function bookNormalizeHref(href) {
             let h = String(href == null ? '' : href).split('#')[0].replace(/^\.\//, '');
-            try { h = decodeURIComponent(h); } catch (e) {}
+            h = tzDecodeUrl(h);
             return h;
         }
 
@@ -887,7 +873,7 @@
             if (!/^(?:file|https?):\/|^[A-Za-z]:[\\/]/i.test(t)) return title;
             let name = t.split(/[?#]/)[0];
             name = name.slice(Math.max(name.lastIndexOf('/'), name.lastIndexOf('\\'), name.lastIndexOf('|')) + 1);
-            try { name = decodeURIComponent(name); } catch (e) { }
+            name = tzDecodeUrl(name);
             name = name.replace(/\.[A-Za-z0-9]{1,5}$/, '').trim();
             return name || title;
         }
@@ -1380,14 +1366,12 @@
             });
             if (!changed || beforeLayout) return;
             // If the range was already laid out, lay it out again on the same page.
-            try {
-                if (isPaginatedLayout() && PageGeometry._stride > 0) {
-                    const page = PageGeometry.localIndex();
-                    PageGeometry.relayout();
-                    PageGeometry.go(page);
-                    updatePageIndicator();
-                }
-            } catch (ePg) {}
+            if (isPaginatedLayout() && PageGeometry._stride > 0) {
+                const page = PageGeometry.localIndex();
+                PageGeometry.relayout();
+                PageGeometry.go(page);
+                updatePageIndicator();
+            }
         }
 
         /**
@@ -1397,7 +1381,7 @@
          */
         function scheduleNormaliseBookTextSize() {
             if (DocumentModel.kind !== 'epub') return;
-            try { normaliseBookTextSize(); } catch (e) {}
+            normaliseBookTextSize();
         }
 
         /**
@@ -1478,47 +1462,41 @@
             if (!editor) return;
             let lang = '';
             for (let i = 0; i < (docs ? docs.length : 0) && !lang; i++) {
-                try {
-                    const doc = new DOMParser().parseFromString(
-                        String(docs[i].html || ''), 'text/html');
-                    const root = doc && doc.documentElement;
-                    if (!root) continue;
-                    lang = (root.getAttribute('lang')
-                        || root.getAttribute('xml:lang') || '').trim();
-                } catch (e) {}
+                const doc = new DOMParser().parseFromString(
+                    String(docs[i].html || ''), 'text/html');
+                const root = doc && doc.documentElement;
+                if (!root) continue;
+                lang = (root.getAttribute('lang')
+                    || root.getAttribute('xml:lang') || '').trim();
             }
             if (lang) editor.setAttribute('lang', lang);
             else editor.removeAttribute('lang');
         }
 
         function clearBookSession() {
-            try {
-                const el = document.getElementById('book-styles');
-                if (el) el.textContent = '';
-            } catch (e0) {}
-            try { if (window.tzPrintLayout) window.tzPrintLayout.load(null); } catch (ePl) {}
+            const el = document.getElementById('book-styles');
+            if (el) el.textContent = '';
+            if (window.tzPrintLayout) window.tzPrintLayout.load(null);
             // Back to the page's own language, or the next Markdown document would be
             // hyphenated by the last book's rules.
-            try { if (editor) editor.removeAttribute('lang'); } catch (eLg) {}
-            try {
-                if (editor) {
-                    editor.style.fontSize = '';
-                    editor.style.height = '';
-                }
-            } catch (e1) {}
-            try { _bookTextScaleK = 0; _bookTextKs = {}; _bookTextProvisional = {}; } catch (eK) {}
+            if (editor) editor.removeAttribute('lang');
+            if (editor) {
+                editor.style.fontSize = '';
+                editor.style.height = '';
+            }
+            _bookTextScaleK = 0; _bookTextKs = {}; _bookTextProvisional = {};
             _bookAssetsBase = '';
             _bookDocIndex = {};
             _bookBlockDirs = [];
-            try { _bookDocStarts = {}; } catch (e2) {}
-            try { _bookUnits = []; _bookUnitStarts = {}; PageChunks.setBounds(null); } catch (e2u) {}
-            try { _bookPlateBlocks = null; } catch (e2b) {}
-            try { _bookCssTexts = []; _bookCssDirs = []; _bookEmDivisor = 1; } catch (e2c) {}
-            try { _bookAnchorIndex = null; } catch (e3) {}
-            try { _bookTitleIndex = null; } catch (e4) {}
-            try { _bookPosLast = -1; } catch (e5) {}
+            _bookDocStarts = {};
+            _bookUnits = []; _bookUnitStarts = {}; PageChunks.setBounds(null);
+            _bookPlateBlocks = null;
+            _bookCssTexts = []; _bookCssDirs = []; _bookEmDivisor = 1;
+            _bookAnchorIndex = null;
+            _bookTitleIndex = null;
+            _bookPosLast = -1;
             if (_bookPosTimer) {
-                try { clearTimeout(_bookPosTimer); } catch (e6) {}
+                clearTimeout(_bookPosTimer);
                 _bookPosTimer = null;
             }
         }
@@ -1540,12 +1518,12 @@
                     editor.classList.remove('page-mode', 'reader-mode');
                     // two-col without pagination is invalid for preview scroll
                     editor.classList.remove('two-col-layout');
-                    try { PageGeometry.clear(); } catch (ePG) {}
-                    try { editor.scrollLeft = 0; } catch (eS) {}
+                    PageGeometry.clear();
+                    editor.scrollLeft = 0;
                 }
-                try { PageMap.invalidate(); } catch (eM) {}
-                try { PageChunks.invalidate(); } catch (eC) {}
-                try { currentTwoColPage = 0; } catch (eT) {}
+                PageMap.invalidate();
+                PageChunks.invalidate();
+                currentTwoColPage = 0;
 
                 // Destination mode FIRST, then editability. Calling setEditorEditable while
                 // state.mode was still 'reader' left contenteditable=false and re-applied
@@ -1555,18 +1533,16 @@
                     state.viewMode = 'preview';
                     state.viewScroll = 'scroll';
                     state.viewColumns = 1;
-                    try { postMsg('mode_changed:wysiwyg'); } catch (eMode) {}
+                    postMsg('mode_changed:wysiwyg');
                 }
-                try {
-                    // Markdown/txt: Preview edits; Source uses the textarea; never Reader.
-                    setEditorEditable(state.mode === 'wysiwyg');
-                } catch (eE) {}
+                // Markdown/txt: Preview edits; Source uses the textarea; never Reader.
+                setEditorEditable(state.mode === 'wysiwyg');
 
                 syncModeSurface();
-                try { updatePageIndicator(); } catch (eI) {}
-                try { postViewState(currentViewState()); } catch (eV) {}
+                updatePageIndicator();
+                postViewState(currentViewState());
             } catch (e) {
-                try { window.showDebugTelemetry('leaveBookViewForMarkdown: ' + e.message); } catch (e2) {}
+                window.tzLogException('leaveBookViewForMarkdown', e);
             }
         }
 
@@ -1873,8 +1849,7 @@
         }
 
         function bookSelectorOk(sel) {
-            try { return !window.CSS || !CSS.supports || CSS.supports('selector(' + sel + ')'); }
-            catch (e) { return false; }
+            return !window.CSS || !CSS.supports || CSS.supports('selector(' + sel + ')');
         }
 
         /** Insert text into a compound before any pseudo-element (::before, :after...). */
@@ -1946,7 +1921,7 @@
                 if (!el.getAttribute('style')) return;
                 const d = bookCssDeclarations(el.style, false, 1, '');
                 if (d) el.setAttribute('style', d); else el.removeAttribute('style');
-            } catch (e) { el.removeAttribute('style'); }
+            } catch (e) { window.tzLogException('a book\'s inline style', e); el.removeAttribute('style'); }
         }
 
         function applyBookStyles(cssTexts, assetsBase, emDivisor) {
@@ -1965,7 +1940,7 @@
                     // @import is refused by a constructed sheet; the host has already
                     // fetched every stylesheet the book lists.
                     sheet.replaceSync(String(cssTexts[i] || '').replace(/@import[^;]*;/gi, ''));
-                } catch (e) { continue; }
+                } catch (e) { window.tzLogException('a book\'s style sheet', e); continue; }
                 // Relative urls resolve against this stylesheet's own folder.
                 const dir = (_bookCssDirs[i]) || '';
                 out += bookCssRules(sheet.cssRules, emDivisor, base + dir);
@@ -1985,12 +1960,8 @@
             if (html == null) return '';
             const s = String(html);
             if (s.indexOf('<') < 0 && s.indexOf('&') < 0) return s;          // plain text already
-            try {
-                const doc = new DOMParser().parseFromString(s, 'text/html');
-                return (doc.body.textContent || '').replace(/[ \t\u00a0]+/g, ' ').trim();
-            } catch (e) {
-                return s.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim();
-            }
+            const doc = new DOMParser().parseFromString(s, 'text/html');
+            return (doc.body.textContent || '').replace(/[ \t\u00a0]+/g, ' ').trim();
         }
 
         /**
@@ -2003,45 +1974,41 @@
          */
         function sanitizeBookHtml(html) {
             if (html == null) return '';
-            try {
-                const doc = new DOMParser().parseFromString(String(html), 'text/html');
-                // Executable / navigation chrome the book must not bring into the page.
-                const kill = doc.body.querySelectorAll(
-                    'script, iframe, object, embed, link, meta, base, form, template, style, ' +
-                    'foreignObject, handler, set, animate, animateTransform');
-                for (let i = 0; i < kill.length; i++) kill[i].remove();
-                const all = doc.body.querySelectorAll('*');
-                for (let i = 0; i < all.length; i++) {
-                    const el = all[i];
-                    // Inline style is the second way a book's CSS reaches the page, so it
-                    // goes through the same allowlist as its stylesheets (applyBookStyles).
-                    bookInlineStyle(el);
-                    const attrs = el.attributes;
-                    for (let a = attrs.length - 1; a >= 0; a--) {
-                        const name = attrs[a].name.toLowerCase();
-                        const val = String(attrs[a].value || '');
-                        if (name.indexOf('on') === 0) { el.removeAttribute(attrs[a].name); continue; }
-                        // Read the scheme the way the browser will: a URL parser drops tabs
-                        // and newlines anywhere and leading control characters, so
-                        // "java\tscript:" is still javascript: and a plain regex missed it.
-                        const url = val.replace(/[\t\n\r]/g, '').replace(/^[\u0000- ]+/, '');
-                        // External SVG use / xlink can pull remote markup; strip those.
-                        if ((name === 'href' || name === 'src' || name === 'xlink:href')
-                            && (/^javascript:/i.test(url)
-                                || /^data\s*:\s*text\/html/i.test(url)
-                                // localName, not tagName: an SVG element's tagName keeps
-                                // the case it was written in, so 'use' never equalled 'USE'
-                                // and this guard had never once fired. HTML elements report
-                                // uppercase, which is what made it look right.
-                                || (el.localName === 'use' && /^https?:/i.test(url)))) {
-                            el.removeAttribute(attrs[a].name);
-                        }
+            const doc = new DOMParser().parseFromString(String(html), 'text/html');
+            // Executable / navigation chrome the book must not bring into the page.
+            const kill = doc.body.querySelectorAll(
+                'script, iframe, object, embed, link, meta, base, form, template, style, ' +
+                'foreignObject, handler, set, animate, animateTransform');
+            for (let i = 0; i < kill.length; i++) kill[i].remove();
+            const all = doc.body.querySelectorAll('*');
+            for (let i = 0; i < all.length; i++) {
+                const el = all[i];
+                // Inline style is the second way a book's CSS reaches the page, so it
+                // goes through the same allowlist as its stylesheets (applyBookStyles).
+                bookInlineStyle(el);
+                const attrs = el.attributes;
+                for (let a = attrs.length - 1; a >= 0; a--) {
+                    const name = attrs[a].name.toLowerCase();
+                    const val = String(attrs[a].value || '');
+                    if (name.indexOf('on') === 0) { el.removeAttribute(attrs[a].name); continue; }
+                    // Read the scheme the way the browser will: a URL parser drops tabs
+                    // and newlines anywhere and leading control characters, so
+                    // "java\tscript:" is still javascript: and a plain regex missed it.
+                    const url = val.replace(/[\t\n\r]/g, '').replace(/^[\u0000- ]+/, '');
+                    // External SVG use / xlink can pull remote markup; strip those.
+                    if ((name === 'href' || name === 'src' || name === 'xlink:href')
+                        && (/^javascript:/i.test(url)
+                            || /^data\s*:\s*text\/html/i.test(url)
+                            // localName, not tagName: an SVG element's tagName keeps
+                            // the case it was written in, so 'use' never equalled 'USE'
+                            // and this guard had never once fired. HTML elements report
+                            // uppercase, which is what made it look right.
+                            || (el.localName === 'use' && /^https?:/i.test(url)))) {
+                        el.removeAttribute(attrs[a].name);
                     }
                 }
-                return doc.body.innerHTML;
-            } catch (e) {
-                return '';
             }
+            return doc.body.innerHTML;
         }
 
         /**
@@ -2109,18 +2076,16 @@
             // (In page mode a plate is given the page height outright, and in a narrow column
             // its box is taller than the picture; the picture is letterboxed inside, not
             // stretched, since the book's preserveAspectRatio="none" is not kept.)
-            try {
-                const svgs = block.querySelectorAll('svg[viewBox]');
-                for (const s of svgs) {
-                    const w = s.getAttribute('width'), h = s.getAttribute('height');
-                    if (w && h && !/%/.test(w + h)) continue;
-                    const vb = (s.getAttribute('viewBox') || '').trim().split(/[\s,]+/).map(Number);
-                    if (vb.length === 4 && vb[2] > 0 && vb[3] > 0) {
-                        s.setAttribute('width', String(vb[2]));
-                        s.setAttribute('height', String(vb[3]));
-                    }
+            const svgs = block.querySelectorAll('svg[viewBox]');
+            for (const s of svgs) {
+                const w = s.getAttribute('width'), h = s.getAttribute('height');
+                if (w && h && !/%/.test(w + h)) continue;
+                const vb = (s.getAttribute('viewBox') || '').trim().split(/[\s,]+/).map(Number);
+                if (vb.length === 4 && vb[2] > 0 && vb[3] > 0) {
+                    s.setAttribute('width', String(vb[2]));
+                    s.setAttribute('height', String(vb[3]));
                 }
-            } catch (eSvg) {}
+            }
             const pics = block.querySelectorAll('img, svg');
             if (!pics.length || (block.textContent || '').trim()) {
                 block.classList.remove('tz-plate');
@@ -2147,7 +2112,7 @@
                 el.addEventListener('load', function once() {
                     el.removeEventListener('load', once);
                     // The block may have been unmounted and reused by then.
-                    if (el.isConnected) { try { markBookPlate(block); } catch (e) {} }
+                    if (el.isConnected) { markBookPlate(block); }
                 }, { once: true });
             }
         }
@@ -2301,7 +2266,7 @@
                 // Tagged here because this is the one function that fills a block's content.
                 // Five separate mount paths set data-chapter-start, and adding a sixth thing
                 // for each of them to remember is how one of them ends up not remembering.
-                try { markBookPlate(block); } catch (ePl) {}
+                markBookPlate(block);
                 return;
             }
 
@@ -2514,7 +2479,7 @@
             if (!escapedText) return '';
             const text = String(escapedText).replace(/&quot;/g, '"').replace(/&#39;/g, "'")
                 .replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
-            try { return ' ' + name + '="' + encodeURIComponent(text) + '"'; } catch (e) { return ''; }
+            return tzMayFail('half of a character pair cannot be encoded', () => ' ' + name + '="' + encodeURIComponent(text) + '"', '');
         }
 
         function parseInline(text) {
@@ -2797,13 +2762,13 @@
             if (state.mode === 'source') {
                 const v = sourceEditor ? sourceEditor.value : '';
                 try { DocumentModel.fromMarkdown(v); } catch (eS) {
-                    try { window.tzLogException('fromMarkdown getMarkdownContent', eS); } catch (eL) {}
+                    window.tzLogException('fromMarkdown getMarkdownContent', eS);
                 }
                 return v;
             }
             if (opts && opts.flushActive === true) {
                 try { flushActiveBlockToRaw(); } catch (eF) {
-                    try { window.tzLogException('flushActive getMarkdownContent', eF); } catch (eL) {}
+                    window.tzLogException('flushActive getMarkdownContent', eF);
                 }
             }
             // A book is read-only and its blocks are HTML, so there is nothing to serialise
@@ -2826,7 +2791,7 @@
             // Expand soft-breaks only when repairing (mutates DOM). Markdown only, now that
             // the book has already returned above.
             if (repairFragments !== false) {
-                try { expandAllFragmentedBlocks(); } catch (e) {}
+                expandAllFragmentedBlocks();
             }
 
             try {
@@ -2858,7 +2823,7 @@
                                 // Prefer live getBlockRaw for focused; attribute for rest after flush.
                                 try {
                                     DocumentModel.setBlockRaw(i, getBlockRaw(blocks[i]));
-                                } catch (e1) {
+                                } catch (e1) { window.tzLogException('text for saving, from the page', e1);
                                     DocumentModel.setBlockRaw(i, blocks[i].getAttribute('data-raw') || '');
                                 }
                             }
@@ -2867,20 +2832,17 @@
                 }
                 return DocumentModel.toMarkdown();
             } catch (e2) {
-                try { window.tzLogException('getMarkdownContent', e2); } catch (eL) {}
+                window.tzLogException('getMarkdownContent', e2);
                 // Under virt / page windowing the DOM is a projection — walking it
                 // is the old 1% save. Answer from the model, or fail.
                 const partial = DocumentModel.virtEnabled
                     || pageWindowingActive();
-                if (partial) {
-                    try { return DocumentModel.toMarkdown(); } catch (eM) {}
-                    throw e2;
-                }
+                if (partial) return DocumentModel.toMarkdown();
                 const blocks = editor ? editor.querySelectorAll('.block') : [];
                 const lines = [];
                 for (let i = 0; i < blocks.length; i++) {
                     try { lines.push(coerceBlockRaw(getBlockRaw(blocks[i]))); }
-                    catch (e3) { lines.push(blocks[i].getAttribute('data-raw') || ''); }
+                    catch (e3) { window.tzLogException('text for saving, line by line', e3); lines.push(blocks[i].getAttribute('data-raw') || ''); }
                 }
                 while (lines.length > 1 && !String(lines[lines.length - 1]).trim()) lines.pop();
                 return lines.join('\n');

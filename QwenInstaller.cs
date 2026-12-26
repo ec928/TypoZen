@@ -85,7 +85,7 @@ namespace TypoZen
                     return Name + " needs about " + (need >> 30) + " GB free on " + drive.Name
                          + " and there is " + (drive.AvailableFreeSpace >> 30) + " GB.";
             }
-            catch { }
+            catch (Exception fault) { Fault.Report(fault); }
             string tar = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System), "tar.exe");
             if (!File.Exists(tar))
                 return "This version of Windows has no tar.exe (Windows 10 1803 and later do), which the install needs.";
@@ -109,7 +109,7 @@ namespace TypoZen
                     return best;
                 }
             }
-            catch { return 0; }
+            catch (Exception fine) { Fault.Expected("there may be no NVIDIA card", fine); return 0; }
         }
 
         /// <summary>
@@ -167,7 +167,7 @@ namespace TypoZen
                 Action<string> note = line =>
                 {
                     try { File.AppendAllText(log, DateTime.Now.ToString("HH:mm:ss ") + line + Environment.NewLine, new UTF8Encoding(false)); }
-                    catch { }
+                    catch (Exception fault) { Fault.Report(fault); }
                 };
                 note("---- install: app " + appDir);
                 if (Notice != null) File.WriteAllText(Path.Combine(root, "LICENSE.txt"), Notice + Environment.NewLine, new UTF8Encoding(false));
@@ -233,7 +233,7 @@ namespace TypoZen
             {
                 if (e.Data == null) return;
                 log(e.Data);
-                if (onLine != null) try { onLine(e.Data); } catch { }
+                if (onLine != null) try { onLine(e.Data); } catch (Exception fault) { Fault.Report(fault); }
             };
             p.OutputDataReceived += handle;
             p.ErrorDataReceived += handle;
@@ -260,7 +260,7 @@ namespace TypoZen
                 using (var k = Process.Start(new ProcessStartInfo("taskkill", "/T /F /PID " + p.Id) { UseShellExecute = false, CreateNoWindow = true }))
                     k.WaitForExit(10000);
             }
-            catch { }
+            catch (Exception fine) { Fault.Expected("it may have ended already", fine); }
         }
     }
 

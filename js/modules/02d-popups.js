@@ -67,7 +67,7 @@
             if (openBtn) openBtn.lastChild.textContent = _linkPopExternal ? ' Open in Browser'
                                                        : isAnchor ? ' Go to Heading' : ' Open Link';
 
-            try { hideSelPop(); } catch (e) {}
+            hideSelPop();
             pop.hidden = false;
 
             const r = a.getBoundingClientRect();
@@ -104,7 +104,7 @@
                 const href = _linkPopHref;
                 hideLinkPop();
                 if (href && href.charAt(0) === '#') {
-                    try { goToHeadingAnchor(href); } catch (eA) {}
+                    goToHeadingAnchor(href);
                     return;
                 }
                 followLinkTarget(href);
@@ -117,10 +117,8 @@
                 hideLinkPop();
             }, true);
             // Anything that moves the document out from under it closes it.
-            try {
-                if (mainContainer) mainContainer.addEventListener('scroll', hideLinkPop, { passive: true });
-                if (editor) editor.addEventListener('scroll', hideLinkPop, { passive: true });
-            } catch (eS) {}
+            if (mainContainer) mainContainer.addEventListener('scroll', hideLinkPop, { passive: true });
+            if (editor) editor.addEventListener('scroll', hideLinkPop, { passive: true });
 
             const reveal = document.getElementById('linkPopReveal');
             if (reveal) reveal.addEventListener('click', function () {
@@ -158,7 +156,7 @@
                 if (!href) return;
                 // Chromium adds its own tooltip for a link in an editable region, saying
                 // the same thing a second later. An empty title takes it away.
-                try { if (!a.hasAttribute('title')) a.setAttribute('title', ''); } catch (eT) {}
+                if (!a.hasAttribute('title')) a.setAttribute('title', '');
                 cancelHideLinkPop();
                 showLinkPop(a);
             });
@@ -179,9 +177,7 @@
             _linkEditAnchor = null;
             // Back to the view in use: in Source this focused the hidden Preview editor, and
             // what was typed after Add Link went nowhere.
-            try {
-                returnFocusToText(m);
-            } catch (e) {}
+            returnFocusToText(m);
         }
 
         /** anchor = the link being edited, or null to make a new one from the selection. */
@@ -196,12 +192,12 @@
             if (tIn) tIn.value = anchor ? (anchor.textContent || '') : (currentSelectionText() || '');
             if (hIn) hIn.value = anchor ? (anchor.getAttribute('href') || '') : '';
             hideLinkPop();
-            try { hideSelPop(); } catch (e) {}
+            hideSelPop();
             m.hidden = false;
             m.classList.add('open');
             // The half most likely to need typing gets the caret: a new link already has
             // its text from the selection, an edit usually needs neither or both.
-            try { (anchor ? hIn : (tIn.value ? hIn : tIn)).focus(); } catch (e2) {}
+            (anchor ? hIn : (tIn.value ? hIn : tIn)).focus();
         }
 
         (function wireLinkModal() {
@@ -217,10 +213,8 @@
                 if (!u.trim()) { closeLinkModal(); return; }
                 const anchor = _linkEditAnchor;
                 closeLinkModal();
-                try {
-                    if (anchor) applyLinkEdit(anchor, t === (anchor.textContent || '') ? null : (t.trim() || u.trim()), u.trim());
-                    else applyLinkAdd(t.trim() || u.trim(), u.trim());
-                } catch (e) {}
+                if (anchor) applyLinkEdit(anchor, t === (anchor.textContent || '') ? null : (t.trim() || u.trim()), u.trim());
+                else applyLinkAdd(t.trim() || u.trim(), u.trim());
             };
             if (ok) ok.addEventListener('click', commit);
             if (close) close.addEventListener('click', closeLinkModal);
@@ -254,22 +248,20 @@
             // A PDF's words are its text, not the (empty) document behind it.
             const pdfText = (window.tzPdfActive && typeof window.tzPdfFindSurface === 'function')
                 ? window.tzPdfFindSurface().haystack : null;
-            try {
-                // A function replacement, deliberately, where the idiomatic escape would be
-                // the string '\\$&'. Every tool that inlines this engine into an HTML fixture
-                // does it with String.replace, and a literal $& in the *source* is read there
-                // as "the matched text" -- which spliced the whole engine bundle into the
-                // middle of itself. The fixture came out corrupt and the only symptom was a
-                // sanity check failing in a different file.
-                const re = new RegExp('\\b' + word.replace(/[.*+?^${}()|[\]\\]/g,
-                    function (ch) { return '\\' + ch; }) + '\\b', 'giu');
-                if (pdfText != null) { const m = pdfText.match(re); return m ? m.length : 0; }
-                const blocks = DocumentModel.blocks;
-                for (let i = 0; i < blocks.length; i++) {
-                    const m = String(blocks[i].raw || '').match(re);
-                    if (m) n += m.length;
-                }
-            } catch (e) { return 0; }
+            // A function replacement, deliberately, where the idiomatic escape would be
+            // the string '\\$&'. Every tool that inlines this engine into an HTML fixture
+            // does it with String.replace, and a literal $& in the *source* is read there
+            // as "the matched text" -- which spliced the whole engine bundle into the
+            // middle of itself. The fixture came out corrupt and the only symptom was a
+            // sanity check failing in a different file.
+            const re = new RegExp('\\b' + word.replace(/[.*+?^${}()|[\]\\]/g,
+                function (ch) { return '\\' + ch; }) + '\\b', 'giu');
+            if (pdfText != null) { const m = pdfText.match(re); return m ? m.length : 0; }
+            const blocks = DocumentModel.blocks;
+            for (let i = 0; i < blocks.length; i++) {
+                const m = String(blocks[i].raw || '').match(re);
+                if (m) n += m.length;
+            }
             return n;
         }
 
@@ -366,7 +358,7 @@
             // be asked for.
             const lookup = document.getElementById('selPopLookup');
             if (lookup) lookup.hidden = !_selPopWord;
-            try { fillSpellSuggestions(_selPopWord); } catch (eSp) {}
+            fillSpellSuggestions(_selPopWord);
             
             // Hide any group that has all its buttons hidden
             const groups = pop.querySelectorAll('.selpop-group');
@@ -483,7 +475,7 @@
                 speak.title = 'Pronounce "' + word + '"';
                 speak.setAttribute('aria-label', 'Pronounce ' + word);
                 speak.addEventListener('click', function () {
-                    try { startReading(word); } catch (e) {}
+                    startReading(word);
                 });
                 head.appendChild(speak);
             }
@@ -648,43 +640,41 @@
             pop.__tzWired = true;
             
             // Anything that moves the document out from under it closes it.
-            try {
-                window.addEventListener('scroll', function(e) {
-                    if (e.target && e.target.closest && e.target.closest('#selPop')) return;
-                    // The sidebar scrolling moves nothing under it. Its Outline glides to the
-                    // heading the selection is under, a scroll event every frame, and on a long
-                    // document the bar was closed 1 ms after it opened, every time the Outline
-                    // had to move (2026-12-06).
-                    if (e.target && e.target.closest && e.target.closest('#sidebar')) return;
-                    hideSelPop();
-                    tablePopMoved();
-                }, { passive: true, capture: true });
-                
-                // When the dictionary is conceptually "in focus", hijack document scrolling 
-                // (mouse wheel and keyboard arrows) and route it into the dictionary body.
-                window.addEventListener('wheel', function(e) {
-                    const body = document.getElementById('selPopBody');
-                    if (!pop.hidden && body && !body.hidden) {
-                        if (e.target && e.target.closest && e.target.closest('#selPopBody')) return;
-                        body.scrollTop += e.deltaY;
+            window.addEventListener('scroll', function(e) {
+                if (e.target && e.target.closest && e.target.closest('#selPop')) return;
+                // The sidebar scrolling moves nothing under it. Its Outline glides to the
+                // heading the selection is under, a scroll event every frame, and on a long
+                // document the bar was closed 1 ms after it opened, every time the Outline
+                // had to move (2026-12-06).
+                if (e.target && e.target.closest && e.target.closest('#sidebar')) return;
+                hideSelPop();
+                tablePopMoved();
+            }, { passive: true, capture: true });
+            
+            // When the dictionary is conceptually "in focus", hijack document scrolling 
+            // (mouse wheel and keyboard arrows) and route it into the dictionary body.
+            window.addEventListener('wheel', function(e) {
+                const body = document.getElementById('selPopBody');
+                if (!pop.hidden && body && !body.hidden) {
+                    if (e.target && e.target.closest && e.target.closest('#selPopBody')) return;
+                    body.scrollTop += e.deltaY;
+                    e.preventDefault();
+                    e.stopImmediatePropagation();
+                }
+            }, { passive: false, capture: true });
+            
+            window.addEventListener('keydown', function(e) {
+                const body = document.getElementById('selPopBody');
+                if (!pop.hidden && body && !body.hidden) {
+                    if (['ArrowDown', 'ArrowUp', 'PageDown', 'PageUp'].includes(e.key)) {
+                        let amt = (e.key === 'PageDown' || e.key === 'PageUp') ? body.clientHeight * 0.8 : 40;
+                        if (e.key === 'ArrowUp' || e.key === 'PageUp') amt = -amt;
+                        body.scrollTop += amt;
                         e.preventDefault();
                         e.stopImmediatePropagation();
                     }
-                }, { passive: false, capture: true });
-                
-                window.addEventListener('keydown', function(e) {
-                    const body = document.getElementById('selPopBody');
-                    if (!pop.hidden && body && !body.hidden) {
-                        if (['ArrowDown', 'ArrowUp', 'PageDown', 'PageUp'].includes(e.key)) {
-                            let amt = (e.key === 'PageDown' || e.key === 'PageUp') ? body.clientHeight * 0.8 : 40;
-                            if (e.key === 'ArrowUp' || e.key === 'PageUp') amt = -amt;
-                            body.scrollTop += amt;
-                            e.preventDefault();
-                            e.stopImmediatePropagation();
-                        }
-                    }
-                }, { capture: true });
-            } catch (eS) {}
+                }
+            }, { capture: true });
 
             // mousedown/preventDefault throughout: the popover taking focus would collapse
             // the selection its buttons are about, which is the same trap the Marks pane
@@ -694,7 +684,7 @@
             const mark = document.getElementById('selPopMark');
             if (mark) mark.addEventListener('click', function () {
                 let made = false;
-                try { made = !!annotateSelection(); } catch (e) {}
+                made = !!annotateSelection();
                 hideSelPop();
                 // Show the reader where the highlight went. A highlight is a faint wash
                 // on text you are already looking at, so on its own the button gave no
@@ -707,7 +697,7 @@
                 // false when there is no range to mark, and opening a pane to show a
                 // thing that does not exist is worse than doing nothing.
                 if (made) {
-                    try { handleCommand('show_marks'); } catch (e2) {}
+                    handleCommand('show_marks');
                 }
             });
             const searchWebBtn = document.getElementById('selPopSearchWeb');
@@ -717,7 +707,7 @@
                     const q = currentSelectionText().trim();
                     hideSelPop();
                     if (!q) return;
-                    try { postMsg('cmd:search_web:' + q); } catch (e) {}
+                    postMsg('cmd:search_web:' + q);
                 });
             }
 
@@ -731,7 +721,7 @@
                     showSelPopKeepPosition();
                     return;
                 }
-                try { postMsg('define:' + _selPopWord); } catch (e) {}
+                postMsg('define:' + _selPopWord);
             });
 
             const find = document.getElementById('selPopFind');
@@ -741,14 +731,12 @@
                 const q = currentSelectionText().trim();
                 hideSelPop();
                 if (!q) return;
-                try {
-                    openSidebarOn('search');
-                    const input = document.getElementById('sidebarSearchInput');
-                    if (input) {
-                        input.value = q;
-                        input.dispatchEvent(new Event('input', { bubbles: true }));
-                    }
-                } catch (e) {}
+                openSidebarOn('search');
+                const input = document.getElementById('sidebarSearchInput');
+                if (input) {
+                    input.value = q;
+                    input.dispatchEvent(new Event('input', { bubbles: true }));
+                }
             });
             // Following a synonym, and walking back out again. Delegated to the body
             // because it is rebuilt on every lookup, and mousedown-prevented for the same
@@ -765,14 +753,14 @@
                         const prev = _lookupTrail.pop();
                         if (!prev) return;
                         _selPopWord = prev;
-                        try { postMsg('define:' + prev); } catch (err) {}
+                        postMsg('define:' + prev);
                         return;
                     }
                     const w = t.getAttribute('data-word');
                     if (!w) return;
                     if (_selPopWord && _selPopWord !== w) _lookupTrail.push(_selPopWord);
                     _selPopWord = w;
-                    try { postMsg('define:' + w); } catch (err) {}
+                    postMsg('define:' + w);
                 });
             }
 

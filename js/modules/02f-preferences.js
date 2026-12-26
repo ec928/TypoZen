@@ -74,7 +74,7 @@
             prefs.themeIndex = state.themeIndex || 0;
             prefs.themeName = state.themeName || '';
             prefs.margin = state.margin || 'narrow';
-            try { localStorage.setItem('typozen_prefs', JSON.stringify(prefs)); } catch (e) {}   // storage off or full
+            localStorage.setItem('typozen_prefs', JSON.stringify(prefs));   // storage off or full
         }
 
         function applySavedPrefs(saved) {

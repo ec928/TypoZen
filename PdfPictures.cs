@@ -69,8 +69,9 @@ namespace TypoZen
                     int k = 0;
                     List<IPdfImage> images;
                     try { images = doc.GetPage(p).GetImages().ToList(); }
-                    catch (Exception)
+                    catch (Exception fine)
                     {
+                        Fault.Expected("some PDFs hold pages it cannot read", fine);
                         // A page this cannot read goes to the viewer whole.
                         result.Fallbacks.Add(new Fallback { Page = p, Width = -1, Height = -1 });
                         done++; progress(done, result.Files); continue;
@@ -88,7 +89,7 @@ namespace TypoZen
                         byte[] bytes = null;
                         bool original = false;
                         try { bytes = Encode(img, png, out ext, out original); }
-                        catch (Exception) { bytes = null; ext = null; }
+                        catch (Exception fine) { Fault.Expected("some PDFs hold pictures it cannot read", fine); bytes = null; ext = null; }
                         if (bytes == null)
                         {
                             result.Fallbacks.Add(new Fallback { Page = p, Width = w, Height = h });

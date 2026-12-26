@@ -62,7 +62,7 @@ namespace TypoZen
             System.Windows.Threading.DispatcherPriority priority = System.Windows.Threading.DispatcherPriority.Normal)
         {
             if (work == null) return;
-            Disp().BeginInvoke(priority, new Action(() => { try { work(); } catch { } }));
+            Disp().BeginInvoke(priority, new Action(() => { try { work(); } catch (Exception fault) { Fault.Report(fault); } }));
         }
 
         /// <summary>
@@ -128,7 +128,7 @@ namespace TypoZen
                     }
                 }
             }
-            catch { }
+            catch (Exception fault) { Fault.Report(fault); }
             Ensure();
             RebuildLexicon();
         }
@@ -217,7 +217,7 @@ namespace TypoZen
                         File.AppendAllText(_userWordsPath, word + "\r\n", Encoding.UTF8);
                     }
                 }
-                catch { }
+                catch (Exception fault) { Fault.Report(fault); }
             }
             RebuildLexicon();
         }
@@ -238,7 +238,7 @@ namespace TypoZen
                     if (err != null) err.IgnoreAll();
                 }
             }
-            catch { }
+            catch (Exception fault) { Fault.Report(fault); }
         }
 
         static void Ensure()
@@ -252,7 +252,7 @@ namespace TypoZen
                 string tag = CultureInfo.CurrentUICulture.Name;
                 if (string.IsNullOrEmpty(tag)) tag = "en-US";
                 try { _box.Language = XmlLanguage.GetLanguage(tag); }
-                catch { _box.Language = XmlLanguage.GetLanguage("en-US"); }
+                catch (Exception fault) { Fault.Report(fault); _box.Language = XmlLanguage.GetLanguage("en-US"); }
                 _lastError = "";
             }
             catch (Exception ex)
@@ -269,7 +269,7 @@ namespace TypoZen
         public static void ForgetUserWords()
         {
             _userWords.Clear();
-            try { if (!string.IsNullOrEmpty(_userWordsPath)) File.Delete(_userWordsPath); } catch { }
+            try { if (!string.IsNullOrEmpty(_userWordsPath)) File.Delete(_userWordsPath); } catch (Exception fine) { Fault.Expected("the file may be gone or in use", fine); }
             RebuildLexicon();
         }
 
@@ -295,7 +295,7 @@ namespace TypoZen
                 dicts.Clear();
                 dicts.Add(new Uri(_lexPath));
             }
-            catch { }
+            catch (Exception fault) { Fault.Report(fault); }
         }
 
         // Names the app itself uses that the Windows dictionary does not know, and file

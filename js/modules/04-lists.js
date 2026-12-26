@@ -198,19 +198,17 @@
          * before. Pages keeps its place by page (settlePagesAfterReload), so null there.
          */
         function editViewAnchor(indices) {
-            try {
-                if (!editor || !mainContainer || state.mode === 'source') return null;
-                if (isPaginatedLayout()) return null;
-                const h = mainContainer.clientHeight;
-                const top0 = mainContainer.getBoundingClientRect().top;
-                for (let i = 0; i < indices.length; i++) {
-                    const bi = indices[i] | 0;
-                    const el = lineOnPage(bi);
-                    if (!el) continue;
-                    const top = el.getBoundingClientRect().top - top0;
-                    if (top >= 0 && top < h) return { block: bi, top: Math.round(top) };
-                }
-            } catch (e) {}
+            if (!editor || !mainContainer || state.mode === 'source') return null;
+            if (isPaginatedLayout()) return null;
+            const h = mainContainer.clientHeight;
+            const top0 = mainContainer.getBoundingClientRect().top;
+            for (let i = 0; i < indices.length; i++) {
+                const bi = indices[i] | 0;
+                const el = lineOnPage(bi);
+                if (!el) continue;
+                const top = el.getBoundingClientRect().top - top0;
+                if (top >= 0 && top < h) return { block: bi, top: Math.round(top) };
+            }
             return null;
         }
 
@@ -225,20 +223,18 @@
          * page map so the numbers follow. On screen before, that is the page already there.
          */
         function settlePagesAfterReload(bi) {
-            try {
-                if (state.mode === 'source' || !isPaginatedLayout()) return;
-                bi = Math.max(0, bi | 0);
-                if (pageWindowingActive()) {
-                    window.__tzPaintGen = (window.__tzPaintGen || 0) + 1;
-                    window.__tzPreviewPainting = false;
-                    PageChunks.ensure(DocumentModel.blocks.length);
-                    mountPageChunk(PageChunks.chunkOfBlock(bi));
-                }
-                const el = lineOnPage(bi);
-                const lp = el ? twoColPageOfElement(el) : null;
-                if (lp != null) PageMap.gotoLocal(lp);
-                else updatePageIndicator();
-            } catch (e) {}
+            if (state.mode === 'source' || !isPaginatedLayout()) return;
+            bi = Math.max(0, bi | 0);
+            if (pageWindowingActive()) {
+                window.__tzPaintGen = (window.__tzPaintGen || 0) + 1;
+                window.__tzPreviewPainting = false;
+                PageChunks.ensure(DocumentModel.blocks.length);
+                mountPageChunk(PageChunks.chunkOfBlock(bi));
+            }
+            const el = lineOnPage(bi);
+            const lp = el ? twoColPageOfElement(el) : null;
+            if (lp != null) PageMap.gotoLocal(lp);
+            else updatePageIndicator();
         }
 
         /** The first (or last) place in a line's text, past a task item's checkbox. */

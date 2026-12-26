@@ -341,12 +341,10 @@
          * multi-block" and fall through to the browser.
          */
         function selectionIsWholeEditor(range) {
-            try {
-                if (!editor || !range) return false;
-                return range.startContainer === editor && range.endContainer === editor
-                    && range.startOffset === 0
-                    && range.endOffset === editor.childNodes.length;
-            } catch (e) { return false; }
+            if (!editor || !range) return false;
+            return range.startContainer === editor && range.endContainer === editor
+                && range.startOffset === 0
+                && range.endOffset === editor.childNodes.length;
         }
 
         /**
@@ -365,13 +363,11 @@
          * talking about.
          */
         function selectAllDocument() {
-            try {
-                if (!editor) return false;
-                const range = document.createRange();
-                range.selectNodeContents(editor);
-                selectRange(range);
-                return true;
-            } catch (e) { return false; }
+            if (!editor) return false;
+            const range = document.createRange();
+            range.selectNodeContents(editor);
+            selectRange(range);
+            return true;
         }
 
         /**
@@ -402,11 +398,9 @@
             if (_pageSelectBusy) {
                 if (select) return;
                 const mainB = document.getElementById('main-container');
-                try {
-                    const pagedB = isPaginatedLayout() && PageMap.step && state.pageAdvance;
-                    if (pagedB) PageMap.step(dir);
-                    else if (mainB) mainB.scrollBy(0, dir * Math.max(120, (mainB.clientHeight || 400) - 48));
-                } catch (eB) {}
+                const pagedB = isPaginatedLayout() && PageMap.step && state.pageAdvance;
+                if (pagedB) PageMap.step(dir);
+                else if (mainB) mainB.scrollBy(0, dir * Math.max(120, (mainB.clientHeight || 400) - 48));
                 return;
             }
             const sel = window.getSelection();
@@ -415,7 +409,7 @@
             const main = document.getElementById('main-container');
             const box = (main || editor).getBoundingClientRect();
             let x = box.left + 40, y = box.top + 40;
-            try {
+            {
                 const r = document.createRange();
                 r.setStart(sel.focusNode, sel.focusOffset);
                 r.collapse(true);
@@ -425,7 +419,7 @@
                     if (fb) q = fb.getBoundingClientRect();
                 }
                 if (q && (q.width || q.height)) { x = q.left + 1; y = q.top + q.height / 2; }
-            } catch (eR) {}
+            }
             // Off screen: the point a page on is measured from the edge of the view.
             x = Math.max(box.left + 2, Math.min(x, box.right - 2));
             y = Math.max(box.top + 4, Math.min(y, box.bottom - 4));
@@ -436,21 +430,17 @@
             const viewKey = function () {
                 const m = editor.querySelector('.block[data-model-index]');
                 let first = m ? m.getAttribute('data-model-index') : '';
-                try {
-                    const box2 = (main || editor).getBoundingClientRect();
-                    const hit = document.elementFromPoint(box2.left + 40, box2.top + 40);
-                    const hb = hit && hit.closest ? hit.closest('.block[data-model-index]') : null;
-                    if (hb) first = hb.getAttribute('data-model-index');
-                } catch (eV) {}
+                const box2 = (main || editor).getBoundingClientRect();
+                const hit = document.elementFromPoint(box2.left + 40, box2.top + 40);
+                const hb = hit && hit.closest ? hit.closest('.block[data-model-index]') : null;
+                if (hb) first = hb.getAttribute('data-model-index');
                 return (main ? main.scrollTop : 0) + ':' + editor.scrollLeft + ':' + first;
             };
             const beforeKey = viewKey();
             _pageSelectBusy = true;
-            try {
-                if (paged) PageMap.step(dir);
-                else if (main) main.scrollBy(0, dir * Math.max(120, (main.clientHeight || 400) - 48));
-                try { rememberStickyFromPreviewScroll(); } catch (eSt) {}
-            } catch (eS) { _pageSelectBusy = false; return; }
+            if (paged) PageMap.step(dir);
+            else if (main) main.scrollBy(0, dir * Math.max(120, (main.clientHeight || 400) - 48));
+            rememberStickyFromPreviewScroll();
             // The window remounts and the page settles over a few frames; then take the point.
             let frames = 0, still = 0, lastKey = '';
             const settle = function () {
@@ -465,56 +455,52 @@
             const land = function () {
                 _finishPageMove = null;
                 _pageSelectBusy = false;
-                try {
-                    // The lines now on screen may not be mounted yet.
-                    if (!paged) mountVirtWindow(false);
-                    const s = window.getSelection();
-                    let node = null, off = 0;
-                    const moved = viewKey() !== beforeKey;
-                    const cr = moved && document.caretRangeFromPoint ? document.caretRangeFromPoint(x, y) : null;
-                    // Nothing under the point (a page's empty foot, the gap between columns): the
-                    // nearest line on screen -- its end if the point is past it, else its start.
-                    let near = null;
-                    if (moved && !(cr && editor.contains(cr.startContainer) && getAncestorBlock(cr.startContainer))) {
-                        try {
-                            const vb = (main || editor).getBoundingClientRect();
-                            let best = Infinity;
-                            const els = editor.querySelectorAll('.block[data-model-index]');
-                            for (let i = 0; i < els.length; i++) {
-                                const r = els[i].getBoundingClientRect();
-                                if (!r.width || !r.height || r.right < vb.left || r.left > vb.right || r.bottom < vb.top || r.top > vb.bottom) continue;
-                                const dx = x < r.left ? r.left - x : (x > r.right ? x - r.right : 0);
-                                const dy = y < r.top ? r.top - y : (y > r.bottom ? y - r.bottom : 0);
-                                const d = dx * dx + dy * dy * 4;
-                                if (d < best) { best = d; near = { el: els[i], after: (y > r.bottom) || (dy === 0 && x > r.right) }; }
-                            }
-                        } catch (eN) { near = null; }
+                // The lines now on screen may not be mounted yet.
+                if (!paged) mountVirtWindow(false);
+                const s = window.getSelection();
+                let node = null, off = 0;
+                const moved = viewKey() !== beforeKey;
+                const cr = moved && document.caretRangeFromPoint ? document.caretRangeFromPoint(x, y) : null;
+                // Nothing under the point (a page's empty foot, the gap between columns): the
+                // nearest line on screen -- its end if the point is past it, else its start.
+                let near = null;
+                if (moved && !(cr && editor.contains(cr.startContainer) && getAncestorBlock(cr.startContainer))) {
+                    const vb = (main || editor).getBoundingClientRect();
+                    let best = Infinity;
+                    const els = editor.querySelectorAll('.block[data-model-index]');
+                    for (let i = 0; i < els.length; i++) {
+                        const r = els[i].getBoundingClientRect();
+                        if (!r.width || !r.height || r.right < vb.left || r.left > vb.right || r.bottom < vb.top || r.top > vb.bottom) continue;
+                        const dx = x < r.left ? r.left - x : (x > r.right ? x - r.right : 0);
+                        const dy = y < r.top ? r.top - y : (y > r.bottom ? y - r.bottom : 0);
+                        const d = dx * dx + dy * dy * 4;
+                        if (d < best) { best = d; near = { el: els[i], after: (y > r.bottom) || (dy === 0 && x > r.right) }; }
                     }
-                    if (cr && editor.contains(cr.startContainer) && getAncestorBlock(cr.startContainer)) {
-                        node = cr.startContainer; off = cr.startOffset;
-                    } else if (near) {
-                        const p = pointForOffset(near.el, near.after ? -1 : 0);
-                        if (!p) return;
-                        node = p.node; off = p.offset;
-                    } else {
-                        // At the end (or start) of the document: select to it.
-                        const mounted = editor.querySelectorAll('.block[data-model-index]');
-                        if (!mounted.length) return;
-                        const edge = dir > 0 ? mounted[mounted.length - 1] : mounted[0];
-                        const last = DocumentModel.blocks.length - 1;
-                        const ei = parseInt(edge.getAttribute('data-model-index'), 10);
-                        if (dir > 0 && ei !== last) return;
-                        if (dir < 0 && ei !== 0) return;
-                        const p = pointForOffset(edge, dir > 0 ? -1 : 0);
-                        if (!p) return;
-                        node = p.node; off = p.offset;
-                    }
-                    if (select && s.rangeCount && s.anchorNode) s.extend(node, off);
-                    else {
-                        s.collapse(node, off);
-                        rememberSelection(true);
-                    }
-                } catch (eX) {}
+                }
+                if (cr && editor.contains(cr.startContainer) && getAncestorBlock(cr.startContainer)) {
+                    node = cr.startContainer; off = cr.startOffset;
+                } else if (near) {
+                    const p = pointForOffset(near.el, near.after ? -1 : 0);
+                    if (!p) return;
+                    node = p.node; off = p.offset;
+                } else {
+                    // At the end (or start) of the document: select to it.
+                    const mounted = editor.querySelectorAll('.block[data-model-index]');
+                    if (!mounted.length) return;
+                    const edge = dir > 0 ? mounted[mounted.length - 1] : mounted[0];
+                    const last = DocumentModel.blocks.length - 1;
+                    const ei = parseInt(edge.getAttribute('data-model-index'), 10);
+                    if (dir > 0 && ei !== last) return;
+                    if (dir < 0 && ei !== 0) return;
+                    const p = pointForOffset(edge, dir > 0 ? -1 : 0);
+                    if (!p) return;
+                    node = p.node; off = p.offset;
+                }
+                if (select && s.rangeCount && s.anchorNode) s.extend(node, off);
+                else {
+                    s.collapse(node, off);
+                    rememberSelection(true);
+                }
             };
             _finishPageMove = land;
             requestAnimationFrame(settle);
@@ -537,8 +523,7 @@
          */
         function focusEditorNoScroll() {
             if (!editor || !editor.focus) return;
-            try { editor.focus({ preventScroll: true }); }
-            catch (e) { try { editor.focus(); } catch (e2) {} }
+            editor.focus({ preventScroll: true });
         }
 
         function focusBlock(block, offset = null) {
@@ -546,7 +531,7 @@
             if (!_inStickyRestore) window.__tzCaretGen = (window.__tzCaretGen || 0) + 1;
             focusEditorNoScroll();
             if (offset !== null) {
-                try { setCaretAtOffset(block, offset); } catch(e) {}
+                setCaretAtOffset(block, offset);
             }
             updateActiveBlock();
         }
@@ -563,18 +548,16 @@
         if (typeof document !== 'undefined' && !window.__tzUiInputTrackers) {
             window.__tzUiInputTrackers = true;
             const trackUiInput = function (e) {
-                try {
-                    const t = e && e.target;
-                    if (!t) return;
-                    if (isTextUiInput(t)) {
-                        window.__tzLastUiInput = t;
-                    } else if (e.type === 'mousedown' || e.type === 'pointerdown' || e.type === 'focusin'
-                        || (editor && (t === editor || editor.contains(t)))
-                        || t === sourceEditor
-                        || isSourceNode(t)) {
-                        window.__tzLastUiInput = null;
-                    }
-                } catch (eU) {}
+                const t = e && e.target;
+                if (!t) return;
+                if (isTextUiInput(t)) {
+                    window.__tzLastUiInput = t;
+                } else if (e.type === 'mousedown' || e.type === 'pointerdown' || e.type === 'focusin'
+                    || (editor && (t === editor || editor.contains(t)))
+                    || t === sourceEditor
+                    || isSourceNode(t)) {
+                    window.__tzLastUiInput = null;
+                }
             };
             document.addEventListener('focusin', trackUiInput, true);
             document.addEventListener('mousedown', trackUiInput, true);
@@ -642,19 +625,17 @@
          * keep only scrolling.
          */
         window.addEventListener('keydown', function onKeyAfterCaretScrolledAway(e) {
-            try {
-                if (state.mode === 'source' || !editor || e.isComposing || e.keyCode === 229) return;
-                const ae = document.activeElement;
-                if (!ae || !(ae === editor || editor.contains(ae))) return;
-                const k = e.key || '';
-                const printable = k.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey;
-                const editKey = /^(Backspace|Delete|Enter|Tab|ArrowUp|ArrowDown|ArrowLeft|ArrowRight|Home|End)$/.test(k)
-                    && !e.altKey;
-                if (!printable && !editKey) return;
-                startCaret();
-                _startCaret = null;
-                bringCaretBack();
-            } catch (eK) {}
+            if (state.mode === 'source' || !editor || e.isComposing || e.keyCode === 229) return;
+            const ae = document.activeElement;
+            if (!ae || !(ae === editor || editor.contains(ae))) return;
+            const k = e.key || '';
+            const printable = k.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey;
+            const editKey = /^(Backspace|Delete|Enter|Tab|ArrowUp|ArrowDown|ArrowLeft|ArrowRight|Home|End)$/.test(k)
+                && !e.altKey;
+            if (!printable && !editKey) return;
+            startCaret();
+            _startCaret = null;
+            bringCaretBack();
         }, true);
 
         editor.addEventListener('focus', function () {
@@ -670,7 +651,7 @@
         function blockIsVisuallyEmpty(block) {
             if (!block) return false;
             let raw = null;
-            try { raw = block.getAttribute('data-raw'); } catch (eR) { raw = null; }
+            raw = block.getAttribute('data-raw');
             if (raw == null) raw = block.textContent || '';
             return String(raw).replace(/\u00a0/g, ' ').trim() === '';
         }
@@ -707,13 +688,11 @@
                 if (box && box.height >= 1 && box.width >= 1) {
                     const y = dir > 0 ? Math.min(box.bottom - 2, box.top + 8) : Math.max(box.top + 2, box.bottom - 8);
                     const x = _shiftExtendX == null ? (box.left + 8) : Math.min(Math.max(_shiftExtendX, box.left + 1), box.right - 1);
-                    try {
-                        const caret = document.caretRangeFromPoint(x, y);
-                        if (caret && getAncestorBlock(caret.startContainer) === target) {
-                            node = caret.startContainer;
-                            offset = caret.startOffset;
-                        }
-                    } catch (eC) {}
+                    const caret = document.caretRangeFromPoint(x, y);
+                    if (caret && getAncestorBlock(caret.startContainer) === target) {
+                        node = caret.startContainer;
+                        offset = caret.startOffset;
+                    }
                 }
             }
             if (!node) {
@@ -724,9 +703,9 @@
                 if (dir > 0) { node = last; offset = last.nodeValue.length; }
                 else { node = first; offset = 0; }
             }
-            try { sel.extend(node, offset); } catch (eE) { return; }
+            sel.extend(node, offset);
             if (sel.toString().replace(/[\s\u00a0]/g, '') === '') {
-                try { sel.modify('extend', dir > 0 ? 'forward' : 'backward', 'character'); } catch (eM) {}
+                sel.modify('extend', dir > 0 ? 'forward' : 'backward', 'character');
             }
         }
 
@@ -757,7 +736,7 @@
         // plain click follows -- which is also what the book path has always done.
         editor.addEventListener('click', function (e) {
             const a = e.target && e.target.closest ? e.target.closest('a') : null;
-            if (!a) { try { hideLinkPop(); } catch (eH) {} return; }
+            if (!a) { hideLinkPop(); return; }
             const isBook = (DocumentModel.kind === 'epub');
 
             const target = a.getAttribute('data-book-href') || a.getAttribute('href');
@@ -769,8 +748,8 @@
                 if (editor.isContentEditable && !(e.ctrlKey || e.metaKey)) return;
                 e.preventDefault();
                 e.stopPropagation();
-                try { hideLinkPop(); } catch (eA) {}
-                try { goToHeadingAnchor(target); } catch (eB) {}
+                hideLinkPop();
+                goToHeadingAnchor(target);
                 return;
             }
 
@@ -778,7 +757,7 @@
             // away from the text you were about to edit is a document-reader's behaviour.
             // The actions live on the hover chip, so nothing is hidden behind a chord.
             if (!isBook && editor.isContentEditable && !(e.ctrlKey || e.metaKey)) return;
-            try { hideLinkPop(); } catch (eH2) {}
+            hideLinkPop();
 
             e.preventDefault();
             e.stopPropagation();

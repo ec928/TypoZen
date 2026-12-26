@@ -133,7 +133,7 @@ namespace TypoZen
                 string name = sb.ToString();
                 return string.IsNullOrEmpty(name) ? null : name;
             }
-            catch { return null; }   // pre-Win8 shim, or the API unavailable: portable.
+            catch (Exception fault) { Fault.Report(fault); return null; }   // pre-Win8 shim, or the API unavailable: portable.
         }
 
         /// <summary>
@@ -235,12 +235,13 @@ namespace TypoZen
                         ex != null ? ex.ToString() : "",
                         Environment.NewLine));
             }
-            catch { }
+            catch (Exception fine) { Fault.Expected("the log cannot log its own", fine); }
         }
 
-        /// <summary>Show the status-bar note that autosave is off, from whichever thread faulted.</summary>
-        private static void ShowSuspectIndicator()
+        /// <summary>Stop writing files unasked (DocumentStateSuspect) and say so in the status bar, from whichever thread faulted.</summary>
+        internal static void SuspectDocument()
         {
+            DocumentStateSuspect = true;
             try
             {
                 var app = Application.Current;
@@ -254,7 +255,7 @@ namespace TypoZen
                     }
                 }));
             }
-            catch { }
+            catch (Exception fine) { Fault.Expected("the log cannot log its own", fine); }
         }
 
         /// <summary>Set with Privacy Mode: debug.log is not written at all.</summary>
@@ -282,11 +283,11 @@ namespace TypoZen
                         if (File.Exists(old)) File.Delete(old);
                         File.Move(path, old);
                     }
-                    catch { }
+                    catch (Exception fine) { Fault.Expected("the log cannot log its own", fine); }
                 }
                 File.AppendAllText(path, text);
             }
-            catch { }
+            catch (Exception fine) { Fault.Expected("the log cannot log its own", fine); }
         }
 
         private static Application CreateWpfApp()
@@ -295,9 +296,8 @@ namespace TypoZen
             app.DispatcherUnhandledException += (s, e) =>
             {
                 LogFault("dispatcher", e.Exception);
-                DocumentStateSuspect = true;
+                SuspectDocument();
                 e.Handled = true;
-                ShowSuspectIndicator();
                 // Nobody is looking at a copy that only waits, and it has nothing to lose.
                 if (FastStart.WaitingNow) EndProcess();
                 if (SuppressFaultUi) return;
@@ -319,7 +319,7 @@ namespace TypoZen
                         WinForms.MessageBoxButtons.OK,
                         WinForms.MessageBoxIcon.Error);
                 }
-                catch { }
+                catch (Exception fault) { Fault.Report(fault); }
             };
             return app;
         }
@@ -384,7 +384,7 @@ namespace TypoZen
                 File.AppendAllText(_perfLog,
                     string.Format("{0,7} ms  {1}{2}", _perfClock.ElapsedMilliseconds, label, Environment.NewLine));
             }
-            catch { }
+            catch (Exception fault) { Fault.Report(fault); }
         }
 
         /// <summary>
@@ -455,11 +455,11 @@ namespace TypoZen
                         string src = Path.Combine(shared, name);
                         if (File.Exists(src)) File.Copy(src, Path.Combine(mine, name), false);
                     }
-                    catch { }   // one unreadable file must not cost the rest
+                    catch (Exception fault) { Fault.Report(fault); }   // one unreadable file must not cost the rest
                 }
                 PerfMark("profile migrated from the shared cache on first packaged run");
             }
-            catch { }   // a failed migration is an empty profile, not a failed launch
+            catch (Exception fault) { Fault.Report(fault); }   // a failed migration is an empty profile, not a failed launch
         }
 
         /// <summary>
@@ -482,7 +482,7 @@ namespace TypoZen
                     foreach (string f in Directory.GetFiles(modDir, "*.js"))
                         ticks = Math.Max(ticks, File.GetLastWriteTimeUtc(f).Ticks);
             }
-            catch { }
+            catch (Exception fault) { Fault.Report(fault); }
             return ticks;
         }
 
@@ -490,6 +490,7 @@ namespace TypoZen
         public static void Main(string[] args)
         {
             PerfMark("--- Main entered (process start + .NET/WPF load precede this)");
+            Fault.Log = LogFault;
             // Before anything reads the profile, including the perf log's own directory.
             MigrateSharedProfileOnFirstSplitRun();
             // --debug, and Phase 6 (ZenSeek): --reader --search --line --match-index + path.
@@ -508,8 +509,7 @@ namespace TypoZen
                 // Usually terminal, but not always -- a faulted finaliser or a background
                 // thread can land here with the UI still up and autosave still armed. Same
                 // rule as the dispatcher: stop writing over the reader's files.
-                DocumentStateSuspect = true;
-                ShowSuspectIndicator();
+                SuspectDocument();
             };
 
             string initialFile = launch.FilePath;
@@ -531,8 +531,9 @@ namespace TypoZen
                     System.Security.AccessControl.AccessControlType.Allow));
                 mutex = new Mutex(true, SingleInstanceMutexName, out createdNew, mutexSecurity);
             }
-            catch
+            catch (Exception fault)
             {
+                Fault.Report(fault);
                 // Prefer a second window over dropping an Explorer "Open with".
                 // ACL constructor throw is rare after the SID-scoped name; the more
                 // common two-instance path is the pipe-not-ready fallback below.
@@ -551,7 +552,7 @@ namespace TypoZen
             if (!createdNew)
             {
                 // Another TypoZen is running — open the file there as a tab and exit.
-                try { if (mutex != null) mutex.Dispose(); } catch { }
+                try { if (mutex != null) mutex.Dispose(); } catch (Exception fine) { Fault.Expected("it may have ended already", fine); }
                 if (HandOff(launch))
                     return;
                 // Pipe not ready yet (race on cold start): few quick retries only.
@@ -579,7 +580,7 @@ namespace TypoZen
                     if (got) { mutex = wait; createdNew = true; }
                     else wait.Dispose();
                 }
-                catch { }
+                catch (Exception fault) { Fault.Report(fault); }
                 // Still held after that: start a second window rather than drop the file
                 // open. It installs the open pipe so further Explorer opens can attach.
             }
@@ -594,8 +595,8 @@ namespace TypoZen
                 {
                     if (mutex != null)
                     {
-                        try { mutex.ReleaseMutex(); } catch { }
-                        try { mutex.Dispose(); } catch { }
+                        try { mutex.ReleaseMutex(); } catch (Exception fine) { Fault.Expected("it may have ended already", fine); }
+                        try { mutex.Dispose(); } catch (Exception fine) { Fault.Expected("it may have ended already", fine); }
                     }
                 }
                 return;
@@ -639,7 +640,7 @@ namespace TypoZen
             {
                 // We are the foreground process (Explorer or ZenSeek launched us). Let the running
                 // one take the foreground -- before it is told, or it can ask too early.
-                try { AllowSetForegroundWindow(unchecked((uint)-1)); } catch { }
+                try { AllowSetForegroundWindow(unchecked((uint)-1)); } catch (Exception fault) { Fault.Report(fault); }
                 using (var client = new NamedPipeClientStream(".", OpenPipeName, PipeDirection.Out))
                 {
                     // Short connect: running instance answers immediately; long timeout
@@ -653,8 +654,9 @@ namespace TypoZen
                 }
                 return true;
             }
-            catch
+            catch (Exception fine)
             {
+                Fault.Expected("the other copy may have closed", fine);
                 return false;
             }
         }
@@ -963,7 +965,7 @@ namespace TypoZen
             if (_awaitingPageTab != null && ActiveTab() != null
                 && ActiveTab() == _awaitingPageTab) _awaitingPageTab = null;
             InvalidateEnginePageLoad();
-            try { SendMsg("doc_gen:" + _docGen); } catch { }
+            try { SendMsg("doc_gen:" + _docGen); } catch (Exception fault) { Fault.Report(fault); }
         }
         private List<ThemeInfo> _themesList = new List<ThemeInfo>();
         private List<MenuItem> _themeMenuItems = new List<MenuItem>();
@@ -1102,19 +1104,7 @@ namespace TypoZen
         /// </summary>
         private void SweepAbandonedLoadDirs()
         {
-            try
-            {
-                var temp = new DirectoryInfo(Path.GetTempPath());
-                foreach (var d in temp.GetDirectories("tzload-*"))
-                {
-                    if (_privateLoadDir != null &&
-                        string.Equals(d.FullName, _privateLoadDir, StringComparison.OrdinalIgnoreCase))
-                        continue;
-                    if ((DateTime.UtcNow - d.LastWriteTimeUtc).TotalHours < 1) continue;
-                    try { d.Delete(true); } catch { }
-                }
-            }
-            catch { }
+            Folders.SweepTemp("tzload-*", 1, d => string.Equals(d.FullName, _privateLoadDir, StringComparison.OrdinalIgnoreCase));
         }
 
         /// <summary>Drop anything staged while Privacy Mode was on. Keeps the folder.</summary>
@@ -1125,10 +1115,10 @@ namespace TypoZen
                 if (_privateLoadDir == null || !Directory.Exists(_privateLoadDir)) return;
                 foreach (string f in Directory.GetFiles(_privateLoadDir))
                 {
-                    try { File.Delete(f); } catch { }
+                    SafeFile.Delete(f);
                 }
             }
-            catch { }
+            catch (Exception fault) { Fault.Report(fault); }
         }
 
         /// <summary>
@@ -1196,12 +1186,12 @@ namespace TypoZen
                     {
                         foreach (string f in Directory.GetFiles(dir, pattern))
                         {
-                            try { File.Delete(f); } catch { }
+                            SafeFile.Delete(f);
                         }
                     }
                 }
             }
-            catch { }
+            catch (Exception fault) { Fault.Report(fault); }
 
             // Books used to extract beside the exe too, and that one grows without limit - a few
             // novels is megabytes of unpacked HTML sitting in the install directory forever. It is
@@ -1216,19 +1206,19 @@ namespace TypoZen
                     // along with a reparse point (OneDrive marks cloud placeholders that way), and
                     // a plain recursive Delete throws "access denied" ON THE DIRECTORY ITSELF even
                     // after emptying it - which reads as the sweep having done nothing at all.
-                    try { new DirectoryInfo(books).Attributes = FileAttributes.Directory; } catch { }
+                    try { new DirectoryInfo(books).Attributes = FileAttributes.Directory; } catch (Exception fault) { Fault.Report(fault); }
                     foreach (string d in Directory.GetDirectories(books, "*", SearchOption.AllDirectories))
                     {
-                        try { new DirectoryInfo(d).Attributes = FileAttributes.Directory; } catch { }
+                        try { new DirectoryInfo(d).Attributes = FileAttributes.Directory; } catch (Exception fault) { Fault.Report(fault); }
                     }
                     foreach (string f in Directory.GetFiles(books, "*", SearchOption.AllDirectories))
                     {
-                        try { File.SetAttributes(f, FileAttributes.Normal); } catch { }
+                        try { File.SetAttributes(f, FileAttributes.Normal); } catch (Exception fine) { Fault.Expected("the file may be gone or in use", fine); }
                     }
                     Directory.Delete(books, true);
                 }
             }
-            catch { }
+            catch (Exception fault) { Fault.Report(fault); }
         }
 
         /// <summary>
@@ -1254,11 +1244,11 @@ namespace TypoZen
                         {
                             if (File.GetLastWriteTimeUtc(f) <= cutoff) File.Delete(f);
                         }
-                        catch { }
+                        catch (Exception fine) { Fault.Expected("the file may be gone or in use", fine); }
                     }
                 }
             }
-            catch { }
+            catch (Exception fault) { Fault.Report(fault); }
         }
 
         private string PrefsPath() { return Path.Combine(CacheDir(), "settings.json"); }
@@ -1293,10 +1283,10 @@ namespace TypoZen
                 string userWords = Path.Combine(CacheDir(), "user_words.txt");
                 WindowsSpell.Post(() => WindowsSpell.ConfigureUserWords(userWords));
             }
-            catch { }
+            catch (Exception fault) { Fault.Report(fault); }
             Program.PerfMark("window ctor");
             SweepLegacyAppLoadStage();
-            try { PruneLoadStageDir(maxAgeMinutes: 0); } catch { }
+            try { PruneLoadStageDir(maxAgeMinutes: 0); } catch (Exception fault) { Fault.Report(fault); }
             PurgePendingWebStorage(); // must precede WebView2: it locks the store
             Program.PerfMark("storage purged");
             LoadXamlLayout();
@@ -1323,7 +1313,7 @@ namespace TypoZen
                 InitializeWebViewAsync();
                 Task.Run(() =>
                 {
-                    foreach (var n in NarratorEngine.All) try { n.PruneCache(CacheDir()); } catch { }
+                    foreach (var n in NarratorEngine.All) try { n.PruneCache(CacheDir()); } catch (Exception fault) { Fault.Report(fault); }
                 });
             };
             this.Activated += Window_Activated;
@@ -1354,7 +1344,7 @@ namespace TypoZen
             {
                 if (_openPipeCts != null) _openPipeCts.Cancel();
             }
-            catch { }
+            catch (Exception fine) { Fault.Expected("it may have ended already", fine); }
             // Connect once so a blocked WaitForConnection wakes up and exits.
             try
             {
@@ -1363,7 +1353,7 @@ namespace TypoZen
                     client.Connect(200);
                 }
             }
-            catch { }
+            catch (Exception fault) { Fault.Report(fault); }
         }
 
         private void OpenPipeServerLoop(CancellationToken ct)
@@ -1393,7 +1383,7 @@ namespace TypoZen
                         using (var reader = new StreamReader(server, Encoding.UTF8))
                         {
                             try { line = reader.ReadLine(); }
-                            catch { line = null; }
+                            catch (Exception fine) { Fault.Expected("the other copy can hang up", fine); line = null; }
                         }
                         if (line == FastStart.UnloadLine)
                         {
@@ -1416,13 +1406,14 @@ namespace TypoZen
                             Dispatcher.BeginInvoke(new Action(() => HandleExternalOpenRequest(req)),
                                 DispatcherPriority.Normal);
                         }
-                        catch { }
+                        catch (Exception fault) { Fault.Report(fault); }
                     }
                 }
-                catch (Exception)
+                catch (Exception fault)
                 {
                     if (ct.IsCancellationRequested) break;
-                    try { Thread.Sleep(150); } catch { }
+                    Fault.Report(fault);
+                    Thread.Sleep(150);
                 }
             }
         }
@@ -1446,7 +1437,7 @@ namespace TypoZen
                 Focus();
                 if (foreground && _webView != null) _webView.Focus();
             }
-            catch { }
+            catch (Exception fault) { Fault.Report(fault); }
         }
 
         /// <summary>
@@ -1456,7 +1447,7 @@ namespace TypoZen
         private void HandleExternalOpenRequest(LaunchRequest req)
         {
             if (_waiting) { Wake(req); return; }
-            try { BringToFrontForHandoff(); } catch { }
+            try { BringToFrontForHandoff(); } catch (Exception fault) { Fault.Report(fault); }
             if (req == null) return;
             string path = req.FilePath;
             if (string.IsNullOrEmpty(path)) return;
@@ -1491,7 +1482,7 @@ namespace TypoZen
                         && File.Exists(copy[i].FilePath))
                         OpenWithLaunchRequest(copy[i]);
                 }
-                catch { }
+                catch (Exception fault) { Fault.Report(fault); }
             }
         }
 
@@ -1512,13 +1503,13 @@ namespace TypoZen
             if (_pendingLaunch == null || !_pendingLaunch.HasOpenHints) return;
             Dispatcher.BeginInvoke(new Action(() =>
             {
-                try { ApplyPendingLaunchHints(); } catch { }
+                try { ApplyPendingLaunchHints(); } catch (Exception fault) { Fault.Report(fault); }
             }), DispatcherPriority.Background);
             var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(700) };
             timer.Tick += (s, e) =>
             {
                 timer.Stop();
-                try { ApplyPendingLaunchHints(); } catch { }
+                try { ApplyPendingLaunchHints(); } catch (Exception fault) { Fault.Report(fault); }
             };
             timer.Start();
         }
@@ -1582,7 +1573,7 @@ namespace TypoZen
                             this.Icon = new System.Windows.Media.Imaging.BitmapImage(new Uri(iconPath, UriKind.Absolute));
                         }
                     }
-                    catch {}
+                    catch (Exception fault) { Fault.Report(fault); }
                     Program.PerfMark("   xaml: icon");
 
                     var scope = NameScope.GetNameScope(window);
@@ -1662,12 +1653,12 @@ namespace TypoZen
             BindClick("mSelectAll", (s, e) => SendMsg("cmd:select_all"));
             BindClick("mFind", (s, e) =>
             {
-                try { if (_webView != null) _webView.Focus(); } catch { }
+                FocusEditorView();
                 SendMsg("cmd:find");
             });
             BindClick("mGoToPage", (s, e) =>
             {
-                try { if (_webView != null) _webView.Focus(); } catch { }
+                FocusEditorView();
                 SendMsg("cmd:goto_page");
             });
             BindClick("mMarkToggle", (s, e) => SendMsg("cmd:mark_toggle"));
@@ -1746,12 +1737,12 @@ namespace TypoZen
                     _lblChapter.MouseLeftButtonUp += (s, e) =>
                     {
                         if (_librarySurfaceVisible || _chapterBlockIndex < 0) return;
-                        try { if (_webView != null) _webView.Focus(); } catch { }
+                        FocusEditorView();
                         SendMsg("cmd:goto_chapter");
                     };
                 }
             }
-            catch { }
+            catch (Exception fault) { Fault.Report(fault); }
 
             // Status-bar Clear search: the same way out of search mode as the page's notice.
             // The keyboard goes back to the page first, as for the chapter label above, so the
@@ -1765,14 +1756,14 @@ namespace TypoZen
                     clearSearch.MouseLeave += (s, e) => clearSearch.TextDecorations = null;
                     clearSearch.MouseLeftButtonUp += (s, e) =>
                     {
-                        try { var view = ActiveSurfaceView(); if (view != null) view.Focus(); } catch { }
+                        try { var view = ActiveSurfaceView(); if (view != null) view.Focus(); } catch (Exception fault) { Fault.Report(fault); }
                         SendMsg("cmd:clear_search");
                     };
                 }
                 var statusMiddle = FindElement("statusMiddle") as FrameworkElement;
                 if (statusMiddle != null) statusMiddle.SizeChanged += (s, e) => FitSearchModeLine();
             }
-            catch { }
+            catch (Exception fault) { Fault.Report(fault); }
 
             // The theme name in the status bar chooses the theme, as the language or
             // encoding does in VS Code's status bar (Ed, 2026-12-03).
@@ -1785,7 +1776,7 @@ namespace TypoZen
                 var zoomChip = FindElement("btnZoomChip") as Button;
                 if (zoomChip != null) zoomChip.Click += (s, e) => ShowZoomMenu(zoomChip);
             }
-            catch { }
+            catch (Exception fault) { Fault.Report(fault); }
 
             // Mode is in words where the window has room and in icons where it has not, so a
             // window snapped to half the screen still shows the whole command row.
@@ -1797,7 +1788,7 @@ namespace TypoZen
                 if (menuRow != null) menuRow.SizeChanged += (s, e) => FitCommandRow();
                 HookStatusFit();
             }
-            catch { }
+            catch (Exception fault) { Fault.Report(fault); }
 
             BindClick("mHelpSyntax", (s, e) => ShowHelpPanel("cmd:help_syntax"));
             BindClick("mHelpNarration", (s, e) => ShowNarrationHelp());
@@ -1887,15 +1878,15 @@ namespace TypoZen
                 StopSingleInstanceOpenServer();
                 DisposeDiskWatchers();
                 UninstallEditorKeyFilter();
-                try { EndRecoveryOnExit(); } catch { }
+                try { EndRecoveryOnExit(); } catch (Exception fault) { Fault.Report(fault); }
                 SaveWindowState();
                 PruneLoadStageDir(maxAgeMinutes: 0);   // nothing is in flight once we are closing
                 Program.PerfMark("close: state saved, stage pruned");
                 // The narrator holds several gigabytes of VRAM while it is up. It was started
                 // for this window's reading and must not outlive it.
-                foreach (var n in NarratorEngine.All) try { n.Stop(); } catch { }
+                foreach (var n in NarratorEngine.All) try { n.Stop(); } catch (Exception fault) { Fault.Report(fault); }
                 // The last passage read aloud is an audio file in %TEMP%; it goes with us.
-                try { TypoZen_TTS.DeleteAudioFiles(); } catch { }
+                try { TypoZen_TTS.DeleteAudioFiles(); } catch (Exception fault) { Fault.Report(fault); }
                 Program.PerfMark("close: narrators stopped");
                 try
                 {
@@ -1905,19 +1896,19 @@ namespace TypoZen
                         _webView = null;
                     }
                 }
-                catch {}
+                catch (Exception fault) { Fault.Report(fault); }
                 Program.PerfMark("close: WebView disposed");
                 // After the WebView is gone, never before: Chromium holds handles on the
                 // images it has fetched, so deleting the extraction while it is alive fails
                 // silently and leaves exactly what privacy mode is there to remove. This is
                 // the trigger — an ordinary exit clears the session's extracted books, and
                 // the sweep inside catches anything a previous crash left behind.
-                try { EpubReader.DisposePrivateSession(); } catch { }
+                try { EpubReader.DisposePrivateSession(); } catch (Exception fault) { Fault.Report(fault); }
                 // The per-process private staging folder goes with it. It is kept alive
                 // for the whole session because its virtual host cannot be re-mapped
                 // once the page has navigated; exit is the only safe time to remove it.
                 try { if (_privateLoadDir != null && Directory.Exists(_privateLoadDir))
-                          Directory.Delete(_privateLoadDir, true); } catch { }
+                          Directory.Delete(_privateLoadDir, true); } catch (Exception fine) { Fault.Expected("the file may be gone or in use", fine); }
                 Program.PerfMark("close: private folders removed; exiting");
                 if (_fastStart && FastStart.Available() && !FastStart.SessionEnding) FastStart.StartWaitingCopy();
                 Application.Current.Shutdown();
@@ -1967,7 +1958,7 @@ namespace TypoZen
                     UseAeroCaptionButtons = false
                 };
                 WindowChrome.SetWindowChrome(this, chrome);
-                try { this.ResizeMode = ResizeMode.CanResize; } catch { }
+                try { this.ResizeMode = ResizeMode.CanResize; } catch (Exception fault) { Fault.Report(fault); }
 
                 var tabBand = FindElement("tabBar") as FrameworkElement;
                 if (tabBand != null)
@@ -1994,7 +1985,7 @@ namespace TypoZen
                 this.SizeChanged -= TypoZenWindow_SizeChangedForTabs;
                 this.SizeChanged += TypoZenWindow_SizeChangedForTabs;
             }
-            catch { }
+            catch (Exception fault) { Fault.Report(fault); }
         }
 
         private void TypoZenWindow_StateChangedForResizeInset(object sender, EventArgs e)
@@ -2026,7 +2017,7 @@ namespace TypoZen
                 // room under its text: 6 above, 7 below (Ed, 2026-12-26). Maximized, none of it shows.
                 ((Border)FindElement("statusBar")).Padding = new Thickness(10, 6, 10, max ? 7 : 1);
             }
-            catch { }
+            catch (Exception fault) { Fault.Report(fault); }
         }
 
         private void WireTabScrollButtons()
@@ -2034,7 +2025,7 @@ namespace TypoZen
             var libPin = FindElement("btnLibraryPin") as Border;
             if (libPin != null)
             {
-                try { WindowChrome.SetIsHitTestVisibleInChrome(libPin, true); } catch { }
+                try { WindowChrome.SetIsHitTestVisibleInChrome(libPin, true); } catch (Exception fault) { Fault.Report(fault); }
                 libPin.MouseLeftButtonDown -= LibraryPin_MouseDown;
                 libPin.MouseLeftButtonDown += LibraryPin_MouseDown;
                 libPin.MouseLeftButtonUp -= LibraryPin_MouseUp;
@@ -2049,14 +2040,14 @@ namespace TypoZen
             var scroller = FindElement("tabScroller") as ScrollViewer;
             if (left != null)
             {
-                try { WindowChrome.SetIsHitTestVisibleInChrome(left, true); } catch { }
+                try { WindowChrome.SetIsHitTestVisibleInChrome(left, true); } catch (Exception fault) { Fault.Report(fault); }
                 left.Click -= TabScrollLeft_Click;
                 left.Click += TabScrollLeft_Click;
                 left.MouseLeave += (s, e) => UpdateTabScrollButtons();
             }
             if (right != null)
             {
-                try { WindowChrome.SetIsHitTestVisibleInChrome(right, true); } catch { }
+                try { WindowChrome.SetIsHitTestVisibleInChrome(right, true); } catch (Exception fault) { Fault.Report(fault); }
                 right.Click -= TabScrollRight_Click;
                 right.Click += TabScrollRight_Click;
             }
@@ -2113,7 +2104,7 @@ namespace TypoZen
         {
             var btn = FindElement(name) as Button;
             if (btn == null) return;
-            try { WindowChrome.SetIsHitTestVisibleInChrome(btn, true); } catch { }
+            try { WindowChrome.SetIsHitTestVisibleInChrome(btn, true); } catch (Exception fault) { Fault.Report(fault); }
             // Avoid double-subscribe if chrome is reapplied (e.g. leave fullscreen).
             btn.Click -= onClick;
             btn.Click += onClick;
@@ -2182,7 +2173,7 @@ namespace TypoZen
                 }
                 this.DragMove();
             }
-            catch { }
+            catch (Exception fine) { Fault.Expected("the button can be up by now", fine); }
         }
 
         private object FindElement(string name)
@@ -2293,13 +2284,13 @@ namespace TypoZen
                 ComponentDispatcher.ThreadPreprocessMessage += OnThreadPreprocessMessage;
                 _editorKeyFilterInstalled = true;
             }
-            catch { }
+            catch (Exception fault) { Fault.Report(fault); }
         }
 
         private void UninstallEditorKeyFilter()
         {
             if (!_editorKeyFilterInstalled) return;
-            try { ComponentDispatcher.ThreadPreprocessMessage -= OnThreadPreprocessMessage; } catch { }
+            try { ComponentDispatcher.ThreadPreprocessMessage -= OnThreadPreprocessMessage; } catch (Exception fault) { Fault.Report(fault); }
             _editorKeyFilterInstalled = false;
         }
 
@@ -2314,7 +2305,7 @@ namespace TypoZen
             if (mi == null) return;
             MenuItem top = mi;
             for (var p = top.Parent as MenuItem; p != null; p = top.Parent as MenuItem) top = p;
-            try { top.IsSubmenuOpen = false; } catch { }
+            try { top.IsSubmenuOpen = false; } catch (Exception fault) { Fault.Report(fault); }
         }
 
         /// <summary>
@@ -2475,7 +2466,7 @@ namespace TypoZen
                 string c = cmd;
                 Dispatcher.BeginInvoke(new Action(() =>
                 {
-                    try { if (_webView != null) _webView.Focus(); } catch { }
+                    FocusEditorView();
                     SendMsg(c);
                 }), DispatcherPriority.Send);
                 return;
@@ -2493,7 +2484,7 @@ namespace TypoZen
                         if (_webView != null && _webView.Focused) webViewFocused = true;
                         else if (_webView != null && _webView.ContainsFocus) webViewFocused = true;
                     }
-                    catch { }
+                    catch (Exception fault) { Fault.Report(fault); }
                     if (webViewFocused)
                     {
                         // Page keydown will undo; still swallow native message (handled=true above)
@@ -2566,10 +2557,7 @@ namespace TypoZen
                 { ExportPdf(); e.Handled = true; }
                 else if (e.Key == Key.G)
                 {
-                    if (_nativeSurfaceVisible) return;
-                    try { if (_webView != null) _webView.Focus(); } catch { }
-                    SendMsg("cmd:goto_page");
-                    e.Handled = true;
+                    e.Handled = SendToFocusedEditor("cmd:goto_page");
                 }
                 else if (e.Key == Key.M && (Keyboard.Modifiers & ModifierKeys.Shift) == ModifierKeys.Shift)
                 {
@@ -2637,18 +2625,11 @@ namespace TypoZen
                 }
                 else if (e.Key == Key.F)
                 {
-                    if (_nativeSurfaceVisible) return;
-                    // Give WebView keyboard focus so the find input can take caret
-                    try { if (_webView != null) _webView.Focus(); } catch { }
-                    SendMsg("cmd:find");
-                    e.Handled = true;
+                    e.Handled = SendToFocusedEditor("cmd:find");
                 }
                 else if (e.Key == Key.H)
                 {
-                    if (_nativeSurfaceVisible) return;
-                    try { if (_webView != null) _webView.Focus(); } catch { }
-                    SendMsg("cmd:find_replace");
-                    e.Handled = true;
+                    e.Handled = SendToFocusedEditor("cmd:find_replace");
                 }
                 else if (e.Key == Key.W) { CloseActiveTab(); e.Handled = true; }
                 else if (e.Key == Key.Tab)
@@ -2688,9 +2669,9 @@ namespace TypoZen
             if (_forceClose || _closeClickCount >= 2)
             {
                 e.Cancel = false;
-                try { SaveWindowState(); } catch { }
-                try { TakePagePrefs(null); } catch { }
-                try { PersistTabSession(); } catch { }
+                try { SaveWindowState(); } catch (Exception fault) { Fault.Report(fault); }
+                try { TakePagePrefs(null); } catch (Exception fault) { Fault.Report(fault); }
+                try { PersistTabSession(); } catch (Exception fault) { Fault.Report(fault); }
                 return;
             }
 
@@ -2708,8 +2689,8 @@ namespace TypoZen
             {
                 // Nested close while prompting: force exit next path
                 e.Cancel = false;
-                try { SaveWindowState(); } catch { }
-                try { PersistTabSession(); } catch { }
+                try { SaveWindowState(); } catch (Exception fault) { Fault.Report(fault); }
+                try { PersistTabSession(); } catch (Exception fault) { Fault.Report(fault); }
                 return;
             }
 
@@ -2722,7 +2703,7 @@ namespace TypoZen
                 {
                     synced = TakeActiveTab(5000);      // with its place and its caret, for next time
                 }
-                catch { synced = false; }
+                catch (Exception fault) { Fault.Report(fault); synced = false; }
 
                 if (!synced && !ActiveTabLooksClean())
                 {
@@ -2812,7 +2793,7 @@ namespace TypoZen
                 if (SyncActiveTabFromEditor(allowStaleIfClean: true, timeoutMs: 5000))
                     return true;
             }
-            catch { }
+            catch (Exception fault) { Fault.Report(fault); }
             if (ActiveTabLooksClean()) return true;
             NotifyEditorSyncFailedForTabOp();
             return false;
@@ -2952,7 +2933,7 @@ namespace TypoZen
                 t = Regex.Replace(t, @"\s+", " ").Trim();
                 return t.Length > 120 ? t.Substring(0, 120) : t;
             }
-            catch { return ""; }
+            catch (Exception fault) { Fault.Report(fault); return ""; }
         }
 
         /// <summary>Tab name without the dirty marker, for prompts.</summary>
@@ -3062,7 +3043,7 @@ namespace TypoZen
                 string enc;
                 oldText = ReadTextFileDetect(path, out enc);
             }
-            catch { return true; }                  // unreadable: not our business to block
+            catch (Exception fine) { Fault.Expected("the file may be gone or in use", fine); return true; }                  // unreadable: not our business to block
 
             string summary;
             if (!WouldLoseContent(oldText, newText, out summary)) return true;
@@ -3224,7 +3205,7 @@ namespace TypoZen
                                 : Path.GetFileName(tab.FilePath));
                         if (!string.IsNullOrEmpty(tab.FilePath))
                         {
-                            try { dlg.InitialDirectory = Path.GetDirectoryName(tab.FilePath); } catch { }
+                            try { dlg.InitialDirectory = Path.GetDirectoryName(tab.FilePath); } catch (Exception fault) { Fault.Report(fault); }
                         }
                         if (dlg.ShowDialog() != WinForms.DialogResult.OK) return false;
                         path = dlg.FileName;
@@ -3232,7 +3213,7 @@ namespace TypoZen
                 }
             }
 
-            try { path = Path.GetFullPath(path); } catch { }
+            try { path = Path.GetFullPath(path); } catch (Exception fault) { Fault.Report(fault); }
 
             // Belt and braces: never write engine text over a book, a PDF or a native file.
             // A PDF used to be caught by IsNativePath; it is named now it is not native.
@@ -3339,9 +3320,9 @@ namespace TypoZen
                 try
                 {
                     string dir = Path.GetDirectoryName(Path.GetFullPath(path));
-                    foreach (var kv in imgRewrites) { try { File.Delete(Path.Combine(dir, kv.Value.Replace('/', '\\'))); } catch { } }
+                    foreach (var kv in imgRewrites) { SafeFile.Delete(Path.Combine(dir, kv.Value.Replace('/', '\\'))); }
                 }
-                catch { }
+                catch (Exception fine) { Fault.Expected("the file may be gone or in use", fine); }
                 ThemedPrompt.Show("Error saving file: " + ex.Message, "Error",
                     WinForms.MessageBoxButtons.OK, WinForms.MessageBoxIcon.Error);
                 return false;
@@ -3354,7 +3335,7 @@ namespace TypoZen
                 tab.SourceEncoding = "UTF-8";
             StampTabDisk(tab, path, outText);
             DropRecovery(tab);
-            try { SyncDiskWatchers(); } catch { }
+            try { SyncDiskWatchers(); } catch (Exception fault) { Fault.Report(fault); }
             // Images removed from the document are now unreferenced — recycle them. Not for
             // HTML or code: TypoZen put no pictures there, so they are not its to remove.
             if (!IsCodePath(path)) PruneOrphanedAssets(path, tab.Content);
@@ -3392,7 +3373,7 @@ namespace TypoZen
                     return Json.Unescape(encoded.Substring(1, encoded.Length - 2));
                 }
             }
-            catch { }
+            catch (Exception fault) { Fault.Report(fault); }
             return encoded;
         }
 
@@ -3435,7 +3416,7 @@ namespace TypoZen
                     if (_bookPositions.Count >= MaxRememberedBooks) break;
                 }
             }
-            catch { }
+            catch (Exception fault) { Fault.Report(fault); }
         }
 
         private void SaveBookPositions(string mostRecent)
@@ -3450,7 +3431,7 @@ namespace TypoZen
                     sb.AppendLine(_bookPositions[key] + "\t" + key);
                 SafeFile.Write(BookPositionsPath(), sb.ToString());
             }
-            catch { }
+            catch (Exception fault) { Fault.Report(fault); }
         }
 
         /// <summary>
@@ -3594,7 +3575,7 @@ namespace TypoZen
                     }
                 }
             }
-            catch { }
+            catch (Exception fault) { Fault.Report(fault); }
             return found;
         }
 
@@ -3651,7 +3632,7 @@ namespace TypoZen
                 if (narrators && !NarrationMonitor.IsOpen && !_monitorRestored)
                 {
                     _monitorRestored = true;
-                    try { if (QwenNarrator.LoadSettings(cache).Monitor) SetNarrationMonitor(true); } catch { }
+                    try { if (QwenNarrator.LoadSettings(cache).Monitor) SetNarrationMonitor(true); } catch (Exception fault) { Fault.Report(fault); }
                 }
                 BuildVoiceMenus();
                 // A voice that is no longer installed would leave the page trying to speak
@@ -3687,7 +3668,7 @@ namespace TypoZen
                         + "|" + ExtensionCatalog.ModelRepoId
                         + "|" + ExtensionCatalog.KokoroModelName(cache));
             }
-            catch { }
+            catch (Exception fault) { Fault.Report(fault); }
         }
 
         private void SetDictionaryChoice(string id)
@@ -3705,7 +3686,7 @@ namespace TypoZen
                 foreach (string name in new[] { stem + ".tsv", stem + ".json" })
                 {
                     string path;
-                    try { path = Path.Combine(dir, name); } catch { continue; }
+                    try { path = Path.Combine(dir, name); } catch (Exception fault) { Fault.Report(fault); continue; }
                     Lexicon lex = Lexicon.Open(path);
                     if (lex != null) return lex;
                 }
@@ -3735,7 +3716,7 @@ namespace TypoZen
                 {
                     // Dropped by the page before it started (spell_drop:): say so, no check.
                     string skipped = "spell_hits:" + id + "\tdropped";
-                    Dispatcher.BeginInvoke(new Action(() => { try { SendMsg(skipped); } catch { } }));
+                    Dispatcher.BeginInvoke(new Action(() => { try { SendMsg(skipped); } catch (Exception fault) { Fault.Report(fault); } }));
                     return;
                 }
                 sb.Append("spell_hits:").Append(id).Append('\t').Append(available ? "1" : "0");
@@ -3756,7 +3737,7 @@ namespace TypoZen
                 }
                 string reply = sb.ToString();
                 byte late; _spellDropped.TryRemove(id, out late);   // dropped after it had started
-                Dispatcher.BeginInvoke(new Action(() => { try { SendMsg(reply); } catch { } }));
+                Dispatcher.BeginInvoke(new Action(() => { try { SendMsg(reply); } catch (Exception fault) { Fault.Report(fault); } }));
             }, () => { byte gone; return !_spellDropped.TryRemove(id, out gone); });
         }
 
@@ -3777,7 +3758,7 @@ namespace TypoZen
             WindowsSpell.SuggestAsync(w, sugg =>
             {
                 string reply = "spell_suggestions:" + w + "\t" + string.Join("|", sugg ?? new string[0]);
-                Dispatcher.BeginInvoke(new Action(() => { try { SendMsg(reply); } catch { } }));
+                Dispatcher.BeginInvoke(new Action(() => { try { SendMsg(reply); } catch (Exception fault) { Fault.Report(fault); } }));
             });
         }
 
@@ -3920,7 +3901,7 @@ namespace TypoZen
                     if (_bookmarks.Count >= MaxBookmarkDocs) break;
                 }
             }
-            catch { }
+            catch (Exception fault) { Fault.Report(fault); }
         }
 
         private void SaveBookmarks(string mostRecent)
@@ -3935,7 +3916,7 @@ namespace TypoZen
                     sb.AppendLine(key + "\t" + _bookmarks[key]);
                 SafeFile.Write(BookmarksPath(), sb.ToString());
             }
-            catch { }
+            catch (Exception fault) { Fault.Report(fault); }
         }
 
         private string RememberedBookmarks(string docPath)
@@ -3984,7 +3965,7 @@ namespace TypoZen
             string payload = "";
             if (!string.IsNullOrEmpty(p))
             {
-                try { payload = RememberedBookmarks(Path.GetFullPath(p)); } catch { }
+                try { payload = RememberedBookmarks(Path.GetFullPath(p)); } catch (Exception fault) { Fault.Report(fault); }
             }
             SendMsg("marks_load:" + payload);
         }
@@ -4035,7 +4016,7 @@ namespace TypoZen
                     LoadTabFromDisk(tab);
                     return;
                 }
-                catch { }
+                catch (Exception fault) { Fault.Report(fault); }
             }
             tab.Content = "";
             tab.IsDirty = false;
@@ -4062,8 +4043,9 @@ namespace TypoZen
                 tab.DiskWriteTimeUtc = fi.LastWriteTimeUtc;
                 tab.DiskLength = fi.Length;
             }
-            catch
+            catch (Exception fine)
             {
+                Fault.Expected("the file may be gone or in use", fine);
                 tab.DiskWriteTimeUtc = DateTime.MinValue;
                 tab.DiskLength = -1;
             }
@@ -4085,8 +4067,9 @@ namespace TypoZen
                 // Unsaved text restored at launch: saving still has to know what the file is.
                 tab.SourceEncoding = enc;
             }
-            catch
+            catch (Exception fine)
             {
+                Fault.Expected("the file may be gone or in use", fine);
                 StampTabDisk(tab, path, "");
             }
         }
@@ -4125,13 +4108,13 @@ namespace TypoZen
             if (!File.Exists(path)) return false;
             FileInfo fi;
             try { fi = new FileInfo(path); }
-            catch { return false; }
+            catch (Exception fine) { Fault.Expected("the file may be gone or in use", fine); return false; }
             if (DiskStampMatches(tab, fi)) return false;
             try
             {
                 diskText = ReadTextFileDetect(path, out encodingName);
             }
-            catch { return false; }
+            catch (Exception fine) { Fault.Expected("the file may be gone or in use", fine); return false; }
             if (ContentFingerprint(diskText ?? "") == tab.DiskFingerprint)
             {
                 StampTabDisk(tab, path, diskText);
@@ -4295,7 +4278,7 @@ namespace TypoZen
         {
             if (string.IsNullOrEmpty(path)) return;
             if (DateTime.UtcNow < _ignoreDiskWatchUntil) return;
-            try { path = Path.GetFullPath(path); } catch { return; }
+            try { path = Path.GetFullPath(path); } catch (Exception fault) { Fault.Report(fault); return; }
             _pendingDiskChecks.Add(path);
             if (_diskDebounceTimer == null)
             {
@@ -4338,7 +4321,7 @@ namespace TypoZen
                     string dir = Path.GetDirectoryName(Path.GetFullPath(tab.FilePath));
                     if (!string.IsNullOrEmpty(dir)) want.Add(dir);
                 }
-                catch { }
+                catch (Exception fault) { Fault.Report(fault); }
             }
             var drop = new List<string>();
             foreach (var kv in _diskWatchers)
@@ -4347,7 +4330,7 @@ namespace TypoZen
             }
             for (int i = 0; i < drop.Count; i++)
             {
-                try { _diskWatchers[drop[i]].Dispose(); } catch { }
+                try { _diskWatchers[drop[i]].Dispose(); } catch (Exception fine) { Fault.Expected("it may have ended already", fine); }
                 _diskWatchers.Remove(drop[i]);
             }
             foreach (string dir in want)
@@ -4367,7 +4350,7 @@ namespace TypoZen
                             Dispatcher.BeginInvoke(new Action(() => QueueDiskPathCheck(full)),
                                 DispatcherPriority.Background);
                         }
-                        catch { }
+                        catch (Exception fault) { Fault.Report(fault); }
                     };
                     w.Changed += onEvt;
                     w.Created += onEvt;
@@ -4381,21 +4364,21 @@ namespace TypoZen
                                 QueueDiskPathCheck(e.OldFullPath);
                             }), DispatcherPriority.Background);
                         }
-                        catch { }
+                        catch (Exception fault) { Fault.Report(fault); }
                     };
                     w.EnableRaisingEvents = true;
                     _diskWatchers[dir] = w;
                 }
-                catch { }
+                catch (Exception fault) { Fault.Report(fault); }
             }
         }
 
         private void DisposeDiskWatchers()
         {
-            try { if (_diskDebounceTimer != null) _diskDebounceTimer.Stop(); } catch { }
+            try { if (_diskDebounceTimer != null) _diskDebounceTimer.Stop(); } catch (Exception fault) { Fault.Report(fault); }
             foreach (var kv in _diskWatchers)
             {
-                try { kv.Value.Dispose(); } catch { }
+                try { kv.Value.Dispose(); } catch (Exception fine) { Fault.Expected("it may have ended already", fine); }
             }
             _diskWatchers.Clear();
             _pendingDiskChecks.Clear();
@@ -4423,7 +4406,7 @@ namespace TypoZen
             
             if (SuppressDocumentTraces())
             {
-                Action deleteAct = () => { lock(_sessionWriteLock) { try { File.Delete(TabSessionPath()); } catch { } } };
+                Action deleteAct = () => { lock(_sessionWriteLock) { SafeFile.Delete(TabSessionPath()); } };
                 if (runAsync) System.Threading.Tasks.Task.Run(deleteAct);
                 else deleteAct();
                 return;
@@ -4508,10 +4491,10 @@ namespace TypoZen
                                     try
                                     {
                                         foreach (string f in Directory.GetFiles(bodyDir))
-                                            try { File.Delete(f); } catch { }
+                                            SafeFile.Delete(f);
                                         Directory.Delete(bodyDir);
                                     }
-                                    catch { }
+                                    catch (Exception fault) { Fault.Report(fault); }
                                 }
                                 return;
                             }
@@ -4534,11 +4517,11 @@ namespace TypoZen
                                     string name = Path.GetFileName(f);
                                     if (name != null && !keepBodies.Contains(name))
                                     {
-                                        try { File.Delete(f); } catch { }
+                                        SafeFile.Delete(f);
                                     }
                                 }
                             }
-                            catch { }
+                            catch (Exception fault) { Fault.Report(fault); }
                         }
                         catch (Exception ex)
                         {
@@ -4575,7 +4558,7 @@ namespace TypoZen
                 ThemedPrompt.Show(body, title,
                     WinForms.MessageBoxButtons.OK, WinForms.MessageBoxIcon.Warning);
             }
-            catch { }
+            catch (Exception fault) { Fault.Report(fault); }
         }
 
         private static string EncodeTrailToken(string trailing)
@@ -4739,7 +4722,7 @@ namespace TypoZen
                         if (File.Exists(bodyPath))
                         {
                             try { body = File.ReadAllText(bodyPath, Encoding.UTF8); }
-                            catch { body = null; }
+                            catch (Exception fine) { Fault.Expected("the file may be gone or in use", fine); body = null; }
                         }
                     }
 
@@ -4764,8 +4747,9 @@ namespace TypoZen
                         {
                             LoadTabFromDisk(tab);
                         }
-                        catch
+                        catch (Exception fine)
                         {
+                            Fault.Expected("the file may be gone or in use", fine);
                             continue; // skip unreadable file
                         }
                     }
@@ -4796,11 +4780,12 @@ namespace TypoZen
                 // ("ready"), and posting load_content from that handler can leave the
                 // page on its onload Welcome while the strip already names the file.
                 // The ready handler applies the tab on a fresh dispatcher turn.
-                try { SyncDiskWatchers(); } catch { }
+                try { SyncDiskWatchers(); } catch (Exception fault) { Fault.Report(fault); }
                 return true;
             }
-            catch
+            catch (Exception fault)
             {
+                Fault.Report(fault);
                 return false;
             }
         }
@@ -4860,12 +4845,12 @@ namespace TypoZen
                 {
                     string p = Json.Unescape(m.Groups[1].Value);
                     if (string.IsNullOrWhiteSpace(p)) continue;
-                    try { p = Path.GetFullPath(p); } catch { }
+                    try { p = Path.GetFullPath(p); } catch (Exception fault) { Fault.Report(fault); }
                     if (!ContainsPath(into, p)) into.Add(p);
                     if (into.Count >= max) break;
                 }
             }
-            catch { }
+            catch (Exception fault) { Fault.Report(fault); }
         }
 
         private static bool ContainsPath(List<string> list, string path)
@@ -4900,7 +4885,7 @@ namespace TypoZen
                 sb.Append(']');
                 SafeFile.Write(path, sb.ToString());
             }
-            catch { }
+            catch (Exception fault) { Fault.Report(fault); }
         }
 
         /// <summary>Oldest recents go first, but a favourite in the history does not count.</summary>
@@ -5024,7 +5009,7 @@ namespace TypoZen
             if (!on)
             {
                 _recentFiles.Clear();
-                try { File.Delete(RecentFilesPath()); } catch { }
+                SafeFile.Delete(RecentFilesPath());
                 RebuildRecentFilesMenu();
             }
             SaveWindowState();
@@ -5056,7 +5041,7 @@ namespace TypoZen
                         if (Directory.Exists(p)) Directory.Delete(p, true);
                         else if (File.Exists(p)) File.Delete(p);
                     }
-                    catch { removed = false; }
+                    catch (Exception fine) { Fault.Expected("the file may be gone or in use", fine); removed = false; }
                 }
                 // Only once the store is actually gone. Clear Stored Data tells the reader
                 // "saved web storage is removed the next time TypoZen starts", and the
@@ -5075,7 +5060,7 @@ namespace TypoZen
                 // the delete has actually run, it has been kept.
                 if (removed) File.Delete(flag);
             }
-            catch { }
+            catch (Exception fault) { Fault.Report(fault); }
         }
 
         /// <summary>Push a path to the top of Open Recent (MRU). Missing files stay listed until opened.</summary>
@@ -5084,7 +5069,7 @@ namespace TypoZen
             if (SuppressDocumentTraces()) return;
             if (!_prefs.RecentFiles) return;
             if (string.IsNullOrWhiteSpace(path)) return;
-            try { path = Path.GetFullPath(path); } catch { return; }
+            try { path = Path.GetFullPath(path); } catch (Exception fault) { Fault.Report(fault); return; }
             for (int i = _recentFiles.Count - 1; i >= 0; i--)
             {
                 if (string.Equals(_recentFiles[i], path, StringComparison.OrdinalIgnoreCase))
@@ -5195,7 +5180,7 @@ namespace TypoZen
                     label = string.IsNullOrEmpty(leaf) ? name : (leaf + "\\" + name);
                 }
             }
-            catch { }
+            catch (Exception fault) { Fault.Report(fault); }
             // Doubled, or an underscore in a file name is taken for an access key.
             label = label.Replace("_", "__");
             // A figure space is as wide as a digit, so a row with no number lines up with those above.
@@ -5373,7 +5358,7 @@ namespace TypoZen
                 else if (_webView != null && _webView.CoreWebView2 != null)
                     current = _webView.ZoomFactor;
             }
-            catch { }
+            catch (Exception fault) { Fault.Report(fault); }
             SetZoom(current + delta);
         }
 
@@ -5449,7 +5434,7 @@ namespace TypoZen
                 // Source only scrolls and Reader is only ever in pages: the tab's own layout comes
                 // back with the mode that has it.
                 if (value != "source") RequestTabLayout(ActiveTab());
-                try { if (_webView != null) _webView.Focus(); } catch { }
+                FocusEditorView();
             };
         }
 
@@ -5515,7 +5500,7 @@ namespace TypoZen
                     return true;
                 }
             }
-            catch { }
+            catch (Exception fault) { Fault.Report(fault); }
             return false;
         }
 
@@ -5674,7 +5659,7 @@ namespace TypoZen
                     return new Rect(a, b);
                 }
             }
-            catch { }
+            catch (Exception fault) { Fault.Report(fault); }
             return SystemParameters.WorkArea;
         }
 
@@ -5784,12 +5769,12 @@ namespace TypoZen
                 // The Library is laid out at its own size; the document's zoom is not its.
                 if (active != null && active != _libraryWebView) active.ZoomFactor = factor;
             }
-            catch { }
+            catch (Exception fault) { Fault.Report(fault); }
             // ZoomFactor scales the whole page, chrome included, while the WPF menus never
             // scale. Tell the page the factor so the sidebar can divide it back out and
             // keep sitting at menu size at any zoom.
             try { SendMsg("cmd:host_zoom:" + factor.ToString("0.####", System.Globalization.CultureInfo.InvariantCulture)); }
-            catch { }
+            catch (Exception fault) { Fault.Report(fault); }
         }
 
         private void UpdateZoomLabel()
@@ -5846,7 +5831,7 @@ namespace TypoZen
                 if (Math.Abs(raw - z) > 0.001)
                 {
                     _zoomApplying = true;
-                    try { active.ZoomFactor = z; } catch { } finally { _zoomApplying = false; }
+                    try { active.ZoomFactor = z; } catch (Exception fault) { Fault.Report(fault); } finally { _zoomApplying = false; }
                 }
                 if (Math.Abs(z - _prefs.Zoom) < 0.001) return;
                 _prefs.Zoom = z;
@@ -5855,7 +5840,7 @@ namespace TypoZen
                 // SaveWindowStateDebounced exists for.
                 SaveWindowStateDebounced();
             }
-            catch { }
+            catch (Exception fault) { Fault.Report(fault); }
         }
 
         /// <summary>
@@ -5893,7 +5878,7 @@ namespace TypoZen
                     .ToString(System.Globalization.CultureInfo.InvariantCulture);
                 string record = Path.Combine(userDataDir, "code_cache_stamp.txt");
                 string last = null;
-                try { if (File.Exists(record)) last = File.ReadAllText(record).Trim(); } catch { }
+                try { if (File.Exists(record)) last = File.ReadAllText(record).Trim(); } catch (Exception fault) { Fault.Report(fault); }
                 if (last == stamp) return;
                 string ebDefault = Path.Combine(userDataDir, "EBWebView", "Default");
                 string cache = Path.Combine(ebDefault, "Code Cache");
@@ -5901,7 +5886,7 @@ namespace TypoZen
                 {
                     string aside = Path.Combine(ebDefault, "Code Cache.retired-" + DateTime.UtcNow.Ticks);
                     try { Directory.Move(cache, aside); }
-                    catch { return; }   // in use (a browser still closing): try again next start
+                    catch (Exception fine) { Fault.Expected("the file may be gone or in use", fine); return; }   // in use (a browser still closing): try again next start
                 }
                 File.WriteAllText(record, stamp);
                 System.Threading.Tasks.Task.Run(() =>
@@ -5909,12 +5894,12 @@ namespace TypoZen
                     try
                     {
                         foreach (string d in Directory.GetDirectories(ebDefault, "Code Cache.retired-*"))
-                            try { Directory.Delete(d, true); } catch { }
+                            Folders.DeleteFolder(d);
                     }
-                    catch { }
+                    catch (Exception fine) { Fault.Expected("the file may be gone or in use", fine); }
                 });
             }
-            catch { }
+            catch (Exception fault) { Fault.Report(fault); }
         }
 
         /// <summary>
@@ -5933,9 +5918,9 @@ namespace TypoZen
                 if (Folders.Size(wasm) < 20L * 1024 * 1024) return;
                 string aside = Path.Combine(ebDefault, "Code Cache.retired-wasm-" + DateTime.UtcNow.Ticks);
                 Directory.Move(wasm, aside);
-                System.Threading.Tasks.Task.Run(() => { try { Directory.Delete(aside, true); } catch { } });
+                System.Threading.Tasks.Task.Run(() => { Folders.DeleteFolder(aside); });
             }
-            catch { }   // in use (a browser still closing): try again next start
+            catch (Exception fault) { Fault.Report(fault); }   // in use (a browser still closing): try again next start
         }
 
         /// <summary>
@@ -6036,7 +6021,7 @@ namespace TypoZen
 
             _webView = new WebView2();
             _webView.BackColor = _currentThemeBg;
-            try { _webView.DefaultBackgroundColor = _currentThemeBg; } catch {}
+            try { _webView.DefaultBackgroundColor = _currentThemeBg; } catch (Exception fault) { Fault.Report(fault); }
             _webView.Dock = WinForms.DockStyle.Fill;
             _webViewPanel.Controls.Add(_webView);
 
@@ -6102,7 +6087,7 @@ namespace TypoZen
                 Program.PerfMark("WebView2 controller ready");
 
                 _webView.BackColor = _currentThemeBg;
-                try { _webView.DefaultBackgroundColor = _currentThemeBg; } catch {}
+                try { _webView.DefaultBackgroundColor = _currentThemeBg; } catch (Exception fault) { Fault.Report(fault); }
 
                 _webView.CoreWebView2.Settings.AreDevToolsEnabled = Program.DebugLogEnabled;
                 _webView.CoreWebView2.Settings.AreDefaultContextMenusEnabled = true;
@@ -6111,7 +6096,7 @@ namespace TypoZen
                 // NOTE: with this false, Ctrl+Z may never reach page JS or WPF KeyDown when WebView
                 // has focus (older WebView2 builds lack AcceleratorKeyPressed). InstallEditorKeyFilter
                 // hooks ComponentDispatcher.ThreadPreprocessMessage so undo/format chords always work.
-                try { _webView.CoreWebView2.Settings.AreBrowserAcceleratorKeysEnabled = false; } catch {}
+                try { _webView.CoreWebView2.Settings.AreBrowserAcceleratorKeysEnabled = false; } catch (Exception fault) { Fault.Report(fault); }
                 _webView.CoreWebView2.SetVirtualHostNameToFolderMapping("localapp", _appDir, CoreWebView2HostResourceAccessKind.Allow);
                 // Installed extensions are served from the cache folder the same way the
                 // app's own files are, so the speech engine loads its model over a local
@@ -6132,10 +6117,10 @@ namespace TypoZen
                 // the load one did: the book sweep ran on privacy-off and on clean exit,
                 // so a copy that is repeatedly killed rather than closed never cleared
                 // anything -- the one case a sweep exists for.
-                try { EpubReader.SweepAbandonedPrivateSessions(); } catch { }
+                try { EpubReader.SweepAbandonedPrivateSessions(); } catch (Exception fault) { Fault.Report(fault); }
                 MapLoadHosts();
                 MapFolderOf(_currentFilePath, _webView, "docfolder", ref _mappedDocFolder);
-                AttachEditorNavigationGuards(_webView.CoreWebView2);
+                AttachNavigationGuards(_webView.CoreWebView2, EditorPages, false, true);
                 _webView.CoreWebView2.WebMessageReceived += CoreWebView2_WebMessageReceived;
 
                 // PDF bytes for PDF.js, streamed from disk on request (see ShowPdf).
@@ -6148,7 +6133,7 @@ namespace TypoZen
                 catch (Exception ex) { LogFault("pdf host", ex); }
 
                 // Native Ctrl+wheel still mutates ZoomFactor — mirror it into the status bar.
-                try { _webView.ZoomFactorChanged += WebView_ZoomFactorChanged; } catch { }
+                try { _webView.ZoomFactorChanged += WebView_ZoomFactorChanged; } catch (Exception fault) { Fault.Report(fault); }
 
                 // Restore zoom before first paint (ZoomFactor is on the control, not CoreWebView2)
                 ApplyZoomToWebView();
@@ -6190,7 +6175,7 @@ namespace TypoZen
                                 "if(e)e.hidden=false;})()");
                         }
                     }
-                    catch { }
+                    catch (Exception fault) { Fault.Report(fault); }
                 };
 
                 string htmlPath = Path.Combine(_appDir, "TypoZen_Template.html");
@@ -6242,11 +6227,11 @@ namespace TypoZen
                             if (File.Exists(stamped))
                                 needWrite = !string.Equals(File.ReadAllText(stamped), html, StringComparison.Ordinal);
                         }
-                        catch { needWrite = true; }   // unreadable: rewrite it
+                        catch (Exception fault) { Fault.Report(fault); needWrite = true; }   // unreadable: rewrite it
                         if (needWrite) File.WriteAllText(stamped, html);
                         navName = "TypoZen_Template.runtime.html";
                     }
-                    catch { /* fall back to unstamped template */ }
+                    catch (Exception fault) { Fault.Report(fault); }
 
                     Program.PerfMark(string.Format(
                         "navigating (webview {0}x{1} visible={2}, window visible={3})",
@@ -6272,6 +6257,9 @@ namespace TypoZen
         {
             string msg = e.TryGetWebMessageAsString();
             if (string.IsNullOrEmpty(msg)) return;
+            // An error in any of the pages (00-faults.js), whatever the window is doing.
+            if (msg == "document_suspect") { Program.SuspectDocument(); return; }
+            if (msg.StartsWith("fault:", StringComparison.Ordinal)) { LogFault("page, " + msg.Substring(6), null); return; }
             // Waiting unseen: the page has loaded, and nothing else it says may reach the settings.
             if (_waiting) { if (msg.StartsWith("ready", StringComparison.Ordinal)) HoldPageReady(); return; }
             OnPageMessage(sender, msg, e);
@@ -6371,7 +6359,7 @@ namespace TypoZen
                     string logPath = System.IO.Path.Combine(CacheDir(), "debug.log");
                     Program.AppendBoundedLog(logPath, string.Format("[{0:HH:mm:ss.fff}] {1}\n", DateTime.Now, msg.Substring(10)));
                 }
-                catch { }
+                catch (Exception fault) { Fault.Report(fault); }
                 return;
             }
             // --debug only. fault-autosave-app throws on the dispatcher so the
@@ -6396,7 +6384,7 @@ namespace TypoZen
                 Dispatcher.BeginInvoke(new Action(async () =>
                 {
                     try { await DebugCaptureWindowAsync(target); }
-                    catch (Exception ex) { try { File.WriteAllText(target + ".err", ex.ToString()); } catch { } }
+                    catch (Exception ex) { try { File.WriteAllText(target + ".err", ex.ToString()); } catch (Exception fault) { Fault.Report(fault); } }
                 }), DispatcherPriority.Background);
                 return;
             }
@@ -6419,7 +6407,7 @@ namespace TypoZen
                 if (!Program.DebugLogEnabled) return;
                 Dispatcher.BeginInvoke(new Action(() =>
                 {
-                    try { SyncActiveTabFromEditor(); } catch { }
+                    try { SyncActiveTabFromEditor(); } catch (Exception fault) { Fault.Report(fault); }
                     PersistTabSession();
                 }), DispatcherPriority.Normal);
                 return;
@@ -6664,7 +6652,7 @@ namespace TypoZen
                         SetMenuChecked("mStopAtChapter", _stopAtChapter);
                         SendMsg("cmd:stop_at_chapter:" + (_stopAtChapter ? "on" : "off"));
                     }
-                    catch { }
+                    catch (Exception fault) { Fault.Report(fault); }
                 }
 
                 ApplyRestoredViewSettings(true);   // the page is ready
@@ -6807,7 +6795,7 @@ namespace TypoZen
                         UseShellExecute = true
                     });
                 }
-                catch { }
+                catch (Exception fault) { Fault.Report(fault); }
             }
             else if (msg.StartsWith("save_prefs:", StringComparison.Ordinal))
             {
@@ -6896,7 +6884,7 @@ namespace TypoZen
                     SetMenuChecked("mToggleFocus", focusOn);
                     SetMenuChecked("mToggleTypewriter", typeOn);
                 }
-                catch {}
+                catch (Exception fault) { Fault.Report(fault); }
             }
             // No save_content: / save_as_content: messages: saving pulls content
             // synchronously (SaveTabNow) so a reply can never land after the active tab
@@ -6951,9 +6939,9 @@ namespace TypoZen
                     SendMsg("image_data:" + rel + "\n" + "data:" + mime + ";base64," + b64);
                     return;
                 }
-                catch { }
+                catch (Exception fault) { Fault.Report(fault); }
                 // Only an exception gets here: every other path has answered and returned.
-                if (rel != null) { try { SendMsg("image_missing:" + rel); } catch { } }
+                if (rel != null) { try { SendMsg("image_missing:" + rel); } catch (Exception fault) { Fault.Report(fault); } }
             }
             else if (msg == "paste_plain")
             {
@@ -7041,7 +7029,7 @@ namespace TypoZen
                             RememberBookPosition(full, block);
                             OnLibraryPositionUpdated(full, block);
                         }
-                        catch { }
+                        catch (Exception fault) { Fault.Report(fault); }
                     }
                 }
             }
@@ -7086,7 +7074,7 @@ namespace TypoZen
                 if (!string.IsNullOrEmpty(p))
                 {
                     try { RememberBookmarks(Path.GetFullPath(p), msg.Substring(10)); }
-                    catch { }
+                    catch (Exception fault) { Fault.Report(fault); }
                 }
             }
             else if (msg.StartsWith("view_state:", StringComparison.Ordinal))
@@ -7113,7 +7101,7 @@ namespace TypoZen
                         RenderViewSelectors(vMode, vCols, vScroll);
                         RefreshEditingAvailability();
                     }
-                    catch { }
+                    catch (Exception fault) { Fault.Report(fault); }
                 }
             }
             else if (msg.StartsWith("sidebar_state:", StringComparison.Ordinal))
@@ -7139,7 +7127,7 @@ namespace TypoZen
                 int pctNum;
                 if (int.TryParse(pct, out pctNum) && !string.IsNullOrEmpty(_currentFilePath))
                 {
-                    try { RecordLibraryProgress(Path.GetFullPath(_currentFilePath), pctNum); } catch { }
+                    try { RecordLibraryProgress(Path.GetFullPath(_currentFilePath), pctNum); } catch (Exception fault) { Fault.Report(fault); }
                 }
                 Dispatcher.BeginInvoke(new Action(() =>
                 {
@@ -7177,7 +7165,7 @@ namespace TypoZen
                                 ? Visibility.Collapsed : Visibility.Visible;
                         }
                     }
-                    catch { }
+                    catch (Exception fault) { Fault.Report(fault); }
                 }), DispatcherPriority.Background);
             }
             else if (msg == "focus_webview")
@@ -7187,7 +7175,7 @@ namespace TypoZen
                 // page has already focused its own control -- typing then went to the menu.
                 Dispatcher.BeginInvoke(new Action(() =>
                 {
-                    try { if (_webView != null) _webView.Focus(); } catch { }
+                    FocusEditorView();
                 }), DispatcherPriority.Input);
             }
             else if (msg == "save_shortcut" || msg == "save_as_shortcut")
@@ -7282,10 +7270,10 @@ namespace TypoZen
                             ApplyTabView(t);
                             RequestTabResume(t);
                         }
-                        catch { }
+                        catch (Exception fault) { Fault.Report(fault); }
                     }), DispatcherPriority.Loaded);
                 }
-                catch { }
+                catch (Exception fault) { Fault.Report(fault); }
             }
             else if (msg.StartsWith("load_failed:", StringComparison.Ordinal))
             {
@@ -7330,7 +7318,7 @@ namespace TypoZen
                             SendMsg("load_content_plain:" + c);
                     }
                 }
-                catch { }
+                catch (Exception fault) { Fault.Report(fault); }
             }
             else if (msg.StartsWith("open_file_path:", StringComparison.Ordinal))
             {
@@ -7372,7 +7360,7 @@ namespace TypoZen
                     SelectSegment("btnModePreview", _viewMode == "preview");
                     SelectSegment("btnModeReader", _viewMode == "reader");
                 }
-                catch { }
+                catch (Exception fault) { Fault.Report(fault); }
                 Dispatcher.BeginInvoke(new Action(RefreshEditingAvailability),
                     DispatcherPriority.Normal);
             }
@@ -7487,7 +7475,7 @@ namespace TypoZen
                 _commandRowSettling = true;
                 Dispatcher.BeginInvoke(new Action(() => { _commandRowSettling = false; FitCommandRow(); }), DispatcherPriority.Loaded);
             }
-            catch { }
+            catch (Exception fault) { Fault.Report(fault); }
         }
 
         private void SetCaption(string name, string word, string icon, bool words)
@@ -7550,7 +7538,7 @@ namespace TypoZen
                 _themeChipMenu = cm;
                 cm.IsOpen = true;
             }
-            catch { }
+            catch (Exception fault) { Fault.Report(fault); }
         }
 
         /// <summary>
@@ -7591,7 +7579,7 @@ namespace TypoZen
 
         private void CloseThemeChipMenu()
         {
-            try { if (_themeChipMenu != null) _themeChipMenu.IsOpen = false; } catch { }
+            try { if (_themeChipMenu != null) _themeChipMenu.IsOpen = false; } catch (Exception fault) { Fault.Report(fault); }
         }
 
         /// <summary>
@@ -7641,7 +7629,7 @@ namespace TypoZen
         /// <summary>Device pixels per WPF unit for this window (1.25 at 125% scaling).</summary>
         private double WpfDpiScale()
         {
-            try { return VisualTreeHelper.GetDpi(this).DpiScaleX; } catch { return 1.0; }
+            try { return VisualTreeHelper.GetDpi(this).DpiScaleX; } catch (Exception fault) { Fault.Report(fault); return 1.0; }
         }
 
         private void ApplyTheme(int idx)
@@ -7706,7 +7694,7 @@ namespace TypoZen
                 if (_webView != null)
                 {
                     _webView.BackColor = _currentThemeBg;
-                    try { _webView.DefaultBackgroundColor = _currentThemeBg; } catch {}
+                    try { _webView.DefaultBackgroundColor = _currentThemeBg; } catch (Exception fault) { Fault.Report(fault); }
                 }
                 var borderContainer = (Border)FindElement("webViewContainer");
                 if (borderContainer != null)
@@ -7864,7 +7852,7 @@ namespace TypoZen
                 _tabTextMuted = mutedTxBrush;
                 RebuildTabStrip();
             }
-            catch {}
+            catch (Exception fault) { Fault.Report(fault); }
         }
 
         private bool IsColorLight(string hex)
@@ -7875,7 +7863,7 @@ namespace TypoZen
                 double luminance = (0.299 * c.R + 0.587 * c.G + 0.114 * c.B) / 255.0;
                 return luminance > 0.5;
             }
-            catch { return false; }
+            catch (Exception fine) { Fault.Expected("a theme can hold a colour that is none", fine); return false; }
         }
 
         private string AdjustHexBrightness(string hex, float factor)
@@ -7888,7 +7876,7 @@ namespace TypoZen
                 int b = (int)Math.Min(255, Math.Max(0, c.B + (255 * factor)));
                 return string.Format("#{0:X2}{1:X2}{2:X2}", r, g, b);
             }
-            catch { return hex; }
+            catch (Exception fine) { Fault.Expected("a theme can hold a colour that is none", fine); return hex; }
         }
 
         // --- Images -------------------------------------------------------------
@@ -8008,7 +7996,7 @@ namespace TypoZen
 
         private void FinishAdoptingPendingImages(List<KeyValuePair<string, string>> rewrites, List<string> adopted, bool tellPage)
         {
-            foreach (string f in adopted) { try { File.Delete(f); } catch { } }
+            foreach (string f in adopted) { SafeFile.Delete(f); }
             if (tellPage && rewrites.Count > 0)
             {
                 var sb = new StringBuilder("rewrite_image_links:");
@@ -8028,9 +8016,9 @@ namespace TypoZen
                 var root = new DirectoryInfo(PendingImagesDir(false));
                 if (!root.Exists) return;
                 foreach (var d in root.GetDirectories())
-                    if ((DateTime.UtcNow - d.LastWriteTimeUtc).TotalDays > 30) { try { d.Delete(true); } catch { } }
+                    if ((DateTime.UtcNow - d.LastWriteTimeUtc).TotalDays > 30) { Folders.DeleteFolder(d.FullName); }
             }
-            catch { }
+            catch (Exception fault) { Fault.Report(fault); }
         }
 
         private string SaveImageBesideDocument(byte[] bytes, string extension)
@@ -8130,17 +8118,17 @@ namespace TypoZen
                             Microsoft.VisualBasic.FileIO.RecycleOption.SendToRecycleBin);
                         recycled++;
                     }
-                    catch { }
+                    catch (Exception fault) { Fault.Report(fault); }
                 }
 
                 // Tidy the folder away once nothing is left in it
                 if (recycled > 0 && Directory.GetFiles(assetDir).Length == 0
                     && Directory.GetDirectories(assetDir).Length == 0)
                 {
-                    try { Directory.Delete(assetDir); } catch { }
+                    try { Directory.Delete(assetDir); } catch (Exception fine) { Fault.Expected("the file may be gone or in use", fine); }
                 }
             }
-            catch { }
+            catch (Exception fault) { Fault.Report(fault); }
         }
 
         /// <summary>
@@ -8227,7 +8215,7 @@ namespace TypoZen
                 StartChromeWatch();
                 return;
             }
-            try { if (_chromeWatch != null) _chromeWatch.Stop(); } catch { }
+            try { if (_chromeWatch != null) _chromeWatch.Stop(); } catch (Exception fault) { Fault.Report(fault); }
         }
 
         /// <summary>True while a menu or toolbar dropdown is open — never hide under it.</summary>
@@ -8267,7 +8255,7 @@ namespace TypoZen
                     }
                 }
             }
-            catch { }
+            catch (Exception fault) { Fault.Report(fault); }
             return false;
         }
 
@@ -8346,7 +8334,7 @@ namespace TypoZen
                         SetChromeHidden(true);
                 }
             }
-            catch { }
+            catch (Exception fault) { Fault.Report(fault); }
         }
 
         /// <summary>
@@ -8493,7 +8481,7 @@ namespace TypoZen
                 if (chrome != null)
                     chrome.CaptionHeight = hidden ? CaptionHeightCollapsed : CaptionHeightExpanded;
             }
-            catch { }
+            catch (Exception fault) { Fault.Report(fault); }
         }
 
         private bool _scrubberSuppressed;
@@ -8570,7 +8558,7 @@ namespace TypoZen
             // for the editor then would shut Edit as it opens, so a user could not run the
             // pointer along the bar (Ed, 2026-12-03). Edit's own close hands the caret back.
             if (AnyTopMenuOpen()) return;
-            try { if (_webView != null) _webView.Focus(); } catch { }
+            FocusEditorView();
             SendMsg("cmd:restore_editor_focus");
         }
 
@@ -8619,7 +8607,7 @@ namespace TypoZen
                     Keyboard.Focus(mi);
                     mi.IsSubmenuOpen = true;
                 }
-                catch { }
+                catch (Exception fault) { Fault.Report(fault); }
                 return true;
             }
             return false;
@@ -8680,7 +8668,7 @@ namespace TypoZen
                 t.Scroll = book ? "" : "scroll";
             }
 
-            try { File.Delete(WindowStatePath()); } catch { }
+            SafeFile.Delete(WindowStatePath());
             ApplyDefaultWindowBounds();
             ApplyColumnWindowGeometry(_viewColumns);
 
@@ -8836,7 +8824,7 @@ namespace TypoZen
                     SendMsg(_look.WordWrap ? "cmd:wordwrap_on" : "cmd:wordwrap_off");
                 }
             }
-            catch { }
+            catch (Exception fault) { Fault.Report(fault); }
         }
 
         /// <summary>True when the document can accept an edit at all.</summary>
@@ -8888,7 +8876,7 @@ namespace TypoZen
                 SelectSegment("btnModePreview", mode == "preview");
                 SelectSegment("btnModeReader", mode == "reader");
             }
-            catch { }
+            catch (Exception fault) { Fault.Report(fault); }
 
             try
             {
@@ -8903,11 +8891,11 @@ namespace TypoZen
                 {
                     SetControlLocked(segPreview, book || nativeNonHtml || html);
                     if (html)
-                        try { segPreview.ToolTip = "Not used for HTML — use Source to edit markup, Reader to view the page."; } catch { }
+                        try { segPreview.ToolTip = "Not used for HTML — use Source to edit markup, Reader to view the page."; } catch (Exception fault) { Fault.Report(fault); }
                 }
                 ShowLayout();
             }
-            catch { }
+            catch (Exception fault) { Fault.Report(fault); }
 
             RefreshEditingAvailability();
         }
@@ -8985,7 +8973,7 @@ namespace TypoZen
                 var find = FindElement("mFind") as MenuItem;
                 if (find != null) find.Header = editable ? "_Find & Replace..." : "_Find...";
             }
-            catch { }
+            catch (Exception fault) { Fault.Report(fault); }
         }
 
         /// <summary>
@@ -9025,7 +9013,7 @@ namespace TypoZen
                 var annSep = FindElement("sepAnnotate") as UIElement;
                 if (annSep != null) annSep.Visibility = pdfTab ? Visibility.Visible : Visibility.Collapsed;
             }
-            catch { }
+            catch (Exception fault) { Fault.Report(fault); }
         }
 
         private void LockWithTip(string name, bool locked, string why)
@@ -9083,7 +9071,7 @@ namespace TypoZen
                 FitSearchModeLine();
                 Dispatcher.BeginInvoke(new Action(FitSearchModeLine), DispatcherPriority.Loaded);
             }
-            catch { }
+            catch (Exception fault) { Fault.Report(fault); }
         }
 
         /// <summary>
@@ -9119,14 +9107,14 @@ namespace TypoZen
                 }
                 if (lbl.Text != pick) lbl.Text = pick;
             }
-            catch { }
+            catch (Exception fault) { Fault.Report(fault); }
         }
 
         private void PostStatusBarShown(CoreWebView2 core)
         {
             if (core == null) return;
             bool shown = !_chromeHidden && _prefs.StatusBar;   // ApplyChromeVisibility's rule
-            try { core.PostWebMessageAsString("cmd:statusbar_shown:" + (shown ? "1" : "0")); } catch { }
+            try { core.PostWebMessageAsString("cmd:statusbar_shown:" + (shown ? "1" : "0")); } catch (Exception fault) { Fault.Report(fault); }
         }
 
         private void SetStatusBarVisible(bool on)
@@ -9366,7 +9354,7 @@ namespace TypoZen
                     res = System.Text.RegularExpressions.Regex.Unescape(res.Substring(1, res.Length - 2));
                 TickFormatItems(_formatMenuItems, res);
             }
-            catch { }
+            catch (Exception fault) { Fault.Report(fault); }
         }
 
         /// <summary>A context menu in the theme, framed like the main menu's submenus.</summary>
@@ -9426,7 +9414,7 @@ namespace TypoZen
             // give it to the menu, as OpenMenuByAccessKey does for the menu bar.
             cm.Opened += (s, e) =>
             {
-                try { Keyboard.Focus(cm); } catch { }
+                try { Keyboard.Focus(cm); } catch (Exception fault) { Fault.Report(fault); }
             };
             // Closing it gives the keyboard to the window, not to the WebView. Hand it back as
             // a closing top-level menu does (OnChromeMenuClosed); the page keeps a caret the
@@ -9442,7 +9430,7 @@ namespace TypoZen
                 Activate();
                 Focus();                     // pull input back from the WebView's HWND
             }
-            catch { }
+            catch (Exception fault) { Fault.Report(fault); }
             cm.IsOpen = true;
         }
 
@@ -9688,32 +9676,50 @@ namespace TypoZen
             return SuppressDocumentTraces() ? "localbooksp" : "localbooks";
         }
 
+        private void FocusEditorView()
+        {
+            try { if (_webView != null) _webView.Focus(); } catch (Exception fault) { Fault.Report(fault); }
+        }
+
+        /// <summary>A key whose answer is in the page (a box to type in, say): the page gets the keyboard, then the command.</summary>
+        private bool SendToFocusedEditor(string command)
+        {
+            if (_nativeSurfaceVisible) return false;
+            FocusEditorView();
+            SendMsg(command);
+            return true;
+        }
+
         /// <summary>
         /// Keep the editor WebView on the template. A book sanitizer miss or a
         /// target=_blank that the page did not intercept must not replace
         /// TypoZen_Template with some other origin — chrome.webview messages still
         /// arrive after that, and open_doc / save_prefs would then run against
         /// whoever is on the page.
+        /// The other views have the same guard: the pages each may show, and whether a link
+        /// (openLinks) or a new window (openWindows) opens in the browser instead.
         /// </summary>
-        private void AttachEditorNavigationGuards(CoreWebView2 core)
+        private void AttachNavigationGuards(CoreWebView2 core, string[] pages, bool openLinks, bool openWindows)
         {
             if (core == null) return;
             core.NavigationStarting += (s, e) =>
             {
                 try
                 {
-                    if (!StartsWithAny(e.Uri, EditorPages, StringComparison.OrdinalIgnoreCase)) e.Cancel = true;
+                    if (StartsWithAny(e.Uri, pages, StringComparison.OrdinalIgnoreCase)) return;
+                    e.Cancel = true;
+                    if (openLinks) TryShellExternalUri(e.Uri);
                 }
-                catch { }
+                catch (Exception fault) { Fault.Report(fault); }
             };
             core.NewWindowRequested += (s, e) =>
             {
                 try
                 {
                     e.Handled = true;
-                    TryShellExternalUri(e.Uri);
+                    if (openWindows) TryShellExternalUri(e.Uri);
                 }
-                catch { }
+                catch (Exception fault) { Fault.Report(fault); }
             };
         }
 
@@ -9726,31 +9732,6 @@ namespace TypoZen
         // localload and localloadp -- see LoadHostName().
         private static readonly string[] EditorPages = { "about:", "https://localapp/", "https://docfolder/", "https://localbooks", "https://localload" };
         private static readonly string[] NativePages = { "about:", "data:", "https://localview/" };
-
-        private void AttachNativeNavigationGuards(CoreWebView2 core)
-        {
-            if (core == null) return;
-            core.NavigationStarting += (s, e) =>
-            {
-                try
-                {
-                    string uri = e.Uri ?? "";
-                    if (StartsWithAny(uri, NativePages, StringComparison.OrdinalIgnoreCase)) return;
-                    e.Cancel = true;
-                    TryShellExternalUri(uri);
-                }
-                catch { }
-            };
-            core.NewWindowRequested += (s, e) =>
-            {
-                try
-                {
-                    e.Handled = true;
-                    TryShellExternalUri(e.Uri);
-                }
-                catch { }
-            };
-        }
 
         /// <summary>
         /// http / https / mailto only, via the parsed URI rather than the raw string.
@@ -9891,8 +9872,8 @@ namespace TypoZen
             if (_nativeSurfaceVisible && _webView != null && _webView.CoreWebView2 != null)
             {
                 _helpOverNative = true;
-                try { _webView.Visible = true; _webView.BringToFront(); _webView.Focus(); } catch { }
-                try { _webView.CoreWebView2.PostWebMessageAsString(cmd); } catch { }
+                try { _webView.Visible = true; _webView.BringToFront(); _webView.Focus(); } catch (Exception fault) { Fault.Report(fault); }
+                try { _webView.CoreWebView2.PostWebMessageAsString(cmd); } catch (Exception fault) { Fault.Report(fault); }
                 return;
             }
             SendMsg(cmd);
@@ -9910,7 +9891,7 @@ namespace TypoZen
                 { _libraryWebView.Visible = true; _libraryWebView.BringToFront(); }
                 else if (_nativeWebView != null) { _nativeWebView.Visible = true; _nativeWebView.BringToFront(); }
             }
-            catch { }
+            catch (Exception fault) { Fault.Report(fault); }
         }
 
         private void SendMsg(string msg)
@@ -9928,7 +9909,7 @@ namespace TypoZen
             var core = CoreOnScreen();
             if (core != null)
             {
-                try { core.PostWebMessageAsString(msg); } catch { }
+                try { core.PostWebMessageAsString(msg); } catch (Exception fault) { Fault.Report(fault); }
             }
         }
 
@@ -9939,7 +9920,7 @@ namespace TypoZen
         private void SendToAllPages(string msg)
         {
             foreach (var view in new[] { _webView, _pdfWebView })
-                try { if (view != null && view.CoreWebView2 != null) view.CoreWebView2.PostWebMessageAsString(msg); } catch { }
+                try { if (view != null && view.CoreWebView2 != null) view.CoreWebView2.PostWebMessageAsString(msg); } catch (Exception fault) { Fault.Report(fault); }
         }
 
         // Below this, ship text inline via postMessage. Above: stage file + async fetch
@@ -10003,8 +9984,8 @@ namespace TypoZen
                 if (!string.IsNullOrEmpty(filePathHint))
                     docExt = (Path.GetExtension(filePathHint) ?? "").TrimStart('.').ToLowerInvariant();
             }
-            catch { }
-            try { SendMsg("doc_ext:" + docExt); } catch { }
+            catch (Exception fault) { Fault.Report(fault); }
+            try { SendMsg("doc_ext:" + docExt); } catch (Exception fault) { Fault.Report(fault); }
             try
             {
                 if (content.Length <= LoadContentInlineMaxChars)
@@ -10036,8 +10017,9 @@ namespace TypoZen
                     SendMsg((plain ? "load_content_plain:" : "load_content:") + content);
                     if (markDirty) SendMsg("mark_dirty");
                 }
-                catch
+                catch (Exception fault)
                 {
+                    Fault.Report(fault);
                     ThemedPrompt.Show(
                         "Could not load the document into the editor.\n\n" + ex.Message,
                         "Load failed",
@@ -10131,7 +10113,7 @@ namespace TypoZen
         {
             try
             {
-                try { if (_webView != null) _webView.Focus(); } catch { }
+                FocusEditorView();
                 if (!plain)
                 {
                     byte[] png = null;
@@ -10148,7 +10130,7 @@ namespace TypoZen
                             }
                         }
                     }
-                    catch { png = null; }
+                    catch (Exception fine) { Fault.Expected("another program can hold the clipboard", fine); png = null; }
                     if (png != null && png.Length > 0)
                     {
                         try { PasteImageBytes(png, "png"); }
@@ -10166,7 +10148,7 @@ namespace TypoZen
                     if (Clipboard.ContainsText())
                         text = Clipboard.GetText(TextDataFormat.UnicodeText);
                 }
-                catch { }
+                catch (Exception fine) { Fault.Expected("another program can hold the clipboard", fine); }
                 if (string.IsNullOrEmpty(text))
                 {
                     try
@@ -10174,7 +10156,7 @@ namespace TypoZen
                         if (WinForms.Clipboard.ContainsText())
                             text = WinForms.Clipboard.GetText();
                     }
-                    catch { }
+                    catch (Exception fine) { Fault.Expected("another program can hold the clipboard", fine); }
                 }
                 string html = null;
                 if (!plain)
@@ -10184,7 +10166,7 @@ namespace TypoZen
                         if (Clipboard.ContainsText(TextDataFormat.Html))
                             html = Clipboard.GetText(TextDataFormat.Html);
                     }
-                    catch { html = null; }
+                    catch (Exception fine) { Fault.Expected("another program can hold the clipboard", fine); html = null; }
                 }
                 if (!string.IsNullOrEmpty(html))
                 {
@@ -10195,7 +10177,7 @@ namespace TypoZen
                 if (string.IsNullOrEmpty(text)) return;
                 SendMsg("paste_text:" + text);
             }
-            catch { }
+            catch (Exception fault) { Fault.Report(fault); }
         }
 
         /// <summary>
@@ -10209,7 +10191,7 @@ namespace TypoZen
             {
                 if (_webView == null || _webView.CoreWebView2 == null) return;
                 if (cut && !IsDocumentEditable()) return;
-                try { _webView.Focus(); } catch { }
+                FocusEditorView();
                 string raw = await _webView.CoreWebView2.ExecuteScriptAsync(
                     "typeof tzMenuCopyOrCut === 'function' ? JSON.stringify(tzMenuCopyOrCut(" + (cut ? "true" : "false") + ")) : ''");
                 if (string.IsNullOrEmpty(raw)) return;
@@ -10222,7 +10204,7 @@ namespace TypoZen
                 if (string.IsNullOrEmpty(text)) return;
                 SetClipboardPayload(text, html);
             }
-            catch { }
+            catch (Exception fault) { Fault.Report(fault); }
         }
 
         private static string BuildCfHtml(string fragment)
@@ -10257,12 +10239,13 @@ namespace TypoZen
                     Clipboard.SetText(text, TextDataFormat.UnicodeText);
                     return;
                 }
-                catch
+                catch (Exception fine)
                 {
+                    Fault.Expected("another program can hold the clipboard", fine);
                     if (attempt < 7) System.Threading.Thread.Sleep(25);
                 }
             }
-            try { WinForms.Clipboard.SetText(text); } catch { }
+            try { WinForms.Clipboard.SetText(text); } catch (Exception fine) { Fault.Expected("another program can hold the clipboard", fine); }
         }
 
         /// <summary>Save a pasted picture beside the document (or pending, if untitled) and insert it.</summary>
@@ -10327,20 +10310,20 @@ namespace TypoZen
                         else
                             result = null;
                     }
-                    catch { result = null; }
+                    catch (Exception fault) { Fault.Report(fault); result = null; }
                     finally
                     {
                         done = true;
                         Dispatcher.BeginInvoke(new Action(() =>
                         {
-                            try { timer.Stop(); } catch { }
+                            try { timer.Stop(); } catch (Exception fault) { Fault.Report(fault); }
                             frame.Continue = false;
                         }), DispatcherPriority.Send);
                     }
                 }, TaskScheduler.Default);
                 var _perfSw = Program.PerfEnabled ? Stopwatch.StartNew() : null;
                 Dispatcher.PushFrame(frame);
-                try { timer.Stop(); } catch { }
+                try { timer.Stop(); } catch (Exception fault) { Fault.Report(fault); }
                 if (_perfSw != null)
                 {
                     // Only the interesting ones: a stall, or a give-up. Everything else is noise.
@@ -10354,7 +10337,7 @@ namespace TypoZen
                 }
                 return result;
             }
-            catch { return null; }
+            catch (Exception fault) { Fault.Report(fault); return null; }
             finally
             {
                 if (_scriptBlockDepth > 0) _scriptBlockDepth--;
@@ -10427,7 +10410,7 @@ namespace TypoZen
                 if (offset == len) return sb.ToString();
                 return null;
             }
-            catch { return null; }
+            catch (Exception fault) { Fault.Report(fault); return null; }
         }
 
         /// <summary>
@@ -10521,7 +10504,7 @@ namespace TypoZen
                     return true;
                 }
             }
-            catch { /* fall through to full pull */ }
+            catch (Exception fault) { Fault.Report(fault); }
 
             string tagged = FetchDocumentStateBlocking(timeoutMs);
             if (tagged == null)
@@ -10621,7 +10604,7 @@ namespace TypoZen
                 }
                 return GetForegroundWindow() == ours;
             }
-            catch { return false; }
+            catch (Exception fault) { Fault.Report(fault); return false; }
         }
 
         /// <summary>
@@ -10701,7 +10684,7 @@ namespace TypoZen
                 // Reader has no caret: keep the one from before it.
                 if (place.Length > 1 && place[1].Length > 0) tab.Caret = place[1];
             }
-            catch { }
+            catch (Exception fault) { Fault.Report(fault); }
         }
 
         /// <summary>
@@ -10786,7 +10769,7 @@ namespace TypoZen
                 ApplyHostModeChrome(mode);
                 SendMsg("cmd:view_set:mode:" + mode);
             }
-            catch { }
+            catch (Exception fault) { Fault.Report(fault); }
 
             RequestTabLayout(tab);
         }
@@ -10802,7 +10785,7 @@ namespace TypoZen
         private void RequestTabResume(DocTab tab)
         {
             if (tab == null || tab.ResumeBlock <= 0) return;
-            try { SendMsg("resume_at:" + tab.ResumeBlock); } catch { }
+            try { SendMsg("resume_at:" + tab.ResumeBlock); } catch (Exception fault) { Fault.Report(fault); }
         }
 
         private void OpenFile()
@@ -10963,7 +10946,7 @@ namespace TypoZen
                 return !string.IsNullOrEmpty(path) && File.Exists(path)
                     && (File.GetAttributes(path) & FileAttributes.ReadOnly) != 0;
             }
-            catch { return false; }
+            catch (Exception fine) { Fault.Expected("the file may be gone or in use", fine); return false; }
         }
 
         /// <summary>File text as the editor holds it: every line break one LF. A lone CR
@@ -11045,7 +11028,7 @@ namespace TypoZen
             catch (Exception ex)
             {
                 LogFault("serve pdf", ex);
-                try { e.Response = core.Environment.CreateWebResourceResponse(null, 500, "Error", ""); } catch { }
+                try { e.Response = core.Environment.CreateWebResourceResponse(null, 500, "Error", ""); } catch (Exception fault) { Fault.Report(fault); }
             }
         }
 
@@ -11168,7 +11151,7 @@ namespace TypoZen
             catch (Exception ex)
             {
                 LogFault("pdf write", ex);
-                try { e.Response = reply(500, "Error"); } catch { }
+                try { e.Response = reply(500, "Error"); } catch (Exception fault) { Fault.Report(fault); }
             }
         }
 
@@ -11191,7 +11174,7 @@ namespace TypoZen
                     if (k == sig.Length) return true;
                 }
             }
-            catch { }
+            catch (Exception fault) { Fault.Report(fault); }
             return false;
         }
 
@@ -11206,7 +11189,7 @@ namespace TypoZen
         private bool StashActivePdf(DocTab tab)
         {
             string dir = Path.Combine(PrivateLoadDir(), "pdf-edits");
-            try { Directory.CreateDirectory(dir); } catch { }
+            try { Directory.CreateDirectory(dir); } catch (Exception fault) { Fault.Report(fault); }
             string path = Path.Combine(dir, "tab" + tab.Id + ".pdf");
             string error;
             bool clean;
@@ -11222,7 +11205,7 @@ namespace TypoZen
             if (clean && !tab.PdfEdited)
             {
                 // A tool was in hand, but nothing was made with it: nothing to keep.
-                try { File.Delete(path); } catch { }
+                SafeFile.Delete(path);
                 return true;
             }
             tab.PdfStashPath = path;
@@ -11239,7 +11222,7 @@ namespace TypoZen
         {
             if (tab == null) return;
             tab.PdfEdited = false;
-            if (!string.IsNullOrEmpty(tab.PdfStashPath)) { try { File.Delete(tab.PdfStashPath); } catch { } }
+            if (!string.IsNullOrEmpty(tab.PdfStashPath)) { SafeFile.Delete(tab.PdfStashPath); }
             tab.PdfStashPath = null;
         }
 
@@ -11274,7 +11257,7 @@ namespace TypoZen
                     dlg.OverwritePrompt = true;
                     string stem = Path.GetFileNameWithoutExtension(tab.FilePath);
                     dlg.FileName = stem.EndsWith("-annotated", StringComparison.OrdinalIgnoreCase) ? stem + ".pdf" : stem + "-annotated.pdf";
-                    try { dlg.InitialDirectory = Path.GetDirectoryName(tab.FilePath); } catch { }
+                    try { dlg.InitialDirectory = Path.GetDirectoryName(tab.FilePath); } catch (Exception fault) { Fault.Report(fault); }
                     if (dlg.ShowDialog() != WinForms.DialogResult.OK) return false;
                     target = Path.GetFullPath(dlg.FileName);
                 }
@@ -11310,11 +11293,11 @@ namespace TypoZen
                 _currentFilePath = target;
                 SendMsg("pdf_saved:" + PdfUrlFor(target));
             }
-            try { AddRecentFile(target); } catch { }
+            try { AddRecentFile(target); } catch (Exception fault) { Fault.Report(fault); }
             RebuildTabStrip();
             UpdateStatusDisplay();
             RefreshEditingAvailability();
-            try { PersistTabSession(); } catch { }
+            try { PersistTabSession(); } catch (Exception fault) { Fault.Report(fault); }
             return true;
         }
 
@@ -11389,7 +11372,7 @@ namespace TypoZen
             if (!_ocrEngineTried)
             {
                 _ocrEngineTried = true;
-                try { _ocrEngine = Windows.Media.Ocr.OcrEngine.TryCreateFromUserProfileLanguages(); } catch { _ocrEngine = null; }
+                try { _ocrEngine = Windows.Media.Ocr.OcrEngine.TryCreateFromUserProfileLanguages(); } catch (Exception fault) { Fault.Report(fault); _ocrEngine = null; }
             }
             if (_ocrEngine == null) return null;
             var stream = new Windows.Storage.Streams.InMemoryRandomAccessStream();
@@ -11488,7 +11471,7 @@ namespace TypoZen
                 {
                     e.Response = reply(500, "Error", "{\"error\":" + Json.Text(ex.Message) + "}");
                 }
-                catch { }
+                catch (Exception fault) { Fault.Report(fault); }
             }
             finally { if (deferral != null) deferral.Complete(); }
         }
@@ -11590,7 +11573,7 @@ namespace TypoZen
                         ? (_menuTipsBeforeNative.TryGetValue(n, out original) ? original : null)
                         : why;
                 }
-                catch { }
+                catch (Exception fault) { Fault.Report(fault); }
             }
         }
 
@@ -11622,7 +11605,7 @@ namespace TypoZen
                         ? (_menuTipsBeforeNative.TryGetValue(n, out original) ? original : null)
                         : why;
                 }
-                catch { }
+                catch (Exception fault) { Fault.Report(fault); }
             }
         }
 
@@ -11643,7 +11626,7 @@ namespace TypoZen
                 int theme = ThemeIndexOf(LoadHostPrefs().For(GetDocType(_currentFilePath)));
                 if (theme >= 0) core.PostWebMessageAsString("set_theme:" + theme);
             }
-            catch { }
+            catch (Exception fault) { Fault.Report(fault); }
         }
 
         private string EditorPageUrl()
@@ -11703,7 +11686,7 @@ namespace TypoZen
                 {
                     _pdfWebView = new WebView2();
                     _pdfWebView.BackColor = _currentThemeBg;
-                    try { _pdfWebView.DefaultBackgroundColor = _currentThemeBg; } catch { }
+                    try { _pdfWebView.DefaultBackgroundColor = _currentThemeBg; } catch (Exception fault) { Fault.Report(fault); }
                     _pdfWebView.Dock = WinForms.DockStyle.Fill;
                     _pdfWebView.Visible = false;
                     _webViewPanel.Controls.Add(_pdfWebView);
@@ -11723,11 +11706,11 @@ namespace TypoZen
                 var core = _pdfWebView.CoreWebView2;
                 core.Settings.AreDevToolsEnabled = Program.DebugLogEnabled;
                 core.Settings.AreDefaultContextMenusEnabled = true;
-                try { core.Settings.AreBrowserAcceleratorKeysEnabled = false; } catch { }
+                try { core.Settings.AreBrowserAcceleratorKeysEnabled = false; } catch (Exception fault) { Fault.Report(fault); }
                 await core.AddScriptToExecuteOnDocumentCreatedAsync("window.__tzPdfSurface=true;");
                 if (gen != _pdfGen || _pdfWebView == null) return false;
                 MapPdfSurfaceHosts(core);
-                try { AttachEditorNavigationGuards(core); } catch { }
+                try { AttachNavigationGuards(core, EditorPages, false, true); } catch (Exception fault) { Fault.Report(fault); }
                 core.WebMessageReceived += CoreWebView2_WebMessageReceived;
                 try
                 {
@@ -11735,7 +11718,7 @@ namespace TypoZen
                     core.WebResourceRequested += (s, e) => ServePdfRequest(core, e);
                 }
                 catch (Exception ex) { LogFault("pdf surface host", ex); }
-                try { _pdfWebView.ZoomFactorChanged += WebView_ZoomFactorChanged; } catch { }
+                try { _pdfWebView.ZoomFactorChanged += WebView_ZoomFactorChanged; } catch (Exception fault) { Fault.Report(fault); }
 
                 core.Navigate(EditorPageUrl());
                 var done = await Task.WhenAny(tcs.Task, Task.Delay(25000));
@@ -11767,7 +11750,7 @@ namespace TypoZen
                 _editorMode = "reader";
                 _viewMode = "reader";
             }
-            catch { }
+            catch (Exception fault) { Fault.Report(fault); }
             try
             {
                 bool html = (role == NativeRole.Page);
@@ -11777,13 +11760,13 @@ namespace TypoZen
                 if (_segments.TryGetValue("btnModeSource", out segSource))
                 {
                     SetControlLocked(segSource, !html);
-                    if (html) try { segSource.ToolTip = "Edit HTML markup"; } catch { }
+                    if (html) try { segSource.ToolTip = "Edit HTML markup"; } catch (Exception fault) { Fault.Report(fault); }
                 }
                 if (_segments.TryGetValue("btnModePreview", out segPreview))
                 {
                     SetControlLocked(segPreview, true);
                     if (html)
-                        try { segPreview.ToolTip = "Not used for HTML — Markdown Preview is not an HTML page. Use Source to edit, Reader to view."; } catch { }
+                        try { segPreview.ToolTip = "Not used for HTML — Markdown Preview is not an HTML page. Use Source to edit, Reader to view."; } catch (Exception fault) { Fault.Report(fault); }
                 }
                 ShowLayout();
                 // The sidebar belongs to the editor, and the editor is behind this surface.
@@ -11803,16 +11786,16 @@ namespace TypoZen
                         sideBtn.ToolTip = "The outline, search and marks belong to a document. This tab is "
                             + (role == NativeRole.Library ? "the Library" : NativeRoleLabel(role)) + ".";
                     }
-                    catch { }
+                    catch (Exception fault) { Fault.Report(fault); }
                 }
             }
-            catch { }
+            catch (Exception fault) { Fault.Report(fault); }
             try
             {
                 ClearStatusFigures();
                 if (_lblChapter != null) _lblChapter.Text = NativeRoleLabel(role);
             }
-            catch { }
+            catch (Exception fault) { Fault.Report(fault); }
         }
 
         /// <summary>
@@ -11835,7 +11818,7 @@ namespace TypoZen
                 {
                     _nativeWebView = new WebView2();
                     _nativeWebView.BackColor = _currentThemeBg;
-                    try { _nativeWebView.DefaultBackgroundColor = _currentThemeBg; } catch { }
+                    try { _nativeWebView.DefaultBackgroundColor = _currentThemeBg; } catch (Exception fault) { Fault.Report(fault); }
                     _nativeWebView.Dock = WinForms.DockStyle.Fill;
                     _nativeWebView.Visible = false;
                     _webViewPanel.Controls.Add(_nativeWebView);
@@ -11846,21 +11829,21 @@ namespace TypoZen
                     envTask = CoreWebView2Environment.CreateAsync(null, userDataDir, BuildWebView2Options());
                 var env = await envTask;
                 await _nativeWebView.EnsureCoreWebView2Async(env);
-                try { _nativeWebView.CoreWebView2.Settings.AreDefaultContextMenusEnabled = true; } catch { }
-                try { _nativeWebView.CoreWebView2.Settings.AreBrowserAcceleratorKeysEnabled = true; } catch { }
-                try { _nativeWebView.ZoomFactorChanged += WebView_ZoomFactorChanged; } catch { }
-                try { AttachNativeNavigationGuards(_nativeWebView.CoreWebView2); } catch { }
+                try { _nativeWebView.CoreWebView2.Settings.AreDefaultContextMenusEnabled = true; } catch (Exception fault) { Fault.Report(fault); }
+                try { _nativeWebView.CoreWebView2.Settings.AreBrowserAcceleratorKeysEnabled = true; } catch (Exception fault) { Fault.Report(fault); }
+                try { _nativeWebView.ZoomFactorChanged += WebView_ZoomFactorChanged; } catch (Exception fault) { Fault.Report(fault); }
+                try { AttachNavigationGuards(_nativeWebView.CoreWebView2, NativePages, true, true); } catch (Exception fault) { Fault.Report(fault); }
                 // .xaml / some markup is treated as a download, not a document — cancel the
                 // shelf so we don't stack "Open file" bubbles over the wrong surface.
                 try
                 {
                     _nativeWebView.CoreWebView2.DownloadStarting += (s, e) =>
                     {
-                        try { e.Cancel = true; } catch { }
-                        try { e.Handled = true; } catch { }
+                        try { e.Cancel = true; } catch (Exception fault) { Fault.Report(fault); }
+                        try { e.Handled = true; } catch (Exception fault) { Fault.Report(fault); }
                     };
                 }
-                catch { }
+                catch (Exception fault) { Fault.Report(fault); }
                 // HTML "Reader" must be host read-only. Navigating TypoZen_Template.html (or any
                 // contenteditable page) left the document editable while the Mode pill said Reader.
                 try
@@ -11876,10 +11859,10 @@ namespace TypoZen
                             if (tab == null || tab.NativeRole != NativeRole.Page) return;
                             EnforceNativeHtmlReadOnly();
                         }
-                        catch { }
+                        catch (Exception fault) { Fault.Report(fault); }
                     };
                 }
-                catch { }
+                catch (Exception fault) { Fault.Report(fault); }
                 ApplyZoomToWebView();
             }
             catch (Exception ex)
@@ -11922,7 +11905,7 @@ namespace TypoZen
                     })()";
                 await _nativeWebView.CoreWebView2.ExecuteScriptAsync(js);
             }
-            catch { }
+            catch (Exception fault) { Fault.Report(fault); }
         }
 
         /// <summary>
@@ -11937,11 +11920,11 @@ namespace TypoZen
                 string dir = Path.GetDirectoryName(Path.GetFullPath(filePath));
                 if (string.IsNullOrEmpty(dir) || !Directory.Exists(dir)) return;
                 if (string.Equals(dir, mapped, StringComparison.OrdinalIgnoreCase)) return;
-                try { view.CoreWebView2.ClearVirtualHostNameToFolderMapping(host); } catch { }
+                try { view.CoreWebView2.ClearVirtualHostNameToFolderMapping(host); } catch (Exception fault) { Fault.Report(fault); }
                 view.CoreWebView2.SetVirtualHostNameToFolderMapping(host, dir, CoreWebView2HostResourceAccessKind.DenyCors);
                 mapped = dir;
             }
-            catch { }
+            catch (Exception fault) { Fault.Report(fault); }
         }
 
         private void NavigateNative(DocTab tab)
@@ -11984,7 +11967,7 @@ namespace TypoZen
                         _nativeWebView.CoreWebView2.Settings.AreBrowserAcceleratorKeysEnabled =
                             RoleAllowsZoom(role);
                     }
-                    catch { }
+                    catch (Exception fault) { Fault.Report(fault); }
 
                     // PDF / HTML: navigate file URL (relative assets for HTML).
                     if (role == NativeRole.Pdf || role == NativeRole.Page)
@@ -12022,7 +12005,7 @@ namespace TypoZen
                     }
                     if (_librarySurfaceVisible || tab != ActiveTab()) return;
                     ShowSurface(Surface.Native);
-                    try { _nativeWebView.Focus(); } catch { }
+                    try { _nativeWebView.Focus(); } catch (Exception fault) { Fault.Report(fault); }
                 }
                 catch (Exception ex)
                 {
@@ -12200,7 +12183,7 @@ namespace TypoZen
                 if (!string.IsNullOrEmpty(tab.FilePath))
                     name = Path.GetFileName(tab.FilePath);
             }
-            catch { }
+            catch (Exception fault) { Fault.Report(fault); }
             SendMsg("save_noted:" + Uri.EscapeDataString(name ?? ""));
         }
 
@@ -12321,7 +12304,7 @@ namespace TypoZen
                     return;
                 }
             }
-            catch { }
+            catch (Exception fault) { Fault.Report(fault); }
 
             if (_webView != null && _webView.CoreWebView2 != null)
             {
@@ -12353,7 +12336,7 @@ namespace TypoZen
                             "(function(){ try { return window.tzPreparePrint ? window.tzPreparePrint() : ''; }" +
                             " catch (e) { return ''; } })()", 15000);
                     }
-                    catch { prep = null; }
+                    catch (Exception fault) { Fault.Report(fault); prep = null; }
                     prep = (prep ?? "").Trim();
                     if (!prep.StartsWith("ok:", StringComparison.Ordinal))
                     {
@@ -12391,7 +12374,7 @@ namespace TypoZen
                 {
                     // A copy left by an earlier print whose afterprint never came would print
                     // in place of this document; clear it.
-                    try { _webView.CoreWebView2.ExecuteScriptAsync("window.tzEndPrintCopy && window.tzEndPrintCopy();"); } catch { }
+                    try { _webView.CoreWebView2.ExecuteScriptAsync("window.tzEndPrintCopy && window.tzEndPrintCopy();"); } catch (Exception fault) { Fault.Report(fault); }
                 }
                 // The page title is what the PDF is named and headed with; the template's
                 // "TypoZen Editor" said nothing about the document. Use the file's own name.
@@ -12402,7 +12385,7 @@ namespace TypoZen
                     _webView.CoreWebView2.ExecuteScriptAsync("document.title = " +
                         Json.Text(title) + ";");
                 }
-                catch { }
+                catch (Exception fault) { Fault.Report(fault); }
                 _webView.CoreWebView2.ShowPrintUI(CoreWebView2PrintDialogKind.Browser);
             }
         }
@@ -12433,7 +12416,7 @@ namespace TypoZen
                     900);
                 return string.IsNullOrWhiteSpace(r) ? "" : r.Trim();
             }
-            catch { return ""; }
+            catch (Exception fault) { Fault.Report(fault); return ""; }
         }
 
         private void ToggleFullscreen()
@@ -12464,7 +12447,7 @@ namespace TypoZen
                 if (lbl != null)
                     lbl.Visibility = Program.DocumentStateSuspect ? Visibility.Visible : Visibility.Collapsed;
             }
-            catch { }
+            catch (Exception fault) { Fault.Report(fault); }
         }
 
         private void UpdateStatusDisplay()
@@ -12576,10 +12559,10 @@ namespace TypoZen
                         ThemedPrompt.Show(this, message, "Link",
                             MessageBoxButton.OK, MessageBoxImage.Information);
                     }
-                    catch { }
+                    catch (Exception fault) { Fault.Report(fault); }
                 }), DispatcherPriority.Background);
             }
-            catch { }
+            catch (Exception fault) { Fault.Report(fault); }
         }
 
         private void LblFilePath_MouseLeftButtonUp(object sender, MouseButtonEventArgs e)
@@ -12650,7 +12633,7 @@ namespace TypoZen
         {
             var f = _file;
             _file = null;
-            if (f != null) { try { f.Dispose(); } catch { } }
+            if (f != null) { try { f.Dispose(); } catch (Exception fine) { Fault.Expected("it may have ended already", fine); } }
         }
 
         public override void Flush() { }
@@ -12738,7 +12721,7 @@ namespace TypoZen
                         SHCreateItemFromParsingName(startIn, IntPtr.Zero, typeof(IShellItem).GUID, out folder);
                         dlg.SetFolder(folder);
                     }
-                    catch { }
+                    catch (Exception fault) { Fault.Report(fault); }
                 }
                 IntPtr hwnd = owner != null ? new WindowInteropHelper(owner).Handle : IntPtr.Zero;
                 if (dlg.Show(hwnd) != 0) return null;                 // cancelled (or failed)
@@ -12751,13 +12734,13 @@ namespace TypoZen
             catch (Exception ex)
             {
                 // Fall back to the old dialog rather than leave the reader with nothing.
-                try { Program.LogFault("folder picker", ex); } catch { }
+                try { Program.LogFault("folder picker", ex); } catch (Exception fault) { Fault.Report(fault); }
                 using (var fb = new WinForms.FolderBrowserDialog { Description = title, SelectedPath = startIn ?? "" })
                     return fb.ShowDialog() == WinForms.DialogResult.OK ? fb.SelectedPath : null;
             }
             finally
             {
-                if (dlg != null) try { System.Runtime.InteropServices.Marshal.ReleaseComObject(dlg); } catch { }
+                if (dlg != null) try { System.Runtime.InteropServices.Marshal.ReleaseComObject(dlg); } catch (Exception fault) { Fault.Report(fault); }
             }
         }
     }

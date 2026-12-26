@@ -1,0 +1,50 @@
+/**
+ * A suite fails when the page it drives reports a fault (js/modules/00-faults.js), whatever the
+ * suite itself checks. Not a suite: run-gate, version-smoke and edit-fuzz-all load it into each one
+ * they start (NODE_OPTIONS, faultWatchEnv), so no suite has to ask for it.
+ */
+import fs from 'fs';
+import { fileURLToPath } from 'url';
+
+/** The environment that loads this file into a child node process. */
+export function faultWatchEnv(env) {
+    return { ...env, NODE_OPTIONS: ((env.NODE_OPTIONS || '') + ' --import ' + import.meta.url).trim() };
+}
+
+const faults = new Set();
+/** Report a fault seen by a suite, which then fails when it ends. */
+export function sawFault(text) {
+    if (faults.has(text)) return;
+    faults.add(text);
+    console.error('  FAIL the page reported a fault: ' + text.slice(0, 700));
+}
+process.on('exit', () => { if (faults.size && !process.exitCode) process.exitCode = 1; });
+
+/** The faults in the real app's log, the window's and the page's (app-harness.mjs calls this as it closes). */
+export function readFaultLog(file) {
+    let log = '';
+    try { log = fs.readFileSync(file, 'utf8'); } catch (e) { return; }      // none written
+    log.split(/\r?\n/).filter(l => l.includes('] FAULT ')).forEach(l => sawFault(l.replace(/^\[[^\]]*\] FAULT /, '')));
+}
+
+const suite = process.argv[1] || '';
+const drivesChrome = suite !== fileURLToPath(import.meta.url) && /\.mjs$/.test(suite) && fs.existsSync(suite)
+    && /from 'puppeteer'/.test(fs.readFileSync(suite, 'utf8'));
+if (drivesChrome) {
+    const puppeteer = (await import('puppeteer')).default;
+    const launch = puppeteer.launch.bind(puppeteer);
+    const watch = (page) => {
+        // Errors nothing caught come from the browser itself: it hides them from a page opened as a file.
+        page.on('pageerror', (e) => {
+            const at = String((e && e.stack) || e);
+            if (!/ResizeObserver loop/.test(at)) sawFault('uncaught: ' + at);
+        });
+        page.on('console', (m) => { const t = m.text(); if (/^TZ FAULT (?!uncaught|unhandled)/.test(t)) sawFault(t.slice(9)); });
+    };
+    puppeteer.launch = async (...a) => {
+        const browser = await launch(...a);
+        (await browser.pages()).forEach(watch);
+        browser.on('targetcreated', async (t) => { if (t.type() === 'page') { const p = await t.page().catch(() => null); if (p) watch(p); } });
+        return browser;
+    };
+}

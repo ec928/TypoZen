@@ -70,8 +70,9 @@ list in `one-path-selftest.mjs`.
 
 - **Store a fact once.** Before adding a variable or a flag, find what already holds that fact, and ask it. The layout and the keyboard's place are
   still kept or moved in several places (`backlog.md`, "Code health plan", step 2): do not add another.
-- **Never hide an error.** No new empty `catch`. The 1,270 there are now are to go (step 1). One of them hid that 0.33.7 had taken out a
-  function still in use, and Ctrl+Z in a short Word file put another document on the page.
+- **Never hide an error.** A `catch` that says nothing is refused at commit. Leave the error to end at the door, or report it, or say when failing
+  is normal: `architecture.md`, "Errors: one door". Taking out 1,270 such catches showed three faults they had hidden: Ctrl+Z in a short
+  Word file put another document on the page, copying part of a line with a picture copied nothing, and the caret was lost with a table's last row.
 
 The shared path is always the default. The one exception is a genuine performance gain (Ed, 2026-12-25): where
 timings show a separate, minimal routine is faster, build it, tell Ed, and add it to the fast-path table in

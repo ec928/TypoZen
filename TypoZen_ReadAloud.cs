@@ -43,11 +43,11 @@ namespace TypoZen
             TypoZen_TTS.Log = line =>
             {
                 try { Program.AppendBoundedLog(Path.Combine(CacheDir(), "debug.log"), string.Format("[{0:HH:mm:ss.fff}] {1}\n", DateTime.Now, line)); }
-                catch { }
+                catch (Exception fault) { Fault.Report(fault); }
             };
         }
 
-        private void Later(Action what) { try { Dispatcher.BeginInvoke(what); } catch { } }
+        private void Later(Action what) { try { Dispatcher.BeginInvoke(what); } catch (Exception fault) { Fault.Report(fault); } }
 
         /// <summary>
         /// Whether a message is one of those below. The PDF reader's page is heard only on what is listed for
@@ -339,7 +339,7 @@ namespace TypoZen
                     {
                         // Closed with its own X: the same as unticking the menu.
                         SetMenuChecked("mNarrMonitor", false);
-                        try { SendMsg("cmd:narr_monitor:off"); } catch { }
+                        try { SendMsg("cmd:narr_monitor:off"); } catch (Exception fault) { Fault.Report(fault); }
                         SaveMonitorChoice(false);
                         PushReadBar();
                     },
@@ -365,7 +365,7 @@ namespace TypoZen
                 s.Monitor = on;
                 QwenNarrator.SaveSettings(CacheDir(), s);
             }
-            catch { }
+            catch (Exception fault) { Fault.Report(fault); }
         }
 
         /// <summary>
@@ -384,7 +384,7 @@ namespace TypoZen
                     return (cut > 0 ? name.Substring(0, cut) : name).Trim();
                 }
             }
-            catch { }
+            catch (Exception fault) { Fault.Report(fault); }
             return System.Globalization.CultureInfo.CurrentCulture.TextInfo.ToTitleCase(key);
         }
 
@@ -537,7 +537,7 @@ namespace TypoZen
             _stopAtChapter = on;
             SetMenuChecked("mStopAtChapter", on);
             ChangePrefs(p => p.StopAtChapter = on);
-            try { SendMsg("cmd:stop_at_chapter:" + (on ? "on" : "off")); } catch { }
+            try { SendMsg("cmd:stop_at_chapter:" + (on ? "on" : "off")); } catch (Exception fault) { Fault.Report(fault); }
             PushReadBar();
         }
 

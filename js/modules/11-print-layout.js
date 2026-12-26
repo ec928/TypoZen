@@ -64,14 +64,12 @@
                 styleEl = document.createElement('style');
                 styleEl.id = 'tz-print-styles';
                 document.head.appendChild(styleEl);
-                try {
-                    new ResizeObserver(function () { if (active) fitZoom(); }).observe(root);
-                } catch (eRo) {}
+                new ResizeObserver(function () { if (active) fitZoom(); }).observe(root);
             }
 
             function bookKey(b) {
                 let n = 0;
-                try { for (let i = 0; i < DocumentModel.blocks.length; i++) n += DocumentModel.blocks[i].raw.length; } catch (e) {}
+                for (let i = 0; i < DocumentModel.blocks.length; i++) n += DocumentModel.blocks[i].raw.length;
                 return String(b.assetsBase || '') + '|' + DocumentModel.blocks.length + '|' + n;
             }
 
@@ -99,11 +97,11 @@
                 if (!root || !active) { active = false; return; }
                 // The Reader goes to where Print Layout was.
                 let bi = -1;
-                try { bi = firstVisibleBlock(); } catch (e) {}
+                bi = firstVisibleBlock();
                 active = false;
                 root.classList.remove('on');
                 if (returnReader && bi >= 0 && DocumentModel.kind === 'epub') {
-                    try { goToModelBlock(bi); } catch (eGo) {}
+                    goToModelBlock(bi);
                 }
             }
 
@@ -224,7 +222,7 @@
                             b.plData = j.meta ? { meta: j.meta, blocks: blocks } : null;
                             return b.plData;
                         }
-                    } catch (e) {}
+                    } catch (e) { window.tzLogException('Print Layout data', e); }
                     if (my !== seq || performance.now() > until) return null;
                     await new Promise(function (res) { setTimeout(res, 250); });
                     if (my !== seq) return null;
@@ -650,7 +648,7 @@
                 }
                 const p = pm = data.meta;
                 styleEl.textContent = scopeCss(p.css) + fontFactors(p.fonts || []);
-                try { if (document.fonts && document.fonts.ready) await document.fonts.ready; } catch (eF) {}
+                if (document.fonts && document.fonts.ready) await document.fonts.ready;
                 if (my !== seq) return;
                 curBlocks = data.blocks;
 
@@ -816,7 +814,7 @@
                 scrollToBlock(at);
                 // For tests: laid out, and how long it took.
                 pagesEl.dataset.done = String(Math.round(performance.now() - tBuild));
-                try { window.showDebugTelemetry('print layout: ' + pagesEl.childElementCount + ' pages'); } catch (eT) {}
+                window.showDebugTelemetry('print layout: ' + pagesEl.childElementCount + ' pages');
             }
 
             /** Headers and footers, with their page numbers, once the pages are counted. */

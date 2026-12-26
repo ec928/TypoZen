@@ -8,6 +8,30 @@ namespace TypoZen
 {
     internal static class Folders
     {
+        /// <summary>Deletes a folder and all in it, which may be gone or in use. What it cannot delete stays.</summary>
+        internal static void DeleteFolder(string dir)
+        {
+            try { if (Directory.Exists(dir)) Directory.Delete(dir, true); } catch (Exception fine) { Fault.Expected("the folder may be gone or in use", fine); }
+        }
+
+        /// <summary>A folder with nothing in it.</summary>
+        internal static void MakeEmpty(string dir)
+        {
+            DeleteFolder(dir);
+            Directory.CreateDirectory(dir);
+        }
+
+        /// <summary>Deletes the folders an earlier run left in the temporary folder: by name, and untouched for some hours.</summary>
+        internal static void SweepTemp(string pattern, double hours, Func<DirectoryInfo, bool> keep)
+        {
+            try
+            {
+                foreach (var d in new DirectoryInfo(Path.GetTempPath()).GetDirectories(pattern))
+                    if (!keep(d) && (DateTime.UtcNow - d.LastWriteTimeUtc).TotalHours >= hours) DeleteFolder(d.FullName);
+            }
+            catch (Exception fault) { Fault.Report(fault); }
+        }
+
         /// <summary>File Explorer with a file selected, or at a folder. For a file that has gone, its folder.</summary>
         public static void Show(string path)
         {
@@ -46,11 +70,11 @@ namespace TypoZen
                         }
                         n += f.Length;
                     }
-                    catch { }
+                    catch (Exception fault) { Fault.Report(fault); }
                 }
                 return n;
             }
-            catch { return 0; }
+            catch (Exception fine) { Fault.Expected("the file may be gone or in use", fine); return 0; }
         }
 
         [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
@@ -77,7 +101,7 @@ namespace TypoZen
                     return info.VolumeSerialNumber + ":" + info.FileIndexHigh + ":" + info.FileIndexLow;
                 }
             }
-            catch { return null; }
+            catch (Exception fine) { Fault.Expected("the file may be gone or in use", fine); return null; }
         }
     }
 }

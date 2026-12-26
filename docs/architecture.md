@@ -31,11 +31,11 @@ Because the XAML, HTML template and theme JSON are all loaded at runtime, the sh
 - **One module, one concern.** New code goes in the module that owns the job, or a new small module, not at the end of the largest file.
 - **One job, not one look.** Two pieces of code that look alike but do different jobs, and will change for different reasons, stay apart. Joined, each change to one has to work round the other.
 - **Each fact is stored once (Ed, 2026-12-26).** One place holds it and changes it; everything else asks, or works it out. A second copy is one more thing to forget to update. Where the window needs what the page knows, it keeps what the page last told it, in one field.
-- **An error is never hidden (Ed, 2026-12-26).** No empty `catch`. An error is caught where Windows or the browser calls TypoZen's code, and logged there. It is caught anywhere else only when the code has something better to do about it, or when failing is normal, and then the code says why.
+- **An error is never hidden (Ed, 2026-12-26).** An error is caught where Windows or the browser calls TypoZen's code, and logged there. It is caught anywhere else only when the code has something better to do about it, or when failing is normal, and then the code says why: "Errors: one door", below.
 - **Quality comes from the design (Ed, 2026-12-26).** When the same kind of fault comes twice, change the design so that it cannot come again, and have `one-path-selftest` refuse the old way. A test for each fault only finds the ones already known.
 - **The shared path is always the default, except where a separate one is genuinely faster (Ed, 2026-12-25).** Then build it, with as little logic as the job needs. Time both first, and record it in the table below: what it skips, why that is safe, and the time before and after. "Might be faster" is not a reason.
 
-**Not yet true everywhere:** the layout is stored in several places, the keyboard has no owner, and about 1,270 places hide an error. `backlog.md`, "Code health plan", is the work. New code keeps the rules now.
+**Not yet true everywhere:** the layout is stored in several places, and the keyboard has no owner. `backlog.md`, "Code health plan", is the work. New code keeps the rules now.
 
 Checked on 2026-12-26 against current published guidance, which says the same: [.NET, on catching every error](https://learn.microsoft.com/en-us/dotnet/fundamentals/code-analysis/quality-rules/ca1031); [React](https://react.dev/learn/choosing-the-state-structure.md) and [Flutter](https://docs.flutter.dev/app-architecture/concepts.html), on storing a fact once; [Google, on joining code too early](https://testing.googleblog.com/2024/05/dont-dry-your-code-prematurely.html).
 
@@ -128,6 +128,18 @@ Every kind of document (text, Markdown, book, Word, PDF, picture, HTML) is opene
 
 `SafeFile` writes every file that matters: beside the old one, then swapped in, so a crash half-way leaves the old one whole. A file the
 reader could miss is never written any other way; what TypoZen can make again (a book's unpacked copy, a flag) may be. The formats a document can be saved in are chosen before it, in `ChooseSaveFormat`.
+
+### Errors: one door
+Every fault ends as a `FAULT` line in `debug.log`, with where it was; the same one is written once, and nothing in Privacy Mode. The action that failed stops, and the window goes on.
+
+| | In the page (`00-faults.js`, loaded first) | In the window (`Fault.cs`) |
+| --- | --- | --- |
+| Nothing caught it | The browser's own `error` and `unhandledrejection` events | `Program`'s handlers: a message, and automatic saving stops |
+| Caught, and it should not have failed | `tzLogException(where, error)` | `Fault.Report(error)` |
+| Failing is normal there | `tzMayFail("when", function, otherwise)` | `Fault.Expected("when", error)` |
+| A document may be half changed | `tzDocumentSuspect(where, error)` | `Program.SuspectDocument()` |
+
+The page needs no `catch` to be safe: the browser ends only the one event. The window does, because there an error that nothing catches turns automatic saving off. So the window's catches report and go on, and the page's went. `one-path-selftest` refuses a `catch` that does nothing with its error, and `fault-watch.mjs` fails any browser suite, random editing included, whose page reports a fault. The suites of the real app fail on a `FAULT` line in the log.
 
 ### Windows: one builder
 
@@ -268,6 +280,7 @@ From the project folder:
 | --- | --- |
 | `TypoZen_App.cs` | `Program` (entry point, single-instance pipe, CLI, the fault log) and `TypoZenWindow`: the window, menus, saving, the session, and the messages to and from the page. About 12,800 lines |
 | `TypoZen_*.cs` | Parts of the same window class, one job each: `Documents` (opening, leaving and showing a tab), `Surfaces` (which view is on screen), `Layout`, `TabStrip`, `StatusBar`, `ViewMenu`, `Library`, `Settings`, `Prefs`, `Themes`, `Clear`, `Recovery`, `PdfExport`, `PdfZoom`, `ReadAloud`, `Voices`, `VoiceSampler`, `TTS`, and `DebugCapture` (what the app tests ask the window, with `--debug` only) |
+| `Fault.cs` | What a `catch` does with its error ("Errors: one door") |
 | `Json.cs`, `SafeFile.cs`, `SettingsFile.cs`, `Folders.cs` | JSON read and written by hand (.NET's own reader stops at 2 MB); writing a file; the settings in one; the disk a folder uses, and showing it in File Explorer |
 | `Dialogs.cs`, `DialogTheme.cs`, `ThemedPrompt.cs` | Every window of TypoZen's own. The larger ones have files of their own: `TypoZen_ThemeWindow.cs`, `ExtensionsDialog.cs`, `NarratorDialog*.cs` (a file a tab) |
 | `TypoZen_FastStart.cs` | Fast Start: the copy that waits unseen after closing or sign-in, how a launch wakes it, the entry that starts it with Windows |
@@ -292,6 +305,7 @@ The engine is ordered modules sharing one global scope (not ES modules), loaded 
 
 | Module | Concern |
 | --- | --- |
+| `00-faults.js` | Where every error in the page ends; the Library loads it too |
 | `01-core.js`, `01a-source.js` | State and view selectors; Source's surface (CodeMirror) |
 | `02-layout.js` | Pages, columns, page geometry and page windowing |
 | `02a-find.js` | Find and Replace: the bar, the matches, showing them |
@@ -367,7 +381,7 @@ Open defects and deliberate limitations: [docs/known-issues.md](docs/known-issue
 **Agents / other tools:** read [docs/for-agents.md](docs/for-agents.md) first — keyboard matrix, non-goals (no code editor revival, no inventing defects from suite noise), and where truth lives. Parked developer-editor work: [docs/developer-editor-analysis.md](docs/developer-editor-analysis.md).
 
 ### Debugging
-A normal run logs only faults of the window, and opens no port. To debug:
+A normal run logs only faults, the page's and the window's, and opens no port. To debug:
 
 ```powershell
 .\TypoZen_Debug.bat "tests\large-scroll-mixed.md"
@@ -431,7 +445,7 @@ The app folder holds `TypoZen.exe`, the `WebView2` DLLs, `TypoZen_Template.html`
 | `typozen_books/` | Extracted EPUB cache (served as `localbooks`) |
 | `typozen_load/` | Temporary staged document bodies over 96 KB (served as `localload`); old ones are swept |
 | `EBWebView/` | WebView2 browser profile |
-| `debug.log` | Faults of the window, always; with `--debug`, what the page reports too. Size-limited, and not written in Privacy Mode |
+| `debug.log` | Faults of the window and of the page, always; with `--debug`, what the page tells of its work too. Size-limited, and not written in Privacy Mode |
 | `perf.log` | Only when timing the start (`TYPOZEN_PERF`) |
 | Narrator folder (`QwenNarrator.RootDir`) | `narrator.json`, `presets.json`, `voices/`, `narration.log`, installer `install.log` |
 

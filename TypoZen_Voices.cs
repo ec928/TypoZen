@@ -109,7 +109,7 @@ namespace TypoZen
             _narrateRequest++;
             Task.Run(() =>
             {
-                foreach (var n in NarratorEngine.All) try { n.StopAny("a Kokoro voice was chosen"); } catch { }
+                foreach (var n in NarratorEngine.All) try { n.StopAny("a Kokoro voice was chosen"); } catch (Exception fault) { Fault.Report(fault); }
             });
         }
 
@@ -449,7 +449,7 @@ namespace TypoZen
                 {
                     // No voice chosen yet reads in Windows' default voice: name it.
                     name = "Windows voice";
-                    try { name = global::Windows.Media.SpeechSynthesis.SpeechSynthesizer.DefaultVoice.DisplayName; } catch { }
+                    try { name = global::Windows.Media.SpeechSynthesis.SpeechSynthesizer.DefaultVoice.DisplayName; } catch (Exception fault) { Fault.Report(fault); }
                 }
                 _voiceWords = VoiceWords(name, engine);
                 // A symbol says it is the voice, and the tooltip which engine: in words they took room
@@ -483,7 +483,7 @@ namespace TypoZen
                 var narrator = ChosenNarrator() ?? QwenNarrator.Engine;
                 desc = narrator.VoiceDescription(CacheDir(), narrator.CurrentVoice(CacheDir())) ?? "";
             }
-            catch { }
+            catch (Exception fault) { Fault.Report(fault); }
             string d = " " + desc.ToLowerInvariant() + " ";
             // Female words first: "woman" contains "man".
             string gender = Regex.IsMatch(d, @"\b(female|woman|girl|lady|she|her)\b") ? "Female"
@@ -507,7 +507,7 @@ namespace TypoZen
                     if (s > bestScore) { bestScore = s; best = v.Id; }
                 }
             }
-            catch { }
+            catch (Exception fault) { Fault.Report(fault); }
             try
             {
                 if (ExtensionCatalog.KokoroInstalled(CacheDir()))
@@ -522,7 +522,7 @@ namespace TypoZen
                     }
                 }
             }
-            catch { }
+            catch (Exception fault) { Fault.Report(fault); }
             return best;
         }
     }

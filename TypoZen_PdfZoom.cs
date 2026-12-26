@@ -41,7 +41,7 @@ namespace TypoZen
                     if (_pdfZooms.Count >= MaxRememberedBooks) break;
                 }
             }
-            catch { }
+            catch (Exception fault) { Fault.Report(fault); }
         }
 
         /// <summary>A scale within the PDF viewer's own limits (10-pdf.js), or 0 for the fit.</summary>
@@ -94,13 +94,13 @@ namespace TypoZen
                     sb.AppendLine(_pdfZooms[path].ToString("0.####", CultureInfo.InvariantCulture) + "\t" + path);
                 SafeFile.Write(PdfZoomsPath(), sb.ToString());
             }
-            catch { }
+            catch (Exception fault) { Fault.Report(fault); }
         }
 
         /// <summary>Clear Stored Data, with the reading positions: both name the files read.</summary>
         private void ForgetPdfZooms()
         {
-            try { File.Delete(PdfZoomsPath()); } catch { }
+            SafeFile.Delete(PdfZoomsPath());
             _pdfZooms = null;
             _pdfZoomsUnsaved = false;
             foreach (var t in _tabs) t.PdfZoom = -1;

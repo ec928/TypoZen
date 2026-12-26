@@ -38,7 +38,9 @@
             HistoryManager.beginEdit();
             _editDepth++;
             let out;
-            try { out = change(); } finally { _editDepth--; }
+            try { out = change(); }
+            catch (e) { window.tzDocumentSuspect('edit', e); throw e; }
+            finally { _editDepth--; }
             if (out === false) return out;
             if (HistoryManager.commitEdit()) HistoryManager.setTopCarets(seen || caretForHistory(), before);
             HistoryManager._extendTop = !!(opts && opts.typing);
@@ -503,14 +505,12 @@
          * structuralMarkerOnly.
          */
         function removeEmptyInlineMarks(block) {
-            try {
-                const marks = block.querySelectorAll('strong, b, em, i, del, s, strike, code, mark, u, a[href]:not([id]):not([name])');
-                for (let i = marks.length - 1; i >= 0; i--) {
-                    const m = marks[i];
-                    if (m.closest('pre')) continue;
-                    if ((m.textContent || '') === '' && !m.querySelector('img, br, input')) m.remove();
-                }
-            } catch (e) {}
+            const marks = block.querySelectorAll('strong, b, em, i, del, s, strike, code, mark, u, a[href]:not([id]):not([name])');
+            for (let i = marks.length - 1; i >= 0; i--) {
+                const m = marks[i];
+                if (m.closest('pre')) continue;
+                if ((m.textContent || '') === '' && !m.querySelector('img, br, input')) m.remove();
+            }
         }
 
         /**
@@ -524,7 +524,7 @@
             // file: Enter in "one two  " saved the carried half with two U+00A0 (2026-12-24). As the
             // line has them where its end is this text, so one that is in the file stays; else spaces.
             let raw = '';
-            try { raw = normalizeBlockRaw(readBlockRawSafe(getAncestorBlock(tailRange.startContainer))); } catch (eR) {}
+            raw = normalizeBlockRaw(readBlockRawSafe(getAncestorBlock(tailRange.startContainer)));
             const asWritten = function (s) {
                 const plain = String(s).replace(/\u00a0/g, ' ');
                 const end = s.length && s.length <= raw.length ? raw.slice(raw.length - s.length) : '';

@@ -7,21 +7,19 @@
         /** Hand a pasted/dropped image to the host, which stores it beside the document. */
         function sendImageToHost(file) {
             if (!file) return false;
-            try {
-                const reader = new FileReader();
-                reader.onload = function () {
-                    const res = String(reader.result || '');
-                    const comma = res.indexOf(',');
-                    if (comma < 0) return;
-                    const b64 = res.slice(comma + 1);
-                    let ext = (file.type || 'image/png').split('/')[1] || 'png';
-                    ext = ext.replace(/[^a-z0-9]/gi, '').toLowerCase() || 'png';
-                    if (ext === 'jpeg') ext = 'jpg';
-                    postMsg('image_paste:' + ext + ':' + b64);
-                };
-                reader.readAsDataURL(file);
-                return true;
-            } catch (e) { return false; }
+            const reader = new FileReader();
+            reader.onload = function () {
+                const res = String(reader.result || '');
+                const comma = res.indexOf(',');
+                if (comma < 0) return;
+                const b64 = res.slice(comma + 1);
+                let ext = (file.type || 'image/png').split('/')[1] || 'png';
+                ext = ext.replace(/[^a-z0-9]/gi, '').toLowerCase() || 'png';
+                if (ext === 'jpeg') ext = 'jpg';
+                postMsg('image_paste:' + ext + ':' + b64);
+            };
+            reader.readAsDataURL(file);
+            return true;
         }
 
         /** First image on the clipboard/drop payload, or null. */
@@ -89,8 +87,7 @@
             if (allImages && inText && editable) return;
             e.preventDefault();
             e.stopPropagation();
-            try { window.chrome.webview.postMessageWithAdditionalObjects('host_open_dropped', files); }
-            catch (err) { }
+            window.chrome.webview.postMessageWithAdditionalObjects('host_open_dropped', files);
         }, true);
 
         /**
@@ -391,17 +388,17 @@
 
             let divsAreLines = false;
             const LINE_BLOCKS = /^(P|DIV|SECTION|ARTICLE|MAIN|HEADER|FOOTER|ASIDE|FIGURE|FIGCAPTION|DL|DT|DD|ADDRESS|FORM|FIELDSET|BLOCKQUOTE)$/;
-            try {
+            {
                 const doc = new DOMParser().parseFromString(extractClipboardHtmlFragment(html), 'text/html');
-                try { groupMonospaceBlocks(doc.body); } catch (eG) {}
-                try { tidyPastedHtml(doc.body); } catch (eT) {}
+                groupMonospaceBlocks(doc.body);
+                tidyPastedHtml(doc.body);
                 // Gmail and Outlook on the web: one <div> a line, and <div><br></div> for a blank one.
                 divsAreLines = Array.prototype.some.call(doc.body.querySelectorAll('div > br:only-child'),
                     function (b) { return !b.parentElement.textContent.trim(); });
                 const md = walkNode(doc.body).trim();
                 // Collapse runs of 3+ newlines to 2
                 return stripClipboardLeadRepeat(md.replace(/\n{3,}/g, '\n\n'));
-            } catch (e) { return ''; }
+            }
 
             /**
              * Clipboard HTML is a CF_HTML document, not "what you selected".
@@ -539,14 +536,12 @@
                 // Skip style/script
                 if (tag === 'style' || tag === 'script' || tag === 'noscript'
                     || tag === 'template' || tag === 'iframe' || tag === 'nav') return '';
-                try {
-                    if (node.hasAttribute && (node.hasAttribute('hidden')
-                        || node.getAttribute('aria-hidden') === 'true')) return '';
-                    const role = (node.getAttribute && (node.getAttribute('role') || '')) || '';
-                    if (/^(banner|navigation|search|complementary)$/i.test(role)) return '';
-                    if (node.style && String(node.style.display).toLowerCase() === 'none') return '';
-                    if (node.style && String(node.style.visibility).toLowerCase() === 'hidden') return '';
-                } catch (eH) {}
+                if (node.hasAttribute && (node.hasAttribute('hidden')
+                    || node.getAttribute('aria-hidden') === 'true')) return '';
+                const role = (node.getAttribute && (node.getAttribute('role') || '')) || '';
+                if (/^(banner|navigation|search|complementary)$/i.test(role)) return '';
+                if (node.style && String(node.style.display).toLowerCase() === 'none') return '';
+                if (node.style && String(node.style.visibility).toLowerCase() === 'hidden') return '';
                 let kids = walkKids(node);
 
                 // Emphasis carried by CSS rather than by <em>/<strong>.
@@ -707,19 +702,17 @@
                         row.push(cellMd.trim().replace(/\|/g, '\\|').replace(/\s*\n\s*/g, ' '));
                         if (ri === 0) {
                             let a = '';
-                            try {
-                                const st = (cells[ci].style && cells[ci].style.textAlign) || '';
-                                const at = (cells[ci].getAttribute('align') || '').toLowerCase();
-                                const v = (st || at || '').toLowerCase();
-                                if (v === 'center' || v === 'right' || v === 'left') a = v;
-                            } catch (eA) {}
+                            const st = (cells[ci].style && cells[ci].style.textAlign) || '';
+                            const at = (cells[ci].getAttribute('align') || '').toLowerCase();
+                            const v = (st || at || '').toLowerCase();
+                            if (v === 'center' || v === 'right' || v === 'left') a = v;
                             aligns[ci] = a;
                         }
                     }
                     matrix.push(row);
                 }
                 // Prefer alignment from stored markdown (DOM often has no align attrs).
-                try {
+                {
                     const blk = table.closest ? table.closest('.block') : null;
                     const stored = blk
                         ? parseTableMarkdown(blk.getAttribute('data-raw') || '')
@@ -727,7 +720,7 @@
                     if (stored && stored.align && stored.align.length) {
                         aligns = stored.align.slice();
                     }
-                } catch (eS) {}
+                }
                 let colCount = 0;
                 for (let r = 0; r < matrix.length; r++) {
                     if (matrix[r].length > colCount) colCount = matrix[r].length;
@@ -793,10 +786,8 @@
         function structuralMarkerOnly(md) {
             const s = String(md == null ? '' : md);
             if (!s.length) return false;
-            try {
-                const p = parseListLine(s);
-                if (p && String(p.body || '') === '') return true;
-            } catch (e) {}
+            const p = parseListLine(s);
+            if (p && String(p.body || '') === '') return true;
             if (/^#{1,6}[ \t]*$/.test(s)) return true;
             if (/^>[ \t]*$/.test(s)) return true;
             return false;

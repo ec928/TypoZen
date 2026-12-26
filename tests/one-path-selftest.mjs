@@ -1,10 +1,12 @@
 /**
- * One job, one path (docs/for-agents.md, "Reuse first"). Two checks, on the page and the shell:
+ * One job, one path (docs/for-agents.md, "Reuse first"). Three checks, on the page and the shell:
  *
  *  1. Owners: each job listed is done in one file. Code that needs it calls that file. A new name
  *     in a list is a second path, not a way round the check.
  *  2. Copies: no piece of code appears twice, in the page or in the shell. A piece is WINDOW
  *     tokens in a row that are the same except for the text and numbers in them.
+ *  3. Errors: a catch does something with its error, so that none is hidden (docs/architecture.md,
+ *     "Errors: one door").
  *
  *   node tests/one-path-selftest.mjs           about a second; every build and every commit
  */
@@ -117,5 +119,32 @@ function copiesIn(files) {
 const library = { name: 'library.js', text: read('js/library.js') };
 const found = new Map([...copiesIn([...page, library]), ...copiesIn(shell)]);
 for (const [pair, c] of found) fail(`the same code twice: ${c.at} (${pair}). Make it one function with parameters.`);
+// ---- Errors ------------------------------------------------------------------------------------
+/** Each catch that never mentions the error it caught: [line]. A promise's too, when it is empty. */
+function hiddenErrors(text) {
+    const t = tokens(text), out = [];
+    for (let i = 0; i < t.length; i++) {
+        if (t[i][0] !== 'catch') continue;
+        const promise = i && t[i - 1][0] === '.';
+        let o = i + 1;
+        while (o < t.length && t[o][0] !== '{' && t[o][0] !== ';') o++;
+        if (!t[o] || t[o][0] === ';') continue;
+        let end = o, depth = 0;
+        do { if (t[end][0] === '{') depth++; else if (t[end][0] === '}') depth--; end++; } while (depth && end < t.length);
+        const words = t.slice(i + 1, o).map(x => x[0]).filter(x => /^[A-Za-z_$]/.test(x)), name = words[words.length - 1];
+        // One kind of error by name (C#), and something done about it.
+        if (words.length === 1 && /^[A-Z]\w+Exception$/.test(name) && end > o + 2) continue;
+        if (promise ? end === o + 2 : !name || !t.slice(o, end).some(x => x[0] === name)) out.push(t[i][1]);
+    }
+    return out;
+}
+for (const f of [...page, library, ...shell]) {
+    if (f.name === '00-faults.js') continue;                     // where they end
+    if (/\.cs$/.test(f.name)) {
+        for (const line of hiddenErrors(f.text)) fail(`${f.name}:${line} hides an error. Fault.Report(fault), or if failing is normal there Fault.Expected("when", fine).`);
+        continue;
+    }
+    for (const line of hiddenErrors(f.text)) fail(`${f.name}:${line} hides an error. Let it go up, report it (tzLogException), or if failing is normal there say so (tzMayFail).`);
+}
 if (failed) { console.error('ONE PATH: FAILED'); process.exit(1); }
-console.log(`ONE PATH: ${OWNERS.length} jobs with one owner, no code twice`);
+console.log(`ONE PATH: ${OWNERS.length} jobs with one owner, no code twice, no error hidden`);

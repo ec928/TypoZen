@@ -17,13 +17,13 @@ function playRenderedChunk(url, chunk) {
         _renderedAudio = a;
         const began = performance.now();
         a.onplaying = () => {
-            try { (window.__narrLog = window.__narrLog || []).push(['play', performance.now()]); } catch (e) {}
+            (window.__narrLog = window.__narrLog || []).push(['play', performance.now()]);
             tellMonitor(chunk);
             narrLog('play ' + name + ' (' + (isFinite(a.duration) ? a.duration.toFixed(1) + 's' : '?s') +
                     ', ' + _ttsChunks.length + ' more queued, ' + queuedSeconds().toFixed(1) + 's)');
         };
         a.onended = () => {
-            try { (window.__narrLog = window.__narrLog || []).push(['end', performance.now()]); } catch (e) {}
+            (window.__narrLog = window.__narrLog || []).push(['end', performance.now()]);
             narrLog('ended ' + name + ' after ' + ((performance.now() - began) / 1000).toFixed(1) + 's');
             _renderedAudio = null;
             if (isPlaying && !_ttsPaused) playNextChunk();
@@ -92,10 +92,8 @@ let _narrMonitor = false;
 window.setNarrMonitor = function (on) { _narrMonitor = !!on; };
 function tellMonitor(chunk) {
     if (!_narrMonitor || !chunk || !chunk.monitor) return;
-    try {
-        window.chrome.webview.postMessage('host_narr_monitor:' + JSON.stringify(
-            Object.assign({ kind: 'piece', settings: _narrShown }, chunk.monitor)));
-    } catch (e) {}
+    postMsg('host_narr_monitor:' + JSON.stringify(
+        Object.assign({ kind: 'piece', settings: _narrShown }, chunk.monitor)));
 }
 /** A rendered piece's address: the private folder's host for audio rendered in Privacy Mode. */
 function narrAudioUrl(item) {
@@ -106,18 +104,16 @@ window.narratorScriptDone = function () {
     readBarPaint();
 };
 window.mergeNarratorScript = function (json) {
-    try {
-        const s = typeof json === 'string' ? JSON.parse(json) : json;
-        if (s && s.castScript && typeof s.castScript === 'object') {
-            Object.assign(_narrCastScript, s.castScript);
-        }
-        if (s && s.castCues && typeof s.castCues === 'object') {
-            Object.assign(_narrCastCues, s.castCues);
-        }
-        _bgScriptingChapter = false;
-        readBarPaint();
-        narrLog('smart-cast background script merged: ' + (s && s.castScript ? Object.keys(s.castScript).length : 0) + ' entries');
-    } catch (e) {}
+    const s = typeof json === 'string' ? JSON.parse(json) : json;
+    if (s && s.castScript && typeof s.castScript === 'object') {
+        Object.assign(_narrCastScript, s.castScript);
+    }
+    if (s && s.castCues && typeof s.castCues === 'object') {
+        Object.assign(_narrCastCues, s.castCues);
+    }
+    _bgScriptingChapter = false;
+    readBarPaint();
+    narrLog('smart-cast background script merged: ' + (s && s.castScript ? Object.keys(s.castScript).length : 0) + ' entries');
 };
 window.setNarratorSettings = function (json) {
     try {
@@ -199,7 +195,7 @@ function narrWaitEnd() {
     hideSpeechNotice();
     return true;
 }
-function narrPhase(p) { try { window.chrome.webview.postMessage('host_narration_phase:' + p); } catch (e) {} }
+function narrPhase(p) { postMsg('host_narration_phase:' + p); }
 
 /**
  * Narration's trace: every decision the page makes, sent to the narrator's narration.log so
@@ -209,11 +205,9 @@ function narrPhase(p) { try { window.chrome.webview.postMessage('host_narration_
 let _narrTraceOut = [];
 let _narrTraceTimer = null;
 function narrLog(msg) {
-    try {
-        (window.__narrTrace = window.__narrTrace || []).push(msg);
-        if (window.__narrTrace.length > 500) window.__narrTrace.shift();
-        if (typeof window.showDebugTelemetry === 'function') window.showDebugTelemetry('narration: ' + msg);
-    } catch (e) {}
+    (window.__narrTrace = window.__narrTrace || []).push(msg);
+    if (window.__narrTrace.length > 500) window.__narrTrace.shift();
+    if (typeof window.showDebugTelemetry === 'function') window.showDebugTelemetry('narration: ' + msg);
     // Privacy Mode: nothing reaches narration.log -- kept in memory only, gone with the page.
     if (_narrPrivate) return;
     _narrTraceOut.push(msg);
@@ -227,13 +221,11 @@ function narrLog(msg) {
         const lines = _narrTraceOut;
         _narrTraceOut = [];
         const base = _narrationBase;
-        try {
-            fetch(base + '/log', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ lines: lines })
-            }).catch(() => {});
-        } catch (e) {}
+        tzMayFail('the narrator may have gone', () => fetch(base + '/log', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ lines: lines })
+        }));
     }, 250);
 }
 
@@ -259,7 +251,7 @@ function stopNarrating() {
     if (_narrActive) {
         // Who stopped it: the Stop button, a new reading, or the queue running dry.
         let from = '';
-        try { from = (new Error().stack || '').split('\n').slice(3, 5).map(s => s.trim().replace(/\(.*\//, '(')).join(' < '); } catch (e) {}
+        from = (new Error().stack || '').split('\n').slice(3, 5).map(s => s.trim().replace(/\(.*\//, '(')).join(' < ');
         narrLog('stopReading, ' + _ttsChunks.length + ' chunks dropped; called from ' + from);
         _narrActive = false;
         _narrSilentSince = 0;
@@ -278,13 +270,11 @@ function stopNarrating() {
  */
 function cancelRender(reading) {
     if (!reading || !_narrationBase) return;
-    try {
-        fetch(_narrationBase + '/cancel', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ reading: reading })
-        }).catch(() => {});
-    } catch (e) {}
+    tzMayFail('the narrator may have gone', () => fetch(_narrationBase + '/cancel', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ reading: reading })
+    }));
 }
 
 let _catchUpTimer = 0;
@@ -340,7 +330,7 @@ async function startQwenNarration(base) {
 
     _readingBegunIn = what.text ? what.at : -1;
     const all = what.lines || what.list, from = what.lines ? 0 : what.at;
-    if (!what.lines) { try { maybeAutoScriptChapterAt(what.at, true); } catch (e) {} }
+    if (!what.lines) { maybeAutoScriptChapterAt(what.at, true); }
     // 120 pieces, however many batches that takes: counted in batches, Breeze's one-piece
     // batches cut a reading off after 15 pieces, about eight lines (2026-10-10).
     const window120 = () => Math.ceil(120 / NARRATION_BATCH);
@@ -412,7 +402,7 @@ async function startQwenNarration(base) {
                 narrLog('stop at chapter: not rendering past block ' + _stopChapterAt);
                 break;
             }
-            try { maybeAutoScriptChapterAt(queue[n][0].at, true); } catch (e) {}
+            maybeAutoScriptChapterAt(queue[n][0].at, true);
             // About ninety seconds ahead is plenty; beyond that is work nobody may hear.
             // Except before a batch that will take longer than that to render -- one long
             // paragraph is enough -- which is asked for early enough to arrive in time.
@@ -486,13 +476,7 @@ async function prefetchNarration() {
             narrLog('render-ahead ' + reading + ' stops: ' + (isPlaying ? 'narration is playing' : 'the view moved'));
             return;
         }
-        try {
-            await renderNarration(base, batch, reading);
-        } catch (e) {
-            narrLog('render-ahead ' + reading + ' lost the narrator; off until Narrate is used again');
-            if (_narrationBase === base) _narrationBase = '';
-            return;
-        }
+        await renderNarration(base, batch, reading);
     }
     narrLog('render-ahead ' + reading + ' done');
     if (_prefetchReading === reading) _prefetchReading = 0;
@@ -604,11 +588,11 @@ async function renderNarration(base, batch, reading) {
 let _trialAudio = null;
 let _trialQueue = [];
 let _trialRun = 0;
-function trialTell(o) { try { window.chrome.webview.postMessage('host_narrator_trial:' + JSON.stringify(o)); } catch (e) {} }
+function trialTell(o) { postMsg('host_narrator_trial:' + JSON.stringify(o)); }
 window.narrationTrialStop = function () {
     _trialRun++;
     _trialQueue = [];
-    if (_trialAudio) { try { _trialAudio.pause(); } catch (e) {} _trialAudio = null; }
+    if (_trialAudio) { _trialAudio.pause(); _trialAudio = null; }
 };
 window.narrationTrial = async function (json) {
     _narrTags = true;   // the reader's own text: tags work, whatever document is open
@@ -642,7 +626,7 @@ window.narrationTrial = async function (json) {
                     seed: parseInt(o.seed, 10) || 1234
                 })
             });
-            const data = await res.json().catch(() => ({}));
+            const data = await tzMayFail('an error comes back as plain text', () => res.json(), {});
             if (!res.ok) throw new Error(data.error || ('the narrator said ' + res.status));
             if (run !== _trialRun) return;
             (data.items || []).forEach(it => items.push(it));
@@ -672,7 +656,7 @@ window.narrationTrial = async function (json) {
 /** The text selected in the document, for "Use selected text". */
 window.narrationTrialSelection = function () {
     let t = '';
-    try { t = String(getSelection() || ''); } catch (e) {}
+    t = String(getSelection() || '');
     trialTell({ kind: 'selection', text: t });
 };
 

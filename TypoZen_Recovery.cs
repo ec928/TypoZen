@@ -190,9 +190,10 @@ namespace TypoZen
                 File.Delete(path);
                 if (_recoveryStuck.Remove(name)) SaveRecoveryDiscards(dir);
             }
-            catch (DirectoryNotFoundException) { }
-            catch
+            catch (DirectoryNotFoundException fine) { Fault.Expected("the file may be gone or in use", fine); }
+            catch (Exception fine)
             {
+                Fault.Expected("the file may be gone or in use", fine);
                 if (_recoveryStuck.Add(name)) SaveRecoveryDiscards(dir);
             }
         }
@@ -205,7 +206,7 @@ namespace TypoZen
                 if (_recoveryStuck.Count == 0) File.Delete(list);
                 else SafeFile.Write(list, string.Join("\r\n", _recoveryStuck) + "\r\n");
             }
-            catch { }
+            catch (Exception fine) { Fault.Expected("the file may be gone or in use", fine); }
         }
 
         /// <summary>
@@ -233,7 +234,7 @@ namespace TypoZen
                         if (Directory.GetFileSystemEntries(dir).Length == 0) Directory.Delete(dir);
                     }
                 }
-                catch { }
+                catch (Exception fault) { Fault.Report(fault); }
             }
             _recoveryKeys.Clear();
             foreach (var t in _tabs) t.RecoveryText = null;
@@ -347,7 +348,7 @@ namespace TypoZen
                                 if (name.EndsWith(RecoveryExt, StringComparison.Ordinal)
                                     && IsTabKey(Path.GetFileNameWithoutExtension(name))) _recoveryStuck.Add(name);
                     }
-                    catch { }
+                    catch (Exception fault) { Fault.Report(fault); }
                     foreach (string name in new List<string>(_recoveryStuck)) DeleteRecoveryFile(dir, name);
                     files = new DirectoryInfo(dir).GetFiles("*" + RecoveryExt);
                 }
@@ -385,7 +386,7 @@ namespace TypoZen
             _recoveryNotice = back.Count == 1
                 ? "Unsaved text recovered: " + TabDisplayName(back[0])
                 : "Unsaved text recovered in " + back.Count + " tabs";
-            try { SyncDiskWatchers(); } catch { }
+            try { SyncDiskWatchers(); } catch (Exception fault) { Fault.Report(fault); }
             return back.Count;
         }
 
@@ -419,7 +420,7 @@ namespace TypoZen
                     LoadTabFromDisk(disk);
                     if (string.Equals(disk.Content, text, StringComparison.Ordinal)) return null;
                 }
-                catch { }      // unreadable just now: keep the unsaved text
+                catch (Exception fault) { Fault.Report(fault); }      // unreadable just now: keep the unsaved text
             }
 
             if (tab == null)

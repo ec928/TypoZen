@@ -83,7 +83,7 @@ namespace TypoZen
                 if (f.elsewhere == null) f.elsewhere = new List<LibraryBook>();
                 return f;
             }
-            catch { return new LibraryCatalogFile(); }   // unreadable: the next scan rebuilds it
+            catch (Exception fault) { Fault.Report(fault); return new LibraryCatalogFile(); }   // unreadable: the next scan rebuilds it
         }
 
         public static void Save(string cacheDir, LibraryCatalogFile f)
@@ -115,7 +115,7 @@ namespace TypoZen
             var batch = new List<LibraryBook>();
             DateTime lastFlush = DateTime.UtcNow;
             int done = 0;
-            if (coverDir != null) { try { Directory.CreateDirectory(coverDir); } catch { coverDir = null; } }
+            if (coverDir != null) { try { Directory.CreateDirectory(coverDir); } catch (Exception fault) { Fault.Report(fault); coverDir = null; } }
 
             foreach (var fi in files)
             {
@@ -170,9 +170,9 @@ namespace TypoZen
                     var live = new HashSet<string>(result.Concat(elsewhere).Where(x => x.cover != null).Select(x => x.cover),
                                                    StringComparer.OrdinalIgnoreCase);
                     foreach (string f in Directory.GetFiles(coverDir, "*.jpg"))
-                        if (!live.Contains(Path.GetFileName(f))) try { File.Delete(f); } catch { }
+                        if (!live.Contains(Path.GetFileName(f))) SafeFile.Delete(f);
                 }
-                catch { }
+                catch (Exception fault) { Fault.Report(fault); }
             }
             return result;
         }
@@ -187,21 +187,21 @@ namespace TypoZen
                 if (!drives.TryGetValue(root, out there)) drives[root] = there = Directory.Exists(root);
                 return there && !File.Exists(path);
             }
-            catch { return true; }
+            catch (Exception fine) { Fault.Expected("the drive may be away", fine); return true; }
         }
 
         static void Walk(DirectoryInfo dir, List<FileInfo> into, CancellationToken ct, int depth)
         {
             if (ct.IsCancellationRequested || depth > 24) return;
             FileInfo[] files;
-            try { files = dir.GetFiles(); } catch { return; }   // no access: skip the folder
+            try { files = dir.GetFiles(); } catch (Exception fine) { Fault.Expected("Windows can refuse a folder", fine); return; }   // no access: skip the folder
             foreach (var f in files)
             {
                 string ext = f.Extension.ToLowerInvariant();
                 if ((ext == ".epub" || ext == ".pdf") && f.Length > 0) into.Add(f);
             }
             DirectoryInfo[] subs;
-            try { subs = dir.GetDirectories(); } catch { return; }
+            try { subs = dir.GetDirectories(); } catch (Exception fine) { Fault.Expected("Windows can refuse a folder", fine); return; }
             foreach (var d in subs)
             {
                 // Not skipping reparse points: OneDrive folders are reparse points. The depth
@@ -276,7 +276,7 @@ namespace TypoZen
                 File.SetAttributes(path, (FileAttributes)((a & settable) | Unpinned));
                 return true;
             }
-            catch { return false; }
+            catch (Exception fine) { Fault.Expected("the file may be gone or in use", fine); return false; }
         }
 
         static long ToUnixMs(DateTime utc)
@@ -306,7 +306,7 @@ namespace TypoZen
                 // (A damaged zip throws InvalidDataException, not IOException, and is final.)
                 catch (IOException) { b.mtime = 0; b.read = false; }
                 catch (UnauthorizedAccessException) { b.mtime = 0; b.read = false; }
-                catch { /* not a readable ePub: the file name is all there is */ }
+                catch (Exception fine) { Fault.Expected("the file may not be a readable ePub", fine); /* not a readable ePub: the file name is all there is */ }
             }
 
             if (string.IsNullOrWhiteSpace(b.title)) b.title = fromName.Title;
@@ -513,7 +513,7 @@ namespace TypoZen
                 }
                 return name;
             }
-            catch { return null; }   // an image GDI+ cannot read: the page draws a cover
+            catch (Exception fault) { Fault.Report(fault); return null; }   // an image GDI+ cannot read: the page draws a cover
         }
 
         static string CombineZipPath(string dir, string href)

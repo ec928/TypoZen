@@ -37,10 +37,10 @@ namespace TypoZen
                                 UpdateChapterScriptBadge();
                             }
                         }
-                        catch { }
+                        catch (Exception fault) { Fault.Report(fault); }
                     }));
                 };
-                try { if (_sendToPage != null) _sendToPage("cmd:narrator_chapter_info"); } catch { }
+                try { if (_sendToPage != null) _sendToPage("cmd:narrator_chapter_info"); } catch (Exception fault) { Fault.Report(fault); }
             }
         }
 

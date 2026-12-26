@@ -183,7 +183,7 @@ namespace TypoZen
                 using (var linkedCts = CancellationTokenSource.CreateLinkedTokenSource(ct, connectCts.Token))
                 {
                     var connectTask = tcp.ConnectAsync(Host, Port);
-                    using (linkedCts.Token.Register(() => { try { tcp?.Close(); } catch { } }))
+                    using (linkedCts.Token.Register(() => { try { tcp?.Close(); } catch (Exception fine) { Fault.Expected("it may have ended already", fine); } }))
                     {
                         await connectTask.ConfigureAwait(false);
                     }
@@ -196,7 +196,7 @@ namespace TypoZen
                 using (var linkedTlsCts = CancellationTokenSource.CreateLinkedTokenSource(ct, tlsCts.Token))
                 {
                     var authTask = ssl.AuthenticateAsClientAsync(Host);
-                    using (linkedTlsCts.Token.Register(() => { try { tcp?.Close(); } catch { } }))
+                    using (linkedTlsCts.Token.Register(() => { try { tcp?.Close(); } catch (Exception fine) { Fault.Expected("it may have ended already", fine); } }))
                     {
                         await authTask.ConfigureAwait(false);
                     }
@@ -333,9 +333,9 @@ namespace TypoZen
             }
             finally
             {
-                try { outStream?.Dispose(); } catch { }
-                try { ssl?.Dispose(); } catch { }
-                try { tcp?.Close(); } catch { }
+                try { outStream?.Dispose(); } catch (Exception fine) { Fault.Expected("it may have ended already", fine); }
+                try { ssl?.Dispose(); } catch (Exception fine) { Fault.Expected("it may have ended already", fine); }
+                try { tcp?.Close(); } catch (Exception fine) { Fault.Expected("it may have ended already", fine); }
             }
         }
 

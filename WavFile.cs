@@ -73,7 +73,7 @@ namespace TypoZen
                     return layout.Seconds > 0;
                 }
             }
-            catch { return false; }
+            catch (Exception fine) { Fault.Expected("the file need not be a WAV", fine); return false; }
         }
 
         /// <summary>A temporary 16-bit-or-other PCM wav of start..end seconds. Null when the file is not PCM.</summary>
@@ -159,7 +159,7 @@ namespace TypoZen
                 byte[] bytes = File.ReadAllBytes(path);
                 if (Boost(bytes, w.DataOffset, w.DataBytes)) File.WriteAllBytes(path, bytes);
             }
-            catch { }
+            catch (Exception fault) { Fault.Report(fault); }
         }
     }
 }

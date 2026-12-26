@@ -31,7 +31,7 @@ namespace TypoZen
 
         private void ShowSettings()
         {
-            if (_settingsWindow != null) { try { _settingsWindow.Activate(); } catch { } return; }
+            if (_settingsWindow != null) { try { _settingsWindow.Activate(); } catch (Exception fault) { Fault.Report(fault); } return; }
             try
             {
                 // Only an X. Minimised, it would leave the main window locked with nothing to show why.
@@ -90,7 +90,7 @@ namespace TypoZen
                 if (++up < 5) return;
                 wait.Stop();
                 _settingsClosing = false;
-                try { win.Close(); } catch { }
+                try { win.Close(); } catch (Exception fine) { Fault.Expected("it may have ended already", fine); }
             };
             wait.Start();
             return true;

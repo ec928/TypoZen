@@ -55,10 +55,8 @@
          * error bar and a lie.
          */
         function pageTotalIsApproximate() {
-            try {
-                if (!pageWindowingActive()) return false;
-                return !PageChunks.allMeasured();
-            } catch (e) { return false; }
+            if (!pageWindowingActive()) return false;
+            return !PageChunks.allMeasured();
         }
 
         /**
@@ -72,66 +70,64 @@
          * (PageChunks.setBounds) and every unit starts a page (data-unit-start).
          */
         function bookPagePosition() {
-            try {
-                if (!_bookUnits || !_bookUnits.length) return null;
-                if (!editor || !DocumentModel || DocumentModel.kind !== 'epub' || !DocumentModel.blocks) return null;
-                const n = DocumentModel.blocks.length;
-                const twoCol = editor.classList.contains('two-col-layout');
-                const stride = PageGeometry.stride();
-                if (!(stride > 1)) return null;
-                const pitch = twoCol ? stride / 2 : stride;
-                let leaves;
-                if (twoCol) {
-                    leaves = Math.max(1, Math.round((editor.scrollWidth + getPageTwoColGap()) / pitch));
-                    if (PageGeometry._spreadPad()) leaves = Math.max(1, leaves - 1);
-                } else {
-                    leaves = PageGeometry.localCount();
-                }
-                const spread = PageGeometry.localIndex();
-                let leaf = twoCol ? spread * 2 + 1 : spread;
-                if (leaf > leaves - 1) leaf = leaves - 1;
+            if (!_bookUnits || !_bookUnits.length) return null;
+            if (!editor || !DocumentModel || DocumentModel.kind !== 'epub' || !DocumentModel.blocks) return null;
+            const n = DocumentModel.blocks.length;
+            const twoCol = editor.classList.contains('two-col-layout');
+            const stride = PageGeometry.stride();
+            if (!(stride > 1)) return null;
+            const pitch = twoCol ? stride / 2 : stride;
+            let leaves;
+            if (twoCol) {
+                leaves = Math.max(1, Math.round((editor.scrollWidth + getPageTwoColGap()) / pitch));
+                if (PageGeometry._spreadPad()) leaves = Math.max(1, leaves - 1);
+            } else {
+                leaves = PageGeometry.localCount();
+            }
+            const spread = PageGeometry.localIndex();
+            let leaf = twoCol ? spread * 2 + 1 : spread;
+            if (leaf > leaves - 1) leaf = leaves - 1;
 
-                let a = 0, b = n;
-                if (pageWindowingActive() && PageChunks.mounted >= 0) {
-                    a = PageChunks.firstBlockOfChunk(PageChunks.mounted);
-                    b = PageChunks.endBlockOfChunk(PageChunks.mounted, n);
-                }
-                // Measured on every call, never cached: a text-size correction can move a
-                // chapter by a page while the range keeps its width, and a cache keyed on the
-                // width then labelled Chapter One's first page as the Prologue's last (Ed,
-                // 2026-10-01, Nemesis Games). It is a few dozen rectangles from a settled layout.
-                const list = [];
-                {
-                    const edRect = editor.getBoundingClientRect();
-                    const sl = editor.scrollLeft || 0;
-                    const leafOf = function (bi) {
-                        for (let k = bi; k < Math.min(b, bi + 8); k++) {
-                            const el = lineOnPage(k);
-                            if (!el) continue;
-                            const r = drawnRect(el);
-                            if (!r) continue;
-                            return Math.max(0, Math.floor(((r.left - edRect.left) + sl + PAGE_EDGE_SLOP) / pitch));
-                        }
-                        return null;
-                    };
-                    for (let i = 0; i < _bookUnits.length; i++) {
-                        const u = _bookUnits[i];
-                        if (u.end <= a || u.start >= b) continue;
-                        const lf = u.start <= a ? 0 : leafOf(u.start);
-                        if (lf == null) continue;
-                        if (list.length && lf <= list[list.length - 1].leaf) { list[list.length - 1] = { u: u, leaf: lf }; continue; }
-                        list.push({ u: u, leaf: lf });
+            let a = 0, b = n;
+            if (pageWindowingActive() && PageChunks.mounted >= 0) {
+                a = PageChunks.firstBlockOfChunk(PageChunks.mounted);
+                b = PageChunks.endBlockOfChunk(PageChunks.mounted, n);
+            }
+            // Measured on every call, never cached: a text-size correction can move a
+            // chapter by a page while the range keeps its width, and a cache keyed on the
+            // width then labelled Chapter One's first page as the Prologue's last (Ed,
+            // 2026-10-01, Nemesis Games). It is a few dozen rectangles from a settled layout.
+            const list = [];
+            {
+                const edRect = editor.getBoundingClientRect();
+                const sl = editor.scrollLeft || 0;
+                const leafOf = function (bi) {
+                    for (let k = bi; k < Math.min(b, bi + 8); k++) {
+                        const el = lineOnPage(k);
+                        if (!el) continue;
+                        const r = drawnRect(el);
+                        if (!r) continue;
+                        return Math.max(0, Math.floor(((r.left - edRect.left) + sl + PAGE_EDGE_SLOP) / pitch));
                     }
+                    return null;
+                };
+                for (let i = 0; i < _bookUnits.length; i++) {
+                    const u = _bookUnits[i];
+                    if (u.end <= a || u.start >= b) continue;
+                    const lf = u.start <= a ? 0 : leafOf(u.start);
+                    if (lf == null) continue;
+                    if (list.length && lf <= list[list.length - 1].leaf) { list[list.length - 1] = { u: u, leaf: lf }; continue; }
+                    list.push({ u: u, leaf: lf });
                 }
-                if (!list.length) return null;
-                let k = 0;
-                while (k + 1 < list.length && list[k + 1].leaf <= leaf) k++;
-                const first = list[k].leaf;
-                const next = (k + 1 < list.length) ? list[k + 1].leaf : leaves;
-                return { label: list[k].u.label, title: list[k].u.title, page: leaf - first + 1,
-                    pages: Math.max(1, next - first), unit: list[k].u,
-                    atEnd: b >= n && leaf >= leaves - 1 };
-            } catch (e) { return null; }
+            }
+            if (!list.length) return null;
+            let k = 0;
+            while (k + 1 < list.length && list[k + 1].leaf <= leaf) k++;
+            const first = list[k].leaf;
+            const next = (k + 1 < list.length) ? list[k + 1].leaf : leaves;
+            return { label: list[k].u.label, title: list[k].u.title, page: leaf - first + 1,
+                pages: Math.max(1, next - first), unit: list[k].u,
+                atEnd: b >= n && leaf >= leaves - 1 };
         }
 
         /** Progress to the status bar ("progress:24"), only when the percentage changes. */
@@ -140,17 +136,15 @@
             const p = Math.max(0, Math.min(100, Math.round(bookProgress() * 100)));
             if (p === _lastProgressPosted) return;
             _lastProgressPosted = p;
-            try { postMsg('progress:' + p); } catch (e) {}
+            postMsg('progress:' + p);
         }
 
         /** Progress through a book, 0..1, by words before the page on screen. */
         function bookProgress() {
-            try {
-                const pos = bookPagePosition();
-                if (pos && pos.atEnd) return 1;
-                const bi = currentReadingBlock();
-                return bookProgressOfBlock(bi >= 0 ? bi : 0);
-            } catch (e) { return 0; }
+            const pos = bookPagePosition();
+            if (pos && pos.atEnd) return 1;
+            const bi = currentReadingBlock();
+            return bookProgressOfBlock(bi >= 0 ? bi : 0);
         }
 
         function pageDisplayFromSpread(spread0, spreadCount, twoCol) {
@@ -203,7 +197,7 @@
                 if (_pageLabelAfterPics) return;
                 _pageLabelAfterPics = setTimeout(function () {
                     _pageLabelAfterPics = null;
-                    try { if (isPaginatedLayout()) updatePageIndicator(); } catch (eU) {}
+                    if (isPaginatedLayout()) updatePageIndicator();
                 }, 150);
             };
             editor.addEventListener('load', onPic, true);
@@ -211,7 +205,7 @@
         }
 
         function updatePageIndicator() {
-            try { updatePageScrubber(); } catch (eS) {}
+            updatePageScrubber();
             const host = document.getElementById('page-indicator');
             if (!host) return;
             // Nothing for a PDF. The status bar says "Page X of Y", and the number here sat on
@@ -241,17 +235,15 @@
                 // total is marked as an estimate, as a document's is. Only pictures in this
                 // section count: one before it moves the section's start and end alike.
                 let picsLoading = false;
-                try {
-                    const u = bookPos.unit || {};
-                    Array.prototype.some.call(editor.querySelectorAll('img'), function (im) {
-                        if (im.complete && !im.hasAttribute('data-pending')) return false;
-                        const blk = im.closest && im.closest('.block[data-model-index]');
-                        const mi = blk ? +blk.getAttribute('data-model-index') : -1;
-                        if (u.start != null && u.end != null && !(mi >= u.start && mi < u.end)) return false;
-                        picsLoading = true;
-                        return true;
-                    });
-                } catch (ePic) {}
+                const u = bookPos.unit || {};
+                Array.prototype.some.call(editor.querySelectorAll('img'), function (im) {
+                    if (im.complete && !im.hasAttribute('data-pending')) return false;
+                    const blk = im.closest && im.closest('.block[data-model-index]');
+                    const mi = blk ? +blk.getAttribute('data-model-index') : -1;
+                    if (u.start != null && u.end != null && !(mi >= u.start && mi < u.end)) return false;
+                    picsLoading = true;
+                    return true;
+                });
                 host.title = (bookPos.title || '') + (picsLoading
                     ? (bookPos.title ? ' — ' : '') + 'the page total is an estimate until the pictures have loaded' : '');
                 host.removeAttribute('role');
@@ -265,8 +257,8 @@
                 sRight.className = 'page-num';
                 sRight.textContent = 'Page ' + bookPos.page + ' of ' + (picsLoading ? '~' : '') + bookPos.pages;
                 host.appendChild(sRight);
-                try { postBookProgress(); } catch (eBp) {}
-                try { postChapterLabel(); } catch (eCh0) {}
+                postBookProgress();
+                postChapterLabel();
                 return;
             }
             host.classList.remove('book-label', 'two-up');
@@ -293,7 +285,7 @@
                     openGoToPageDialog();
                 });
             }
-            try { postChapterLabel(); } catch (eCh) {}
+            postChapterLabel();
         }
 
         /**
@@ -314,7 +306,7 @@
                     if (!isPaginatedLayout() || !PageMap.ensure()) return;
                     const clamped = Math.min(leaf, d.totalLeaves);
                     const spread0 = twoCol ? Math.floor((clamped - 1) / 2) : (clamped - 1);
-                    try { captureReturnJump(); } catch (eRj) {}
+                    captureReturnJump();
                     PageMap.goto(spread0);
                     // The last page, or past it, means the end. The total shown is an estimate
                     // until the last range is laid out, and going there corrects it: go again
@@ -322,12 +314,10 @@
                     if (leaf >= d.totalLeaves) {
                         for (let i = 0; i < 4 && PageMap.current() < PageMap.count() - 1; i++) PageMap.goto(PageMap.count() - 1);
                     }
-                    try {
-                        const t = topLeftModelIndexTwoCol();
-                        if (t >= 0) _readingAnchor = t;
-                    } catch (eA) {}
-                    try { updatePageIndicator(); } catch (eI) {}
-                    try { postChapterLabel(); } catch (eC) {}
+                    const t = topLeftModelIndexTwoCol();
+                    if (t >= 0) _readingAnchor = t;
+                    updatePageIndicator();
+                    postChapterLabel();
                     caretToTopOfPageInView();
                 }
             });
@@ -350,28 +340,26 @@
         }
         /** The start of the first line on screen, as a range; null when there is no line there. */
         function startOfTextInView() {
-            try {
-                const view = mainContainer.getBoundingClientRect();
-                const ed = editor.getBoundingClientRect();
-                const lo = Math.max(view.left, ed.left) - 1, hi = Math.min(view.right, ed.right) + 1;
-                let best = null;
-                for (const b of editor.querySelectorAll('.block')) {
-                    for (const r of b.getClientRects()) {
-                        if (r.width < 1 || r.height < 1 || r.left < lo || r.right > hi
-                            || r.bottom < view.top || r.top > view.bottom) continue;
-                        if (!best || r.left < best.r.left - 2 || (Math.abs(r.left - best.r.left) <= 2 && r.top < best.r.top)) best = { b, r };
-                    }
+            const view = mainContainer.getBoundingClientRect();
+            const ed = editor.getBoundingClientRect();
+            const lo = Math.max(view.left, ed.left) - 1, hi = Math.min(view.right, ed.right) + 1;
+            let best = null;
+            for (const b of editor.querySelectorAll('.block')) {
+                for (const r of b.getClientRects()) {
+                    if (r.width < 1 || r.height < 1 || r.left < lo || r.right > hi
+                        || r.bottom < view.top || r.top > view.bottom) continue;
+                    if (!best || r.left < best.r.left - 2 || (Math.abs(r.left - best.r.left) <= 2 && r.top < best.r.top)) best = { b, r };
                 }
-                if (!best) return null;
-                let range = document.caretRangeFromPoint
-                    ? document.caretRangeFromPoint(best.r.left + 1, best.r.top + Math.min(4, best.r.height / 2)) : null;
-                if (!range || !best.b.contains(range.startContainer)) {
-                    range = document.createRange();
-                    range.selectNodeContents(best.b);
-                    range.collapse(true);
-                }
-                return range;
-            } catch (eTop) { return null; }
+            }
+            if (!best) return null;
+            let range = document.caretRangeFromPoint
+                ? document.caretRangeFromPoint(best.r.left + 1, best.r.top + Math.min(4, best.r.height / 2)) : null;
+            if (!range || !best.b.contains(range.startContainer)) {
+                range = document.createRange();
+                range.selectNodeContents(best.b);
+                range.collapse(true);
+            }
+            return range;
         }
 
         // --- Go to page dialog ---------------------------------------------------------
@@ -384,10 +372,8 @@
             m.hidden = true;
             m.classList.remove('open');
             _gotoPageGo = null;
-            try {
-                if (window.tzPdfActive) return;
-                returnFocusToText(m);
-            } catch (e) {}
+            if (window.tzPdfActive) return;
+            returnFocusToText(m);
         }
 
         /** opts: { total, current, approx, go(page) }; page is 1-based and at least 1. */
@@ -402,11 +388,11 @@
             input.max = String(opts.total);
             input.value = String(opts.current);
             _gotoPageGo = opts.go;
-            try { hideSelPop(); } catch (e) {}
-            try { hideLinkPop(); } catch (e2) {}
+            hideSelPop();
+            hideLinkPop();
             m.hidden = false;
             m.classList.add('open');
-            try { input.focus(); input.select(); } catch (e3) {}
+            input.focus(); input.select();
             return true;
         }
 
@@ -420,7 +406,7 @@
                 const go = _gotoPageGo;
                 closeGoToPageModal();
                 if (!go || !isFinite(page) || page < 1) return;
-                try { go(page); } catch (e) {}
+                go(page);
             };
             const ok = document.getElementById('gotoModalOk');
             const close = document.getElementById('gotoModalClose');
@@ -458,7 +444,7 @@
             // 10-pdf.js). It had a scroll bar there that did nothing useful and no way to
             // cross the document at a glance (Ed, 2026-09-30).
             if (window.tzPdfActive) {
-                try { paintChapterMarks(); } catch (eCmP) {}   // hides the marks: a PDF has none
+                paintChapterMarks();   // hides the marks: a PDF has none
                 const p = (typeof window.tzPdfPaging === 'function') ? window.tzPdfPaging() : null;
                 if (!p) { host.style.display = 'none'; return; }
                 host.style.display = 'block';
@@ -479,15 +465,15 @@
             if (scrubberIsBookProgress()) {
                 range.max = '1000';
                 range.value = String(Math.round(bookProgress() * 1000));
-                try { paintChapterMarks(); } catch (eCm) {}
-                try { schedulePaintScrubberTicks(); } catch (eTk0) {}
+                paintChapterMarks();
+                schedulePaintScrubberTicks();
                 return;
             }
-            try { paintChapterMarks(); } catch (eCm0) {}
+            paintChapterMarks();
             const total = Math.max(1, PageMap.count());
             range.max = String(total - 1);
             range.value = String(Math.max(0, Math.min(PageMap.current(), total - 1)));
-            try { schedulePaintScrubberTicks(); } catch (eTk) {}
+            schedulePaintScrubberTicks();
         }
 
         /**
@@ -641,7 +627,7 @@
                 }
                 const wantedEnd = v >= (parseInt(range.max, 10) || 0);
                 if (scrubberIsBookProgress()) {
-                    try { captureReturnJump(); } catch (eRj) {}
+                    captureReturnJump();
                     if (!wantedEnd) {
                         goToPageHoldingBlock(bookBlockAtProgress(v / 1000));
                         updatePageIndicator();
@@ -666,17 +652,15 @@
                     // omnibus. Asking for the page holding the last block's last character
                     // needs no estimate and cannot be short.
                     let landed = false;
-                    try {
-                        const lastBlock = (DocumentModel.blocks && DocumentModel.blocks.length)
-                            ? DocumentModel.blocks.length - 1 : -1;
-                        if (lastBlock >= 0) {
-                            goToPageHoldingBlock(lastBlock);
-                            // Its last character, not its first line: a last block can
-                            // span pages (holdBlockEndForCurrentGoto).
-                            holdBlockEndForCurrentGoto();
-                            landed = true;
-                        }
-                    } catch (eEnd) {}
+                    const lastBlock = (DocumentModel.blocks && DocumentModel.blocks.length)
+                        ? DocumentModel.blocks.length - 1 : -1;
+                    if (lastBlock >= 0) {
+                        goToPageHoldingBlock(lastBlock);
+                        // Its last character, not its first line: a last block can
+                        // span pages (holdBlockEndForCurrentGoto).
+                        holdBlockEndForCurrentGoto();
+                        landed = true;
+                    }
                     if (!landed) {
                         for (let i = 0; i < 3; i++) {
                             const last = Math.max(0, PageMap.count() - 1);
@@ -701,10 +685,8 @@
                 // forth walks backwards a page at a time. That is the decay the comment on
                 // step() describes. The distinction is not where the code sits, it is
                 // whether a person asked to move.
-                try {
-                    const t = topLeftModelIndexTwoCol();
-                    if (t >= 0) _readingAnchor = t;
-                } catch (eA) {}
+                const t = topLeftModelIndexTwoCol();
+                if (t >= 0) _readingAnchor = t;
 
                 updatePageIndicator();
             }
@@ -725,33 +707,31 @@
             const on = !!state.pageAdvance && state.mode !== 'source';
             const was = editor.classList.contains('page-mode');
             if (on === was) {
-                try { document.body.classList.toggle('tz-pages', on); } catch (eB) {}
+                document.body.classList.toggle('tz-pages', on);
                 return;
             }
             editor.classList.toggle('page-mode', on);
-            try { document.body.classList.toggle('tz-pages', on); } catch (eB2) {}
+            document.body.classList.toggle('tz-pages', on);
             PageMap.invalidate();
             // Entering or leaving pagination changes what a page is, so nothing measured
             // under the old layout describes the new one.
-            try { PageChunks.invalidate(); } catch (ePC) {}
+            PageChunks.invalidate();
             if (!on) {
                 editor.scrollLeft = 0;
                 currentTwoColPage = 0;
                 // Drop any leftover inline column overrides from broken experiments.
-                try {
-                    editor.style.columnWidth = '';
-                    editor.style.columnGap = '';
-                    editor.style.columnCount = '';
-                    editor.style.columnFill = '';
-                    editor.style.paddingLeft = '';
-                    editor.style.paddingRight = '';
-                } catch (eClr) {}
+                editor.style.columnWidth = '';
+                editor.style.columnGap = '';
+                editor.style.columnCount = '';
+                editor.style.columnFill = '';
+                editor.style.paddingLeft = '';
+                editor.style.paddingRight = '';
             }
             // The page numbers and the scrubber belong to a paginated layout, and this is
             // the one place every route into and out of one passes through. Without it the
             // scrubber stayed on screen after a switch to scrolling, offering to seek pages
             // that no longer existed.
-            try { updatePageIndicator(); } catch (ePI) {}
+            updatePageIndicator();
 
             // Pagination and virtualisation are incompatible: the browser can only break
             // content into pages it has actually laid out, so a mounted window of blocks
@@ -805,7 +785,7 @@
                 }
                 HistoryManager.isRestoring = wasRestoring;
             } catch (e) {
-                window.showDebugTelemetry('syncPaginationClass: remount failed ' + e.message);
+                window.tzLogException('syncPaginationClass: remount', e);
             }
         }
 
@@ -836,10 +816,9 @@
         const PAGE_EDGE_SLOP = 12;
         const PAGE_FOOT_RESERVE = 30;
         function getPageTwoColGap() {
-            try {
-                let fs = 16; try { let ed = document.getElementById('editor'); if (ed) fs = parseFloat(window.getComputedStyle(ed).fontSize) || 16; } catch (e) {} return Math.max(Math.round(fs * 2.5), getPageMarginPads().left);
-            } catch (e) {}
-            return 60;
+            const ed = document.getElementById('editor');
+            const fs = (ed && parseFloat(window.getComputedStyle(ed).fontSize)) || 16;
+            return Math.max(Math.round(fs * 2.5), getPageMarginPads().left);
         }
 
         const PageGeometry = {
@@ -865,7 +844,7 @@
                 editor.style.paddingRight = '';
                 editor.style.boxSizing = '';
                 // relayout() sets this; clear() is its opposite and must undo all of it.
-                try { editor.style.removeProperty('--tz-page-h'); } catch (eVar) {}
+                editor.style.removeProperty('--tz-page-h');
                 editor.scrollLeft = 0;
             },
 
@@ -917,17 +896,15 @@
             relayout: function () {
                 if (!editor || !isPaginatedLayout()) {
                     this.clear();
-                    try { document.body.classList.remove('tz-pages'); } catch (e) {}
+                    document.body.classList.remove('tz-pages');
                     return 0;
                 }
-                try { document.body.classList.add('tz-pages'); } catch (e) {}
-                try {
-                    if (mainContainer) {
-                        mainContainer.scrollLeft = 0;
-                        mainContainer.scrollTop = 0;
-                        mainContainer.style.overflow = 'hidden';
-                    }
-                } catch (e2) {}
+                document.body.classList.add('tz-pages');
+                if (mainContainer) {
+                    mainContainer.scrollLeft = 0;
+                    mainContainer.scrollTop = 0;
+                    mainContainer.style.overflow = 'hidden';
+                }
 
                 const wrap = document.getElementById('editor-wrapper');
                 const box = wrap || mainContainer;
@@ -1159,12 +1136,10 @@
                 if (target < 0) target = 0;
 
                 markProgrammaticScroll(400);
-                try {
-                    if (mainContainer) {
-                        mainContainer.scrollLeft = 0;
-                        mainContainer.scrollTop = 0;
-                    }
-                } catch (e) {}
+                if (mainContainer) {
+                    mainContainer.scrollLeft = 0;
+                    mainContainer.scrollTop = 0;
+                }
                 editor.scrollTop = 0;
                 editor.scrollLeft = target;
                 // Re-assert once; some engines clamp then leave a fraction.
@@ -1200,25 +1175,21 @@
 
         function twoColPageOfElement(el) {
             if (!el || !editor) return null;
-            try {
-                const r = drawnRect(el);
-                if (!r) return null;
-                const edRect = editor.getBoundingClientRect();
-                // Position within the scrollable column flow, independent of where it is
-                // scrolled to right now.
-                const absX = (r.left - edRect.left) + (editor.scrollLeft || 0);
-                // A block that begins a page can measure a few pixels short of the
-                // boundary -- the column break lands on its margin edge, and sub-pixel
-                // layout adds to that. Measured in the real app: a block starting page 4
-                // at x=3452 reported absX 3450, so a 1px epsilon floored it onto page 3.
-                // Everything downstream followed: the switch landed a page early, and the
-                // anchor filter then rejected every block on screen.
-                // PAGE_EDGE_SLOP is far below a page width, so it cannot pull a block onto
-                // the wrong page, only onto the one it visually starts.
-                return Math.max(0, Math.floor((absX + PAGE_EDGE_SLOP) / twoColPageWidth()));
-            } catch (e) {
-                return null;
-            }
+            const r = drawnRect(el);
+            if (!r) return null;
+            const edRect = editor.getBoundingClientRect();
+            // Position within the scrollable column flow, independent of where it is
+            // scrolled to right now.
+            const absX = (r.left - edRect.left) + (editor.scrollLeft || 0);
+            // A block that begins a page can measure a few pixels short of the
+            // boundary -- the column break lands on its margin edge, and sub-pixel
+            // layout adds to that. Measured in the real app: a block starting page 4
+            // at x=3452 reported absX 3450, so a 1px epsilon floored it onto page 3.
+            // Everything downstream followed: the switch landed a page early, and the
+            // anchor filter then rejected every block on screen.
+            // PAGE_EDGE_SLOP is far below a page width, so it cannot pull a block onto
+            // the wrong page, only onto the one it visually starts.
+            return Math.max(0, Math.floor((absX + PAGE_EDGE_SLOP) / twoColPageWidth()));
         }
 
         /**
@@ -1256,7 +1227,7 @@
          */
         function cancelPositionReport() {
             if (_bookPosTimer) {
-                try { clearTimeout(_bookPosTimer); } catch (e) {}
+                clearTimeout(_bookPosTimer);
                 _bookPosTimer = null;
             }
             _bookPosLast = -1;
@@ -1279,7 +1250,7 @@
                 // it if the reader has moved on: this fires 1200ms late, by which time
                 // another tab can be showing, and the position was being stored against
                 // that book instead.
-                try { postMsg('book_position:' + bi + '|gen=' + armedGen); } catch (e) {}
+                postMsg('book_position:' + bi + '|gen=' + armedGen);
             }, 1200);
         }
 
@@ -1302,10 +1273,8 @@
             // reported at all, so a tab left in Source came back wherever an old Preview
             // report had put it -- the top of an HTML file reopened at line 3904 (2026-09-27).
             if (state.mode === 'source' && sourceEditor) {
-                try {
-                    const loc = modelLocationFromDocumentLine(hardLineFromSourceScrollTop());
-                    return loc && loc.blockIndex >= 0 ? loc.blockIndex : -1;
-                } catch (eSrc) { return -1; }
+                const loc = modelLocationFromDocumentLine(hardLineFromSourceScrollTop());
+                return loc && loc.blockIndex >= 0 ? loc.blockIndex : -1;
             }
             if (isPaginatedLayout()) return topLeftModelIndexTwoCol();
             const host = (mainContainer || editor).getBoundingClientRect();
@@ -1348,40 +1317,38 @@
                 for (let k = 0; k < list.length; k++) if (on(list[k])) return true;
                 return false;
             };
-            try {
-                const blocks = editor.querySelectorAll('.block');
-                for (let b = 0; b < blocks.length; b++) {
-                    if (!any(blocks[b].getClientRects())) continue;
-                    const walker = document.createTreeWalker(blocks[b], NodeFilter.SHOW_TEXT);
-                    let n, hasText = false, before = 0, v = '';
-                    while ((n = walker.nextNode())) {
-                        before += v.length;
-                        v = n.nodeValue || '';
-                        if (!v.trim()) continue;
-                        hasText = true;
-                        const whole = document.createRange();
-                        whole.selectNodeContents(n);
-                        if (!any(whole.getClientRects())) continue;
-                        const r = document.createRange();
-                        for (let i = 0; i < v.length; i++) {
-                            r.setStart(n, i);
-                            r.setEnd(n, i + 1);
-                            if (on(r.getClientRects()[0])) {
-                                return { node: n, offset: i, block: DocumentModel.modelIndexOfEl(blocks[b]), inBlock: before + i };
-                            }
+            const blocks = editor.querySelectorAll('.block');
+            for (let b = 0; b < blocks.length; b++) {
+                if (!any(blocks[b].getClientRects())) continue;
+                const walker = document.createTreeWalker(blocks[b], NodeFilter.SHOW_TEXT);
+                let n, hasText = false, before = 0, v = '';
+                while ((n = walker.nextNode())) {
+                    before += v.length;
+                    v = n.nodeValue || '';
+                    if (!v.trim()) continue;
+                    hasText = true;
+                    const whole = document.createRange();
+                    whole.selectNodeContents(n);
+                    if (!any(whole.getClientRects())) continue;
+                    const r = document.createRange();
+                    for (let i = 0; i < v.length; i++) {
+                        r.setStart(n, i);
+                        r.setEnd(n, i + 1);
+                        if (on(r.getClientRects()[0])) {
+                            return { node: n, offset: i, block: DocumentModel.modelIndexOfEl(blocks[b]), inBlock: before + i };
                         }
                     }
-                    // Only a picture or a rule is a reason to stop: the block is then the best
-                    // anchor there is. A blank line between paragraphs is a block too, and
-                    // one opening a page answered "no text here", which fell back to the
-                    // first block that STARTS on the page -- the paragraph after the one the
-                    // page opens with -- and a theme change lost the text being read (2-Col,
-                    // 2026-09-29). Same for a block whose text is all on the previous page.
-                    const media = 'img,hr,svg,video,canvas,iframe,picture';
-                    if (hasText || !(blocks[b].matches(media) || blocks[b].querySelector(media))) continue;
-                    return null;   // the first visible block is a picture or a rule
                 }
-            } catch (e) {}
+                // Only a picture or a rule is a reason to stop: the block is then the best
+                // anchor there is. A blank line between paragraphs is a block too, and
+                // one opening a page answered "no text here", which fell back to the
+                // first block that STARTS on the page -- the paragraph after the one the
+                // page opens with -- and a theme change lost the text being read (2-Col,
+                // 2026-09-29). Same for a block whose text is all on the previous page.
+                const media = 'img,hr,svg,video,canvas,iframe,picture';
+                if (hasText || !(blocks[b].matches(media) || blocks[b].querySelector(media))) continue;
+                return null;   // the first visible block is a picture or a rule
+            }
             return null;
         }
 
@@ -1409,17 +1376,15 @@
         function textPositionOnScreen(pos) {
             reviveTextPosition(pos);
             if (!editor || !pos || !pos.node || !pos.node.isConnected) return false;
-            try {
-                const len = (pos.node.nodeValue || '').length;
-                if (!(pos.offset < len)) return false;
-                const host = editor.getBoundingClientRect();
-                const r = document.createRange();
-                r.setStart(pos.node, pos.offset);
-                r.setEnd(pos.node, pos.offset + 1);
-                const rc = r.getClientRects()[0];
-                return !!rc && rc.width >= 1 && rc.right > host.left + 1 && rc.left < host.right - 1
-                    && rc.bottom > host.top + 1 && rc.top < host.bottom - 1;
-            } catch (e) { return false; }
+            const len = (pos.node.nodeValue || '').length;
+            if (!(pos.offset < len)) return false;
+            const host = editor.getBoundingClientRect();
+            const r = document.createRange();
+            r.setStart(pos.node, pos.offset);
+            r.setEnd(pos.node, pos.offset + 1);
+            const rc = r.getClientRects()[0];
+            return !!rc && rc.width >= 1 && rc.right > host.left + 1 && rc.left < host.right - 1
+                && rc.bottom > host.top + 1 && rc.top < host.bottom - 1;
         }
 
         function topLeftModelIndexTwoCol() {
@@ -1914,14 +1879,12 @@
             if (_warmPageChunk && _warmPageChunk.index === target
                 && _warmPageChunk.nBlocks === DocumentModel.blocks.length) return;
             const run = function () {
-                try {
-                    if (!pageWindowingActive()) return;
-                    if (PageChunks.mounted !== mounted) return; // reader moved on
-                    _warmPageChunk = buildPageChunkFragment(target);
-                } catch (eW) { _warmPageChunk = null; }
+                if (!pageWindowingActive()) return;
+                if (PageChunks.mounted !== mounted) return; // reader moved on
+                _warmPageChunk = buildPageChunkFragment(target);
             };
             if (typeof requestIdleCallback === 'function') {
-                try { requestIdleCallback(run, { timeout: 400 }); return; } catch (eI) {}
+                requestIdleCallback(run, { timeout: 400 }); return;
             }
             setTimeout(run, 0);
         }
@@ -1977,17 +1940,15 @@
             }
             PageChunks.mounted = c;
             if (window.__tzDebugLog) {
-                try {
-                    window.showDebugTelemetry('mountPageChunk ' + c + ' blocks ' + start + '..' +
-                        (end - 1));
-                } catch (eT) {}
+                window.showDebugTelemetry('mountPageChunk ' + c + ' blocks ' + start + '..' +
+                    (end - 1));
             }
 
             // The book's text size before the range is laid out, so the one layout below is
             // the final one (normaliseBookTextSize: computed styles only).
-            try { normaliseBookTextSize(true); } catch (eTs) {}
+            normaliseBookTextSize(true);
             // One relayout after attach (was two — second only repeated measure work).
-            try { PageGeometry.relayout(); } catch (eG) {}
+            PageGeometry.relayout();
             // Only when the mount really is this chunk. localCount() over a widened mount
             // counts pages for a different amount of document, and teaching that to the
             // chunk as a measured figure would corrupt the page totals -- the one number
@@ -1997,27 +1958,21 @@
             if (!currentActiveBlock || !editor.contains(currentActiveBlock)) {
                 currentActiveBlock = editor.querySelector('.block');
             }
-            try {
-                restoreSelectionAfterRemount(_savedSel);
-            } catch (eSel) {}
-            try { repaintFindHighlights(); } catch (eF) {}
+            restoreSelectionAfterRemount(_savedSel);
+            repaintFindHighlights();
             // Remount wiped .tz-marked and Highlight ranges — put them back now.
-            try { repaintMarkSurface(); } catch (eMk) {}
+            repaintMarkSurface();
             // Book text-size normalise off the turn path — it was full reflow on every boundary.
             // After it rewrites text nodes, annotation ranges must be rebuilt again.
-            try {
-                if (DocumentModel.kind === 'epub') {
-                    const norm = function () {
-                        try {
-                            scheduleNormaliseBookTextSize();
-                        } catch (eN) {}
-                        try { repaintMarkSurface(); } catch (eMk2) {}
-                    };
-                    if (typeof requestAnimationFrame === 'function')
-                        requestAnimationFrame(function () { setTimeout(norm, 0); });
-                    else setTimeout(norm, 0);
-                }
-            } catch (eN2) {}
+            if (DocumentModel.kind === 'epub') {
+                const norm = function () {
+                    scheduleNormaliseBookTextSize();
+                    repaintMarkSurface();
+                };
+                if (typeof requestAnimationFrame === 'function')
+                    requestAnimationFrame(function () { setTimeout(norm, 0); });
+                else setTimeout(norm, 0);
+            }
             scheduleWarmAdjacentPageChunks();
             return true;
         }
@@ -2044,10 +1999,10 @@
                 const anchor = modelLocationFromDocumentLine(Math.max(1, line | 0)).blockIndex;
                 const ok = mountPageChunk(PageChunks.chunkOfBlock(anchor));
                 // The numbers on screen were counted over the whole document; recount.
-                try { updatePageIndicator(); } catch (eI) {}
+                updatePageIndicator();
                 return ok;
             } catch (e) {
-                window.showDebugTelemetry('ensurePageWindow: ' + e.message);
+                window.tzLogException('ensurePageWindow', e);
                 return false;
             }
         }
@@ -2133,18 +2088,16 @@
                 let frac = Math.max(0, Math.min(0.9999,
                     (Math.max(0, (bi | 0) - first)) / nBlocks));
                 // Prefer height mass when the model has it: a 30-line fence is not one row.
-                try {
-                    if (DocumentModel.prefixHeight) {
-                        const end = first + nBlocks;
-                        const y0 = DocumentModel.prefixHeight(first);
-                        const span = DocumentModel.prefixHeight(end) - y0;
-                        if (span > 0) {
-                            const y = DocumentModel.prefixHeight(
-                                Math.min(Math.max(bi | 0, first), end - 1)) - y0;
-                            frac = Math.max(0, Math.min(0.9999, y / span));
-                        }
+                if (DocumentModel.prefixHeight) {
+                    const end = first + nBlocks;
+                    const y0 = DocumentModel.prefixHeight(first);
+                    const span = DocumentModel.prefixHeight(end) - y0;
+                    if (span > 0) {
+                        const y = DocumentModel.prefixHeight(
+                            Math.min(Math.max(bi | 0, first), end - 1)) - y0;
+                        frac = Math.max(0, Math.min(0.9999, y / span));
                     }
-                } catch (eH) { /* keep block-index frac */ }
+                }
                 const local = Math.min(nPages - 1, Math.floor(frac * nPages));
                 return base + local;
             },
@@ -2190,7 +2143,7 @@
                 // information than we do and silently landing at the front of the book is
                 // the failure this replaced.
                 if (this.gotoLocal(loc.local) !== false) return true;
-                try { PageGeometry.relayout(); } catch (e) {}
+                PageGeometry.relayout();
                 return this.gotoLocal(loc.local);
             },
 
@@ -2207,7 +2160,7 @@
                 // lands after the turn and takes it back. The first PageDown after opening a
                 // book was lost exactly so -- turned to spread 1, re-landed on spread 0 within
                 // the same frame (2026-10-01).
-                try { cancelPendingGoto(); } catch (eCg) {}
+                cancelPendingGoto();
                 let ok;
                 if (!pageWindowingActive()) {
                     ok = this.goto(this.current() + (dir < 0 ? -1 : 1));
@@ -2225,7 +2178,7 @@
                 if (ok) {
                     const t = topLeftModelIndexTwoCol();
                     if (t >= 0) _readingAnchor = t;
-                    try { scheduleWarmAdjacentPageChunks(); } catch (eW) {}
+                    scheduleWarmAdjacentPageChunks();
                 }
                 return ok;
             },
@@ -2319,7 +2272,7 @@
             COLUMN_SETTLE_DELAYS_MS.forEach(function (d) {
                 setTimeout(function () {
                     if (gen !== _columnSettleGen) return;
-                    try { fn(); } catch (e) {}
+                    fn();
                 }, d);
             });
         }
@@ -2389,19 +2342,17 @@
         function gotoTextRange(gen, block) {
             const t = _gotoText;
             if (t && t.end && t.gen === gen) {
-                try { return lastCharRangeOfBlock(block); } catch (eE) { return null; }
+                return lastCharRangeOfBlock(block);
             }
             if (t && t.gen === gen) reviveTextPosition(t);
             if (!t || t.gen !== gen || !t.node || !t.node.isConnected) return null;
-            try {
-                const len = (t.node.nodeValue || '').length;
-                if (!len) return null;
-                const i = Math.min(t.offset, len - 1);
-                const r = document.createRange();
-                r.setStart(t.node, i);
-                r.setEnd(t.node, i + 1);
-                return r;
-            } catch (e) { return null; }
+            const len = (t.node.nodeValue || '').length;
+            if (!len) return null;
+            const i = Math.min(t.offset, len - 1);
+            const r = document.createRange();
+            r.setStart(t.node, i);
+            r.setEnd(t.node, i + 1);
+            return r;
         }
 
         /**
@@ -2420,7 +2371,7 @@
         function cancelPendingGoto() {
             _gotoBlockGen++;
             if (_gotoRecheckTimer) {
-                try { clearTimeout(_gotoRecheckTimer); } catch (eT) {}
+                clearTimeout(_gotoRecheckTimer);
                 _gotoRecheckTimer = null;
             }
         }
@@ -2428,7 +2379,7 @@
         function forgetReadingAnchor() {
             _gotoBlockGen++;
             if (_gotoRecheckTimer) {
-                try { clearTimeout(_gotoRecheckTimer); } catch (eT) {}
+                clearTimeout(_gotoRecheckTimer);
                 _gotoRecheckTimer = null;
             }
             _readingAnchor = -1;
@@ -2451,7 +2402,7 @@
                 _gotoBlockGen++;
                 _readingAnchor = anchorBlock;
                 if (_gotoRecheckTimer) {
-                    try { clearTimeout(_gotoRecheckTimer); } catch (eT) {}
+                    clearTimeout(_gotoRecheckTimer);
                     _gotoRecheckTimer = null;
                 }
             }
@@ -2468,17 +2419,15 @@
                 // anchored on block 140 landed in the range holding block 800, wherever the
                 // window happened to be. Mount the anchor's range first; if that changes the
                 // layout the width check below will simply wait another frame.
-                try {
-                    if (pageWindowingActive()) {
-                        PageChunks.ensure(DocumentModel.blocks.length);
-                        const want = PageChunks.chunkOfBlock(anchorBlock);
-                        if (want !== PageChunks.mounted) {
-                            mountPageChunk(want);
-                            goToPageHoldingBlock(anchorBlock, tries - 1, null, gen);
-                            return;
-                        }
+                if (pageWindowingActive()) {
+                    PageChunks.ensure(DocumentModel.blocks.length);
+                    const want = PageChunks.chunkOfBlock(anchorBlock);
+                    if (want !== PageChunks.mounted) {
+                        mountPageChunk(want);
+                        goToPageHoldingBlock(anchorBlock, tries - 1, null, gen);
+                        return;
                     }
-                } catch (eW) {}
+                }
 
                 // Wait for the relayout to finish before asking anything about it. The flow
                 // keeps growing while the remounted blocks lay out, and asking too early
@@ -2528,8 +2477,8 @@
 
                 // Ranges are over live DOM; remount/page turn/column switch invalidates them.
                 // mountPageChunk already repaints, but goToPage without a remount does not.
-                try { repaintFindHighlights(); } catch (eF0) {}
-                try { repaintMarkSurface(); } catch (eMk0) {}
+                repaintFindHighlights();
+                repaintMarkSurface();
 
                 // One late correction only. Book text normalise rewrites font-size and
                 // changes scrollWidth for hundreds of ms; re-entering the full 40-frame wait
@@ -2537,33 +2486,31 @@
                 const settledKey = editor.scrollWidth + 'x' + editor.clientWidth +
                     'x' + editor.clientHeight;
                 if (_gotoRecheckTimer) {
-                    try { clearTimeout(_gotoRecheckTimer); } catch (eT2) {}
+                    clearTimeout(_gotoRecheckTimer);
                 }
                 _gotoRecheckTimer = setTimeout(function () {
                     _gotoRecheckTimer = null;
-                    try {
-                        if (gen !== _gotoBlockGen) return;
-                        if (!isPaginatedLayout() || !editor) return;
-                        const nowKey = editor.scrollWidth + 'x' + editor.clientWidth +
-                            'x' + editor.clientHeight;
-                        // Same generation, same target: only re-measure local page, do not
-                        // start a brand-new multi-frame chain (that was the thrash fuel).
-                        // Same target as the landing, or this re-lands on the block.
-                        const textThere = gotoTextRange(gen, anchorBlock);
-                        if (pageWindowingActive()) {
-                            const el2 = textThere || lineOnPage(anchorBlock);
-                            if (el2) {
-                                const lp2 = twoColPageOfElement(el2);
-                                if (lp2 != null) PageMap.gotoLocal(lp2);
-                            }
-                        } else if (nowKey !== settledKey) {
-                            const tp2 = textThere ? twoColPageOfElement(textThere) : null;
-                            PageMap.goto((tp2 != null) ? tp2 : PageMap.pageOfBlock(anchorBlock));
+                    if (gen !== _gotoBlockGen) return;
+                    if (!isPaginatedLayout() || !editor) return;
+                    const nowKey = editor.scrollWidth + 'x' + editor.clientWidth +
+                        'x' + editor.clientHeight;
+                    // Same generation, same target: only re-measure local page, do not
+                    // start a brand-new multi-frame chain (that was the thrash fuel).
+                    // Same target as the landing, or this re-lands on the block.
+                    const textThere = gotoTextRange(gen, anchorBlock);
+                    if (pageWindowingActive()) {
+                        const el2 = textThere || lineOnPage(anchorBlock);
+                        if (el2) {
+                            const lp2 = twoColPageOfElement(el2);
+                            if (lp2 != null) PageMap.gotoLocal(lp2);
                         }
-                        keepCarriedCaretShown();
-                        try { repaintFindHighlights(); } catch (eF1) {}
-                        try { repaintMarkSurface(); } catch (eMk1) {}
-                    } catch (eR) {}
+                    } else if (nowKey !== settledKey) {
+                        const tp2 = textThere ? twoColPageOfElement(textThere) : null;
+                        PageMap.goto((tp2 != null) ? tp2 : PageMap.pageOfBlock(anchorBlock));
+                    }
+                    keepCarriedCaretShown();
+                    repaintFindHighlights();
+                    repaintMarkSurface();
                 }, 280);
             });
         }
@@ -2583,18 +2530,14 @@
          * help once a second block has been given it directly.
          */
         function setFocusedBlock(el) {
-            try {
-                const lit = editor.querySelectorAll('.block.focused');
-                for (let i = 0; i < lit.length; i++) {
-                    if (lit[i] !== el) lit[i].classList.remove('focused');
-                }
-            } catch (e) {}
+            const lit = editor.querySelectorAll('.block.focused');
+            for (let i = 0; i < lit.length; i++) {
+                if (lit[i] !== el) lit[i].classList.remove('focused');
+            }
             if (el && el.classList) {
                 // We must add .focused so Focus Mode (F8) can keep this block opaque.
                 // The gray wash is already suppressed by CSS in reader/book mode via transparent bg.
-                try {
-                    el.classList.add('focused');
-                } catch (e2) {}
+                el.classList.add('focused');
                 currentActiveBlock = el;
             }
         }
@@ -2602,21 +2545,19 @@
         function applyPageModeHeight() {
             if (!editor) return;
             if (!isPaginatedLayout()) {
-                try { PageGeometry.clear(); } catch (e0) {}
+                PageGeometry.clear();
                 return;
             }
-            try { PageGeometry.relayout(); } catch (e1) {}
+            PageGeometry.relayout();
         }
 
-        try { bindPageScrubber(); } catch (eB) {}
+        bindPageScrubber();
 
         window.addEventListener('resize', function () {
-            try {
-                if (!isPaginatedLayout()) return;
-                const page = PageGeometry.localIndex();
-                PageGeometry.relayout();
-                PageGeometry.go(page);
-                updatePageIndicator();
-            } catch (e) {}
+            if (!isPaginatedLayout()) return;
+            const page = PageGeometry.localIndex();
+            PageGeometry.relayout();
+            PageGeometry.go(page);
+            updatePageIndicator();
         });
 

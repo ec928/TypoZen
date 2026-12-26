@@ -183,10 +183,8 @@
 
         /** The <td>/<th> holding the caret, or null. */
         function tableCellFromNode(node) {
-            try {
-                const el = node && node.nodeType === 1 ? node : (node ? node.parentElement : null);
-                return el && el.closest ? el.closest('td, th') : null;
-            } catch (e) { return null; }
+            const el = node && node.nodeType === 1 ? node : (node ? node.parentElement : null);
+            return el && el.closest ? el.closest('td, th') : null;
         }
 
         /** Table block under the caret plus the current cell, or null. */
@@ -221,12 +219,9 @@
                 if (!list.length) return null;
                 return list[Math.max(0, Math.min(i, list.length - 1))];
             };
-            if (rowIndex < 0) {
-                return clamp(table.querySelectorAll('thead th'), colIndex);
-            }
-            const tr = clamp(table.querySelectorAll('tbody tr'), rowIndex);
-            if (!tr) return null;
-            return clamp(tr.querySelectorAll('td'), colIndex);
+            const tr = rowIndex < 0 ? null : clamp(table.querySelectorAll('tbody tr'), rowIndex);
+            // The heading too when its last row has gone.
+            return clamp(tr ? tr.querySelectorAll('td') : table.querySelectorAll('thead th'), colIndex);
         }
 
         /** The table under the caret becomes `next` (or stays as it is), and the caret goes to a cell. */
@@ -308,14 +303,12 @@
 
         /** Does the range start in one table cell and end in another? */
         function rangeCrossesTableCells(range) {
-            try {
-                const cellOf = function (n) {
-                    const el = n && (n.nodeType === 1 ? n : n.parentElement);
-                    return el && el.closest ? el.closest('td, th') : null;
-                };
-                const a = cellOf(range.startContainer), b = cellOf(range.endContainer);
-                return !!((a || b) && a !== b);
-            } catch (e) { return false; }
+            const cellOf = function (n) {
+                const el = n && (n.nodeType === 1 ? n : n.parentElement);
+                return el && el.closest ? el.closest('td, th') : null;
+            };
+            const a = cellOf(range.startContainer), b = cellOf(range.endContainer);
+            return !!((a || b) && a !== b);
         }
 
         /** A line break at the caret in a cell, saved as "<br>". At the very end of a cell a break shows no
@@ -478,10 +471,8 @@
                         const sel = window.getSelection();
                         if (sel && sel.anchorNode) {
                             const cmd = binds[id];
-                            try { 
-                                const spec = cmd.substring(6).split(':');
-                                applyTableOp(spec[0], spec.length > 1 ? spec[1] : null);
-                            } catch (err) {}
+                            const spec = cmd.substring(6).split(':');
+                            applyTableOp(spec[0], spec.length > 1 ? spec[1] : null);
                         }
                     });
                 }
@@ -494,17 +485,15 @@
                 brBtn.addEventListener('mousedown', function (e) { e.preventDefault(); });
                 brBtn.addEventListener('click', function (e) {
                     e.preventDefault();
-                    try {
-                        const sel = window.getSelection();
-                        if (!sel || !sel.rangeCount) return;
-                        const r = sel.getRangeAt(0);
-                        const cellOf = function (n) { const el = n && (n.nodeType === 1 ? n : n.parentElement); return el && el.closest ? el.closest('td, th') : null; };
-                        const cell = cellOf(r.startContainer);
-                        if (!cell || cellOf(r.endContainer) !== cell || !cell.closest('#editor')) return;
-                        const block = cell.closest('.block');
-                        if (!block) return;
-                        editInPlace(block, function () { r.deleteContents(); insertCellBreak(r); });
-                    } catch (err) {}
+                    const sel = window.getSelection();
+                    if (!sel || !sel.rangeCount) return;
+                    const r = sel.getRangeAt(0);
+                    const cellOf = function (n) { const el = n && (n.nodeType === 1 ? n : n.parentElement); return el && el.closest ? el.closest('td, th') : null; };
+                    const cell = cellOf(r.startContainer);
+                    if (!cell || cellOf(r.endContainer) !== cell || !cell.closest('#editor')) return;
+                    const block = cell.closest('.block');
+                    if (!block) return;
+                    editInPlace(block, function () { r.deleteContents(); insertCellBreak(r); });
                 });
             }
         }, 1000);

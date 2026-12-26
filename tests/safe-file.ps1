@@ -2,7 +2,7 @@
 # tests/safe-file-selftest.mjs. ASCII only.
 param([Parameter(Mandatory = $true)][string] $Dir)
 $ErrorActionPreference = 'Stop'
-Add-Type -Path (Join-Path $PSScriptRoot '..\SafeFile.cs') -WarningAction SilentlyContinue
+Add-Type -Path (Join-Path $PSScriptRoot '..\SafeFile.cs'), (Join-Path $PSScriptRoot '..\Fault.cs') -WarningAction SilentlyContinue
 $t = [AppDomain]::CurrentDomain.GetAssemblies() | ForEach-Object { $_.GetType('TypoZen.SafeFile') } | Where-Object { $_ } | Select-Object -First 1
 $flags = [Reflection.BindingFlags]'Static,NonPublic'
 $text = $t.GetMethod('Write', $flags, $null, [Type[]]@([string], [string], [Text.Encoding]), $null)

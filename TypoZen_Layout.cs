@@ -56,7 +56,7 @@ namespace TypoZen
                 }
                 SendMsg("cmd:view_set:layout:" + layout);
             }
-            try { if (_webView != null) _webView.Focus(); } catch { }
+            FocusEditorView();
         }
 
         /// <summary>With the session file, the only writer of a tab's own layout.</summary>

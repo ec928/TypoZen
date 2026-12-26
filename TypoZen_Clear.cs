@@ -129,7 +129,7 @@ namespace TypoZen
                     // nothing is half-written while they go, and the page stops reading and
                     // rendering ahead. It starts again on the next Read Aloud.
                     SendMsg("cmd:narration_stop");
-                    foreach (var n in NarratorEngine.All) try { n.Stop(); } catch { }
+                    foreach (var n in NarratorEngine.All) try { n.Stop(); } catch (Exception fault) { Fault.Report(fault); }
                     SafeFile.Delete(files.ToArray());
                     // Folders are emptied but kept: two are mapped as virtual hosts for the page.
                     foreach (string d in dirs) ExtensionInstaller.Purge(d, false);
@@ -206,12 +206,12 @@ namespace TypoZen
 
         private static long SizeOfFile(string path)
         {
-            try { return File.Exists(path) ? new FileInfo(path).Length : 0; } catch { return 0; }
+            try { return File.Exists(path) ? new FileInfo(path).Length : 0; } catch (Exception fine) { Fault.Expected("the file may be gone or in use", fine); return 0; }
         }
 
         private static int CountLines(string path)
         {
-            try { return File.Exists(path) ? File.ReadAllLines(path).Length : 0; } catch { return 0; }
+            try { return File.Exists(path) ? File.ReadAllLines(path).Length : 0; } catch (Exception fine) { Fault.Expected("the file may be gone or in use", fine); return 0; }
         }
 
         private void BookCacheStats(out int books, out long bytes)
@@ -223,7 +223,7 @@ namespace TypoZen
                 if (Directory.Exists(root)) books = Directory.GetDirectories(root).Length;
                 bytes = Folders.Size(root);
             }
-            catch { }
+            catch (Exception fault) { Fault.Report(fault); }
         }
 
         /// <summary>
@@ -236,7 +236,7 @@ namespace TypoZen
             var open = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             foreach (var t in _tabs)
                 if (t.Kind == DocKind.Book && !string.IsNullOrEmpty(t.FilePath))
-                    try { open.Add(EpubReader.CacheKeyFor(t.FilePath)); } catch { }
+                    try { open.Add(EpubReader.CacheKeyFor(t.FilePath)); } catch (Exception fault) { Fault.Report(fault); }
             try
             {
                 string root = EpubReader.CacheRoot(CacheDir());
@@ -244,10 +244,10 @@ namespace TypoZen
                     foreach (var d in new DirectoryInfo(root).GetDirectories())
                     {
                         if (open.Contains(d.Name)) { kept++; continue; }
-                        try { d.Delete(true); removed++; } catch { }
+                        try { d.Delete(true); removed++; } catch (Exception fine) { Fault.Expected("the file may be gone or in use", fine); }
                     }
             }
-            catch { }
+            catch (Exception fault) { Fault.Report(fault); }
             left = kept == 0 ? "" : "\n" + kept + (kept == 1
                 ? " book is open and was left unpacked; close it and clear again."
                 : " books are open and were left unpacked; close them and clear again.");
@@ -300,7 +300,7 @@ namespace TypoZen
                 foreach (string line in File.ReadAllLines(Path.Combine(CacheDir(), "typozen_user.lex"), Encoding.UTF8))
                     if (line.Trim().Length > 0 && !line.Trim().StartsWith("#", StringComparison.Ordinal)) n++;
             }
-            catch { }
+            catch (Exception fault) { Fault.Report(fault); }
             return n == 0 ? "none added" : Count(n, "word");
         }
 
@@ -323,7 +323,7 @@ namespace TypoZen
         {
             var lines = new List<string>();
             foreach (var kv in d) lines.Add(kv.Key + "=" + (kv.Value ? "1" : "0"));
-            try { SafeFile.Write(ClearChoicesPath(), string.Join("\r\n", lines) + "\r\n"); } catch { }
+            try { SafeFile.Write(ClearChoicesPath(), string.Join("\r\n", lines) + "\r\n"); } catch (Exception fault) { Fault.Report(fault); }
         }
     }
 }

@@ -14,6 +14,11 @@ var TZ_MD_TEXT = '\\[((?:(?!\\]\\().)*)\\]';
 var TZ_MD_IMAGE = new RegExp('!' + TZ_MD_TEXT + TZ_MD_DEST, 'g');
 var TZ_MD_LINK = new RegExp(TZ_MD_TEXT + TZ_MD_DEST, 'g');
 
+/** An address with its %20s read, or `otherwise` (the text as it is) when a % in it is only a %. */
+function tzDecodeUrl(s, otherwise) {
+    return tzMayFail('a % that starts no escape', () => decodeURIComponent(s), otherwise == null ? s : otherwise);
+}
+
 // --- STARTUP INSTRUMENTATION (see PerfMark in TypoZen_App.cs) ---
         // Inert unless the host navigates with ?perf=1, which it only does when the
         // TYPOZEN_PERF environment variable is set. Marks are buffered and flushed to the
@@ -25,17 +30,15 @@ var TZ_MD_LINK = new RegExp(TZ_MD_TEXT + TZ_MD_DEST, 'g');
         }
         function tzFlush() {
             if (!TZ_PERF) return;
-            try {
-                var nav = performance.getEntriesByType('navigation')[0];
-                if (nav) {
-                    TZ_MARKS.unshift(Math.round(nav.responseEnd) + '|(page) html fetched');
-                    TZ_MARKS.unshift(Math.round(nav.domInteractive) + '|(page) DOM interactive');
-                }
-                if (typeof window.__tzHead === 'number')
-                    TZ_MARKS.unshift(window.__tzHead + '|(page) first script in <head> ran');
-                if (typeof window.__tzBeforeMain === 'number')
-                    TZ_MARKS.unshift(window.__tzBeforeMain + '|(page) styles+body parsed, before main script');
-            } catch (e) {}
+            var nav = performance.getEntriesByType('navigation')[0];
+            if (nav) {
+                TZ_MARKS.unshift(Math.round(nav.responseEnd) + '|(page) html fetched');
+                TZ_MARKS.unshift(Math.round(nav.domInteractive) + '|(page) DOM interactive');
+            }
+            if (typeof window.__tzHead === 'number')
+                TZ_MARKS.unshift(window.__tzHead + '|(page) first script in <head> ran');
+            if (typeof window.__tzBeforeMain === 'number')
+                TZ_MARKS.unshift(window.__tzBeforeMain + '|(page) styles+body parsed, before main script');
             TZ_MARKS.sort(function (a, b) { return parseInt(a) - parseInt(b); });
             for (var i = 0; i < TZ_MARKS.length; i++) postMsg('perf:' + TZ_MARKS[i]);
             TZ_MARKS = [];
@@ -45,29 +48,21 @@ var TZ_MD_LINK = new RegExp(TZ_MD_TEXT + TZ_MD_DEST, 'g');
         // Runtime marks, sent as they happen (startup marks above are batched). Same switch.
         function tzPerfNow(label) {
             if (!TZ_PERF) return;
-            try { postMsg('perf:' + Math.round(performance.now()) + '|' + label); } catch (e) {}
+            postMsg('perf:' + Math.round(performance.now()) + '|' + label);
         }
         // Every frame that took 50 ms or more -- the stalls a reader feels -- with how long
         // input was blocked, how long style/layout took, and which scripts ran, by name.
         if (TZ_PERF) {
-            try {
-                new PerformanceObserver(function (list) {
-                    list.getEntries().forEach(function (e) {
-                        var scripts = (e.scripts || []).filter(function (s) { return s.duration >= 5; }).map(function (s) {
-                            return (s.sourceFunctionName || s.invoker || '?') + ' ' + Math.round(s.duration) + 'ms';
-                        }).join(', ');
-                        var render = e.renderStart ? Math.round(e.startTime + e.duration - e.renderStart) : 0;
-                        tzPerfNow('FRAME ' + Math.round(e.duration) + 'ms blocking=' + Math.round(e.blockingDuration || 0) +
-                            ' render+layout=' + render + 'ms' + (scripts ? ' scripts: ' + scripts : ''));
-                    });
-                }).observe({ type: 'long-animation-frame', buffered: false });
-            } catch (eL) {
-                try {
-                    new PerformanceObserver(function (list) {
-                        list.getEntries().forEach(function (e) { tzPerfNow('LONGTASK ' + Math.round(e.duration) + 'ms'); });
-                    }).observe({ type: 'longtask' });
-                } catch (eT) {}
-            }
+            new PerformanceObserver(function (list) {
+                list.getEntries().forEach(function (e) {
+                    var scripts = (e.scripts || []).filter(function (s) { return s.duration >= 5; }).map(function (s) {
+                        return (s.sourceFunctionName || s.invoker || '?') + ' ' + Math.round(s.duration) + 'ms';
+                    }).join(', ');
+                    var render = e.renderStart ? Math.round(e.startTime + e.duration - e.renderStart) : 0;
+                    tzPerfNow('FRAME ' + Math.round(e.duration) + 'ms blocking=' + Math.round(e.blockingDuration || 0) +
+                        ' render+layout=' + render + 'ms' + (scripts ? ' scripts: ' + scripts : ''));
+                });
+            }).observe({ type: 'long-animation-frame', buffered: false });
         }
 
         // --- CODE FENCES: the one rule, used everywhere -----------------------------------
@@ -224,14 +219,6 @@ var TZ_MD_LINK = new RegExp(TZ_MD_TEXT + TZ_MD_DEST, 'g');
             }
         };
 
-        /** HUD + telemetry for a thrown error. Empty catches on authority paths call this. */
-        window.tzLogException = function(where, err) {
-            const msg = String(where || 'error') + ': ' +
-                (err && err.message ? err.message : String(err || ''));
-            try { if (typeof window.addDebugLog === 'function') window.addDebugLog(msg); } catch (e) {}
-            try { if (typeof window.showDebugTelemetry === 'function') window.showDebugTelemetry(msg); } catch (e2) {}
-        };
-
         /**
          * Resolve the Mode and Layout controls after a click.
          *
@@ -328,14 +315,12 @@ var TZ_MD_LINK = new RegExp(TZ_MD_TEXT + TZ_MD_DEST, 'g');
                     // above has put the view and the caret in place. Measuring here read line 1
                     // off the hidden Preview and sent both to the top (2026-12-23).
                     if (state.mode !== 'source' && DocumentModel.kind !== 'epub') {
-                        try {
-                            anchorBlockIndex = readingAt >= 0 ? readingAt : currentReadingBlock();
-                            if (anchorBlockIndex < 0) anchorBlockIndex = _readingAnchor;
+                        anchorBlockIndex = readingAt >= 0 ? readingAt : currentReadingBlock();
+                        if (anchorBlockIndex < 0) anchorBlockIndex = _readingAnchor;
 
-                            if (anchorBlockIndex >= 0) {
-                                anchorLineNumber = modelBlockStartLine(anchorBlockIndex);
-                            }
-                        } catch(e) {}
+                        if (anchorBlockIndex >= 0) {
+                            anchorLineNumber = modelBlockStartLine(anchorBlockIndex);
+                        }
                     }
                     
                     state.pageAdvance = wantAdvance;
@@ -357,10 +342,8 @@ var TZ_MD_LINK = new RegExp(TZ_MD_TEXT + TZ_MD_DEST, 'g');
                 // Always re-sync editability. toggle_mode is skipped when already on the
                 // target mode, which left contenteditable=false after book→Preview if
                 // leaveBook had set editable against the old reader mode.
-                try {
-                    if (state.mode === 'wysiwyg') setEditorEditable(true);
-                    else setEditorEditable(false);
-                } catch (eEd) {}
+                if (state.mode === 'wysiwyg') setEditorEditable(true);
+                else setEditorEditable(false);
             } finally {
                 _applyingViewState = false;
             }
@@ -403,22 +386,16 @@ var TZ_MD_LINK = new RegExp(TZ_MD_TEXT + TZ_MD_DEST, 'g');
          */
         function syncModeSurface() {
             const isSource = state.mode === 'source';
-            try {
-                if (editor) editor.style.display = isSource ? 'none' : 'block';
-            } catch (eE) {}
-            try {
-                if (sourceEditor) sourceEditor.style.display = isSource ? 'block' : 'none';
-            } catch (eS) {}
+            if (editor) editor.style.display = isSource ? 'none' : 'block';
+            if (sourceEditor) sourceEditor.style.display = isSource ? 'block' : 'none';
             // The mirror is a sibling of the textarea, not a child, so hiding the
             // textarea does not hide it: leaving Source would strand a page of amber
             // boxes over the Preview editor.
-            try { if (!isSource) clearSourceHighlights(); } catch (eH) {}
-            try {
-                state.viewMode = viewModeFromInternal(state.mode);
-            } catch (eV) {}
-            try { applyEditorChromeForMode(); } catch (eC) {}
+            if (!isSource) clearSourceHighlights();
+            state.viewMode = viewModeFromInternal(state.mode);
+            applyEditorChromeForMode();
             if (isSource) {
-                try { requestAnimationFrame(resizeSourceEditor); } catch (eR) {}
+                requestAnimationFrame(resizeSourceEditor);
             }
         }
 
@@ -485,7 +462,7 @@ var TZ_MD_LINK = new RegExp(TZ_MD_TEXT + TZ_MD_DEST, 'g');
                     mainContainer.style.overflowY = isTwoCol ? 'hidden' : 'auto';
                     mainContainer.style.overflowX = isTwoCol ? 'hidden' : '';
                 }
-                try { document.body.classList.toggle('tz-pages', !!isTwoCol); } catch (eTz) {}
+                document.body.classList.toggle('tz-pages', !!isTwoCol);
 
                 if (isTwoCol) {
                     // A column IS a page, so its height must be the height the reader can
@@ -516,7 +493,7 @@ var TZ_MD_LINK = new RegExp(TZ_MD_TEXT + TZ_MD_DEST, 'g');
             }
             // Mode and page layout change which keys search mode takes. The notice
             // is refreshed here because a column or mode switch does not always re-run find.
-            try { syncSearchModeNotice(); } catch (eN) {}
+            syncSearchModeNotice();
         }
 
         function setMargin(marginType) {
@@ -540,11 +517,9 @@ var TZ_MD_LINK = new RegExp(TZ_MD_TEXT + TZ_MD_DEST, 'g');
 
         function clampMainScroll() {
             if (!mainContainer) return;
-            try {
-                const max = Math.max(0, mainContainer.scrollHeight - mainContainer.clientHeight);
-                if (mainContainer.scrollTop > max) mainContainer.scrollTop = max;
-                if (mainContainer.scrollTop < 0) mainContainer.scrollTop = 0;
-            } catch (e) {}
+            const max = Math.max(0, mainContainer.scrollHeight - mainContainer.clientHeight);
+            if (mainContainer.scrollTop > max) mainContainer.scrollTop = max;
+            if (mainContainer.scrollTop < 0) mainContainer.scrollTop = 0;
         }
 
         /**
@@ -559,9 +534,7 @@ var TZ_MD_LINK = new RegExp(TZ_MD_TEXT + TZ_MD_DEST, 'g');
                 ? mainContainer
                 : document.getElementById('main-container');
             let viewH = 0;
-            try {
-                viewH = container ? container.clientHeight : 0;
-            } catch (e) { viewH = 0; }
+            viewH = container ? container.clientHeight : 0;
             if (viewH < 120) viewH = Math.max(320, Math.floor(window.innerHeight * 0.7));
 
             // The wrapper's own top and bottom padding (0 in Source). This read `|| 40`, which
@@ -570,22 +543,18 @@ var TZ_MD_LINK = new RegExp(TZ_MD_TEXT + TZ_MD_DEST, 'g');
             // In Source, bottom padding is 0 by contract (applyEditorChromeForMode); do not
             // read computed paddingBottom which may be mid-transition (0.3s).
             let vPad = 0;
-            try {
-                const wrap = document.getElementById('editor-wrapper');
-                if (wrap) {
-                    const cs = window.getComputedStyle(wrap);
-                    const bPad = state.mode === 'source' ? 0 : (parseFloat(cs.paddingBottom) || 0);
-                    vPad = (parseFloat(cs.paddingTop) || 0) + bPad;
-                }
-            } catch (e2) {}
+            const wrap = document.getElementById('editor-wrapper');
+            if (wrap) {
+                const cs = window.getComputedStyle(wrap);
+                const bPad = state.mode === 'source' ? 0 : (parseFloat(cs.paddingBottom) || 0);
+                vPad = (parseFloat(cs.paddingTop) || 0) + bPad;
+            }
             // Fill the height inside the wrapper (scrollbar stays in-pane, not off-screen).
             const h = Math.max(120, viewH - vPad);
             sourceEditor.style.height = h + 'px';
             sourceEditor.style.maxHeight = h + 'px';
             sourceEditor.style.width = '100%';
-            try {
-                if (mainContainer) mainContainer.scrollTop = 0;
-            } catch (e3) {}
+            if (mainContainer) mainContainer.scrollTop = 0;
             clampMainScroll();
         }
 
@@ -614,15 +583,13 @@ var TZ_MD_LINK = new RegExp(TZ_MD_TEXT + TZ_MD_DEST, 'g');
             const total = countHardLines(text);
             let line = Math.max(1, Math.min(total, hardLine1Based | 0));
             const pos = sourceOffsetAtHardLine(text, line);
-            try {
-                if (takeFocus) sourceEditor.focus();
-                // keepCaret: scroll only. Typewriter mode used to come through here and put
-                // the caret at the start of its line on every caret move.
-                if (!keepCaret) sourceEditor.setSelectionRange(pos, pos);
-            } catch (e) {}
+            if (takeFocus) sourceEditor.focus();
+            // keepCaret: scroll only. Typewriter mode used to come through here and put
+            // the caret at the start of its line on every caret move.
+            if (!keepCaret) sourceEditor.setSelectionRange(pos, pos);
             // To the top of the view, which is where hardLineFromSourceScrollTop reads it.
-            try { sourceEditor.scrollToOffset(pos, 0); } catch (eCm) {}
-            try { if (mainContainer) mainContainer.scrollTop = 0; } catch (e3) {}
+            sourceEditor.scrollToOffset(pos, 0);
+            if (mainContainer) mainContainer.scrollTop = 0;
         }
 
         /**
@@ -632,18 +599,14 @@ var TZ_MD_LINK = new RegExp(TZ_MD_TEXT + TZ_MD_DEST, 'g');
          */
         function hardLineFromSourceScrollTop() {
             if (!sourceEditor) return 1;
-            try {
-                const text = sourceEditor.value || '';
-                const total = countHardLines(text);
-                const max = Math.max(0, sourceEditor.scrollHeight - sourceEditor.clientHeight);
-                const st = sourceEditor.scrollTop || 0;
-                if (total <= 1 || max <= 0) return 1;
-                if (st <= 2) return 1;
-                if (st >= max - 2) return total;
-                return Math.max(1, Math.min(total, sourceEditor.topLine()));
-            } catch (e) {
-                return 1;
-            }
+            const text = sourceEditor.value || '';
+            const total = countHardLines(text);
+            const max = Math.max(0, sourceEditor.scrollHeight - sourceEditor.clientHeight);
+            const st = sourceEditor.scrollTop || 0;
+            if (total <= 1 || max <= 0) return 1;
+            if (st <= 2) return 1;
+            if (st >= max - 2) return total;
+            return Math.max(1, Math.min(total, sourceEditor.topLine()));
         }
 
 

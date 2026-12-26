@@ -132,7 +132,7 @@ namespace TypoZen
                 if (Directory.Exists(old) && Directory.GetFileSystemEntries(old).Length == 0)
                     Directory.Delete(old);
             }
-            catch { }
+            catch (Exception fault) { Fault.Report(fault); }
         }
 
         private static string KeyFilePath()
@@ -160,15 +160,16 @@ namespace TypoZen
                 byte[] raw = ProtectedData.Unprotect(enc, null, DataProtectionScope.CurrentUser);
                 return Encoding.UTF8.GetString(raw).Trim();
             }
-            catch
+            catch (Exception fine)
             {
+                Fault.Expected("an old key was kept as plain text", fine);
                 // Fallback attempt if plain text
                 try
                 {
                     string txt = File.ReadAllText(path, Encoding.UTF8).Trim();
                     if (txt.StartsWith("AIza", StringComparison.OrdinalIgnoreCase)) return txt;
                 }
-                catch { }
+                catch (Exception fault) { Fault.Report(fault); }
                 return "";
             }
         }
@@ -179,7 +180,7 @@ namespace TypoZen
             string path = KeyFilePath();
             if (string.IsNullOrEmpty(key))
             {
-                try { if (File.Exists(path)) File.Delete(path); } catch { }
+                SafeFile.Delete(path);
                 return;
             }
             try
@@ -189,8 +190,9 @@ namespace TypoZen
                 byte[] enc = ProtectedData.Protect(raw, null, DataProtectionScope.CurrentUser);
                 SafeFile.Write(path, enc);
             }
-            catch (Exception)
+            catch (Exception fault)
             {
+                Fault.Report(fault);
                 // Fallback to obscure storage if DPAPI fails on specific system configurations
                 Directory.CreateDirectory(Path.GetDirectoryName(path));
                 SafeFile.Write(path, key, Encoding.UTF8);
@@ -251,7 +253,7 @@ namespace TypoZen
                     SafeFile.Write(path, defaultJson, Encoding.UTF8);
                 }
             }
-            catch { }
+            catch (Exception fault) { Fault.Report(fault); }
             return path;
         }
 
@@ -318,10 +320,7 @@ namespace TypoZen
                     EnsureConfigFileExists();
                 }
             }
-            catch
-            {
-                // Fall back safely to default config if parse fails
-            }
+            catch (Exception fault) { Fault.Report(fault); }
 
             // Environment overrides
             string envModel = Environment.GetEnvironmentVariable("GEMINI_MODEL");
@@ -355,7 +354,7 @@ namespace TypoZen
                 sb.AppendLine("}");
                 SafeFile.Write(path, sb.ToString(), Encoding.UTF8);
             }
-            catch { }
+            catch (Exception fault) { Fault.Report(fault); }
         }
 
         #endregion
@@ -369,7 +368,7 @@ namespace TypoZen
             {
                 title = Path.GetFileNameWithoutExtension(title);
             }
-            catch { }
+            catch (Exception fault) { Fault.Report(fault); }
             title = title.Replace('_', ' ').Trim();
             return string.IsNullOrEmpty(title) ? "Book" : title;
         }
@@ -948,8 +947,9 @@ Remember to return ONLY the JSON object.",
                     chunkResult = AttributeDialogueChunk(apiKey, chunkBlocks, startIdx, knownList, catalog, ref modelUsed, model, cancel);
                 }
                 catch (OperationCanceledException) { throw; }
-                catch (Exception)
+                catch (Exception fault)
                 {
+                    Fault.Report(fault);
                     // If Phase 1 or an earlier batch already succeeded, keep what was gathered rather than losing the whole run.
                     if (charsDict.Count > 0 || aggregatedResult.Quotes.Count > 0) break;
                     throw;
@@ -1180,7 +1180,7 @@ Remember to return ONLY the JSON object.",
                         }
                     }
                 }
-                catch { }
+                catch (Exception fault) { Fault.Report(fault); }
             }
 
             string bookTitle = !string.IsNullOrWhiteSpace(payloadTitle)
@@ -1202,7 +1202,7 @@ Remember to return ONLY the JSON object.",
             openSiteBtn.ToolTip = "Open https://aistudio.google.com/app/apikey in your default browser";
             openSiteBtn.Click += (s, e) =>
             {
-                try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("https://aistudio.google.com/app/apikey") { UseShellExecute = true }); } catch { }
+                try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("https://aistudio.google.com/app/apikey") { UseShellExecute = true }); } catch (Exception fault) { Fault.Report(fault); }
             };
             DockPanel.SetDock(openSiteBtn, Dock.Right);
             linkRow.Children.Add(openSiteBtn);
@@ -1217,7 +1217,7 @@ Remember to return ONLY the JSON object.",
             };
             hl.RequestNavigate += (s, e) =>
             {
-                try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(e.Uri.AbsoluteUri) { UseShellExecute = true }); } catch { }
+                try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(e.Uri.AbsoluteUri) { UseShellExecute = true }); } catch (Exception fault) { Fault.Report(fault); }
                 e.Handled = true;
             };
             linkTb.Inlines.Add(hl);
@@ -1249,7 +1249,7 @@ Remember to return ONLY the JSON object.",
                     string cfgPath = EnsureConfigFileExists();
                     System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(cfgPath) { UseShellExecute = true });
                 }
-                catch { }
+                catch (Exception fault) { Fault.Report(fault); }
             };
 
             configButtons.Children.Add(findFileBtn);
@@ -1365,8 +1365,9 @@ Remember to return ONLY the JSON object.",
                     }
                 }
                 catch (OperationCanceledException) { throw; }
-                catch (Exception)
+                catch (Exception fault)
                 {
+                    Fault.Report(fault);
                     if (allQuotes.Count == 0 && b == 0) throw;
                     break;
                 }
@@ -1437,7 +1438,7 @@ Remember to return ONLY the JSON object.",
                         onMergedJson(mergePayload);
                     }
                 }
-                catch { }
+                catch (Exception fault) { Fault.Report(fault); }
                 finally
                 {
                     lock (_bgGate)
@@ -1609,7 +1610,7 @@ Remember to return ONLY the JSON object.",
             request.ReadWriteTimeout = 120000;
 
             // Cancel aborts the request in flight: the wait ends at once, as a WebException.
-            using (cancel.Register(() => { try { request.Abort(); } catch { } }))
+            using (cancel.Register(() => { try { request.Abort(); } catch (Exception fine) { Fault.Expected("it may have ended already", fine); } }))
             {
                 using (var stream = request.GetRequestStream())
                 {
@@ -1636,7 +1637,7 @@ Remember to return ONLY the JSON object.",
                     && e.TryGetValue("message", out msg) && msg is string s && s.Trim().Length > 0)
                     return s.Trim();
             }
-            catch { }
+            catch (Exception fault) { Fault.Report(fault); }
             return "HTTP " + status;
         }
 
@@ -1650,7 +1651,7 @@ Remember to return ONLY the JSON object.",
                     return r.ReadToEnd();
                 }
             }
-            catch { return wex.Message; }
+            catch (Exception fault) { Fault.Report(fault); return wex.Message; }
         }
 
         public static GeminiCastResult ParseGeminiResponse(string respJson, string model)
@@ -1712,25 +1713,25 @@ Remember to return ONLY the JSON object.",
                         double strength = 4.0;
                         if (c.ContainsKey("strength") && c["strength"] != null)
                         {
-                            try { strength = Math.Max(1.0, Math.Min(10.0, Convert.ToDouble(c["strength"]))); } catch { }
+                            try { strength = Math.Max(1.0, Math.Min(10.0, Convert.ToDouble(c["strength"]))); } catch (Exception fine) { Fault.Expected("the reply can leave a number out or garble it", fine); }
                         }
                         int lines = 0;
                         if (c.ContainsKey("lines") && c["lines"] != null)
                         {
-                            try { lines = Convert.ToInt32(c["lines"]); } catch { }
+                            try { lines = Convert.ToInt32(c["lines"]); } catch (Exception fine) { Fault.Expected("the reply can leave a number out or garble it", fine); }
                         }
                         int bookLines = 0;
                         if (c.ContainsKey("bookLines") && c["bookLines"] != null)
                         {
-                            try { bookLines = Convert.ToInt32(c["bookLines"]); } catch { }
+                            try { bookLines = Convert.ToInt32(c["bookLines"]); } catch (Exception fine) { Fault.Expected("the reply can leave a number out or garble it", fine); }
                         }
                         else if (c.ContainsKey("book_lines") && c["book_lines"] != null)
                         {
-                            try { bookLines = Convert.ToInt32(c["book_lines"]); } catch { }
+                            try { bookLines = Convert.ToInt32(c["book_lines"]); } catch (Exception fine) { Fault.Expected("the reply can leave a number out or garble it", fine); }
                         }
                         else if (c.ContainsKey("estimatedLines") && c["estimatedLines"] != null)
                         {
-                            try { bookLines = Convert.ToInt32(c["estimatedLines"]); } catch { }
+                            try { bookLines = Convert.ToInt32(c["estimatedLines"]); } catch (Exception fine) { Fault.Expected("the reply can leave a number out or garble it", fine); }
                         }
 
                         var aliases = new List<string>();
@@ -1779,7 +1780,7 @@ Remember to return ONLY the JSON object.",
                         int para = 0;
                         if (q.ContainsKey("para") && q["para"] != null)
                         {
-                            try { para = Convert.ToInt32(q["para"]); } catch { }
+                            try { para = Convert.ToInt32(q["para"]); } catch (Exception fine) { Fault.Expected("the reply can leave a number out or garble it", fine); }
                         }
                         string quoteText = Convert.ToString(q.ContainsKey("quote") ? q["quote"] : "").Trim();
                         string speaker = Convert.ToString(q.ContainsKey("speaker") ? q["speaker"] : "").Trim().ToLowerInvariant();

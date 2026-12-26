@@ -177,7 +177,7 @@ namespace TypoZen
                 applyDefaultSpan();
                 return;
             }
-            try { if (_durationProbe != null) { _durationProbe.Close(); _durationProbe = null; } } catch { }
+            try { if (_durationProbe != null) { _durationProbe.Close(); _durationProbe = null; } } catch (Exception fine) { Fault.Expected("it may have ended already", fine); }
             var mp = new System.Windows.Media.MediaPlayer();
             _durationProbe = mp;
             string watch = path;
@@ -189,12 +189,12 @@ namespace TypoZen
                     if (_clonePath != watch) return;
                     if (secs > 0) _clipSeconds = secs;
                     applyDefaultSpan();
-                    try { if (_durationProbe == mp) { mp.Close(); _durationProbe = null; } } catch { }
+                    try { if (_durationProbe == mp) { mp.Close(); _durationProbe = null; } } catch (Exception fine) { Fault.Expected("it may have ended already", fine); }
                 }));
             };
             mp.MediaFailed += (s, e) => _win.Dispatcher.BeginInvoke((Action)(() => { if (_clonePath == watch) RefreshCloneSpan(); }));
             try { mp.Open(new Uri(System.IO.Path.GetFullPath(path))); }
-            catch { RefreshCloneSpan(); }
+            catch (Exception fault) { Fault.Report(fault); RefreshCloneSpan(); }
         }
 
         private void JoinStudio()
@@ -316,12 +316,12 @@ namespace TypoZen
                         ? _recordingsDir()
                         : System.IO.Path.Combine(_cacheDir, "recordings");
                 }
-                catch { }
+                catch (Exception fault) { Fault.Report(fault); }
                 if (string.IsNullOrEmpty(recFolder) || !System.IO.Directory.Exists(recFolder))
                 {
-                    try { recFolder = System.IO.Path.Combine(_cacheDir, "recordings"); } catch { }
+                    try { recFolder = System.IO.Path.Combine(_cacheDir, "recordings"); } catch (Exception fault) { Fault.Report(fault); }
                 }
-                try { if (!string.IsNullOrEmpty(recFolder)) System.IO.Directory.CreateDirectory(recFolder); } catch { }
+                try { if (!string.IsNullOrEmpty(recFolder)) System.IO.Directory.CreateDirectory(recFolder); } catch (Exception fault) { Fault.Report(fault); }
 
                 var dlg = new Microsoft.Win32.OpenFileDialog
                 {
@@ -421,9 +421,9 @@ namespace TypoZen
         private void StartRecording(string mode)
         {
             if (_isRecording) return;
-            try { if (_player != null) _player.Stop(); } catch { }
-            try { if (_clipLimit != null) { _clipLimit.Stop(); _clipLimit = null; } } catch { }
-            try { if (_clipPlayer != null) { _clipPlayer.Stop(); } } catch { }
+            try { if (_player != null) _player.Stop(); } catch (Exception fine) { Fault.Expected("it may have ended already", fine); }
+            try { if (_clipLimit != null) { _clipLimit.Stop(); _clipLimit = null; } } catch (Exception fault) { Fault.Report(fault); }
+            try { if (_clipPlayer != null) { _clipPlayer.Stop(); } } catch (Exception fine) { Fault.Expected("it may have ended already", fine); }
 
             string recFolder;
             try
@@ -432,12 +432,12 @@ namespace TypoZen
                     ? _recordingsDir()
                     : System.IO.Path.Combine(_cacheDir, "recordings");
             }
-            catch { recFolder = System.IO.Path.Combine(_cacheDir, "recordings"); }
-            try { System.IO.Directory.CreateDirectory(recFolder); } catch { }
+            catch (Exception fault) { Fault.Report(fault); recFolder = System.IO.Path.Combine(_cacheDir, "recordings"); }
+            try { System.IO.Directory.CreateDirectory(recFolder); } catch (Exception fault) { Fault.Report(fault); }
 
             if (mode == "mic")
             {
-                try { SoundRecorder.mciSendString("close recsound", null, 0, IntPtr.Zero); } catch { }
+                try { SoundRecorder.mciSendString("close recsound", null, 0, IntPtr.Zero); } catch (Exception fault) { Fault.Report(fault); }
                 _recordedPath = System.IO.Path.Combine(recFolder, "recording_mic_" + DateTime.Now.ToString("yyyyMMdd_HHmmss") + ".wav");
 
                 int rOpen = SoundRecorder.mciSendString("open new Type waveaudio alias recsound", null, 0, IntPtr.Zero);
@@ -446,7 +446,7 @@ namespace TypoZen
 
                 if (rOpen != 0 || rFmt != 0 || rRec != 0)
                 {
-                    try { SoundRecorder.mciSendString("close recsound", null, 0, IntPtr.Zero); } catch { }
+                    try { SoundRecorder.mciSendString("close recsound", null, 0, IntPtr.Zero); } catch (Exception fault) { Fault.Report(fault); }
                     Say(rOpen == 0 && rFmt != 0
                         ? "Could not set a 16-bit recording format."
                         : "Could not access microphone. Check Windows microphone permissions.");
@@ -600,7 +600,7 @@ namespace TypoZen
                 }
                 finally
                 {
-                    if (slice != null) { try { System.IO.File.Delete(slice); } catch { } }
+                    if (slice != null) { SafeFile.Delete(slice); }
                 }
             });
         }
@@ -627,14 +627,15 @@ namespace TypoZen
                                 sb.Append(result.Text);
                             }
                         }
-                        catch { break; }
+                        catch (Exception fault) { Fault.Report(fault); break; }
                     }
                     string text = sb.ToString().Trim();
                     return string.IsNullOrEmpty(text) ? null : text;
                 }
             }
-            catch
+            catch (Exception fault)
             {
+                Fault.Report(fault);
                 return null;
             }
         }

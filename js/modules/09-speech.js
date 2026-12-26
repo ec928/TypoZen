@@ -62,7 +62,7 @@ function initTTS() {
     const read = document.getElementById('selPopRead');
     if (read) read.addEventListener('click', function (e) {
         e.preventDefault();
-        try { hideSelPop(); } catch (ex) {}
+        hideSelPop();
         toggleReading();
     });
 
@@ -82,7 +82,7 @@ function initTTS() {
                 selectRange(r);
             }
         }
-        try { hideSelPop(); } catch (ex) {}
+        hideSelPop();
         speakSelection();
     });
 }
@@ -162,7 +162,7 @@ class ReadingParagraph {
             // A rule (---) shows nothing and says nothing.
             return shown || (this.raw.match(/!\[([^\]]*)\]/g) || [])
                 .map(m => m.slice(2, -1).trim()).filter(Boolean).join('. ');
-        } catch (e) { return this.raw; }
+        } catch (e) { window.tzLogException('words to read', e); return this.raw; }
     }
 }
 
@@ -326,7 +326,7 @@ function startReading(text) {
  */
 async function speakWordKokoro(voice, text) {
     if (!text) return;
-    if (!_isKokoroReady) { try { await setupKokoro(true); } catch (e) {} }
+    if (!_isKokoroReady) { await setupKokoro(true); }
     if (_isKokoroReady && isKokoroVoice(voice)) startReadingChunks([{ text: text, voice: voice }]);
 }
 
@@ -436,12 +436,10 @@ function ttsSkipParagraph(played, current, queue, dir) {
 function readingChapterEnd(bi) {
     if (isSourceShown()) return null;           // reading lines, which no chapter list counts in
     let units = null, entries = null;
-    try {
-        if (_bookUnits && _bookUnits.length)
-            units = _bookUnits;
-    } catch (e) {}
+    if (_bookUnits && _bookUnits.length)
+        units = _bookUnits;
     if (!units) {
-        try { entries = _chapterEntries; } catch (e) {}
+        entries = _chapterEntries;
     }
     return ttsChapterEnd(bi, units, entries);
 }
@@ -468,7 +466,7 @@ window.setStopAtChapter = function (on) {
 function silence(hostToo) {
     if (_renderedAudio) {
         _renderedAudio.onended = _renderedAudio.onerror = null;
-        try { _renderedAudio.pause(); } catch (e) {}
+        _renderedAudio.pause();
         _renderedAudio = null;
     }
     silenceKokoro();
@@ -481,9 +479,9 @@ function pauseReading() {
     if (!isPlaying || _ttsPaused) return;
     _ttsPaused = true;
     if (_renderedAudio) {
-        try { _renderedAudio.pause(); } catch (e) {}
+        _renderedAudio.pause();
     } else if (kokoroBusy()) {
-        try { _audioCtx.suspend(); } catch (e) {}
+        _audioCtx.suspend();
     } else if (_ttsAwaitingNative) {
         postMsg('host_tts_pause');
     }
@@ -574,7 +572,7 @@ function restartReadingAt(at) {
     const voiceId = _kokoroVoice;
     stopReading(true);
     // Nothing started after all (nothing left to read): then it is a stop, and the bar goes.
-    const go = () => { try { speakSelection(from); } catch (e) {} if (!isPlaying && !_narrStarting) stopReading(); };
+    const go = () => { speakSelection(from); if (!isPlaying && !_narrStarting) stopReading(); };
     if (!isKokoroVoice(voiceId)) { setTimeout(go, 0); return; }
     // A Kokoro voice reads once its engine is up, not in a Windows voice meanwhile.
     const end = Date.now() + 60000;
@@ -653,9 +651,9 @@ function playNextChunk() {
     }
     if (_ttsCurrent) _ttsPlayed.push(_ttsCurrent);
     _ttsCurrent = chunk;
-    if (_narrActive) { try { maybeAutoScriptChapterAt(ttsBlockOf(chunk), true); } catch (e) {} }
+    if (_narrActive) { maybeAutoScriptChapterAt(ttsBlockOf(chunk), true); }
 
-    try { showParagraph(chunk); } catch (e) {}
+    showParagraph(chunk);
     // Pre-rendered narration arrives as a chunk like any other, with a URL on it.
     if (chunk.audioUrl) playRenderedChunk(chunk.audioUrl, chunk);
     else sendTTSPlay(chunk.text, chunk);
@@ -687,11 +685,9 @@ document.addEventListener('pointerup', function () { window._tzPointerSelecting 
 document.addEventListener('pointercancel', function () { window._tzPointerSelecting = false; }, true);
 
 function readerHoldingSelection() {
-    try {
-        if (window._tzPointerSelecting) return true;
-        const s = window.getSelection();
-        return !!(s && !s.isCollapsed);
-    } catch (e) { return false; }
+    if (window._tzPointerSelecting) return true;
+    const s = window.getSelection();
+    return !!(s && !s.isCollapsed);
 }
 
 /**
@@ -751,7 +747,7 @@ window.restoreTTSFocus = function () {
 };
 
 function clearTTSFocus() {
-    try { if (typeof window.tzPdfReadClear === 'function') window.tzPdfReadClear(); } catch (e) {}
+    if (typeof window.tzPdfReadClear === 'function') window.tzPdfReadClear();
     if (_currentTTSBlockEl) _currentTTSBlockEl.classList.remove('tts-active');
     _currentTTSBlockEl = null;
 }
@@ -774,15 +770,13 @@ function sendTTSPlay(text, chunk) {
 /** The monitor's line for a voice that is not the narrator: what it is given, and what changed. */
 function tellMonitorSpoken(text) {
     if (!_narrMonitor || !text) return;
-    try {
-        const changes = [];
-        const spoken = applyTTSOverrides(text, changes);
-        window.chrome.webview.postMessage('host_narr_monitor:' + JSON.stringify({
-            kind: 'piece', reading: _ttsRunNo, role: 'narration',
-            settings: { engine: 'voice', voice: _readBarState.voice || '', speed: window._tzReadSpeed || 1 },
-            parts: [{ text: spoken, changes: changes.map(c => c.from + ' \u2192 ' + c.to) }]
-        }));
-    } catch (e) {}
+    const changes = [];
+    const spoken = applyTTSOverrides(text, changes);
+    postMsg('host_narr_monitor:' + JSON.stringify({
+        kind: 'piece', reading: _ttsRunNo, role: 'narration',
+        settings: { engine: 'voice', voice: _readBarState.voice || '', speed: window._tzReadSpeed || 1 },
+        parts: [{ text: spoken, changes: changes.map(c => c.from + ' \u2192 ' + c.to) }]
+    }));
 }
 
 /**
@@ -827,7 +821,7 @@ function applyTTSOverrides(text, changes) {
             });
 
             t = doc.text();
-        } catch(e) { }
+        } catch(e) { window.tzLogException('words read two ways', e); }
     }
     
     return t;

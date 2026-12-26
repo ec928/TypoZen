@@ -28,22 +28,20 @@
 
         /** True when this model match lives on an image-only block (no on-screen text). */
         function matchIsImageOnly(match, blockIdx) {
-            try {
-                if (!DocumentModel.blocks) return false;
-                const bi = (blockIdx >= 0) ? (blockIdx | 0) : -1;
-                if (bi >= 0 && bi < DocumentModel.blocks.length) {
-                    if (imageOnlyLine(DocumentModel.blocks[bi].raw)) return true;
+            if (!DocumentModel.blocks) return false;
+            const bi = (blockIdx >= 0) ? (blockIdx | 0) : -1;
+            if (bi >= 0 && bi < DocumentModel.blocks.length) {
+                if (imageOnlyLine(DocumentModel.blocks[bi].raw)) return true;
+            }
+            // Fallback: the hard line containing the match offset (same basis as the list).
+            if (match && match.start != null) {
+                const line = documentLineForModelOffset(match.start);
+                const loc = modelLocationFromDocumentLine(line);
+                if (loc && loc.blockIndex >= 0 && DocumentModel.blocks[loc.blockIndex]
+                    && imageOnlyLine(DocumentModel.blocks[loc.blockIndex].raw)) {
+                    return true;
                 }
-                // Fallback: the hard line containing the match offset (same basis as the list).
-                if (match && match.start != null) {
-                    const line = documentLineForModelOffset(match.start);
-                    const loc = modelLocationFromDocumentLine(line);
-                    if (loc && loc.blockIndex >= 0 && DocumentModel.blocks[loc.blockIndex]
-                        && imageOnlyLine(DocumentModel.blocks[loc.blockIndex].raw)) {
-                        return true;
-                    }
-                }
-            } catch (e) {}
+            }
             return false;
         }
 
@@ -56,7 +54,7 @@
                 // Strip the query/fragment first, or a cache-busted URL names itself "?v=2".
                 const clean = src.split(/[?#]/)[0];
                 label = clean.substring(clean.lastIndexOf('/') + 1);
-                try { label = decodeURIComponent(label); } catch (e) {}
+                label = tzDecodeUrl(label);
             }
             if (!label) return 'image';
             // A data: URI has no name worth printing -- it would be 40 characters of base64.
@@ -82,7 +80,7 @@
             const list = document.getElementById('search-results-list');
             if (!list) return;
             if (!findState.matches.length) return; // nothing to step through; stay in the box
-            try { list.focus({ preventScroll: true }); } catch (e) { list.focus(); }
+            list.focus({ preventScroll: true });
         }
 
         function focusSidebarSearchInput(selectAll) {
@@ -101,7 +99,7 @@
             //
             // noFocus on switchTab: it focuses the input on a 10ms timer of its own, which
             // would race the reassert loop below. One owner of the caret, this one.
-            try {
+            {
                 if (sidebar && sidebar.classList.contains('collapsed')) {
                     sidebar.classList.remove('collapsed');
                     postSidebarState();
@@ -111,13 +109,11 @@
                     && typeof switchTab === 'function') {
                     switchTab('search', true);
                 }
-            } catch (ePane) {}
+            }
 
             const grab = () => {
-                try {
-                    input.focus({ preventScroll: true });
-                    if (selectAll) input.select();
-                } catch (e) { try { input.focus(); } catch (e2) {} }
+                input.focus({ preventScroll: true });
+                if (selectAll) input.select();
             };
             grab();
 
@@ -188,7 +184,7 @@
                 const n = findState.matches.length;
                 el.textContent = (n === 0 ? 0 : findState.index + 1) + '/' + n;
             }
-            try { syncSearchModeNotice(); } catch (eN) {}
+            syncSearchModeNotice();
         }
 
         /**
@@ -297,8 +293,8 @@
 
         function setSearchHistory(list) {
             _searchHistory = normalizeSearchHistory(list);
-            try { renderSearchHistoryMenu(); } catch (eR) {}
-            try { syncSearchHistoryButton(); } catch (eB) {}
+            renderSearchHistoryMenu();
+            syncSearchHistoryButton();
         }
 
         function removeSearchHistoryItem(q) {
@@ -310,10 +306,8 @@
         function clearSearchHistoryOnly() {
             setSearchHistory([]);
             _lastSearchQuery = '';
-            try {
-                const input = document.getElementById('sidebarSearchInput');
-                if (input) input.value = '';
-            } catch (eI) {}
+            const input = document.getElementById('sidebarSearchInput');
+            if (input) input.value = '';
             scheduleSavePreferences();
         }
 
@@ -460,7 +454,7 @@
             input.value = q;
             rememberSearchQuery(q);
             if (_sidebarSearchDebounce) { clearTimeout(_sidebarSearchDebounce); _sidebarSearchDebounce = null; }
-            try { captureReturnJump(); } catch (eRj) {}
+            captureReturnJump();
             runFind(q, false, { navigate: true });
             updateSidebarSearchCount();
             focusSearchResults();
@@ -475,7 +469,7 @@
             const menu = document.getElementById('sidebarSearchHistoryMenu');
             if (!menu) return;
             const el = menu.querySelectorAll('.sidebar-search-hist-item')[_searchHistHighlight];
-            if (el && el.scrollIntoView) try { el.scrollIntoView({ block: 'nearest' }); } catch (eS) {}
+            if (el && el.scrollIntoView) el.scrollIntoView({ block: 'nearest' });
         }
 
         /**
@@ -492,16 +486,16 @@
         function clearSidebarSearch() {
             const input = document.getElementById('sidebarSearchInput');
             const findIn = document.getElementById('findInput');
-            try { cancelSidebarSearchIdle(); } catch (eC) {}
-            try { closeSearchHistoryMenu(); } catch (eM) {}
+            cancelSidebarSearchIdle();
+            closeSearchHistoryMenu();
             if (input) input.value = '';
             // The Find bar shares findState. Leaving its field filled brings the
             // same search back on the next document change.
             if (findIn) findIn.value = '';
-            try { rememberLastSearchText(''); } catch (eR) {}
-            try { runFind('', false, { navigate: false }); } catch (eF) {}
-            try { updateSidebarSearchCount(); } catch (eU) {}
-            try { updateSearchSidebar(); } catch (eS) {}
+            rememberLastSearchText('');
+            runFind('', false, { navigate: false });
+            updateSidebarSearchCount();
+            updateSearchSidebar();
             if (typeof commitSearchFocus === 'function') commitSearchFocus();
         }
 
@@ -512,45 +506,41 @@
          * counts and results are true for this tab (or empty when nothing matches).
          */
         function invalidateSearchForDocumentChange() {
-            try {
-                clearFindHighlights();
-                const side = document.getElementById('sidebarSearchInput');
-                const findIn = document.getElementById('findInput');
-                const sideQ = side ? String(side.value || '').trim() : '';
-                const barQ = findIn ? String(findIn.value || '').trim() : '';
-                const q = sideQ || barQ || '';
-                if (q) {
-                    // Prefer the sidebar field as the live query when both differ.
-                    if (side && !sideQ && barQ) side.value = barQ;
-                    runFind(q, true, { navigate: false });
-                    // Point 1/N at the match nearest the reading position (sticky), not
-                    // always match 0 at the top of the document.
-                    try {
-                        if (typeof syncSearchIndexToLocation === 'function'
-                            && !window.__tzExternalSearchActive) {
-                            syncSearchIndexToLocation();
-                        }
-                    } catch (eSync) {}
-                } else {
-                    findState.query = '';
-                    findState.matches = [];
-                    findState.ranges = [];
-                    findState.currentRange = -1;
-                    findState.index = -1;
-                    runFind('', false, { navigate: false });
+            clearFindHighlights();
+            const side = document.getElementById('sidebarSearchInput');
+            const findIn = document.getElementById('findInput');
+            const sideQ = side ? String(side.value || '').trim() : '';
+            const barQ = findIn ? String(findIn.value || '').trim() : '';
+            const q = sideQ || barQ || '';
+            if (q) {
+                // Prefer the sidebar field as the live query when both differ.
+                if (side && !sideQ && barQ) side.value = barQ;
+                runFind(q, true, { navigate: false });
+                // Point 1/N at the match nearest the reading position (sticky), not
+                // always match 0 at the top of the document.
+                if (typeof syncSearchIndexToLocation === 'function'
+                    && !window.__tzExternalSearchActive) {
+                    syncSearchIndexToLocation();
                 }
-                try { updateSidebarSearchCount(); } catch (eC) {}
-                try { updateFindCount(); } catch (eF) {}
-                try { updateSearchSidebar(); } catch (eS) {}
-            } catch (e) {}
+            } else {
+                findState.query = '';
+                findState.matches = [];
+                findState.ranges = [];
+                findState.currentRange = -1;
+                findState.index = -1;
+                runFind('', false, { navigate: false });
+            }
+            updateSidebarSearchCount();
+            updateFindCount();
+            updateSearchSidebar();
         }
 
         function wireSidebarSearch() {
             const input = document.getElementById('sidebarSearchInput');
             if (!input || input.__tzWired) return;
             input.__tzWired = true;
-            input.addEventListener('focus', function() { try { hideSelPop(); } catch(e){} });
-            input.addEventListener('mousedown', function() { try { hideSelPop(); } catch(e){} });
+            input.addEventListener('focus', function() { hideSelPop(); });
+            input.addEventListener('mousedown', function() { hideSelPop(); });
             wireSearchOptionButtons();
             syncSearchHistoryButton();
 
@@ -566,7 +556,7 @@
                     clearSidebarSearch();
                     // Leave the caret where a new query would go. Clearing is nearly always
                     // the first half of searching for something else.
-                    try { input.focus({ preventScroll: true }); } catch (eF) {}
+                    input.focus({ preventScroll: true });
                 });
             }
 
@@ -655,7 +645,7 @@
                     closeSearchHistoryMenu();
                     if (_sidebarSearchDebounce) { clearTimeout(_sidebarSearchDebounce); _sidebarSearchDebounce = null; }
                     rememberSearchQuery(input.value);
-                    try { captureReturnJump(); } catch (eRj) {}
+                    captureReturnJump();
                     
                     runFind(input.value, false, { navigate: false });
                     if (typeof syncSearchIndexToLocation === 'function') syncSearchIndexToLocation();
@@ -758,6 +748,6 @@
                 updateSidebarSearchCount();
                 // findStep moves focus to the match in the document; keep it here so a
                 // run of , or . keeps stepping instead of typing into the editor.
-                try { list.focus({ preventScroll: true }); } catch (err) { list.focus(); }
+                list.focus({ preventScroll: true });
             });
         }

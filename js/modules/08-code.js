@@ -289,7 +289,7 @@
             const fn = LEXERS[language];
             if (!fn) return { tokens: [], state: ST_NONE };
             try { return fn(String(line == null ? '' : line), state | 0); }
-            catch (e) { return { tokens: [], state: ST_NONE }; }
+            catch (e) { window.tzLogException('code colours', e); return { tokens: [], state: ST_NONE }; }
         }
 
         /** Token classes we register highlights for. One CSS.highlights entry each. */
@@ -334,12 +334,10 @@
                         const tok = r.tokens[t];
                         const list = byClass[tok.t];
                         if (!list) continue;
-                        try {
-                            const range = document.createRange();
-                            range.setStart(node, at + tok.s);
-                            range.setEnd(node, at + tok.e);
-                            list.push(range);
-                        } catch (eR) {}
+                        const range = document.createRange();
+                        range.setStart(node, at + tok.s);
+                        range.setEnd(node, at + tok.e);
+                        list.push(range);
                     }
                     at += lines[li].length + 1;            // + the newline
                 }

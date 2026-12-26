@@ -12,7 +12,7 @@
         window.tzOverwrite = false;
         function tzSetOverwrite(on) {
             window.tzOverwrite = !!on;
-            try { document.body.classList.toggle('tz-overwrite', window.tzOverwrite); } catch (e) {}
+            document.body.classList.toggle('tz-overwrite', window.tzOverwrite);
         }
 
 
@@ -305,9 +305,7 @@
                     return;
                 }
                 PageMap.step(dir);
-                try {
-                    rememberStickyFromPreviewScroll();
-                } catch (eSt) {}
+                rememberStickyFromPreviewScroll();
                 return;
             }
 
@@ -338,8 +336,6 @@
                 }
                 const amount = Math.max(120, (main.clientHeight || 400) - 48);
                 main.scrollBy(0, delta * amount);
-                try {
-                    rememberStickyFromPreviewScroll();
-                } catch (eSt2) {}
+                rememberStickyFromPreviewScroll();
             }
         }, { capture: true });

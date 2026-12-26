@@ -68,7 +68,7 @@ namespace TypoZen
                 };
                 SafeFile.Write(path, QwenNarrator.FormatJson(Json.Text(d)), Encoding.UTF8);
             }
-            catch { }
+            catch (Exception fault) { Fault.Report(fault); }
         }
 
         /// <summary>A voice was chosen to read with: it goes to the front of the recent ones.</summary>
@@ -243,11 +243,11 @@ namespace TypoZen
             w.Content = root;
 
             System.Windows.Media.MediaPlayer player = null;
-            Action stop = () => { try { if (player != null) { player.Stop(); player.Close(); } } catch { } player = null; };
+            Action stop = () => { try { if (player != null) { player.Stop(); player.Close(); } } catch (Exception fine) { Fault.Expected("it may have ended already", fine); } player = null; };
             Action<string> play = path =>
             {
                 stop();
-                try { player = new System.Windows.Media.MediaPlayer(); player.Open(new Uri(path)); player.Play(); } catch { }
+                try { player = new System.Windows.Media.MediaPlayer(); player.Open(new Uri(path)); player.Play(); } catch (Exception fault) { Fault.Report(fault); }
             };
 
             // What to do once the window has gone: choosing or managing runs after it, not

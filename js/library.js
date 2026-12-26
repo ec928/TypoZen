@@ -14,21 +14,20 @@
 (function () {
     'use strict';
 
-    const post = (m) => { try { window.chrome.webview.postMessage(m); } catch (e) { } };
+    const host = window.chrome && window.chrome.webview;      // none in a browser preview
+    const post = (m) => { if (host) host.postMessage(m); };
     const $ = (id) => document.getElementById(id);
     const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
     const TILE_SIZES = { compact: 112, medium: 136, large: 172 };
     let tileSize = 'medium';
-    try {
-        const saved = localStorage.getItem('tz_lib_size');
-        if (saved && TILE_SIZES[saved]) tileSize = saved;
-    } catch (e) { }
+    const saved = localStorage.getItem('tz_lib_size');
+    if (saved && TILE_SIZES[saved]) tileSize = saved;
     function applyTileSize(sz) {
         if (!TILE_SIZES[sz]) return;
         tileSize = sz;
         document.documentElement.style.setProperty('--tile', TILE_SIZES[sz] + 'px');
-        try { localStorage.setItem('tz_lib_size', sz); } catch (e) { }
+        localStorage.setItem('tz_lib_size', sz);
     }
     applyTileSize(tileSize);
 
@@ -63,9 +62,9 @@
                     sortPrefs[k] = { id: parsed[k].id, dir: parsed[k].dir === -1 ? -1 : 1 };
             }
         }
-    } catch (e) { }
+    } catch (e) { window.tzLogException('the Library\'s saved sort', e); }
     function saveSortPrefs() {
-        try { localStorage.setItem('tz_lib_sort', JSON.stringify(sortPrefs)); } catch (e) { }
+        localStorage.setItem('tz_lib_sort', JSON.stringify(sortPrefs));
     }
 
     let books = [];                 // as the host sent them
@@ -853,7 +852,7 @@
     // so scrolling and shortcuts work without highlighting #back.
     window.addEventListener('focus', () => {
         if (document.activeElement === $('back') || document.activeElement === document.body) {
-            try { $('main').focus({ preventScroll: true }); } catch (e) { }
+            $('main').focus({ preventScroll: true });
         }
     });
 
@@ -903,7 +902,7 @@
             if (state.loaded && books.length) renderSoon();
         }
     }
-    try { window.chrome.webview.addEventListener('message', (e) => onMessage(e.data)); } catch (e) { }
+    if (host) host.addEventListener('message', (e) => onMessage(e.data));
     window.__libReceive = onMessage;   // for a browser preview without the host
     post('lib_ready');
 })();

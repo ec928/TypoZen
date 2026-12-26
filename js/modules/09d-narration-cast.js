@@ -508,9 +508,7 @@ window.narrationCastScan = function () {
     }).sort((a, b) => b.lines - a.lines);
     narrLog('cast scan: ' + list.length + ' characters over ' + src.texts.length + ' blocks'
         + (src.whole ? ', whole book' : ', loaded part'));
-    try {
-        window.chrome.webview.postMessage('host_narrator_cast:' + JSON.stringify({ whole: src.whole, characters: list }));
-    } catch (e) {}
+    postMsg('host_narrator_cast:' + JSON.stringify({ whole: src.whole, characters: list }));
     return list;
 };
 
@@ -561,39 +559,33 @@ window.narrationGeminiPayload = function () {
     }
     narrLog('gemini payload: ' + blocks.length + ' dialogue blocks extracted'
         + (src.whole ? ', whole book' : ', loaded part') + (docTitle ? ', title: ' + docTitle : ''));
-    try {
-        window.chrome.webview.postMessage('host_narrator_gemini_payload:' + JSON.stringify({
-            whole: src.whole,
-            title: docTitle,
-            blocks: blocks,
-            paras: paras
-        }));
-    } catch (e) {}
+    postMsg('host_narrator_gemini_payload:' + JSON.stringify({
+        whole: src.whole,
+        title: docTitle,
+        blocks: blocks,
+        paras: paras
+    }));
     return blocks;
 };
 
 function chapterBoundsAt(bi) {
     const total = Array.isArray(DocumentModel.blocks)
         ? DocumentModel.blocks.length : 0;
-    try {
-        if (_bookUnits && _bookUnits.length) {
-            for (let i = 0; i < _bookUnits.length; i++) {
-                const u = _bookUnits[i];
-                if (u && bi >= u.start && bi < u.end) return { start: u.start, end: u.end, total: total || u.end };
-            }
+    if (_bookUnits && _bookUnits.length) {
+        for (let i = 0; i < _bookUnits.length; i++) {
+            const u = _bookUnits[i];
+            if (u && bi >= u.start && bi < u.end) return { start: u.start, end: u.end, total: total || u.end };
         }
-    } catch (e) {}
-    try {
-        if (_chapterEntries && _chapterEntries.length) {
-            let start = 0, end = total;
-            for (let i = 0; i < _chapterEntries.length; i++) {
-                const at = _chapterEntries[i].bi | 0;
-                if (at <= bi) start = at;
-                else { end = at; break; }
-            }
-            if (end > start) return { start: start, end: end, total: total || end };
+    }
+    if (_chapterEntries && _chapterEntries.length) {
+        let start = 0, end = total;
+        for (let i = 0; i < _chapterEntries.length; i++) {
+            const at = _chapterEntries[i].bi | 0;
+            if (at <= bi) start = at;
+            else { end = at; break; }
         }
-    } catch (e) {}
+        if (end > start) return { start: start, end: end, total: total || end };
+    }
     const all = (typeof document !== 'undefined' && document.querySelectorAll)
         ? Array.from(document.querySelectorAll('#editor .block')) : [];
     if (all.length) {
@@ -644,12 +636,10 @@ function scriptChapterRange(uStart, uEnd) {
     _bgScriptingChapter = true;
     readBarPaint();
     narrLog('auto-script: requesting background Gemini script for blocks ' + uStart + '..' + uEnd + ' (' + blocks.length + ' dialogue blocks)');
-    try {
-        window.chrome.webview.postMessage('host_narrator_gemini_auto:' + JSON.stringify({
-            blocks: blocks,
-            paras: paras
-        }));
-    } catch (e) {}
+    postMsg('host_narrator_gemini_auto:' + JSON.stringify({
+        blocks: blocks,
+        paras: paras
+    }));
     return true;
 }
 
@@ -693,9 +683,7 @@ window.narrationChapterInfo = function () {
         if (/[“"‘]/.test(t)) dlgBlocks++;
     }
     const info = { start: minIdx >= 0 ? minIdx : 0, end: maxIdx > 0 ? maxIdx : src.texts.length, dialogueBlocks: dlgBlocks, whole: !!src.whole };
-    try {
-        window.chrome.webview.postMessage('host_narrator_chapter_info:' + JSON.stringify(info));
-    } catch (e) {}
+    postMsg('host_narrator_chapter_info:' + JSON.stringify(info));
     return info;
 };
 

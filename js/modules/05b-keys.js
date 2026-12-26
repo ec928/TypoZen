@@ -78,18 +78,15 @@
          * it (deliberately); Enter adds a line after it.
          */
         function selectionHoldsPicture() {
-            try {
-                const sel = window.getSelection();
-                if (!sel || sel.isCollapsed || !sel.rangeCount || !editor.contains(sel.anchorNode)) return false;
-                const inSel = sel.getRangeAt(0).cloneContents();
-                // Exclude decorative UI icons (e.g. callout alert icons) so selecting across a callout doesn't block typing/paste.
-                if (!(inSel.querySelector && inSel.querySelector('img, svg:not(.tz-alert-icon):not([aria-hidden="true"]), video, audio, iframe, object, embed'))) return false;
-                // A selected picture is the picture alone. A selection that also holds text --
-                // lines either side of a picture, Select All -- is replaced like any other:
-                // paste over it did nothing at all (2026-11-22), while typing over it worked.
-                return !String(sel.toString() || '').replace(/[\s ​﻿]/g, '');
-            } catch (e) {}
-            return false;
+            const sel = window.getSelection();
+            if (!sel || sel.isCollapsed || !sel.rangeCount || !editor.contains(sel.anchorNode)) return false;
+            const inSel = sel.getRangeAt(0).cloneContents();
+            // Exclude decorative UI icons (e.g. callout alert icons) so selecting across a callout doesn't block typing/paste.
+            if (!(inSel.querySelector && inSel.querySelector('img, svg:not(.tz-alert-icon):not([aria-hidden="true"]), video, audio, iframe, object, embed'))) return false;
+            // A selected picture is the picture alone. A selection that also holds text --
+            // lines either side of a picture, Select All -- is replaced like any other:
+            // paste over it did nothing at all (2026-11-22), while typing over it worked.
+            return !String(sel.toString() || '').replace(/[\s ​﻿]/g, '');
         }
         // Click a picture to select it: the browser often will not put the caret on one.
         editor.addEventListener('click', function (e) {

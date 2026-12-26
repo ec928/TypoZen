@@ -15,7 +15,7 @@ namespace TypoZen
         public static T Read<T>(string text) where T : class
         {
             try { return new JavaScriptSerializer { MaxJsonLength = int.MaxValue }.Deserialize<T>(text ?? ""); }
-            catch { return null; }
+            catch (Exception fine) { Fault.Expected("the text need not be JSON", fine); return null; }
         }
 
         public static string Text(object o) { return new JavaScriptSerializer { MaxJsonLength = int.MaxValue }.Serialize(o); }

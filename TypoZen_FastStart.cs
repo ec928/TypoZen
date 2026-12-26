@@ -86,7 +86,7 @@ namespace TypoZen
                 return !File.Exists(settingsPath)
                     || !Regex.IsMatch(File.ReadAllText(settingsPath, Encoding.UTF8), "\"fastStart\"\\s*:\\s*false");
             }
-            catch { return true; }
+            catch (Exception fault) { Fault.Report(fault); return true; }
         }
 
         // ---- Who is waiting ------------------------------------------------------------
@@ -111,7 +111,7 @@ namespace TypoZen
 
         private static long FileTicks(string path)
         {
-            try { return File.GetLastWriteTimeUtc(path).Ticks; } catch { return 0; }
+            try { return File.GetLastWriteTimeUtc(path).Ticks; } catch (Exception fine) { Fault.Expected("the file may be gone or in use", fine); return 0; }
         }
 
         private static bool Exists(string eventName)
@@ -123,7 +123,7 @@ namespace TypoZen
                 h.Dispose();
                 return true;
             }
-            catch { return false; }
+            catch (Exception fine) { Fault.Expected("the waiting copy may have gone", fine); return false; }
         }
 
         internal static bool AnyWaiting() { return Exists(Program.WaitingEventName); }
@@ -161,7 +161,7 @@ namespace TypoZen
                 }
                 return true;
             }
-            catch { return false; }
+            catch (Exception fine) { Fault.Expected("the waiting copy may have gone", fine); return false; }
         }
 
         /// <summary>
@@ -188,7 +188,7 @@ namespace TypoZen
                     return !free;
                 }
             }
-            catch { return true; }
+            catch (Exception fault) { Fault.Report(fault); return true; }
         }
 
         /// <summary>--unload: before an update or an uninstall. An open window is left alone.</summary>
@@ -342,7 +342,7 @@ namespace TypoZen
         private static bool Installed(string exe)
         {
             try { return exe.Length > 0 && File.Exists(exe) && File.Exists(Path.Combine(Path.GetDirectoryName(exe), "unins000.exe")); }
-            catch { return false; }
+            catch (Exception fault) { Fault.Report(fault); return false; }
         }
 
         /// <summary>
@@ -360,7 +360,7 @@ namespace TypoZen
                     return v != null && v.Length > 0 && (v[0] & 1) == 1;
                 }
             }
-            catch { return false; }
+            catch (Exception fault) { Fault.Report(fault); return false; }
         }
 
         /// <summary>
@@ -416,7 +416,7 @@ namespace TypoZen
                 GC.Collect();
                 using (var me = Process.GetCurrentProcess()) K32EmptyWorkingSet(me.Handle);
             }
-            catch { }
+            catch (Exception fault) { Fault.Report(fault); }
         }
     }
 
@@ -441,7 +441,7 @@ namespace TypoZen
                 int v = on ? 1 : 0;
                 DwmSetWindowAttribute(new System.Windows.Interop.WindowInteropHelper(this).Handle, DWMWA_CLOAK, ref v, 4);
             }
-            catch { }
+            catch (Exception fault) { Fault.Report(fault); }
         }
 
         /// <summary>After the window is built, before it is shown.</summary>
@@ -452,14 +452,14 @@ namespace TypoZen
             if (WindowState != WindowState.Normal) WindowState = WindowState.Normal;   // Wake puts it back
             // At sign-in, below everything the reader is doing. The browser processes inherit it.
             if (FastStart.AtSignIn)
-                try { using (var me = Process.GetCurrentProcess()) me.PriorityClass = ProcessPriorityClass.BelowNormal; } catch { }
+                try { using (var me = Process.GetCurrentProcess()) me.PriorityClass = ProcessPriorityClass.BelowNormal; } catch (Exception fine) { Fault.Expected("the process may have ended", fine); }
         }
 
         /// <summary>A waiting copy that cannot load, or is told to go. It has nothing to save.</summary>
         private void LeaveWaiting()
         {
-            try { if (_webView != null) { _webView.Dispose(); _webView = null; } } catch { }
-            try { if (_privateLoadDir != null && Directory.Exists(_privateLoadDir)) Directory.Delete(_privateLoadDir, true); } catch { }
+            try { if (_webView != null) { _webView.Dispose(); _webView = null; } } catch (Exception fine) { Fault.Expected("it may have ended already", fine); }
+            try { if (_privateLoadDir != null && Directory.Exists(_privateLoadDir)) Directory.Delete(_privateLoadDir, true); } catch (Exception fine) { Fault.Expected("the file may be gone or in use", fine); }
             Program.EndProcess();
         }
 
@@ -503,9 +503,9 @@ namespace TypoZen
                 // Not the renderers: Chromium sets theirs itself.
                 foreach (var info in _webView.CoreWebView2.Environment.GetProcessInfos())
                     if (info.Kind != CoreWebView2ProcessKind.Renderer)
-                        try { using (var p = Process.GetProcessById(info.ProcessId)) p.PriorityClass = ProcessPriorityClass.Normal; } catch { }
+                        try { using (var p = Process.GetProcessById(info.ProcessId)) p.PriorityClass = ProcessPriorityClass.Normal; } catch (Exception fine) { Fault.Expected("the process may have ended", fine); }
             }
-            catch { }
+            catch (Exception fault) { Fault.Report(fault); }
         }
 
         /// <summary>
@@ -533,9 +533,9 @@ namespace TypoZen
             bool pageUp = _pageReadyHeld && _webView != null && _webView.CoreWebView2 != null;
             if (pageUp)
             {
-                try { _webView.Visible = true; } catch { }
-                try { if (_webView.CoreWebView2.IsSuspended) _webView.CoreWebView2.Resume(); } catch { }
-                try { _webView.CoreWebView2.MemoryUsageTargetLevel = CoreWebView2MemoryUsageTargetLevel.Normal; } catch { }
+                try { _webView.Visible = true; } catch (Exception fault) { Fault.Report(fault); }
+                try { if (_webView.CoreWebView2.IsSuspended) _webView.CoreWebView2.Resume(); } catch (Exception fault) { Fault.Report(fault); }
+                try { _webView.CoreWebView2.MemoryUsageTargetLevel = CoreWebView2MemoryUsageTargetLevel.Normal; } catch (Exception fault) { Fault.Report(fault); }
             }
             Show();
             SetCloaked(false);

@@ -100,6 +100,7 @@
     </None>
     <Compile Include="EpubReader.cs" />
     <Compile Include="Json.cs" />
+    <Compile Include="Fault.cs" />
     <Compile Include="SafeFile.cs" />
     <Compile Include="SettingsFile.cs" />
     <Compile Include="TypoZen_Prefs.cs" />

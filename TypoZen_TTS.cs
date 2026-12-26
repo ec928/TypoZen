@@ -178,7 +178,7 @@ namespace TypoZen
 
         private static void Note(string what)
         {
-            try { var l = Log; if (l != null) l("tts " + what); } catch { }
+            try { var l = Log; if (l != null) l("tts " + what); } catch (Exception fault) { Fault.Report(fault); }
         }
 
         private static string DurationText()
@@ -189,12 +189,12 @@ namespace TypoZen
                     ? _player.NaturalDuration.TimeSpan.TotalMilliseconds.ToString("0") + " ms of audio"
                     : "length unknown";
             }
-            catch { return "length unknown"; }
+            catch (Exception fault) { Fault.Report(fault); return "length unknown"; }
         }
 
         private static void Finish()
         {
-            try { _finished?.Invoke(); } catch { }
+            try { _finished?.Invoke(); } catch (Exception fault) { Fault.Report(fault); }
         }
 
         /// <summary>
@@ -205,16 +205,16 @@ namespace TypoZen
         /// </summary>
         public static void DeleteAudioFiles()
         {
-            try { Stop(); } catch { }
+            try { Stop(); } catch (Exception fault) { Fault.Report(fault); }
             try
             {
                 string mine = "typozen_tts_" + System.Diagnostics.Process.GetCurrentProcess().Id + "_*.*";
                 foreach (string f in Directory.GetFiles(Path.GetTempPath(), mine))
                 {
-                    try { File.Delete(f); } catch { }
+                    SafeFile.Delete(f);
                 }
             }
-            catch { }
+            catch (Exception fault) { Fault.Report(fault); }
         }
 
         /// <summary>This play's own audio file; earlier ones are deleted once nothing holds them.</summary>
@@ -226,10 +226,10 @@ namespace TypoZen
                 foreach (string old in Directory.GetFiles(dir, "typozen_tts_*.*"))
                 {
                     if (string.Equals(old, _currentWav, StringComparison.OrdinalIgnoreCase)) continue;
-                    try { File.Delete(old); } catch { }
+                    SafeFile.Delete(old);
                 }
             }
-            catch { }
+            catch (Exception fault) { Fault.Report(fault); }
             return Path.Combine(dir, "typozen_tts_" + System.Diagnostics.Process.GetCurrentProcess().Id + "_" + gen + ext);
         }
 
@@ -266,7 +266,7 @@ namespace TypoZen
                         continue;
                     voices.Add(sv);
                 }
-            } catch {}
+            } catch (Exception fault) { Fault.Report(fault); }
 
             // 3. Microsoft Natural Voices (Edge Speech, Strictly Opt-In)
             // Separate IDs (edge:...) ensure zero conflict with local SAPI voices (sapi:...).
@@ -292,7 +292,7 @@ namespace TypoZen
                 if (type.IndexOf("Cloud", StringComparison.OrdinalIgnoreCase) >= 0) return "cloud";
                 if (type.IndexOf("Local", StringComparison.OrdinalIgnoreCase) >= 0) return "local";
             }
-            catch { }
+            catch (Exception fault) { Fault.Report(fault); }
             return "";
         }
 
@@ -396,7 +396,7 @@ namespace TypoZen
                     }
                     if (_held)
                     {
-                        try { _sapiSynth.Pause(); } catch { }
+                        try { _sapiSynth.Pause(); } catch (Exception fault) { Fault.Report(fault); }
                         Note("play #" + gen + " held before it started");
                     }
                     else Note("play #" + gen + " speaking directly at x" + rate + ", voice ready after " + sw.ElapsedMilliseconds + " ms");
@@ -441,7 +441,7 @@ namespace TypoZen
                     if (DateTime.UtcNow - _lastSound >= QuietAfter)
                     {
                         bool padded = false;
-                        try { padded = PadLeadingSilence(wav, WakeSilenceMs); } catch { }
+                        try { padded = PadLeadingSilence(wav, WakeSilenceMs); } catch (Exception fault) { Fault.Report(fault); }
                         Note("play #" + gen + (padded
                             ? ": " + WakeSilenceMs + " ms of silence first, for the output to wake"
                             : ": not plain PCM, played without the wake-up silence"));
@@ -473,15 +473,15 @@ namespace TypoZen
         public static void Pause()
         {
             _held = true;
-            if (_sapiPrompt != null) { try { _sapiSynth.Pause(); } catch { } return; }
-            try { _player.Pause(); } catch { }
+            if (_sapiPrompt != null) { try { _sapiSynth.Pause(); } catch (Exception fault) { Fault.Report(fault); } return; }
+            try { _player.Pause(); } catch (Exception fault) { Fault.Report(fault); }
         }
 
         public static void Resume()
         {
             _held = false;
-            if (_sapiPrompt != null) { try { _sapiSynth.Resume(); } catch { } return; }
-            try { _player.Play(); } catch { }
+            if (_sapiPrompt != null) { try { _sapiSynth.Resume(); } catch (Exception fault) { Fault.Report(fault); } return; }
+            try { _player.Play(); } catch (Exception fault) { Fault.Report(fault); }
         }
 
         /// <summary>
@@ -536,13 +536,13 @@ namespace TypoZen
             _generation++;
             _finished = _failed = null;
             SoundStopped();
-            try { _edgeCts?.Cancel(); _edgeCts?.Dispose(); _edgeCts = null; } catch { }
+            try { _edgeCts?.Cancel(); _edgeCts?.Dispose(); _edgeCts = null; } catch (Exception fine) { Fault.Expected("it may have ended already", fine); }
             if (_sapiPrompt != null)
             {
                 // Its SpeakCompleted arrives later as cancelled, and is not reported as an end.
                 _sapiPrompt = null;
-                try { _sapiSynth.Resume(); } catch { }   // a paused synthesizer will not cancel
-                try { _sapiSynth.SpeakAsyncCancelAll(); } catch { }
+                try { _sapiSynth.Resume(); } catch (Exception fault) { Fault.Report(fault); }   // a paused synthesizer will not cancel
+                try { _sapiSynth.SpeakAsyncCancelAll(); } catch (Exception fault) { Fault.Report(fault); }
             }
             _player.Stop();
             _player.Close();

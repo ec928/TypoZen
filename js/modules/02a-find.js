@@ -38,8 +38,8 @@
                 e.preventDefault();
                 e.stopPropagation();
                 findStep(e.key === 'ArrowUp' ? -1 : 1);
-                try { updateSidebarSearchCount(); } catch (err) {}
-                try { focusEditorNoScroll(); } catch (err2) {}
+                updateSidebarSearchCount();
+                focusEditorNoScroll();
             }, true);
         }
 
@@ -71,13 +71,9 @@
             const attempt = () => {
                 if (again && typingReplacement()) return true;
                 again = true;
-                try {
-                    input.focus({ preventScroll: true });
-                } catch (e) {
-                    try { input.focus(); } catch (e2) {}
-                }
+                input.focus({ preventScroll: true });
                 if (selectAll) {
-                    try { input.select(); } catch (e3) {}
+                    input.select();
                 }
                 return document.activeElement === input;
             };
@@ -102,10 +98,10 @@
             else if (!input.value) input.value = selectionAsQuery();
             runFind(input.value, false, { navigate: false });
             findFromHere();
-            try { syncFindReplaceAvailability(); } catch (eRep) {}
+            syncFindReplaceAvailability();
             if (focusReplace && input.value && replaceInput && !replaceInput.disabled) {
                 // Now, as Find does: a frame later, the first letters typed after Ctrl+H went elsewhere.
-                const go = () => { try { replaceInput.focus({ preventScroll: true }); replaceInput.select(); } catch (e) {} };
+                const go = () => { replaceInput.focus({ preventScroll: true }); replaceInput.select(); };
                 go();
                 if (document.activeElement !== replaceInput) requestAnimationFrame(go);
             } else {
@@ -141,12 +137,10 @@
             // input still held it -- and showSelPop, which stands down while an input has
             // focus, refused to appear. Where no frames are drawn (a window on a hidden
             // desktop) that "until then" never ended. Blur now: the same end state, at once.
-            try {
-                const ae = document.activeElement;
-                if (ae && bar.contains(ae) && typeof ae.blur === 'function') ae.blur();
-            } catch (e) {}
+            const ae = document.activeElement;
+            if (ae && bar.contains(ae) && typeof ae.blur === 'function') ae.blur();
             // The bar going away is when the notice has to stand on its own.
-            try { syncSearchModeNotice(); } catch (eN) {}
+            syncSearchModeNotice();
         }
 
         /**
@@ -157,36 +151,32 @@
          */
         function closeFindBarToText() {
             let m = null, kind = null, srcSel = null, range = null;
-            try { kind = findState.kind; m = findState.matches && findState.index >= 0 ? findState.matches[findState.index] : null; } catch (e0) {}
-            try { if (state.mode === 'source' && sourceEditor) srcSel = { a: sourceEditor.selectionStart | 0, b: sourceEditor.selectionEnd | 0 }; } catch (e1) {}
-            try {
-                if (state.mode !== 'source' && editor) {
-                    let s = window.getSelection();
-                    if (!(s && s.rangeCount && s.anchorNode && editor.contains(s.anchorNode)) && m && kind === 'model') {
-                        // Drawn but not selected while Find has the keyboard.
-                        const at = findState.ranges && findState.ranges[findState.currentRange];
-                        if (!(at && at.startContainer.isConnected)) revealModelMatch(m, true, false);
-                        range = (findState.ranges && findState.ranges[findState.currentRange]) || null;
-                        if (range) range = range.cloneRange();
-                        s = window.getSelection();
-                    }
-                    if (s && s.rangeCount && s.anchorNode && editor.contains(s.anchorNode)) range = s.getRangeAt(0).cloneRange();
+            kind = findState.kind; m = findState.matches && findState.index >= 0 ? findState.matches[findState.index] : null;
+            if (state.mode === 'source' && sourceEditor) srcSel = { a: sourceEditor.selectionStart | 0, b: sourceEditor.selectionEnd | 0 };
+            if (state.mode !== 'source' && editor) {
+                let s = window.getSelection();
+                if (!(s && s.rangeCount && s.anchorNode && editor.contains(s.anchorNode)) && m && kind === 'model') {
+                    // Drawn but not selected while Find has the keyboard.
+                    const at = findState.ranges && findState.ranges[findState.currentRange];
+                    if (!(at && at.startContainer.isConnected)) revealModelMatch(m, true, false);
+                    range = (findState.ranges && findState.ranges[findState.currentRange]) || null;
+                    if (range) range = range.cloneRange();
+                    s = window.getSelection();
                 }
-            } catch (e2) {}
+                if (s && s.rangeCount && s.anchorNode && editor.contains(s.anchorNode)) range = s.getRangeAt(0).cloneRange();
+            }
             closeFindBar();
-            try {
-                if (state.mode === 'source' && sourceEditor) {
-                    sourceEditor.focus();
-                    if (m && m.start != null && m.end != null && kind === 'source') sourceEditor.setSelectionRange(m.start | 0, m.end | 0);
-                    else if (srcSel) sourceEditor.setSelectionRange(srcSel.a, srcSel.b);
-                    return;
-                }
-                if (!range) { returnFocusToText(null); return; }   // nothing found: back to the caret
-                try { focusEditorNoScroll(); } catch (eF) { try { editor.focus({ preventScroll: true }); } catch (eF2) {} }
-                if (range && range.startContainer && range.startContainer.isConnected) {
-                    selectRange(range);
-                }
-            } catch (e3) {}
+            if (state.mode === 'source' && sourceEditor) {
+                sourceEditor.focus();
+                if (m && m.start != null && m.end != null && kind === 'source') sourceEditor.setSelectionRange(m.start | 0, m.end | 0);
+                else if (srcSel) sourceEditor.setSelectionRange(srcSel.a, srcSel.b);
+                return;
+            }
+            if (!range) { returnFocusToText(null); return; }   // nothing found: back to the caret
+            focusEditorNoScroll();
+            if (range && range.startContainer && range.startContainer.isConnected) {
+                selectRange(range);
+            }
         }
 
         function closeFindBar() {
@@ -204,13 +194,9 @@
             if (keepQ) {
                 if (side && !sideQ) side.value = keepQ;
                 // Keep matches for the sidebar; re-paint highlights for the current hit.
-                try {
-                    runFind(keepQ, true, { navigate: false });
-                    updateSearchSidebar();
-                    updateSidebarSearchCount();
-                } catch (e) {
-                    try { updateSearchSidebar(); } catch (e2) {}
-                }
+                runFind(keepQ, true, { navigate: false });
+                updateSearchSidebar();
+                updateSidebarSearchCount();
                 return;
             }
             findState.query = '';
@@ -223,16 +209,14 @@
         }
 
         function clearFindHighlights() {
-            try {
-                if (window.CSS && CSS.highlights) {
-                    const h1 = CSS.highlights.get('typozen-find');
-                    if (h1) h1.clear();
-                    const h2 = CSS.highlights.get('typozen-find-current');
-                    if (h2) h2.clear();
-                    CSS.highlights.delete('typozen-find');
-                    CSS.highlights.delete('typozen-find-current');
-                }
-            } catch (e) {}
+            if (window.CSS && CSS.highlights) {
+                const h1 = CSS.highlights.get('typozen-find');
+                if (h1) h1.clear();
+                const h2 = CSS.highlights.get('typozen-find-current');
+                if (h2) h2.clear();
+                CSS.highlights.delete('typozen-find');
+                CSS.highlights.delete('typozen-find-current');
+            }
         }
 
         /**
@@ -263,16 +247,14 @@
                 msg = 'Search mode ' + shown;
                 if (!(state.mode === 'source')) {
                     msg += ' · Up and Down step through matches';
-                    try {
-                        if (state.pageAdvance && isPaginatedLayout()) {
-                            msg += ' · Left and Right turn the page';
-                        }
-                    } catch (ePage) {}
+                    if (state.pageAdvance && isPaginatedLayout()) {
+                        msg += ' · Left and Right turn the page';
+                    }
                 }
             }
             if (msg !== _searchModeSent) {
                 _searchModeSent = msg;
-                try { postMsg('search_mode:' + msg); } catch (ePost) {}
+                postMsg('search_mode:' + msg);
             }
             const el = document.getElementById('searchModeNotice');
             if (!el) return;
@@ -295,23 +277,21 @@
             // caret at the start of the reading line. Clear search is not a jump: the
             // caret goes back where the reader left it.
             const was = currentSelection();
-            try { clearSidebarSearch(); } catch (eC) {}
+            clearSidebarSearch();
             const findIn = document.getElementById('findInput');
             if (findIn && findIn.value) {
                 findIn.value = '';
-                try { runFind('', false, { navigate: false }); } catch (eF) {}
+                runFind('', false, { navigate: false });
             }
-            try { hideFindBarChrome(); } catch (eH) {}
-            try { syncSearchModeNotice(); } catch (eN) {}
-            try {
-                if (state.mode === 'source') sourceEditor.focus();
-                else if (was) placeSelection(was.a, was.f);
-                else focusEditorNoScroll();
-            } catch (eE) {}
+            hideFindBarChrome();
+            syncSearchModeNotice();
+            if (state.mode === 'source') sourceEditor.focus();
+            else if (was) placeSelection(was.a, was.f);
+            else focusEditorNoScroll();
         }
 
         function updateFindCount() {
-            try { syncSearchModeNotice(); } catch (eN) {}
+            syncSearchModeNotice();
             const el = document.getElementById('findCount');
             if (!el) return;
             const n = findState.matches.length;
@@ -345,7 +325,7 @@
         window.findJumpTo = function(index) {
             if (!findState.matches.length || index < 0 || index >= findState.matches.length) return;
             // Leave a breadcrumb so Back to Where You Were can restore reading position.
-            try { captureReturnJump(); } catch (eRj) {}
+            captureReturnJump();
             findState.index = index;
             findState.unseen = false;
             showCurrentMatch(true);
@@ -406,7 +386,7 @@
                 // snippets read as "...marker row 14- bullet item o...". The newline also
                 // gives this surface line numbers, which the model path already had.
                 let block = null;
-                if (lines) try { block = getAncestorBlock(node); } catch (e) {}
+                if (lines) block = getAncestorBlock(node);
                 if (lastBlock !== null && block !== lastBlock) {
                     map.push({ node: node, offset: 0, boundary: true });
                     parts.push('\n');
@@ -467,7 +447,7 @@
         function getFindOptions() {
             // Canonical boxes are the Ctrl+F ones; sidebar buttons toggle those (see
             // wireSearchOptionButtons). Keep aria-pressed in step before reading.
-            try { syncSearchOptionButtons(); } catch (eSync) {}
+            syncSearchOptionButtons();
             const mc = document.getElementById('findMatchCase');
             const ww = document.getElementById('findWholeWord');
             return {
@@ -526,12 +506,10 @@
                 const a = map[m.start];
                 const b = map[m.end - 1];
                 if (!a || !b) continue;
-                try {
-                    const r = document.createRange();
-                    r.setStart(a.node, a.offset);
-                    r.setEnd(b.node, b.offset + 1);
-                    ranges.push(r);
-                } catch (e) {}
+                const r = document.createRange();
+                r.setStart(a.node, a.offset);
+                r.setEnd(b.node, b.offset + 1);
+                ranges.push(r);
             }
             return ranges;
         }
@@ -539,20 +517,16 @@
         function applyWysiwygHighlights() {
             clearFindHighlights();
             if (!CSS || !CSS.highlights || findState.ranges.length === 0) return;
-            try {
-                const all = new Highlight(...findState.ranges);
-                CSS.highlights.set('typozen-find', all);
-                // findState.index counts matches in the whole document; ranges holds only
-                // what is mounted. findState.currentRange is the position of the active
-                // match within THIS list, and is the only one of the two that can index it.
-                const cur = (findState.currentRange != null && findState.currentRange >= 0)
-                    ? findState.currentRange
-                    : -1;
-                if (cur >= 0 && cur < findState.ranges.length) {
-                    CSS.highlights.set('typozen-find-current', new Highlight(findState.ranges[cur]));
-                }
-            } catch (e) {
-                // Highlight API unavailable — still navigate via selection
+            const all = new Highlight(...findState.ranges);
+            CSS.highlights.set('typozen-find', all);
+            // findState.index counts matches in the whole document; ranges holds only
+            // what is mounted. findState.currentRange is the position of the active
+            // match within THIS list, and is the only one of the two that can index it.
+            const cur = (findState.currentRange != null && findState.currentRange >= 0)
+                ? findState.currentRange
+                : -1;
+            if (cur >= 0 && cur < findState.ranges.length) {
+                CSS.highlights.set('typozen-find-current', new Highlight(findState.ranges[cur]));
             }
         }
 
@@ -627,37 +601,25 @@
 
         function scrollRangeIntoMain(range) {
             if (!range || !mainContainer) return;
-            try {
-                const rect = range.getBoundingClientRect();
-                const cRect = mainContainer.getBoundingClientRect();
-                const pad = 80;
-                if (rect.top < cRect.top + pad || rect.bottom > cRect.bottom - pad) {
-                    const delta = rect.top - cRect.top - cRect.height / 3;
-                    mainContainer.scrollTop += delta;
-                }
-            } catch (e) {
-                try {
-                    const node = range.startContainer;
-                    const el = node.nodeType === 1 ? node : node.parentElement;
-                    if (el && el.scrollIntoView) el.scrollIntoView({ block: 'center', behavior: 'smooth' });
-                } catch (e2) {}
+            const rect = range.getBoundingClientRect();
+            const cRect = mainContainer.getBoundingClientRect();
+            const pad = 80;
+            if (rect.top < cRect.top + pad || rect.bottom > cRect.bottom - pad) {
+                const delta = rect.top - cRect.top - cRect.height / 3;
+                mainContainer.scrollTop += delta;
             }
         }
 
         function scrollSourceMatchIntoView(start, end, takeFocus) {
             if (!sourceEditor) return;
-            try {
-                if (takeFocus) sourceEditor.focus();
-                window._tzSuppressSelPop = true;
-                sourceEditor.setSelectionRange(start, end);
-                setTimeout(() => { window._tzSuppressSelPop = false; }, 100);
-            } catch (e) {}
-            try { paintSourceHighlights(); } catch (eP) {}
+            if (takeFocus) sourceEditor.focus();
+            window._tzSuppressSelPop = true;
+            sourceEditor.setSelectionRange(start, end);
+            setTimeout(() => { window._tzSuppressSelPop = false; }, 100);
+            paintSourceHighlights();
             // CodeMirror knows where every line is laid out, wrapped or not.
-            try {
-                sourceEditor.scrollToOffset(start, Math.min(120, sourceEditor.clientHeight / 3));
-                if (mainContainer) mainContainer.scrollTop = 0;
-            } catch (eC) {}
+            sourceEditor.scrollToOffset(start, Math.min(120, sourceEditor.clientHeight / 3));
+            if (mainContainer) mainContainer.scrollTop = 0;
         }
 
         /**
@@ -671,19 +633,17 @@
          */
         function isSourceSurfaceActive() {
             if (state.mode === 'source') return true;
-            try {
-                if (!sourceEditor) return false;
-                const srcDisp = (sourceEditor.style && sourceEditor.style.display) || '';
-                if (srcDisp === 'none') return false;
-                if (!(sourceEditor.value || '').length) return false;
-                // Plain/HTML path: editor emptied and hidden, source filled.
-                if (editor) {
-                    const edDisp = (editor.style && editor.style.display) || '';
-                    if (edDisp === 'none') return true;
-                    if (!editor.querySelector || !editor.querySelector('.block')) return true;
-                }
-                if (isSourceFocused()) return true;
-            } catch (e) {}
+            if (!sourceEditor) return false;
+            const srcDisp = (sourceEditor.style && sourceEditor.style.display) || '';
+            if (srcDisp === 'none') return false;
+            if (!(sourceEditor.value || '').length) return false;
+            // Plain/HTML path: editor emptied and hidden, source filled.
+            if (editor) {
+                const edDisp = (editor.style && editor.style.display) || '';
+                if (edDisp === 'none') return true;
+                if (!editor.querySelector || !editor.querySelector('.block')) return true;
+            }
+            if (isSourceFocused()) return true;
             return false;
         }
 
@@ -718,14 +678,10 @@
                 if (DocumentModel.kind === 'epub') {
                     return { haystack: DocumentModel.toPlainText(), map: null, kind: 'model' };
                 }
-                try { DocumentModel.syncMountedToModel(); } catch (eS) {}
-                try {
-                    flushActiveBlockToRaw();
-                } catch (eF) {}
+                DocumentModel.syncMountedToModel();
+                flushActiveBlockToRaw();
                 let md = '';
-                try { md = DocumentModel.toMarkdown(); } catch (eT) {
-                    try { md = getMarkdownContent(false, { flushActive: true }); } catch (eG) { md = ''; }
-                }
+                md = DocumentModel.toMarkdown();
                 return { haystack: md, map: null, kind: 'model' };
             }
             const idx = buildWysiwygSearchIndex();
@@ -921,9 +877,7 @@
                 // was the whole of the reported "dark orange for a split second, then white
                 // on blue".
                 if (navigate && isFindBarOpen() && !findBarHasFocus()) {
-                    try {
-                        selectRange(active);
-                    } catch (eSel) {}
+                    selectRange(active);
                 }
                 return true;
             }
@@ -939,14 +893,8 @@
             // Paginated jumps used to skip stats entirely, so the status bar kept the
             // previous sticky line (e.g. 13612) while the list showed the match (13488+).
             let matchLine = 1;
-            try {
-                matchLine = documentLineForModelOffset(match.start);
-            } catch (eL) {
-                try { matchLine = modelBlockStartLine(blockIdx); } catch (eL2) { matchLine = 1; }
-            }
-            try {
-                rememberStickyLine(matchLine);
-            } catch (eSt) {}
+            matchLine = documentLineForModelOffset(match.start);
+            rememberStickyLine(matchLine);
 
             // An image-only line: the match is in the picture's path, not in any text on screen.
             // Its text is not looked for, which took the view to the first match there is.
@@ -955,7 +903,7 @@
             const el = lineOnPage(blockIdx);
             if (el) setFocusedBlock(el);
             const paint = function () {
-                try { highlightModelMatchInMountedDom(match, navigate); } catch (e) {}
+                highlightModelMatchInMountedDom(match, navigate);
             };
             if (!image) paint();
             // Again when the page turn has mounted the right range, and once only: a spray of
@@ -989,123 +937,109 @@
             if (state.mode === 'source') return;
             if (findState.kind !== 'model') return;
             if (findState.index < 0 || findState.index >= findState.matches.length) return;
-            try {
-                highlightModelMatchInMountedDom(findState.matches[findState.index], false);
-            } catch (e) {}
+            highlightModelMatchInMountedDom(findState.matches[findState.index], false);
         }
 
         window.commitSearchFocus = function() {
-            try {
-                if (state.mode === 'source') {
-                    if (sourceEditor && sourceEditor.style.display !== 'none') {
-                        sourceEditor.focus();
-                    }
-                } else {
-                    // Showing Outline or Marks, or leaving Search without going to a hit, is not
-                    // a move: the caret stays, or goes back, where it was. It went to the start
-                    // of the line, and the next letter was typed there (0.33.6).
-                    const moved = window.__tzSearchMoved;
-                    window.__tzSearchMoved = false;
-                    const a = document.activeElement;
-                    if (a === editor && !caretIsLost()) return;
-                    if (!moved && currentSelection()) {
-                        returnFocusToText(document.getElementById('sidebar'));
-                        return;
-                    }
-                    // Use _stickyLineCache to find the block to focus.
-                    // It was updated by revealModelMatch during search navigation.
-                    let handled = false;
-                    if (_stickyLineCache >= 1 && editor) {
-                        try {
-                            const loc = modelLocationFromDocumentLine(_stickyLineCache);
-                            const el = lineOnPage(loc.blockIndex);
-                            if (el) {
-                                focusBlock(el, 0);
-                                handled = true;
-                            }
-                        } catch (eSticky) {}
-                    }
-                    if (!handled) {
-                        focusEditorNoScroll();
+            if (state.mode === 'source') {
+                if (sourceEditor && sourceEditor.style.display !== 'none') {
+                    sourceEditor.focus();
+                }
+            } else {
+                // Showing Outline or Marks, or leaving Search without going to a hit, is not
+                // a move: the caret stays, or goes back, where it was. It went to the start
+                // of the line, and the next letter was typed there (0.33.6).
+                const moved = window.__tzSearchMoved;
+                window.__tzSearchMoved = false;
+                const a = document.activeElement;
+                if (a === editor && !caretIsLost()) return;
+                if (!moved && currentSelection()) {
+                    returnFocusToText(document.getElementById('sidebar'));
+                    return;
+                }
+                // Use _stickyLineCache to find the block to focus.
+                // It was updated by revealModelMatch during search navigation.
+                let handled = false;
+                if (_stickyLineCache >= 1 && editor) {
+                    const loc = modelLocationFromDocumentLine(_stickyLineCache);
+                    const el = lineOnPage(loc.blockIndex);
+                    if (el) {
+                        focusBlock(el, 0);
+                        handled = true;
                     }
                 }
-            } catch (e) {}
+                if (!handled) {
+                    focusEditorNoScroll();
+                }
+            }
         };
 
         window.syncSearchIndexToLocation = function() {
-            try {
-                if (!findState.matches || findState.matches.length === 0) return;
+            if (!findState.matches || findState.matches.length === 0) return;
 
-                // Prefer sticky / viewport reading line over a poisoned caret (Ln 1 while
-                // the page is mid-document). Only trust caret when it agrees with sticky.
-                let targetLine = (_stickyLineCache | 0) || 1;
-                try {
-                    if (state.mode !== 'source') {
-                        const view = hardLineFromPreviewViewport() | 0;
-                        if (view > 1) targetLine = Math.max(targetLine, view);
-                    }
-                } catch (eV) {}
-                try {
-                    if (state.mode === 'wysiwyg') {
-                        const caretLine = getCaretLineNumber();
-                        if (caretLine >= 1 && Math.abs(targetLine - caretLine) <= 100) {
-                            targetLine = caretLine;
-                        }
-                    }
-                } catch (e) {}
-
-                // Source: use sticky when selection is poisoned at line 1 after chrome steal.
-                if (state.mode === 'source' && sourceEditor) {
-                    const pos = sourceEditor.selectionStart || 0;
-                    const live = sourceEditor.value.substring(0, pos).split(/\r?\n/).length;
-                    if (!(live <= 1 && targetLine > 1 && pos === 0)) {
-                        targetLine = live;
-                    }
+            // Prefer sticky / viewport reading line over a poisoned caret (Ln 1 while
+            // the page is mid-document). Only trust caret when it agrees with sticky.
+            let targetLine = (_stickyLineCache | 0) || 1;
+            if (state.mode !== 'source') {
+                const view = hardLineFromPreviewViewport() | 0;
+                if (view > 1) targetLine = Math.max(targetLine, view);
+            }
+            if (state.mode === 'wysiwyg') {
+                const caretLine = getCaretLineNumber();
+                if (caretLine >= 1 && Math.abs(targetLine - caretLine) <= 100) {
+                    targetLine = caretLine;
                 }
+            }
 
-                // Find the first match whose document line is >= targetLine
-                let bestIdx = 0; // default to first match
-                if (findState.kind === 'source') {
-                    // Source mode: compare char offsets directly
-                    const targetPos = (state.mode === 'source' && sourceEditor) 
-                        ? (sourceEditor.selectionStart || 0) : 0;
-                    for (let i = 0; i < findState.matches.length; i++) {
-                        if (findState.matches[i].start >= targetPos) {
-                            bestIdx = i;
-                            break;
-                        }
-                        bestIdx = i; // fallback to last
-                    }
-                } else {
-                    // Model/visual mode: compare document line numbers. All of them in one walk: a
-                    // walk for each froze a long book for as long as anyone waited.
-                    const lineOf = findState.kind === 'model'
-                        ? documentLinesForModelOffsets(findState.matches.map(function (m) { return m.start; })) : null;
-                    for (let i = 0; i < findState.matches.length; i++) {
-                        let matchLine = lineOf ? lineOf[i] : 1;
-                        if (findState.kind === 'visual') {
-                            // For visual, use block start line as approximation
-                            try {
-                                const blk = findState.ranges && findState.ranges[i]
-                                    ? getAncestorBlock(findState.ranges[i].startContainer) : null;
-                                if (blk) {
-                                    const mi = DocumentModel.modelIndexOfEl(blk);
-                                    if (mi >= 0) matchLine = modelBlockStartLine(mi);
-                                }
-                            } catch (e) {}
-                        }
-                        if (matchLine >= targetLine) {
-                            bestIdx = i;
-                            break;
-                        }
+            // Source: use sticky when selection is poisoned at line 1 after chrome steal.
+            if (state.mode === 'source' && sourceEditor) {
+                const pos = sourceEditor.selectionStart || 0;
+                const live = sourceEditor.value.substring(0, pos).split(/\r?\n/).length;
+                if (!(live <= 1 && targetLine > 1 && pos === 0)) {
+                    targetLine = live;
+                }
+            }
+
+            // Find the first match whose document line is >= targetLine
+            let bestIdx = 0; // default to first match
+            if (findState.kind === 'source') {
+                // Source mode: compare char offsets directly
+                const targetPos = (state.mode === 'source' && sourceEditor) 
+                    ? (sourceEditor.selectionStart || 0) : 0;
+                for (let i = 0; i < findState.matches.length; i++) {
+                    if (findState.matches[i].start >= targetPos) {
                         bestIdx = i;
+                        break;
                     }
+                    bestIdx = i; // fallback to last
                 }
+            } else {
+                // Model/visual mode: compare document line numbers. All of them in one walk: a
+                // walk for each froze a long book for as long as anyone waited.
+                const lineOf = findState.kind === 'model'
+                    ? documentLinesForModelOffsets(findState.matches.map(function (m) { return m.start; })) : null;
+                for (let i = 0; i < findState.matches.length; i++) {
+                    let matchLine = lineOf ? lineOf[i] : 1;
+                    if (findState.kind === 'visual') {
+                        // For visual, use block start line as approximation
+                        const blk = findState.ranges && findState.ranges[i]
+                            ? getAncestorBlock(findState.ranges[i].startContainer) : null;
+                        if (blk) {
+                            const mi = DocumentModel.modelIndexOfEl(blk);
+                            if (mi >= 0) matchLine = modelBlockStartLine(mi);
+                        }
+                    }
+                    if (matchLine >= targetLine) {
+                        bestIdx = i;
+                        break;
+                    }
+                    bestIdx = i;
+                }
+            }
 
-                findState.index = bestIdx;
-                paintMatches();
-                updateFindCount();
-            } catch (e) {}
+            findState.index = bestIdx;
+            paintMatches();
+            updateFindCount();
         };
 
         function runFind(query, keepIndex, options) {
@@ -1168,9 +1102,7 @@
                 applyWysiwygHighlights();
                 if (navigate && findState.index >= 0 && findState.ranges[findState.index]) {
                     scrollRangeIntoMain(findState.ranges[findState.index]);
-                    try {
-                        selectRange(findState.ranges[findState.index]);
-                    } catch (e) {}
+                    selectRange(findState.ranges[findState.index]);
                 }
             }
             updateFindCount();
@@ -1297,7 +1229,7 @@
             findState.unseen = false;
             if (!findState.matches.length) return;
             let from = 0;
-            try { from = findStartOffset(); } catch (e) { from = 0; }
+            from = findStartOffset();
             const i = findState.matches.findIndex(m => m.start >= from);
             findState.index = i < 0 ? 0 : i;
             findState.unseen = true;
@@ -1340,9 +1272,7 @@
             const r = findState.ranges[findState.index];
             if (!r) return null;
             revealVisualRange(r);
-            try {
-                selectRange(r);
-            } catch (e) {}
+            selectRange(r);
             return r;
         }
 
@@ -1462,7 +1392,7 @@
                     if (e.key === 'P' || e.key === 'p') {
                         e.preventDefault();
                         e.stopPropagation();
-                        try { handleCommand('show_marks'); } catch (eSm) {}
+                        handleCommand('show_marks');
                         return;
                     }
                     if (e.key === 'J' || e.key === 'j') {

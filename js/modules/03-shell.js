@@ -68,19 +68,6 @@
                 window.addDebugLog(`focusin: ${t ? (t.id || t.tagName) : 'null'}`);
             });
         }
-        // Uncaught errors into the HUD ring (Ctrl+Shift+D) and, with --debug, debug.log.
-        window.addEventListener('error', function (e) {
-            const msg = 'onerror: ' + (e && e.message ? e.message : '') +
-                (e && e.filename ? ' @ ' + e.filename + ':' + (e.lineno || '') : '');
-            try { window.addDebugLog(msg); } catch (x) {}
-            try { if (typeof window.showDebugTelemetry === 'function') window.showDebugTelemetry(msg); } catch (x2) {}
-        });
-        window.addEventListener('unhandledrejection', function (e) {
-            const r = e && e.reason;
-            const msg = 'unhandledrejection: ' + (r && r.message ? r.message : String(r || ''));
-            try { window.addDebugLog(msg); } catch (x) {}
-            try { if (typeof window.showDebugTelemetry === 'function') window.showDebugTelemetry(msg); } catch (x2) {}
-        });
         // ---------------------
 
         /**
@@ -99,7 +86,7 @@
         function scheduleResumeAtBlock(resumeAt) {
             if (!(resumeAt > 0)) return;
             if (_resumeAtTimer) {
-                try { clearTimeout(_resumeAtTimer); } catch (eC) {}
+                clearTimeout(_resumeAtTimer);
                 _resumeAtTimer = null;
             }
             _bookPosLast = resumeAt;
@@ -110,36 +97,32 @@
             let tries = 0;
             const attempt = function () {
                 _resumeAtTimer = null;
-                try {
-                    // Search handoff wins over last-read restore.
-                    if (Date.now() < _externalFindActiveUntil) return;
-                    if (tabCaretOvertaken()) return;       // already typing: the view is at the caret
-                    if (resumeAt >= DocumentModel.blocks.length) {
-                        if (++tries < 12) { _resumeAtTimer = setTimeout(attempt, 400); }
-                        return;
-                    }
-                    // The view only: the caret is the tab's own, or starts in the text on screen.
-                    const back = function () {
-                        applyTabCaret();
-                        if (resumeAt < DocumentModel.blocks.length) goToModelBlock(resumeAt, { resume: true, noFocus: state.mode !== 'source' });
-                        requestAnimationFrame(startCaret);
-                    };
-                    back();
-                    {
-                        // Once more when the layout has settled. The first jump happens
-                        // while most block heights are still estimates, and on a 3,767-block
-                        // document that landed 42 blocks -- most of a screen -- above the
-                        // block asked for. The second lands on measured heights.
-                        _resumeAtTimer = setTimeout(function () {
-                            _resumeAtTimer = null;
-                            try {
-                                if (Date.now() < _externalFindActiveUntil) return;
-                                if (tabCaretOvertaken()) return;
-                                back();
-                            } catch (e2) {}
-                        }, 700);
-                    }
-                } catch (e1) {}
+                // Search handoff wins over last-read restore.
+                if (Date.now() < _externalFindActiveUntil) return;
+                if (tabCaretOvertaken()) return;       // already typing: the view is at the caret
+                if (resumeAt >= DocumentModel.blocks.length) {
+                    if (++tries < 12) { _resumeAtTimer = setTimeout(attempt, 400); }
+                    return;
+                }
+                // The view only: the caret is the tab's own, or starts in the text on screen.
+                const back = function () {
+                    applyTabCaret();
+                    if (resumeAt < DocumentModel.blocks.length) goToModelBlock(resumeAt, { resume: true, noFocus: state.mode !== 'source' });
+                    requestAnimationFrame(startCaret);
+                };
+                back();
+                {
+                    // Once more when the layout has settled. The first jump happens
+                    // while most block heights are still estimates, and on a 3,767-block
+                    // document that landed 42 blocks -- most of a screen -- above the
+                    // block asked for. The second lands on measured heights.
+                    _resumeAtTimer = setTimeout(function () {
+                        _resumeAtTimer = null;
+                        if (Date.now() < _externalFindActiveUntil) return;
+                        if (tabCaretOvertaken()) return;
+                        back();
+                    }, 700);
+                }
             };
             _resumeAtTimer = setTimeout(attempt, 400);
         }
@@ -157,12 +140,12 @@
          */
         function cancelResumeAt() {
             if (_resumeAtTimer) {
-                try { clearTimeout(_resumeAtTimer); } catch (e) {}
+                clearTimeout(_resumeAtTimer);
                 _resumeAtTimer = null;
             }
             setTabCaret('');
             // And the anchor a remount would put the new document on. See forgetReadingAnchor.
-            try { forgetReadingAnchor(); } catch (eA) {}
+            forgetReadingAnchor();
         }
 
 
@@ -181,21 +164,21 @@
                 if (!isFinite(matchIndex) || matchIndex < 0) matchIndex = 0;
             }
             let query = raw;
-            try { query = decodeURIComponent(raw); } catch (e) { query = raw; }
+            query = tzDecodeUrl(raw);
             if (!query) return;
 
             // Cancel stacked retries from a previous external_find / double load_done.
             _externalFindGen++;
             const gen = _externalFindGen;
             for (let t = 0; t < _externalFindTimers.length; t++) {
-                try { clearTimeout(_externalFindTimers[t]); } catch (eT) {}
+                clearTimeout(_externalFindTimers[t]);
             }
             _externalFindTimers = [];
             // Block resume-at for long enough that late book-position restore cannot fight us.
             _externalFindActiveUntil = Date.now() + 4000;
             setTimeout(function() { window.__tzExternalSearchActive = false; }, 9000);
             if (_resumeAtTimer) {
-                try { clearTimeout(_resumeAtTimer); } catch (eR) {}
+                clearTimeout(_resumeAtTimer);
                 _resumeAtTimer = null;
             }
 
@@ -207,18 +190,14 @@
                     // DO NOT open the sidebar or switch tabs. Let the user read.
                     window.__tzExternalSearchActive = true;
                     if (typeof window.switchTab === 'function') window.switchTab('none');
-                    try {
-                        const sb = document.getElementById('sidebar');
-                        if (sb) sb.classList.add('collapsed');
-                        postMsg('sidebar_state:0');
-                    } catch(eSb) {}
+                    const sb = document.getElementById('sidebar');
+                    if (sb) sb.classList.add('collapsed');
+                    postMsg('sidebar_state:0');
                     
                     const side = document.getElementById('sidebarSearchInput');
                     if (side) side.value = query;
-                    try {
-                        const fi = document.getElementById('findInput');
-                        if (fi) fi.value = query;
-                    } catch (eFi) {}
+                    const fi = document.getElementById('findInput');
+                    if (fi) fi.value = query;
                     if (typeof window.rememberSearchQuery === 'function') window.rememberSearchQuery(query);
                     hideFindBarChrome();
 
@@ -235,17 +214,15 @@
                         hideFindBarChrome();
                         window.__tzExternalSearchActive = false;
                     }
-                    try {
-                        updateSearchSidebar();
-                        updateSidebarSearchCount();
-                        wireSidebarSearch();
-                        wireSearchResultKeys();
-                        
-                        // Hand focus to the editor so bindReaderFindKeys catches ArrowUp/ArrowDown
-                        focusEditorNoScroll();
-                    } catch (eS) {}
+                    updateSearchSidebar();
+                    updateSidebarSearchCount();
+                    wireSidebarSearch();
+                    wireSearchResultKeys();
+                    
+                    // Hand focus to the editor so bindReaderFindKeys catches ArrowUp/ArrowDown
+                    focusEditorNoScroll();
                 } catch (e) {
-                    try { window.showDebugTelemetry('external_find: ' + e.message); } catch (e2) {}
+                    window.tzLogException('external_find', e);
                 }
             };
             // One early attempt + one after layout settle. Three uncancelled retries used
@@ -261,9 +238,7 @@
         function applyExternalGotoLine(line1Based) {
             const line = Math.max(1, line1Based | 0);
             const go = function () {
-                try {
-                    goToModelBlock(modelLocationFromDocumentLine(line).blockIndex, { line: line });
-                } catch (e) {}
+                goToModelBlock(modelLocationFromDocumentLine(line).blockIndex, { line: line });
             };
             setTimeout(go, 80);
             setTimeout(go, 500);
@@ -279,7 +254,7 @@
                 if (p) savedPrefs = JSON.parse(p);
                 // Until 0.33.7 a copy of the open document could be in here.
                 if (savedPrefs.lastContent) localStorage.removeItem('typozen_prefs');
-            } catch(e) {}
+            } catch(e) { window.tzLogException('saved preferences', e); }
 
             // Only seed from localStorage if the host has NOT already restored a theme.
             //
@@ -304,9 +279,7 @@
             if (!hosted) {
                 loadMarkdownContent(initialContent, { replaceBook: true });
                 tzMark('(page) initial content rendered');
-                try {
-                    state.lastSavedContent = DocumentModel.toMarkdown();
-                } catch (eLs) { state.lastSavedContent = initialContent; }
+                state.lastSavedContent = DocumentModel.toMarkdown();
             }
             tzMark('(page) baseline set');
 
@@ -324,11 +297,11 @@
                 rememberStickyFromSourceIfFocused();
                 resizeSourceEditor();
                 try { DocumentModel.fromMarkdown(sourceEditor.value); } catch (eM) {
-                    try { window.tzLogException('fromMarkdown source input', eM); } catch (eL) {}
+                    window.tzLogException('fromMarkdown source input', eM);
                 }
                 HistoryManager.snapshot();
                 updateStatsNow();
-                try { scheduleSpellCheck(); } catch (eSp) {}
+                scheduleSpellCheck();
                 searchAgainSoon();
             });
             sourceEditor.addEventListener('keyup', function () {
@@ -344,10 +317,8 @@
             // does not land on a stale caret line hundreds of rows away.
             sourceEditor.addEventListener('scroll', function () {
                 if (state.mode !== 'source') return;
-                try {
-                    const viewLine = hardLineFromSourceScrollTop();
-                    if (viewLine >= 1) rememberStickyLine(viewLine);
-                } catch (eScr) {}
+                const viewLine = hardLineFromSourceScrollTop();
+                if (viewLine >= 1) rememberStickyLine(viewLine);
             }, { passive: true });
             sourceEditor.addEventListener('keydown', onSourceKey);
 
@@ -355,7 +326,7 @@
                 if (state.mode === 'source') resizeSourceEditor();
                 // Page breaks depend on the viewport, so a resize retires the map -- the counts,
                 // not the range on screen (PageChunks.invalidateCounts).
-                PageMap.invalidate(); try { PageChunks.invalidateCounts(); } catch (e) {}
+                PageMap.invalidate(); PageChunks.invalidateCounts();
             });
 
             // Anything that changes the editor's width changes the page width, and every
@@ -380,19 +351,19 @@
                 const applyGeometry = function () {
                     _roPending = false;
                     if (!isPaginatedLayout()) { _lastPageW = 0; return; }
-                    try { PageGeometry.relayout(); } catch (eR) {}
+                    PageGeometry.relayout();
                     const w = Math.round(PageGeometry.stride());
                     if (w === _lastPageW) return;
                     const first = !_lastPageW;
                     _lastPageW = w;
-                    try { checkWideTables(); } catch (eW) {}
+                    checkWideTables();
                     if (first) return;
                     // Pane width changed (sidebar, zoom, host resize): re-lock geometry and
                     // re-anchor so we do not keep an old scrollLeft against a new stride.
                     const anchor = (_readingAnchor >= 0) ? _readingAnchor : topLeftModelIndexTwoCol();
                     if (anchor >= 0) goToPageHoldingBlock(anchor);
                     else {
-                        try { PageGeometry.snap(); updatePageIndicator(); } catch (eS) {}
+                        PageGeometry.snap(); updatePageIndicator();
                     }
                 };
                 // Scrolling: a new width wraps every line above differently, and the text being
@@ -421,7 +392,7 @@
                     _holdPending = false;
                     if (!_heldView || state.mode === 'source' || isPaginatedLayout()) return;
                     if (window.getProgScrollUntil && window.getProgScrollUntil() > _heldView.at + 800) return;   // a jump since
-                    try { holdScrollingBlock(_heldView); } catch (eH) {}
+                    holdScrollingBlock(_heldView);
                     noteViewSoon();
                 };
                 const ro = new ResizeObserver(function () {
@@ -436,7 +407,7 @@
                         return;
                     }
                     _heldW = 0;
-                    try { checkWideTables(); } catch (e) {}
+                    checkWideTables();
                     if (_roPending) return;
                     _roPending = true;
                     requestAnimationFrame(applyGeometry);
@@ -445,69 +416,63 @@
             }
 
             if (mainContainer) mainContainer.addEventListener('scroll', reportBookPosition, { passive: true });
-            try { mainContainer.addEventListener('scroll', refreshMarkState, { passive: true }); } catch (eMs) {}
+            mainContainer.addEventListener('scroll', refreshMarkState, { passive: true });
             // Selecting text changes what the Mark button will do, so it changes what the
             // button must say. Without this the label followed the reader's position but
             // not their selection: it read "Mark this page" over highlighted words and
             // then highlighted them -- the same lie as before, wearing a different hat.
-            try { document.addEventListener('selectionchange', refreshMarkState); } catch (eSel) {}
-            try { wireSelPop(); } catch (eSp) {}
+            document.addEventListener('selectionchange', refreshMarkState);
+            wireSelPop();
             // The popover follows the selection, but only once the reader has finished
             // making it: raising it on every selectionchange makes it flicker across the
             // text as the mouse drags.
-            try {
-                document.addEventListener('mouseup', function (e) {
-                    // Not for a release inside the popover itself. Letting go over Define
-                    // fired this, and showSelPop clears the result body before repositioning
-                    // -- so the definition painted and was wiped 10ms later. That is the
-                    // "flashes for a split second" report, and the popover was erasing its
-                    // own answer.
-                    if (e.target && e.target.closest && e.target.closest('#selPop')) return;
-                    // A right-click that opens TypoZen's menu does not also raise the popup.
-                    if (e.button === 2 && typeof window.tzFormatMenuOwnsRightClick === 'function'
-                        && window.tzFormatMenuOwnsRightClick(e.target)) return;
-                    // The pointer is the anchor in Source, where the selection has no
-                    // rectangle of its own. Preview ignores it and uses the range's box.
-                    const at = { left: e.clientX, top: e.clientY, width: 0, height: 0, bottom: e.clientY, target: e.target };
-                    setTimeout(function () { try { showSelPop(at); } catch (e2) {} }, 10);
-                });
-                document.addEventListener('selectionchange', function () {
-                    // In Source the DOM selection is ALWAYS collapsed -- the selection
-                    // lives on the textarea -- so this would hide the popover the instant
-                    // it appeared. Ask the surface that actually holds the selection.
-                    if (state.mode === 'source') {
-                        if (currentSelectionText().trim()) return;
-                    } else {
-                        const s = window.getSelection();
-                        if (s && !s.isCollapsed) return;
-                    }
-                    // A shown result outlives the selection that asked for it. Clicking the
-                    // button can collapse the selection, and hiding on that would be the
-                    // same self-erasure by another route. Escape, a click outside, or a new
-                    // selection still dismiss it.
-                    if (selPopHoldsResult()) return;
-                    try { hideSelPop(); } catch (e3) {}
-                });
-            } catch (eSp2) {}
+            document.addEventListener('mouseup', function (e) {
+                // Not for a release inside the popover itself. Letting go over Define
+                // fired this, and showSelPop clears the result body before repositioning
+                // -- so the definition painted and was wiped 10ms later. That is the
+                // "flashes for a split second" report, and the popover was erasing its
+                // own answer.
+                if (e.target && e.target.closest && e.target.closest('#selPop')) return;
+                // A right-click that opens TypoZen's menu does not also raise the popup.
+                if (e.button === 2 && typeof window.tzFormatMenuOwnsRightClick === 'function'
+                    && window.tzFormatMenuOwnsRightClick(e.target)) return;
+                // The pointer is the anchor in Source, where the selection has no
+                // rectangle of its own. Preview ignores it and uses the range's box.
+                const at = { left: e.clientX, top: e.clientY, width: 0, height: 0, bottom: e.clientY, target: e.target };
+                setTimeout(function () { showSelPop(at); }, 10);
+            });
+            document.addEventListener('selectionchange', function () {
+                // In Source the DOM selection is ALWAYS collapsed -- the selection
+                // lives on the textarea -- so this would hide the popover the instant
+                // it appeared. Ask the surface that actually holds the selection.
+                if (state.mode === 'source') {
+                    if (currentSelectionText().trim()) return;
+                } else {
+                    const s = window.getSelection();
+                    if (s && !s.isCollapsed) return;
+                }
+                // A shown result outlives the selection that asked for it. Clicking the
+                // button can collapse the selection, and hiding on that would be the
+                // same self-erasure by another route. Escape, a click outside, or a new
+                // selection still dismiss it.
+                if (selPopHoldsResult()) return;
+                hideSelPop();
+            });
             // Preview scroll must update sticky from the viewport, or Preview→Source
             // restores an old caret far from what was on screen.
             if (mainContainer) {
                 mainContainer.addEventListener('scroll', function () {
                     if (state.mode !== 'source') scheduleSpellCheck();
-                    try {
-                        if (window.getProgScrollUntil && Date.now() <= window.getProgScrollUntil()) return;
-                        rememberStickyFromPreviewScroll();
-                    } catch (eSt) {}
+                    if (window.getProgScrollUntil && Date.now() <= window.getProgScrollUntil()) return;
+                    rememberStickyFromPreviewScroll();
                 }, { passive: true });
             }
             if (editor) {
                 editor.addEventListener('scroll', reportBookPosition, { passive: true });
-                try { editor.addEventListener('scroll', refreshMarkState, { passive: true }); } catch (eMs) {}
+                editor.addEventListener('scroll', refreshMarkState, { passive: true });
                 editor.addEventListener('scroll', function () {
-                    try {
-                        if (window.getProgScrollUntil && Date.now() <= window.getProgScrollUntil()) return;
-                        rememberStickyFromPreviewScroll();
-                    } catch (eSt2) {}
+                    if (window.getProgScrollUntil && Date.now() <= window.getProgScrollUntil()) return;
+                    rememberStickyFromPreviewScroll();
                 }, { passive: true });
 
                 // Selecting text near a page edge must not turn the page.
@@ -557,52 +522,46 @@
                     _selEdgeTimer = setInterval(function () {
                         if (!_selDragging || !isPaginatedLayout()) { stopSelEdgeTurn(); return; }
                         let live = false;
-                        try {
-                            const sel = window.getSelection();
-                            live = !!(sel && sel.rangeCount > 0 && !sel.isCollapsed);
-                        } catch (eS) {}
+                        const sel = window.getSelection();
+                        live = !!(sel && sel.rangeCount > 0 && !sel.isCollapsed);
                         if (!live) return;              // a held button alone is not a selection
                         let dir = 0;
-                        try {
+                        {
                             const r = editor.getBoundingClientRect();
                             if (_selEdgeY <= r.top + SEL_EDGE_PX) dir = -1;
                             else if (_selEdgeY >= r.bottom - SEL_EDGE_PX) dir = 1;
-                        } catch (eR) {}
+                        }
                         if (!dir) return;
-                        try {
-                            if (window.markProgrammaticScroll) window.markProgrammaticScroll(300);
-                            PageMap.step(dir);
-                            updatePageIndicator();
-                            // Turning is only half of it. The pointer is parked at the edge,
-                            // so after the turn it is not over the newly shown text and the
-                            // browser has no reason to extend anything -- the pages moved and
-                            // the selection sat still. Walk the focus onto the page that just
-                            // arrived, keeping the anchor: extend() moves the focus only,
-                            // which is exactly the "far end follows the reader" behaviour.
-                            try {
-                                const er = editor.getBoundingClientRect();
-                                const blocks = editor.querySelectorAll('.block');
-                                let target = null;
-                                for (let i = 0; i < blocks.length; i++) {
-                                    const b = blocks[i];
-                                    const r = drawnRect(b);
-                                    if (!r) continue;
-                                    if (r.right <= er.left + 1 || r.left >= er.right - 1) continue;
-                                    if (dir < 0) { target = b; break; }   // first on the page
-                                    target = b;                            // ... or the last
-                                }
-                                if (target) {
-                                    const sel2 = window.getSelection();
-                                    if (sel2 && sel2.rangeCount > 0) {
-                                        sel2.extend(target, dir < 0 ? 0 : target.childNodes.length);
-                                    }
-                                }
-                            } catch (eExt) {}
-                            // The reader is still dragging, so where they landed is now the
-                            // page to keep. Without this the mouseup restore would haul them
-                            // back to where the drag began and undo every turn.
-                            _selDragPage = PageGeometry.localIndex();
-                        } catch (eStep) {}
+                        if (window.markProgrammaticScroll) window.markProgrammaticScroll(300);
+                        PageMap.step(dir);
+                        updatePageIndicator();
+                        // Turning is only half of it. The pointer is parked at the edge,
+                        // so after the turn it is not over the newly shown text and the
+                        // browser has no reason to extend anything -- the pages moved and
+                        // the selection sat still. Walk the focus onto the page that just
+                        // arrived, keeping the anchor: extend() moves the focus only,
+                        // which is exactly the "far end follows the reader" behaviour.
+                        const er = editor.getBoundingClientRect();
+                        const blocks = editor.querySelectorAll('.block');
+                        let target = null;
+                        for (let i = 0; i < blocks.length; i++) {
+                            const b = blocks[i];
+                            const r = drawnRect(b);
+                            if (!r) continue;
+                            if (r.right <= er.left + 1 || r.left >= er.right - 1) continue;
+                            if (dir < 0) { target = b; break; }   // first on the page
+                            target = b;                            // ... or the last
+                        }
+                        if (target) {
+                            const sel2 = window.getSelection();
+                            if (sel2 && sel2.rangeCount > 0) {
+                                sel2.extend(target, dir < 0 ? 0 : target.childNodes.length);
+                            }
+                        }
+                        // The reader is still dragging, so where they landed is now the
+                        // page to keep. Without this the mouseup restore would haul them
+                        // back to where the drag began and undo every turn.
+                        _selDragPage = PageGeometry.localIndex();
                     }, SEL_EDGE_MS);
                 }
                 document.addEventListener('mousemove', function (e) {
@@ -613,8 +572,7 @@
                     if (!isPaginatedLayout() || e.button !== 0) return;
                     _selDragging = true;
                     _selEdgeY = e.clientY;
-                    try { _selDragPage = PageGeometry.localIndex(); }
-                    catch (eLi) { _selDragPage = -1; }
+                    _selDragPage = PageGeometry.localIndex();
                     startSelEdgeTurn();
                 });
                 document.addEventListener('mouseup', function () {
@@ -628,15 +586,11 @@
                     // actually selected something across pages, because it scrolls them off
                     // the text they just highlighted and undoes a deliberate turn. A live
                     // range means they meant it, so leave them where they landed.
-                    try {
-                        const sel = window.getSelection();
-                        if (sel && sel.rangeCount > 0 && !sel.isCollapsed) return;
-                    } catch (eSel) {}
-                    try {
-                        if (window.markProgrammaticScroll) window.markProgrammaticScroll(300);
-                        PageGeometry.go(_selDragPage);
-                        updatePageIndicator();
-                    } catch (eGo) {}
+                    const sel = window.getSelection();
+                    if (sel && sel.rangeCount > 0 && !sel.isCollapsed) return;
+                    if (window.markProgrammaticScroll) window.markProgrammaticScroll(300);
+                    PageGeometry.go(_selDragPage);
+                    updatePageIndicator();
                 });
 
                 // Keep scrollLeft on a page boundary. PageGeometry owns the stride.
@@ -652,18 +606,16 @@
                     _snapTimer = setTimeout(function () {
                         _snapTimer = null;
                         if (!isPaginatedLayout()) return;
-                        try {
-                            if (PageGeometry.snap) {
-                                PageGeometry.snap();
-                                updatePageIndicator();
-                            }
-                        } catch (eS) {}
+                        if (PageGeometry.snap) {
+                            PageGeometry.snap();
+                            updatePageIndicator();
+                        }
                     }, 80);
                 }, { passive: true });
             }
             initFindBar();
             // ',' and '.' step through search results while reading, sidebar or no sidebar.
-            try { bindReaderFindKeys(); } catch (eRF) {}
+            bindReaderFindKeys();
 
             mainContainer.addEventListener('click', (e) => {
                 const sel = window.getSelection();
@@ -727,7 +679,7 @@
                     }
                     focusBlock(hit.block);
                     if (e.target === editor || state.mode === 'source' || !editor.isContentEditable) return;
-                    try {
+                    {
                         const r = hit.r;
                         const x = Math.min(Math.max(e.clientX, r.left + 1), r.right - 1);
                         const y = Math.min(Math.max(e.clientY, r.top + 1), r.bottom - 2);
@@ -739,7 +691,7 @@
                         }
                         selectRange(range);
                         updateActiveBlock();
-                    } catch (eAt) {}
+                    }
                 }
             });
 
@@ -755,10 +707,8 @@
             setTimeout(() => {
                 if (window.__tzPdfSurface) return;
                 if (_resumeAtTimer) return;
-                try {
-                    if (state.mode === 'source') sourceEditor.focus();
-                    else { focusEditorNoScroll(); startCaret(); }   // a caret already put somewhere stays there
-                } catch(eFocus) {}
+                if (state.mode === 'source') sourceEditor.focus();
+                else { focusEditorNoScroll(); startCaret(); }   // a caret already put somewhere stays there
             }, 250);
         };
 
@@ -801,7 +751,7 @@
         function handleSaveNoted(msg) {
             if (!msg || msg.indexOf('save_noted:') !== 0) return false;
             let name = msg.substring(11);
-            try { name = decodeURIComponent(name); } catch (eN) {}
+            name = tzDecodeUrl(name);
             showSaveConfirmation(name);
             return true;
         }
@@ -848,8 +798,8 @@
                 .catch(function (err) {
                     window._isFetching = false;
                     // It is not coming; its look still belongs to this tab.
-                    try { takePendingViewProfile(true); } catch (eVp) {}
-                    console.error('TypoZen: a document did not load', err);
+                    takePendingViewProfile(true);
+                    window.tzLogException('a document did not load', err);
                     postMsg('load_failed:' + String(err && err.message ? err.message : err));
                 });
         }
@@ -860,22 +810,20 @@
                 if (!msg) return;
 
                 if (msg.startsWith("init_themes:")) {
-                    try {
-                        const json = JSON.parse(msg.substring(12));
-                        window.allThemes = json;
-                        let startIdx = state.themeIndex || 0;
-                        if (state.themeName && json && json.length) {
-                            const byName = json.findIndex(t => t && t.Name === state.themeName);
-                            if (byName >= 0) startIdx = byName;
-                        }
-                        if (json && json.length > startIdx) {
-                            state.themeIndex = startIdx;
-                            applyTheme(json[startIdx]);
-                        } else if (json && json.length > 0) {
-                            state.themeIndex = 0;
-                            applyTheme(json[0]);
-                        }
-                    } catch(e) {}
+                    const json = JSON.parse(msg.substring(12));
+                    window.allThemes = json;
+                    let startIdx = state.themeIndex || 0;
+                    if (state.themeName && json && json.length) {
+                        const byName = json.findIndex(t => t && t.Name === state.themeName);
+                        if (byName >= 0) startIdx = byName;
+                    }
+                    if (json && json.length > startIdx) {
+                        state.themeIndex = startIdx;
+                        applyTheme(json[startIdx]);
+                    } else if (json && json.length > 0) {
+                        state.themeIndex = 0;
+                        applyTheme(json[0]);
+                    }
                 }
                 else if (msg.startsWith("doc_ext:")) {
                     // What kind of document the next load is (01a-source.js highlighting).
@@ -888,10 +836,8 @@
                     cancelPositionReport();
                 }
                 else if (msg.startsWith("restore_prefs:")) {
-                    try {
-                        const p = JSON.parse(msg.substring(14));
-                        if (p) applySavedPrefs(p);
-                    } catch(e) {}
+                    const p = JSON.parse(msg.substring(14));
+                    if (p) applySavedPrefs(p);
                 }
                 else if (msg.startsWith("set_theme:")) {
                     const idx = parseInt(msg.substring(10));
@@ -904,10 +850,8 @@
                 }
                 else if (msg.startsWith("preview_theme:")) {
                     // Live theme editor preview — do not change themeIndex or prefs
-                    try {
-                        const t = JSON.parse(msg.substring(14));
-                        if (t) applyTheme(t);
-                    } catch (e) {}
+                    const t = JSON.parse(msg.substring(14));
+                    if (t) applyTheme(t);
                 }
                 else if (msg.startsWith("load_content_plain:")) {
                     documentLeaving();
@@ -956,7 +900,7 @@
                 else if (msg.startsWith("pdf_export_result:")) {
                     // A test run's whole result (host and viewer parts summed), which the host
                     // sends only under --debug in place of its dialog.
-                    try { window.__tzExportResult = JSON.parse(msg.substring(18)); } catch (e) { }
+                    window.__tzExportResult = JSON.parse(msg.substring(18));
                     return;
                 }
                 else if (msg.startsWith("pdf_zoom:")) {
@@ -1002,18 +946,15 @@
                 else if (msg.startsWith("definition:")) {
                     // "definition:<installed 0|1>	<word>	<text>	<synonyms>	<answered as>	<pronunciation>"
                     const parts = msg.substring(11).split('	');
-                    try { showDefinition(parts[1] || '', parts[2] || '', parts[0] === '1', parts[3] || '', parts[4] || '', parts[5] || ''); }
-                    catch (eDf) {}
+                    showDefinition(parts[1] || '', parts[2] || '', parts[0] === '1', parts[3] || '', parts[4] || '', parts[5] || '');
                 }
                 else if (msg.startsWith("spell_hits:")) {
                     // Both views' checks, by request id (spellCheckTexts in 02-layout.js).
-                    try { applySpellHits(msg.substring(11)); }
-                    catch (eSp) {}
+                    applySpellHits(msg.substring(11));
                 }
                 else if (msg.startsWith("spell_suggestions:")) {
                     // Suggestions for the one underlined word the reader selected.
-                    try { if (typeof window.applySpellSuggestions === 'function') window.applySpellSuggestions(msg.substring(18)); }
-                    catch (eSs) {}
+                    if (typeof window.applySpellSuggestions === 'function') window.applySpellSuggestions(msg.substring(18));
                 }
                 else if (msg.startsWith("marks_load:")) {
                     // This document's stored marks. Deferred a beat: the host sends it in the
@@ -1021,7 +962,7 @@
                     // that has not been built yet would unresolve every one of them.
                     const payload = msg.substring(11);
                     setTimeout(function () {
-                        try { loadMarksPayload(payload); } catch (eMl) {}
+                        loadMarksPayload(payload);
                     }, 0);
                 }
                 else if (msg.startsWith("external_find:")) {
@@ -1036,105 +977,99 @@
                 else if (msg == "tts_finished") {
                     // Native speech reached the end: put Play/Stop back to Play, the same
                     // state the toolbar button is given by the host.
-                    try { nativeTTSFinished(); } catch (eT) {}
+                    nativeTTSFinished();
                 }
                 else if (msg === "cmd:read_aloud_stop") {
                     // The host cannot go on with this reading: another page is on screen, or the voice failed.
-                    try { if (readingUnderway()) stopReading(); } catch (eR) {}
+                    if (readingUnderway()) stopReading();
                 }
                 else if (msg.startsWith("cmd:read_aloud_hold:")) {
                     // The Voice Sampler opened (on) or closed (off).
-                    try { window.holdReading(msg.endsWith("on")); } catch (eH) {}
+                    window.holdReading(msg.endsWith("on"));
                 }
                 else if (msg.startsWith("cmd:narrate_failed")) {
-                    try { if (window.narrateFailed) window.narrateFailed(msg.substring(19)); } catch (eF) {}
+                    if (window.narrateFailed) window.narrateFailed(msg.substring(19));
                 }
                 else if (msg.startsWith("cmd:narrator_starting:")) {
-                    try { if (window.setNarratorStarting) window.setNarratorStarting(msg.substring(22)); } catch (eS) {}
+                    if (window.setNarratorStarting) window.setNarratorStarting(msg.substring(22));
                 }
                 else if (msg.startsWith("cmd:narrate:")) {
                     // The sidecar is up; the page does the rest.
-                    try {
-                        if (typeof window.startQwenNarration === 'function') {
-                            window.startQwenNarration(msg.substring(12));
-                        }
-                    } catch (eN) {}
+                    if (typeof window.startQwenNarration === 'function') {
+                        window.startQwenNarration(msg.substring(12));
+                    }
                 }
                 else if (msg.startsWith("cmd:narrator_settings:")) {
                     // Voice, style, speed and this book's cast, from Narrator Manager.
-                    try { if (typeof window.setNarratorSettings === 'function') window.setNarratorSettings(msg.substring(22)); } catch (eS) {}
+                    if (typeof window.setNarratorSettings === 'function') window.setNarratorSettings(msg.substring(22));
                 }
                 else if (msg.startsWith("cmd:narrate_warm:")) {
                     // The narrator was started ahead of use: render the passage on screen.
-                    try { if (typeof window.warmNarration === 'function') window.warmNarration(msg.substring(17)); } catch (eW) {}
+                    if (typeof window.warmNarration === 'function') window.warmNarration(msg.substring(17));
                 }
                 else if (msg === "cmd:narration_stop") {
                     // Clear Stored Data is about to delete the audio and stop the narrator.
-                    try { if (typeof window.stopNarration === 'function') window.stopNarration(); } catch (eX) {}
+                    if (typeof window.stopNarration === 'function') window.stopNarration();
                 }
                 else if (msg === "cmd:narrator_cast_scan") {
                     // Narrator Manager asks who speaks in this book; the answer goes back as
                     // host_narrator_cast.
-                    try { if (typeof window.narrationCastScan === 'function') window.narrationCastScan(); } catch (eC) {}
+                    if (typeof window.narrationCastScan === 'function') window.narrationCastScan();
                 }
                 else if (msg === "cmd:narrator_cast_gemini") {
                     // Narrator Manager asks for dialogue excerpts for Gemini Script Director.
-                    try { if (typeof window.narrationGeminiPayload === 'function') window.narrationGeminiPayload(); } catch (eG) {}
+                    if (typeof window.narrationGeminiPayload === 'function') window.narrationGeminiPayload();
                 }
                 else if (msg === "cmd:narrator_chapter_info") {
                     // Narrator Manager asks for the current chapter's block range and dialogue count.
-                    try { if (typeof window.narrationChapterInfo === 'function') window.narrationChapterInfo(); } catch (eI) {}
+                    if (typeof window.narrationChapterInfo === 'function') window.narrationChapterInfo();
                 }
                 else if (msg === "cmd:narrator_script_done") {
-                    try { if (typeof window.narratorScriptDone === 'function') window.narratorScriptDone(); } catch (eD) {}
+                    if (typeof window.narratorScriptDone === 'function') window.narratorScriptDone();
                 }
                 else if (msg.startsWith("cmd:narrator_script_merge:")) {
                     // Background chapter script arrived; merge into _narrCastScript without interrupting playback.
-                    try { if (typeof window.mergeNarratorScript === 'function') window.mergeNarratorScript(msg.substring(26)); } catch (eM) {}
+                    if (typeof window.mergeNarratorScript === 'function') window.mergeNarratorScript(msg.substring(26));
                 }
                 else if (msg.startsWith("cmd:narrator_trial:")) {
                     // Narrator Manager' Try it; answers come back as host_narrator_trial.
-                    try { window.narrationTrial(msg.substring(19)); } catch (eT) {}
+                    window.narrationTrial(msg.substring(19));
                 }
                 else if (msg === "cmd:narrator_trial_stop") {
-                    try { window.narrationTrialStop(); } catch (eT) {}
+                    window.narrationTrialStop();
                 }
                 else if (msg === "cmd:narrator_trial_selection") {
-                    try { window.narrationTrialSelection(); } catch (eT) {}
+                    window.narrationTrialSelection();
                 }
                 else if (msg.startsWith("cmd:narr_monitor:")) {
                     // The narration monitor opened or closed: report each piece as it plays, or stop.
-                    try { window.setNarrMonitor(msg.substring(17) === "on"); } catch (eM) {}
+                    window.setNarrMonitor(msg.substring(17) === "on");
                 }
                 else if (msg.startsWith("cmd:narrator_status:")) {
                     // Starting the narrator can take a minute the first time. Say so, rather
                     // than leave a menu click looking like it did nothing.
-                    try {
-                        const text = msg.substring(20);
-                        if (!text) {
-                            hideSpeechNotice();
-                            if (window.setNarratorStarting) window.setNarratorStarting(null);
-                        }
-                        // While reading, the bar's caption says it (cmd:narrator_starting).
-                        else if (window.tzReadBarLive && window.tzReadBarLive()) { }
-                        else showSpeechNotice(text);
-                    } catch (eS) {}
+                    const text = msg.substring(20);
+                    if (!text) {
+                        hideSpeechNotice();
+                        if (window.setNarratorStarting) window.setNarratorStarting(null);
+                    }
+                    // While reading, the bar's caption says it (cmd:narrator_starting).
+                    else if (window.tzReadBarLive && window.tzReadBarLive()) { }
+                    else showSpeechNotice(text);
                 }
                 else if (msg.startsWith("cmd:kokoro_extension:")) {
                     // Where the installed speech engine lives, or "none". The page loads
                     // nothing until this says there is something to load.
-                    try {
-                        if (typeof window.setKokoroExtension === 'function') {
-                            window.setKokoroExtension(msg.substring(21));
-                        }
-                    } catch (eT) {}
+                    if (typeof window.setKokoroExtension === 'function') {
+                        window.setKokoroExtension(msg.substring(21));
+                    }
                 }
                 else if (msg.startsWith("cmd:kokoro_voice:")) {
                     const voicePayload = msg.substring(17);
                     const parts = voicePayload.split(":");
                     const voice = parts[0];
                     const friendly = parts.length > 1 ? parts.slice(1).join(":") : "";
-                    try { if (typeof window.setKokoroVoice === 'function') window.setKokoroVoice(voice, friendly); } catch (eT) {}
+                    if (typeof window.setKokoroVoice === 'function') window.setKokoroVoice(voice, friendly);
                 }
                 else if (msg.startsWith("cmd:kokoro_sample:")) {
                     const payload = msg.substring(18);
@@ -1146,7 +1081,7 @@
                             const voiceId = payload.substring(idx1 + 1, idx2);
                             const text = payload.substring(idx2 + 1);
                             const speed = parseFloat(speedStr) || 1.0;
-                            try { if (typeof window.playKokoroSample === 'function') window.playKokoroSample(text, voiceId, speed); } catch(e){}
+                            if (typeof window.playKokoroSample === 'function') window.playKokoroSample(text, voiceId, speed);
                         }
                     }
                 }
@@ -1155,7 +1090,7 @@
                     // blanked the counts for the native surface and cannot refill them
                     // itself -- word count, line and characters are the page's to know.
                     updateStatsNow();
-                    try { updateOutline(); } catch (eO) {}
+                    updateOutline();
                 }
                 else if (msg == "mark_dirty") {
                     // Host restored an unsaved session buffer — force dirty without changing text.
@@ -1184,10 +1119,8 @@
                 else if (msg.startsWith("paste_rich:")) {
                     // The menus' Paste: the clipboard's HTML and plain text, pasted exactly as
                     // Ctrl+V pastes them (pasteLikeCtrlV).
-                    try {
-                        const p = JSON.parse(msg.substring(11));
-                        pasteLikeCtrlV(p.html || '', p.text || '', false);
-                    } catch (eP) {}
+                    const p = JSON.parse(msg.substring(11));
+                    pasteLikeCtrlV(p.html || '', p.text || '', false);
                 }
                 else if (msg == "new_document") {
                     // Empty on purpose. Fake "Untitled Document" / "Start typing here..."
@@ -1202,17 +1135,15 @@
                     // save_success records this text as saved.
                     const pairs = msg.substring(20).split('\n').map(l => l.split('\t')).filter(p => p.length === 2 && p[0]);
                     const swap = (s) => { let t = s; for (const p of pairs) t = t.split(p[0]).join(p[1]); return t; };
-                    try {
-                        if (state.mode === 'source' && sourceEditor) sourceEditor.value = swap(sourceEditor.value);
-                        for (let i = 0; i < DocumentModel.blocks.length; i++) {
-                            const raw = String(DocumentModel.blocks[i].raw == null ? '' : DocumentModel.blocks[i].raw);
-                            const next = swap(raw);
-                            if (next === raw) continue;
-                            DocumentModel.setBlockRaw(i, next);
-                            const el = lineOnPage(i);
-                            if (el) { el.setAttribute('data-raw', next); renderBlockPreview(el, next); }
-                        }
-                    } catch (eR) {}
+                    if (state.mode === 'source' && sourceEditor) sourceEditor.value = swap(sourceEditor.value);
+                    for (let i = 0; i < DocumentModel.blocks.length; i++) {
+                        const raw = String(DocumentModel.blocks[i].raw == null ? '' : DocumentModel.blocks[i].raw);
+                        const next = swap(raw);
+                        if (next === raw) continue;
+                        DocumentModel.setBlockRaw(i, next);
+                        const el = lineOnPage(i);
+                        if (el) { el.setAttribute('data-raw', next); renderBlockPreview(el, next); }
+                    }
                 }
                 else if (msg == "save_success") {
                     state.lastSavedContent = getMarkdownContent(false);
@@ -1243,7 +1174,7 @@
         // --- THEME APPLIER ---
 
         // Inline code's face, fetched before a document needs it: arriving after, it would move the lines.
-        try { document.fonts.load("1em 'JetBrains Mono'"); } catch (e) {}
+        document.fonts.load("1em 'JetBrains Mono'");
 
         /**
          * @param {Object} t the theme
@@ -1461,7 +1392,7 @@
             Object.keys(props).forEach(function (p) {
                 document.documentElement.style.setProperty(p, props[p]);
             });
-            if (typeof change === 'function') { try { change(); } catch (eCh) {} }
+            if (typeof change === 'function') { change(); }
             if (!isPaginatedLayout()) {
                 holdScrollingBlock(scrolled);
                 return;
@@ -1509,32 +1440,28 @@
                     _spacingSeekToken++;
                     return;
                 }
-                try {
-                    PageGeometry.relayout();
-                    // A full invalidate here, deliberately: the seek below remounts the range at
-                    // once, and the remount re-runs the book text-size correction a new theme
-                    // size needs. (It never leaves a stale range, unlike the resize handler.)
-                    PageMap.invalidate(); try { PageChunks.invalidate(); } catch (e) {}
-                    // The block holding the character, so windowing mounts the range the
-                    // text is in; then the character itself, for this jump only.
-                    const target = (textAt && textAt.block >= 0) ? textAt.block : anchor;
-                    if (target >= 0) {
-                        goToPageHoldingBlock(target);
-                        holdTextForCurrentGoto(textAt);
-                    } else {
-                        PageGeometry.snap();
-                    }
-                    updatePageIndicator();
-                } catch (e) {}
+                PageGeometry.relayout();
+                // A full invalidate here, deliberately: the seek below remounts the range at
+                // once, and the remount re-runs the book text-size correction a new theme
+                // size needs. (It never leaves a stale range, unlike the resize handler.)
+                PageMap.invalidate(); PageChunks.invalidate();
+                // The block holding the character, so windowing mounts the range the
+                // text is in; then the character itself, for this jump only.
+                const target = (textAt && textAt.block >= 0) ? textAt.block : anchor;
+                if (target >= 0) {
+                    goToPageHoldingBlock(target);
+                    holdTextForCurrentGoto(textAt);
+                } else {
+                    PageGeometry.snap();
+                }
+                updatePageIndicator();
             };
             seek();
             scheduleColumnSettle(seek);
             // A theme can change the font FAMILY, and a face not yet used is loaded
             // asynchronously; the layout it produces can arrive after the chain has looked.
             // One more seek once it has.
-            try {
-                if (document.fonts && document.fonts.ready) document.fonts.ready.then(seek);
-            } catch (eF) {}
+            if (document.fonts && document.fonts.ready) document.fonts.ready.then(seek);
         }
 
         // --- VIEW PROFILE: a document type's whole look, in one step ---
@@ -1653,7 +1580,7 @@
                     if (d.margin !== null) {
                         state.margin = d.margin;
                         applyEditorChromeForMode();
-                        if (state.mode === 'source') { try { resizeSourceEditor(); } catch (eRs) {} }
+                        if (state.mode === 'source') { resizeSourceEditor(); }
                     }
                 };
                 // A tab switch is not a fade: the colours' transitions would otherwise run
@@ -1675,7 +1602,7 @@
                 scheduleSavePreferences();
             }
             // The host repaints its window chrome on this, so it changes with the page.
-            try { postMsg('view_profile_applied:' + (p.theme >= 0 ? p.theme : -1)); } catch (ePa) {}
+            postMsg('view_profile_applied:' + (p.theme >= 0 ? p.theme : -1));
         }
 
         let _pendingViewProfile = null;
@@ -1710,7 +1637,7 @@
             sidebar.addEventListener('mouseenter', function () {
                 _pointerOverSidebar = true;
                 if (_sidebarEdgeCloseTimer) {
-                    try { clearTimeout(_sidebarEdgeCloseTimer); } catch (eC) {}
+                    clearTimeout(_sidebarEdgeCloseTimer);
                     _sidebarEdgeCloseTimer = null;
                 }
             });
@@ -1720,7 +1647,7 @@
                 // move toward the document is not a fight with the host hot-zone.
                 if (!_sidebarEdgeOnly) return;
                 if (_sidebarEdgeCloseTimer) {
-                    try { clearTimeout(_sidebarEdgeCloseTimer); } catch (eC2) {}
+                    clearTimeout(_sidebarEdgeCloseTimer);
                 }
                 _sidebarEdgeCloseTimer = setTimeout(function () {
                     _sidebarEdgeCloseTimer = null;
@@ -1730,7 +1657,7 @@
                 }, 220);
             });
         }
-        try { wireSidebarEdgePointerGuard(); } catch (eW) {}
+        wireSidebarEdgePointerGuard();
 
         // ---- Printing a long document ------------------------------------------------------
         //
@@ -1747,13 +1674,11 @@
         function tzEndPrintCopy() {
             const copy = window.__tzPrintCopy;
             window.__tzPrintCopy = null;
-            try { if (copy && copy.parentNode) copy.parentNode.removeChild(copy); } catch (e) {}
-            try { if (editor) editor.classList.remove('tz-print-live-hidden'); } catch (e2) {}
-            try {
-                const src = document.getElementById('tzPrintSource');
-                if (src && src.parentNode) src.parentNode.removeChild(src);
-                document.body.classList.remove('tz-print-source');
-            } catch (e3) {}
+            if (copy && copy.parentNode) copy.parentNode.removeChild(copy);
+            if (editor) editor.classList.remove('tz-print-live-hidden');
+            const src = document.getElementById('tzPrintSource');
+            if (src && src.parentNode) src.parentNode.removeChild(src);
+            document.body.classList.remove('tz-print-source');
         }
 
         // Source prints the source text, every line of it. The Source editor (CodeMirror)
@@ -1811,14 +1736,14 @@
                 editor.parentNode.insertBefore(copy, editor.nextSibling);
                 editor.classList.add('tz-print-live-hidden');
                 window.__tzPrintCopy = copy;
-                try { tzRequestPendingImages(copy); } catch (eI) {}
+                tzRequestPendingImages(copy);
                 // Any that were already cached have completed without an event.
                 for (const img of Array.from(copy.querySelectorAll('img'))) {
                     if (img.complete && img.naturalWidth > 0 && img.getAttribute('data-pending') !== '1') done();
                 }
                 return 'ok:' + n;
             } catch (e) {
-                try { window.tzLogException('print copy', e); } catch (eL) {}
+                window.tzLogException('print copy', e);
                 tzEndPrintCopy();
                 return '';
             }
@@ -1878,11 +1803,11 @@
             // way out of search mode, the same as the notice's button.
             if (cmd.startsWith("statusbar_shown:")) {
                 window.__tzStatusBarShown = cmd.endsWith(":1");
-                try { syncSearchModeNotice(); } catch (eS) {}
+                syncSearchModeNotice();
                 return;
             }
             if (cmd === "clear_search") {
-                try { exitSearchMode(); } catch (eX) {}
+                exitSearchMode();
                 return;
             }
 
@@ -1901,7 +1826,7 @@
             }
             if (cmd.startsWith("view_profile:")) {
                 let p = null;
-                try { p = JSON.parse(cmd.substring(13)); } catch (eJ) {}
+                p = JSON.parse(cmd.substring(13));
                 if (!p) return;
                 if (p.load) {
                     // Held for the document on its way (takePendingViewProfile). If none
@@ -1931,18 +1856,18 @@
                 const change = {};
                 if (which === 'mode') {
                     if (window.tzPdfActive && typeof window.tzClosePdf === 'function') {
-                        try { window.tzClosePdf(); } catch(e) {}
+                        window.tzClosePdf();
                     }
                     if (DocumentModel.kind === 'epub' && value !== 'reader') {
                         // OPTIMIZATION: Host is switching from an epub tab to a text tab.
                         // It sends view_set commands (mode, layout) BEFORE load_content.
                         // Tear down the DOM immediately, then strip the layout classes on the empty DOM,
                         // so upcoming view_set commands don't force massive layout reflows.
-                        try { if (editor) editor.innerHTML = ''; } catch(e) {}
+                        if (editor) editor.innerHTML = '';
                         leaveBookViewForMarkdown();
                         // The page is empty until the text arrives: show it in the incoming
                         // tab's look (held by view_profile), not the book's.
-                        try { takePendingViewProfile(); } catch (eVp) {}
+                        takePendingViewProfile();
                         DocumentModel.kind = 'text';
                         state.mode = 'wysiwyg'; // Fast-forward past slow toggle_mode cycles
                     }
@@ -1951,7 +1876,7 @@
                 else if (which === 'layout') change.layout = value;
                 else return;
                 applyViewState(resolveViewState(currentViewState(), change));
-                try { syncScratchEmpty(); } catch (eSc) {}
+                syncScratchEmpty();
                 return;
             }
             if (cmd === "view_sync") {
@@ -1985,19 +1910,17 @@
                 // current view when there is none -- measuring it on every switch is what
                 // made the anchor decay to the top of whatever page we had just landed on.
                 let _anchorBlock = 0;
-                try {
-                    if (isPaginatedLayout() && _readingAnchor >= 0) {
-                        _anchorBlock = _readingAnchor;
-                    } else {
-                        _anchorBlock = isPaginatedLayout()
-                            ? topLeftModelIndexTwoCol()
-                            : modelLocationFromDocumentLine(Math.max(1, stickyLine | 0)).blockIndex;
-                    }
-                    if (!(_anchorBlock >= 0)) {
-                        _anchorBlock = modelLocationFromDocumentLine(Math.max(1, stickyLine | 0)).blockIndex;
-                    }
-                    _readingAnchor = _anchorBlock;
-                } catch (e) { _anchorBlock = 0; }
+                if (isPaginatedLayout() && _readingAnchor >= 0) {
+                    _anchorBlock = _readingAnchor;
+                } else {
+                    _anchorBlock = isPaginatedLayout()
+                        ? topLeftModelIndexTwoCol()
+                        : modelLocationFromDocumentLine(Math.max(1, stickyLine | 0)).blockIndex;
+                }
+                if (!(_anchorBlock >= 0)) {
+                    _anchorBlock = modelLocationFromDocumentLine(Math.max(1, stickyLine | 0)).blockIndex;
+                }
+                _readingAnchor = _anchorBlock;
 
                 // Remember where the layout being left was sitting, and decide whether the
                 // one being entered can simply be put back exactly as it was.
@@ -2015,7 +1938,7 @@
                 // One column's page counts say nothing about two. Without this the totals
                 // after a switch were part measurement of the layout just left, which is
                 // why the same book reported a different length in each.
-                try { PageChunks.invalidate(); } catch (ePC) {}
+                PageChunks.invalidate();
                 syncPaginationClass();
                 applyEditorChromeForMode();
 
@@ -2067,7 +1990,7 @@
                 // goToPageHoldingBlock repaints when it lands, but keep painting while the
                 // multi-column flow finishes so search marks do not vanish after 1↔2-col.
                 scheduleColumnSettle(function () {
-                    try { repaintFindHighlights(); } catch (eRf) {}
+                    repaintFindHighlights();
                 });
 
                 // Report it: the selectors must follow the view however it was changed.
@@ -2097,10 +2020,8 @@
                 // opened Preview at line 4000 (2026-09-27). The caret goes across separately, to
                 // the character it was at (holdViewCaret, 04e-view-caret.js).
                 let stickyLine = 1;
-                try {
-                    stickyLine = state.mode === 'source'
-                        ? hardLineFromSourceScrollTop() : hardLineFromPreviewViewport();
-                } catch (eA) { stickyLine = 1; }
+                stickyLine = state.mode === 'source'
+                    ? hardLineFromSourceScrollTop() : hardLineFromPreviewViewport();
                 stickyLine = Math.max(1, stickyLine | 0);
                 rememberStickyLine(stickyLine);
 
@@ -2121,30 +2042,24 @@
                     const caretPts = currentSelection();
                     setEditorEditable(true);
                     // Expand soft-breaks → real blocks BEFORE Source serialize
-                    try { expandAllFragmentedBlocks(); } catch (e0) {}
+                    expandAllFragmentedBlocks();
                     // Phase 1: flush active DOM → data-raw, then serialize (I3).
-                    try { flushActiveBlockToRaw(); } catch (e) {}
+                    flushActiveBlockToRaw();
                     // Soft-break expand changes hard-line numbering. Re-read the top of the
                     // view against the structure Source will actually show — using the
                     // pre-expand line was a common jump (e.g. mid-doc Preview → top of Source).
-                    try {
-                        const viewAfter = hardLineFromPreviewViewport() | 0;
-                        if (viewAfter >= 1) stickyLine = viewAfter;
-                        rememberStickyLine(stickyLine);
-                    } catch (eRecap) {}
+                    const viewAfter = hardLineFromPreviewViewport() | 0;
+                    if (viewAfter >= 1) stickyLine = viewAfter;
+                    rememberStickyLine(stickyLine);
                     const md = getMarkdownContent(false, { flushActive: false });
-                    try {
-                        const total = countHardLines(md);
-                        if (stickyLine > total) stickyLine = Math.max(1, total);
-                        rememberStickyLine(stickyLine);
-                    } catch (eClamp) {}
+                    const total = countHardLines(md);
+                    if (stickyLine > total) stickyLine = Math.max(1, total);
+                    rememberStickyLine(stickyLine);
                     holdViewCaret(takeViewCaret(md, caretPts), md, stickyLine);
                     sourceEditor.value = md;
                     // Keep undo stack: mode switch must not wipe history. Align stack top
                     // with the flushed document so the next edit/undo is coherent.
-                    try {
-                        HistoryManager.catchUp(md);
-                    } catch (eHist) {}
+                    HistoryManager.catchUp(md);
                     editor.style.display = 'none';
                     sourceEditor.style.display = 'block';
                     state.mode = 'source';
@@ -2155,16 +2070,16 @@
                     resizeSourceEditor();
                     postMsg("mode_changed:source");
                     // Restore immediately (not only next frame) so status/scroll match Source.
-                    try { restoreStickyDocumentLine(stickyLine); } catch (eS0) {}
+                    restoreStickyDocumentLine(stickyLine);
                     const genToSource = window.__tzPaintGen;   // see genToPreview below
                     const caretGenToSource = window.__tzCaretGen || 0;
                     const srcSel0 = sourceEditor ? [sourceEditor.selectionStart, sourceEditor.selectionEnd] : null;
                     requestAnimationFrame(function () {
-                        try { resizeSourceEditor(); } catch (eR) {}
+                        resizeSourceEditor();
                         if (window.__tzPaintGen !== genToSource || state.mode !== 'source') return;
                         if ((window.__tzCaretGen || 0) !== caretGenToSource) return;
                         if (srcSel0 && sourceEditor && (sourceEditor.selectionStart !== srcSel0[0] || sourceEditor.selectionEnd !== srcSel0[1])) return;
-                        try { restoreStickyDocumentLine(stickyLine); } catch (eS) {}
+                        restoreStickyDocumentLine(stickyLine);
                     });
                 } else {
                     setEditorEditable(true);
@@ -2189,15 +2104,13 @@
                         // Pass stickyLine so load does not leave you on block 0 / Ln 1.
                         loadMarkdownContent(src, { stickyLine: stickyLine, stickyAtTop: true });
                     } finally {
-                        try {
-                            {
-                                HistoryManager.isRestoring = wasRestoring;
-                                // If the user edited in Source, record that as a stack frame
-                                // so Ctrl+Z can still step back after returning to Preview.
-                                const live = src;
-                                HistoryManager.catchUp(live);
-                            }
-                        } catch (eHist2) {}
+                        {
+                            HistoryManager.isRestoring = wasRestoring;
+                            // If the user edited in Source, record that as a stack frame
+                            // so Ctrl+Z can still step back after returning to Preview.
+                            const live = src;
+                            HistoryManager.catchUp(live);
+                        }
                     }
                     sourceEditor.style.display = 'none';
                     editor.style.display = 'block';
@@ -2212,13 +2125,13 @@
                     // mode first and the new tab's text after (by fetch, when large): these
                     // late restores then scrolled the NEW document to the old one's line --
                     // Source at 3904 of one file opened the other tab at 3904 (2026-09-27).
-                    try { restoreStickyDocumentLine(stickyToPreview, false, 0); } catch (eS2a) {}
+                    restoreStickyDocumentLine(stickyToPreview, false, 0);
                     const genToPreview = window.__tzPaintGen;
                     const caretGenToPreview = window.__tzCaretGen || 0;
                     function restorePreviewSticky() {
                         if (window.__tzPaintGen !== genToPreview || state.mode === 'source') return;
                         if ((window.__tzCaretGen || 0) !== caretGenToPreview) return;
-                        try { restoreStickyDocumentLine(stickyToPreview, false, 0); } catch (eS) {}
+                        restoreStickyDocumentLine(stickyToPreview, false, 0);
                     }
                     requestAnimationFrame(function () {
                         restorePreviewSticky();
@@ -2233,10 +2146,8 @@
                 // Sidebar Search shares findState without opening the find bar; clearing
                 // highlights whenever Ctrl+F is closed wiped every match on mode switch.
                 const sideQ = (function () {
-                    try {
-                        const s = document.getElementById('sidebarSearchInput');
-                        return s ? String(s.value || '').trim() : '';
-                    } catch (e) { return ''; }
+                    const s = document.getElementById('sidebarSearchInput');
+                    return s ? String(s.value || '').trim() : '';
                 })();
                 const liveQ = (isFindBarOpen()
                     ? ((document.getElementById('findInput') || {}).value || '')
@@ -2244,12 +2155,10 @@
                 if (liveQ) {
                     runFind(liveQ, true, { navigate: false });
                     // Keep 1/N near the reading position (do not leave match 0 after mode switch).
-                    try {
-                        if (typeof syncSearchIndexToLocation === 'function'
-                            && !window.__tzExternalSearchActive) {
-                            syncSearchIndexToLocation();
-                        }
-                    } catch (eSyncM) {}
+                    if (typeof syncSearchIndexToLocation === 'function'
+                        && !window.__tzExternalSearchActive) {
+                        syncSearchIndexToLocation();
+                    }
                     if (isFindBarOpen()) focusFindInput();
                 } else {
                     clearFindHighlights();
@@ -2257,9 +2166,9 @@
                 // Reader/Preview/Source changes whether pages apply at all.
                 syncPaginationClass();
                 applyEditorChromeForMode();
-                scheduleColumnSettle(function () { ensurePageWindow(); PageMap.invalidate(); try { PageChunks.invalidateCounts(); } catch (e) {} updatePageIndicator(); });
+                scheduleColumnSettle(function () { ensurePageWindow(); PageMap.invalidate(); PageChunks.invalidateCounts(); updatePageIndicator(); });
                 // The other view's text is now on screen: check its spelling.
-                try { scheduleSpellCheck(); } catch (eSp) {}
+                scheduleSpellCheck();
                 // Mode changes from the toolbar selector (and host view_set), not a shortcut.
                 postViewState(currentViewState());
             }
@@ -2277,11 +2186,11 @@
                     }
                 }
                 if (uiInput && typeof uiInput.select === 'function') {
-                    try { uiInput.focus(); uiInput.select(); } catch (eUi) {}
+                    uiInput.focus(); uiInput.select();
                 } else if (state.mode === 'source' && sourceEditor) {
-                    try { sourceEditor.focus(); sourceEditor.select(); } catch (eSa) {}
+                    sourceEditor.focus(); sourceEditor.select();
                 } else {
-                    try { if (editor) editor.focus(); } catch (eF) {}
+                    if (editor) editor.focus();
                     selectAllDocument();
                 }
             }
@@ -2303,10 +2212,10 @@
             else if (cmd === "sidebar_edge:1" || cmd === "sidebar_edge:0") {
                 // Temporary left-edge hover. Never posts sidebar_state — that would pin.
                 if (!sidebar) return;
-                try { wireSidebarEdgePointerGuard(); } catch (eW2) {}
+                wireSidebarEdgePointerGuard();
                 if (cmd === "sidebar_edge:1") {
                     if (_sidebarEdgeCloseTimer) {
-                        try { clearTimeout(_sidebarEdgeCloseTimer); } catch (eC3) {}
+                        clearTimeout(_sidebarEdgeCloseTimer);
                         _sidebarEdgeCloseTimer = null;
                     }
                     if (!sidebar.classList.contains('collapsed')) return; // already open (pinned)
@@ -2317,7 +2226,7 @@
                     // Host leave-hot-zone: keep open while the pointer is still on the bar.
                     if (_pointerOverSidebar) return;
                     if (_sidebarEdgeCloseTimer) {
-                        try { clearTimeout(_sidebarEdgeCloseTimer); } catch (eC4) {}
+                        clearTimeout(_sidebarEdgeCloseTimer);
                     }
                     // Brief grace so a move from the left strip into the search row is not
                     // a close-open-close flicker when host ticks before mouseenter fires.
@@ -2330,18 +2239,16 @@
                 }
             }
             else if (cmd === "goto_page") {
-                try { openGoToPageDialog(); } catch (eGp) {}
+                openGoToPageDialog();
             }
             else if (cmd === "goto_chapter") {
-                try {
-                    if (typeof _currentChapterBi === 'number' && _currentChapterBi >= 0) {
-                        captureReturnJump();
-                        goToReadingBlock(_currentChapterBi);
-                    }
-                } catch (eCh) {}
+                if (typeof _currentChapterBi === 'number' && _currentChapterBi >= 0) {
+                    captureReturnJump();
+                    goToReadingBlock(_currentChapterBi);
+                }
             }
             else if (cmd === "mark_toggle") {
-                try { if (!annotateSelection()) toggleMarkAtBlock(markTargetBlock()); } catch (eMk) {}
+                if (!annotateSelection()) toggleMarkAtBlock(markTargetBlock());
                 return;
             }
             else if (/^show_(?:marks|outline|search)$/.test(cmd)) {
@@ -2349,7 +2256,7 @@
                 return;
             }
             else if (cmd === "return_jump") {
-                try { returnFromJump(); } catch (eRj) {}
+                returnFromJump();
             }
             else if (cmd === "toggle_search_sidebar") {
                 // Alt+S, the ZenSeek gesture. Closed, or open on another tab, means the
@@ -2359,12 +2266,10 @@
                 const showingSearch = searchPane && searchPane.classList.contains('active');
                 if (sidebar.classList.contains('collapsed') || !showingSearch) {
                     let savedSticky = (_stickyLineCache | 0);
-                    try {
-                        if (state.mode === 'wysiwyg') {
-                            const liveCaret = getCaretLineNumber();
-                            if (liveCaret >= 1) savedSticky = liveCaret;
-                        }
-                    } catch (e) {}
+                    if (state.mode === 'wysiwyg') {
+                        const liveCaret = getCaretLineNumber();
+                        if (liveCaret >= 1) savedSticky = liveCaret;
+                    }
                     if (window.markProgrammaticScroll) window.markProgrammaticScroll(800);
                     sidebar.classList.remove('collapsed');
                     postSidebarState();
@@ -2376,19 +2281,15 @@
                     // Seed from the selection, else restore the last Search query.
                     const input = document.getElementById('sidebarSearchInput');
                     if (input) {
-                        try {
-                            input.value = selectionAsQuery() || input.value;
-                            if (!String(input.value || '').trim()
-                                && typeof _lastSearchQuery === 'string' && _lastSearchQuery) {
-                                input.value = _lastSearchQuery;
-                            }
-                        } catch (e) {}
+                        input.value = selectionAsQuery() || input.value;
+                        if (!String(input.value || '').trim()
+                            && typeof _lastSearchQuery === 'string' && _lastSearchQuery) {
+                            input.value = _lastSearchQuery;
+                        }
                         if (input.value) {
                             runFind(input.value, true, { navigate: false });
                             if (typeof syncSearchIndexToLocation === 'function') {
-                                try { 
-                                    if (!window.__tzExternalSearchActive) syncSearchIndexToLocation(); 
-                                } catch (eSync) {}
+                                if (!window.__tzExternalSearchActive) syncSearchIndexToLocation();
                             }
                         }
                         updateSidebarSearchCount();
@@ -2409,14 +2310,12 @@
                         rememberStickyLine(savedStickyClose);
                     }
                     cancelSidebarSearchIdle();
-                    try {
-                        const input = document.getElementById('sidebarSearchInput');
-                        if (input) input.value = '';
-                        runFind('', false, { navigate: false });
-                        updateSidebarSearchCount();
-                        updateSearchSidebar();
-                        if (typeof commitSearchFocus === 'function') commitSearchFocus();
-                    } catch (e) {}
+                    const input = document.getElementById('sidebarSearchInput');
+                    if (input) input.value = '';
+                    runFind('', false, { navigate: false });
+                    updateSidebarSearchCount();
+                    updateSearchSidebar();
+                    if (typeof commitSearchFocus === 'function') commitSearchFocus();
                 }
                 scheduleSavePreferences();
             }
@@ -2424,15 +2323,13 @@
                 // Host-driven purge. This drops the live values; the backing LevelDB keeps
                 // superseded copies until it compacts, so the host also deletes the store
                 // itself at next launch.
-                try { localStorage.clear(); } catch (e) {}
-                try { clearSearchHistoryOnly(); } catch (eH) {}
-                try {
-                    const mc = document.getElementById('findMatchCase');
-                    const ww = document.getElementById('findWholeWord');
-                    if (mc) mc.checked = false;
-                    if (ww) ww.checked = false;
-                    syncSearchOptionButtons();
-                } catch (eFo) {}
+                localStorage.clear();
+                clearSearchHistoryOnly();
+                const mc = document.getElementById('findMatchCase');
+                const ww = document.getElementById('findWholeWord');
+                if (mc) mc.checked = false;
+                if (ww) ww.checked = false;
+                syncSearchOptionButtons();
             }
             else if (cmd === "view_defaults") {
                 // Reset View Settings, sent to both pages: what each of them keeps for itself.
@@ -2476,10 +2373,8 @@
                 if (typeof window.tzResetHelpFilter === 'function') window.tzResetHelpFilter();
                 if (!isTzOverlayOpen('helpModal'))
                     openTzOverlay('helpModal', 'helpClose', 'helpOk');
-                try {
-                    const hf = document.getElementById('helpFilter');
-                    if (hf) hf.focus();
-                } catch (eHf) {}
+                const hf = document.getElementById('helpFilter');
+                if (hf) hf.focus();
             }
             else if (cmd.startsWith("help_narration")) {
                 // Help > Narration: only what the installed narrators do (help_narration:qwen,breeze).
@@ -2631,16 +2526,14 @@
         function openTzOverlay(id, closeId, okId) {
             const modal = document.getElementById(id);
             if (!modal) return;
-            try { modal.removeAttribute('hidden'); } catch (eH) {}
+            modal.removeAttribute('hidden');
             modal.hidden = false;
             modal.classList.add('open');
             const panel = modal.querySelector('.tz-help-panel');
             const closeBtn = (closeId && document.getElementById(closeId))
                 || (okId && document.getElementById(okId));
-            try {
-                if (closeBtn) closeBtn.focus();
-                else if (panel) panel.focus();
-            } catch (eF) {}
+            if (closeBtn) closeBtn.focus();
+            else if (panel) panel.focus();
         }
 
         function closeTzOverlay(id) {
@@ -2651,10 +2544,8 @@
             modal.hidden = true;
             if (!wasOpen) return;
             // The host may have shown this page over a native tab just for this panel.
-            try { postMsg('overlay_closed'); } catch (eP) {}
-            try {
-                returnFocusToText(modal);
-            } catch (eC) {}
+            postMsg('overlay_closed');
+            returnFocusToText(modal);
         }
 
         // Removed: closeAllTzOverlays, and the isHelpModalOpen / openHelpModal /
@@ -2690,7 +2581,7 @@
                 g.__tzBound = true;
                 g.addEventListener('click', function () {
                     closeTzOverlay(modalId);
-                    try { postMsg('open_user_guide'); } catch (e) {}
+                    postMsg('open_user_guide');
                 });
             }
             wireGuide('narrHelpGuide', 'narrHelpModal');
@@ -2771,16 +2662,14 @@
                         btn.__tzCopyTimer = setTimeout(function () { btn.classList.remove('copied'); }, 900);
                     };
                     const fallbackCopy = function () {
-                        try {
-                            const ta = document.createElement('textarea');
-                            ta.value = txt;
-                            ta.style.cssText = 'position:fixed;opacity:0;pointer-events:none;';
-                            document.body.appendChild(ta);
-                            ta.select();
-                            document.execCommand('copy');
-                            ta.remove();
-                            markCopied();
-                        } catch (eFb) {}
+                        const ta = document.createElement('textarea');
+                        ta.value = txt;
+                        ta.style.cssText = 'position:fixed;opacity:0;pointer-events:none;';
+                        document.body.appendChild(ta);
+                        ta.select();
+                        document.execCommand('copy');
+                        ta.remove();
+                        markCopied();
                     };
                     if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
                         navigator.clipboard.writeText(txt).then(markCopied, fallbackCopy);
@@ -2805,7 +2694,7 @@
                 if (!fb || fb.__tzBound) return;
                 fb.__tzBound = true;
                 fb.addEventListener('click', function () {
-                    try { postMsg('feedback'); } catch (e) {}
+                    postMsg('feedback');
                 });
             })();
 
@@ -2817,7 +2706,7 @@
                 if (!sp || sp.__tzBound) return;
                 sp.__tzBound = true;
                 sp.addEventListener('click', function () {
-                    try { postMsg('support'); } catch (e) {}
+                    postMsg('support');
                 });
             })();
             document.addEventListener('keydown', function (e) {

@@ -29,11 +29,9 @@
          */
         let _tabCaretInput = 0;
         window.tzTabCaret = function () {
-            try {
-                if (state.mode !== 'source' && !editor.isContentEditable) return '';
-                const c = takeViewCaret(state.mode === 'source' ? '' : DocumentModel.toMarkdown());
-                return c ? c.a + ',' + c.f : '';
-            } catch (e) { return ''; }
+            if (state.mode !== 'source' && !editor.isContentEditable) return '';
+            const c = takeViewCaret(state.mode === 'source' ? '' : DocumentModel.toMarkdown());
+            return c ? c.a + ',' + c.f : '';
         };
         ['keydown', 'mousedown'].forEach(function (type) {
             window.addEventListener(type, function (e) {
@@ -180,26 +178,24 @@
 
         /** The caret of the view being left, as offsets { a, f } in `md`; null when it has none. */
         function takeViewCaret(md, pts) {
-            try {
-                if (state.mode === 'source') {
-                    const s = sourceEditor.selectionStart | 0, e = sourceEditor.selectionEnd | 0;
-                    return sourceEditor.selectionDirection === 'backward' ? { a: e, f: s } : { a: s, f: e };
-                }
-                pts = currentSelection() || pts;
-                if (!pts || startCaretStands()) return null;
-                // Not moved since the last switch put it there: the very place it came from,
-                // so there and back is no change even in the middle of a link's address.
-                const h = _heldViewCaret;
-                const same = function (p, q) { return p.index === q.index && p.offset === q.offset; };
-                if (h && h.pts && h.md === md && same(h.pts.a, pts.a) && same(h.pts.f, pts.f)) return { a: h.a, f: h.f };
-                const raw = function (p) {
-                    const b = DocumentModel.blocks[p.index];
-                    const at = sourceOffsetAtHardLine(md, modelBlockStartLine(p.index));
-                    return Math.min(md.length, at + rawOffsetOfVisible(visibleRunsOfRaw(b.raw, p.index), p.offset));
-                };
-                const a = raw(pts.a);
-                return { a: a, f: same(pts.a, pts.f) ? a : raw(pts.f) };
-            } catch (e) { return null; }
+            if (state.mode === 'source') {
+                const s = sourceEditor.selectionStart | 0, e = sourceEditor.selectionEnd | 0;
+                return sourceEditor.selectionDirection === 'backward' ? { a: e, f: s } : { a: s, f: e };
+            }
+            pts = currentSelection() || pts;
+            if (!pts || startCaretStands()) return null;
+            // Not moved since the last switch put it there: the very place it came from,
+            // so there and back is no change even in the middle of a link's address.
+            const h = _heldViewCaret;
+            const same = function (p, q) { return p.index === q.index && p.offset === q.offset; };
+            if (h && h.pts && h.md === md && same(h.pts.a, pts.a) && same(h.pts.f, pts.f)) return { a: h.a, f: h.f };
+            const raw = function (p) {
+                const b = DocumentModel.blocks[p.index];
+                const at = sourceOffsetAtHardLine(md, modelBlockStartLine(p.index));
+                return Math.min(md.length, at + rawOffsetOfVisible(visibleRunsOfRaw(b.raw, p.index), p.offset));
+            };
+            const a = raw(pts.a);
+            return { a: a, f: same(pts.a, pts.f) ? a : raw(pts.f) };
         }
 
         /**
@@ -217,7 +213,7 @@
             const pts = currentSelection();
             _heldViewCaret = null;
             if (!pts || startCaretStands()) return;
-            try { flushActiveBlockToRaw(); } catch (e) {}
+            flushActiveBlockToRaw();
             const md = DocumentModel.toMarkdown();
             holdViewCaret(takeViewCaret(md, pts), md, 0);
         }
@@ -233,19 +229,17 @@
 
         /** Is the caret drawn inside the visible text area? */
         function viewCaretIsShown() {
-            try {
-                const box = mainContainer.getBoundingClientRect();
-                let r = null;
-                if (state.mode === 'source') r = sourceEditor.view.coordsAtPos(sourceEditor.view.state.selection.main.head);
-                else {
-                    const sel = window.getSelection(), b = sel && sel.focusNode ? getAncestorBlock(sel.focusNode) : null;
-                    if (!b || !editor.contains(b)) return false;
-                    const at = document.createRange();
-                    at.setStart(sel.focusNode, sel.focusOffset);
-                    r = at.getClientRects()[0] || b.getBoundingClientRect();
-                }
-                return !!r && r.bottom > box.top + 2 && r.top < box.bottom - 2 && r.right > box.left - 2 && r.left < box.right + 2;
-            } catch (e) { return false; }
+            const box = mainContainer.getBoundingClientRect();
+            let r = null;
+            if (state.mode === 'source') r = sourceEditor.view.coordsAtPos(sourceEditor.view.state.selection.main.head);
+            else {
+                const sel = window.getSelection(), b = sel && sel.focusNode ? getAncestorBlock(sel.focusNode) : null;
+                if (!b || !editor.contains(b)) return false;
+                const at = document.createRange();
+                at.setStart(sel.focusNode, sel.focusOffset);
+                r = at.getClientRects()[0] || b.getBoundingClientRect();
+            }
+            return !!r && r.bottom > box.top + 2 && r.top < box.bottom - 2 && r.right > box.left - 2 && r.left < box.right + 2;
         }
         /** A caret that was on screen before the switch stays on screen: two pages hold more than Source shows. */
         function keepViewCaretShown(h, index) {
@@ -278,28 +272,26 @@
 
         /** Put the carried caret in the view now shown, scrolling nothing. Its line when it is in view's reach, or 0. */
         function placeHeldViewCaret(h, noFocus) {
-            try {
-                if (state.mode === 'source') {
-                    if (!noFocus) sourceEditor.focus();
-                    sourceEditor.setSelectionRange(Math.min(h.a, h.f), Math.max(h.a, h.f), h.f < h.a ? 'backward' : 'forward');
-                    keepViewCaretShown(h);
-                    return lineFromMarkdownOffset(h.md, h.f);
-                }
-                const point = function (pos) {
-                    const line = lineFromMarkdownOffset(h.md, pos);
-                    const index = modelLocationFromDocumentLine(line).blockIndex;
-                    const rel = pos - sourceOffsetAtHardLine(h.md, modelBlockStartLine(index));
-                    const p = visibleOffsetOfRaw(visibleRunsOfRaw(DocumentModel.blocks[index].raw, index), rel);
-                    return { index: index, line: line, offset: p.off, cell: p.cell == null ? -1 : p.cell };
-                };
-                const a = point(h.a), f = h.a === h.f ? a : point(h.f);
-                h.pts = { a: a, f: f };
-                if (!noFocus && editor.isContentEditable) focusEditorNoScroll();
-                // Off the page it is remembered, and the next key brings it back (onKeyAfterCaretScrolledAway).
-                if (!drawSelection(a, f)) return 0;
-                currentActiveBlock = null;
-                updateActiveBlock();
-                keepViewCaretShown(h, f.index);
-                return f.line;
-            } catch (e) { return 0; }
+            if (state.mode === 'source') {
+                if (!noFocus) sourceEditor.focus();
+                sourceEditor.setSelectionRange(Math.min(h.a, h.f), Math.max(h.a, h.f), h.f < h.a ? 'backward' : 'forward');
+                keepViewCaretShown(h);
+                return lineFromMarkdownOffset(h.md, h.f);
+            }
+            const point = function (pos) {
+                const line = lineFromMarkdownOffset(h.md, pos);
+                const index = modelLocationFromDocumentLine(line).blockIndex;
+                const rel = pos - sourceOffsetAtHardLine(h.md, modelBlockStartLine(index));
+                const p = visibleOffsetOfRaw(visibleRunsOfRaw(DocumentModel.blocks[index].raw, index), rel);
+                return { index: index, line: line, offset: p.off, cell: p.cell == null ? -1 : p.cell };
+            };
+            const a = point(h.a), f = h.a === h.f ? a : point(h.f);
+            h.pts = { a: a, f: f };
+            if (!noFocus && editor.isContentEditable) focusEditorNoScroll();
+            // Off the page it is remembered, and the next key brings it back (onKeyAfterCaretScrolledAway).
+            if (!drawSelection(a, f)) return 0;
+            currentActiveBlock = null;
+            updateActiveBlock();
+            keepViewCaretShown(h, f.index);
+            return f.line;
         }

@@ -317,7 +317,7 @@ namespace TypoZen
             System.Threading.ThreadPool.QueueUserWorkItem(delegate
             {
                 try { work(); }
-                catch { }
+                catch (Exception fault) { Fault.Report(fault); }
                 finally { lock (PrintJobs) PrintJobs.Remove(job); }
             });
         }
@@ -365,7 +365,7 @@ namespace TypoZen
 
         private static bool StillCurrent(string dir, string stamp)
         {
-            try { return File.ReadAllText(Path.Combine(dir, StampFile)) == stamp; } catch { return false; }
+            try { return File.ReadAllText(Path.Combine(dir, StampFile)) == stamp; } catch (Exception fault) { Fault.Report(fault); return false; }
         }
 
         private static void DrawMetafiles(string docxPath, string dir, string list, string stamp)
@@ -398,13 +398,13 @@ namespace TypoZen
                             return StillCurrent(dir, stamp);
                         }, false);
                     }
-                    catch { }
+                    catch (Exception fault) { Fault.Report(fault); }
                 }
             }
             // Done, including any that could not be drawn: those are not tried again on every
             // open, and the page keeps their space empty. A session that ended part way
             // through never gets here, so the next open finishes the rest.
-            if (StillCurrent(dir, stamp)) { try { File.Delete(list); } catch { } }
+            if (StillCurrent(dir, stamp)) { SafeFile.Delete(list); }
         }
 
         /// <summary>The document's styles, numbering, notes and body, into ctx.Sections.</summary>
@@ -460,11 +460,10 @@ namespace TypoZen
                             }
                         }
                     }
-                    catch { }
+                    catch (Exception fault) { Fault.Report(fault); }
                 }
 
-                try { if (Directory.Exists(dir)) Directory.Delete(dir, true); } catch { }
-                Directory.CreateDirectory(dir);
+                Folders.MakeEmpty(dir);
 
                 using (var zip = ZipFile.OpenRead(docxPath))
                 {
@@ -501,19 +500,20 @@ namespace TypoZen
                     string payload = EpubReader.Payload(PayloadFormat, title, author, key + "/",
                         new List<string> { Json.Quote(DocxCss) }, new List<string> { "\"\"" }, none, none, docs,
                         ",\"source\":\"docx\",\"print\":{\"src\":" + Json.Quote(PrintDocsFile) + "}");
-                    try { File.WriteAllText(payloadPath, payload, new UTF8Encoding(false)); } catch { }
+                    try { File.WriteAllText(payloadPath, payload, new UTF8Encoding(false)); } catch (Exception fault) { Fault.Report(fault); }
                     if (ctx.PendingMeta.Count > 0)
                     {
-                        try { File.WriteAllLines(Path.Combine(dir, PendingMediaFile), ctx.PendingMeta.ToArray()); } catch { }
+                        try { File.WriteAllLines(Path.Combine(dir, PendingMediaFile), ctx.PendingMeta.ToArray()); } catch (Exception fault) { Fault.Report(fault); }
                     }
-                    try { File.WriteAllText(stampPath, wantStamp); } catch { }
+                    try { File.WriteAllText(stampPath, wantStamp); } catch (Exception fault) { Fault.Report(fault); }
                     QueuePrintLayout(docxPath, dir, wantStamp);
                     QueueMetafiles(docxPath, dir, wantStamp);
                     return payload;
                 }
             }
-            catch
+            catch (Exception fault)
             {
+                Fault.Report(fault);
                 return null;
             }
         }
@@ -3046,8 +3046,9 @@ namespace TypoZen
                 ctx.ExtractedMedia[entryPath] = relUrl;
                 return relUrl;
             }
-            catch
+            catch (Exception fault)
             {
+                Fault.Report(fault);
                 return null;
             }
         }
@@ -3109,7 +3110,7 @@ namespace TypoZen
         {
             var entry = FindEntry(zip, path);
             if (entry == null || entry.Length > maxMb * 1024L * 1024) return;
-            try { ReadPart(entry, read); } catch { }
+            try { ReadPart(entry, read); } catch (Exception fault) { Fault.Report(fault); }
         }
 
         private static void ReadPart(ZipArchiveEntry entry, Action<XmlReader> read)

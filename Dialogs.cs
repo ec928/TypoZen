@@ -40,7 +40,7 @@ namespace TypoZen
             }
             // A window that has not been shown cannot own one; then it is in the middle of the screen.
             bool over = owner != null && owner.IsLoaded;
-            try { if (over) win.Owner = owner; } catch { over = false; }
+            try { if (over) win.Owner = owner; } catch (Exception fault) { Fault.Report(fault); over = false; }
             win.WindowStartupLocation = over ? WindowStartupLocation.CenterOwner : WindowStartupLocation.CenterScreen;
             DialogTheme.Apply(win, owner);
             return win;

@@ -396,7 +396,7 @@ namespace TypoZen
                 {
                     dir = _side.Engine.VoicesDir(_cacheDir);
                 }
-                try { if (!System.IO.Directory.Exists(dir)) System.IO.Directory.CreateDirectory(dir); } catch { }
+                try { if (!System.IO.Directory.Exists(dir)) System.IO.Directory.CreateDirectory(dir); } catch (Exception fault) { Fault.Report(fault); }
                 Folders.Show(dir);
             };
         }
@@ -432,7 +432,7 @@ namespace TypoZen
                         _side.Engine.Call("POST", "/voices/update", Json.Text(
                             new Dictionary<string, object> { { "id", v.Id }, { "name", newName }, { "description", newDesc } }), 10000);
                     }
-                    catch { }
+                    catch (Exception fault) { Fault.Report(fault); }
                 }
 
                 string keptId = v.Id;

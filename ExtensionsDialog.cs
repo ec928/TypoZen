@@ -275,7 +275,7 @@ namespace TypoZen
                         if (c.Now().Installed) Describe(c, measured);       // it may have been removed meanwhile
                     }));
                 }
-                catch { }
+                catch (Exception fault) { Fault.Report(fault); }
             });
         }
 

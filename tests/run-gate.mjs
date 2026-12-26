@@ -14,6 +14,7 @@
  *   node tests/run-gate.mjs              # the gate (template regenerated first)
  *   node tests/run-gate.mjs --tier fast  # fast core (<45s): syntax, roundtrip, editing core
  *   node tests/run-gate.mjs --tier fast --also "table|source"   # and the suites named like these
+ *   node tests/run-gate.mjs --only "table|marks"                # those alone
  *   node tests/run-gate.mjs --jobs 1     # one at a time, as before
  *   node tests/run-gate.mjs --app-filter pdf   # with RUN_APP_E2E=1, run matching *-app.mjs only
  *   TZ_GATE_JOBS=6 node tests/run-gate.mjs
@@ -27,6 +28,7 @@ import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import { fileURLToPath } from 'url';
+import { faultWatchEnv } from './fault-watch.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.join(here, '..');
@@ -34,7 +36,12 @@ const args = process.argv.slice(2);
 const argVal = (flag) => { const i = args.indexOf(flag); return i >= 0 && i + 1 < args.length ? args[i + 1] : ''; };
 const argJobs = +argVal('--jobs') || 0;
 const tier = argVal('--tier') || process.env.TZ_TEST_TIER || 'full';
-const also = argVal('--also');
+const only = argVal('--only');
+const also = argVal('--also') || only;
+// An option it did not know was passed over, and a few suites became the full set.
+const KNOWN = ['--tier', '--also', '--only', '--jobs', '--app-filter', '--quiet'];
+const unknown = args.find(a => a.startsWith('--') && !KNOWN.includes(a));
+if (unknown) { console.log('No option ' + unknown + '. There are ' + KNOWN.join(', ')); process.exit(2); }
 const appFilter = argVal('--app-filter') || process.env.TZ_APP_FILTER || '';
 const jobs = Math.max(1, argJobs || +process.env.TZ_GATE_JOBS || 4);
 const quiet = args.includes('--quiet');
@@ -60,7 +67,7 @@ const FAST_CORE = new Set([
 
 // Helpers and generators, not suites; the same rule run-tests.ps1 and the build used.
 const helpers = new Set(['app-harness.mjs', 'build-test-template.mjs', 'engine-source.mjs', 'settle.mjs', 'layouts.mjs', 'epub-zip.mjs',
-    'fonts-ab.mjs', 'scripts-ab.mjs', 'cm-ab.mjs', 'narrator-sidecar.mjs', 'run-gate.mjs', 'keyboard-editing-cases.mjs', 'compare-release.mjs', 'version-smoke.mjs', 'shared-rules.mjs', 'large-pad.mjs',
+    'fonts-ab.mjs', 'scripts-ab.mjs', 'cm-ab.mjs', 'narrator-sidecar.mjs', 'run-gate.mjs', 'keyboard-editing-cases.mjs', 'compare-release.mjs', 'version-smoke.mjs', 'shared-rules.mjs', 'large-pad.mjs', 'fault-watch.mjs',
     // Random, run by hand before a release with new seeds (docs/testing-strategy.md).
     'edit-fuzz.mjs', 'edit-fuzz-mixed.mjs', 'edit-fuzz-all.mjs']);
 const all = fs.readdirSync(here).filter(f => f.endsWith('.mjs') && !helpers.has(f)
@@ -72,10 +79,10 @@ if (appFilter) {
     app = app.filter(f => re.test(f));
 }
 let headless = all.filter(f => !f.endsWith('-pending.mjs') && !f.endsWith('-app.mjs'));
-if (tier === 'fast') {
+if (tier === 'fast' || only) {
     const re = also ? new RegExp(also, 'i') : null;
     if (re && !headless.some(f => re.test(f))) { console.log('--also ' + also + ' matches no suite'); process.exit(2); }
-    headless = headless.filter(f => FAST_CORE.has(f) || (re && re.test(f)));
+    headless = headless.filter(f => (!only && FAST_CORE.has(f)) || (re && re.test(f)));
 }
 else if (process.env.RUN_PENDING_E2E === '1') headless = headless.concat(pending);
 // Large documents are the default (Ed, 2026-11-22): a suite that calls padPage (large-pad.mjs)
@@ -98,7 +105,7 @@ if (regen.status !== 0) {
 function runOnce(name, limitMs) {
     return new Promise((resolve) => {
         const t0 = Date.now();
-        const child = spawn('node', [path.join(here, name)], { cwd: root, env: process.env });
+        const child = spawn('node', [path.join(here, name)], { cwd: root, env: faultWatchEnv(process.env) });
         let out = '', err = '';
         child.stdout.on('data', d => { out += d; });
         child.stderr.on('data', d => { err += d; });

@@ -56,6 +56,7 @@ const api = new Function('document', 'window', 'box', [
     'let _bookUnits = null;',
     'const NARRATION_BATCH = 8;',
     'function narrLog() {}',
+    'function postMsg(m) { window.chrome.webview.postMessage(m); }',
     'function readBarPaint() {}',
     src.slice(start, end + 1),
     'return {',

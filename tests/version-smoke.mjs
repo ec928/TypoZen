@@ -22,6 +22,7 @@ import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import { fileURLToPath } from 'url';
+import { faultWatchEnv } from './fault-watch.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const repo = path.join(here, '..');
@@ -93,7 +94,7 @@ async function attempt() {
     }, BUDGET_MS);
     const results = await Promise.all(jobs.map(([name, env]) => new Promise(res => {
         const j0 = Date.now();
-        const p = spawn(process.execPath, [path.join(here, name)], { cwd: repo, env: { ...process.env, ...env }, stdio: ['ignore', 'pipe', 'pipe'] });
+        const p = spawn(process.execPath, [path.join(here, name)], { cwd: repo, env: faultWatchEnv({ ...process.env, ...env }), stdio: ['ignore', 'pipe', 'pipe'] });
         children.push(p);
         let out = '';
         p.stdout.on('data', d => { out += d; });

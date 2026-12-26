@@ -99,7 +99,7 @@ namespace TypoZen
                 foreach (Window w in Application.Current.Windows) if (w.IsActive) return w;
                 return Application.Current.MainWindow;
             }
-            catch { }
+            catch (Exception fault) { Fault.Report(fault); }
             return null;
         }
 
@@ -194,7 +194,7 @@ namespace TypoZen
             }
 
             try { win.ShowDialog(); }
-            catch { return fallback; }
+            catch (Exception fault) { Fault.Report(fault); return fallback; }
             return picked;
         }
     }

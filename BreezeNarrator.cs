@@ -126,7 +126,7 @@ namespace TypoZen
                         kept[id] = meta.TryGetValue("name", out n) && n is string ? (string)n : id;
                     }
                 }
-                catch { }
+                catch (Exception fault) { Fault.Report(fault); }
             }
             var sorted = new List<KeyValuePair<string, string>>(kept);
             sorted.Sort((a, b) => string.Compare(a.Value, b.Value, StringComparison.OrdinalIgnoreCase));

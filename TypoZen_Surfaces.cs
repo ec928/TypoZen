@@ -45,13 +45,13 @@ namespace TypoZen
                     if (to == Surface.Pdf || to == Surface.Library) show.Focus();
                 }
             }
-            catch { }
+            catch (Exception fault) { Fault.Report(fault); }
             // After it, never before: hiding the one with the keyboard while no other is up made Windows
             // give the keyboard to the outline, and what was typed was lost (2026-12-25).
             foreach (var view in new[] { _webView, _pdfWebView, _nativeWebView, _libraryWebView })
-                try { if (view != null && view != show) view.Visible = false; } catch { }
+                try { if (view != null && view != show) view.Visible = false; } catch (Exception fault) { Fault.Report(fault); }
             if (to == Surface.Pdf) TellPdfShown(true);
-            try { ApplyZoomToWebView(); } catch { }
+            try { ApplyZoomToWebView(); } catch (Exception fault) { Fault.Report(fault); }
             if (to != Surface.Editor && to != Surface.Pdf) return;      // PaintNativeChrome locks theirs
 
             // Undo what PaintNativeChrome did: the native kind in lblChapter ("Image"), blank
@@ -68,10 +68,10 @@ namespace TypoZen
                 // numbers, or nothing.
                 Dispatcher.BeginInvoke(new Action(() =>
                 {
-                    try { SendMsg("stats_refresh"); } catch { }
+                    try { SendMsg("stats_refresh"); } catch (Exception fault) { Fault.Report(fault); }
                 }), DispatcherPriority.Background);
             }
-            catch { }
+            catch (Exception fault) { Fault.Report(fault); }
         }
 
         /// <summary>The page a tab is shown on. A PDF whose page is not up yet has the editor's.</summary>
@@ -117,7 +117,7 @@ namespace TypoZen
                 _webView.BringToFront();
                 _webView.Focus();
             }
-            catch { }
+            catch (Exception fault) { Fault.Report(fault); }
         }
 
         // ---- The PDF reader's page -------------------------------------------------------
@@ -140,7 +140,7 @@ namespace TypoZen
         {
             _pdfSurfaceVisible = false;
             TellPdfShown(false);
-            try { if (_pdfWebView != null) _pdfWebView.Visible = false; } catch { }
+            try { if (_pdfWebView != null) _pdfWebView.Visible = false; } catch (Exception fault) { Fault.Report(fault); }
         }
 
         private void TellPdfShown(bool shown)
@@ -150,7 +150,7 @@ namespace TypoZen
                 if (_pdfWebView != null && _pdfWebView.CoreWebView2 != null)
                     _pdfWebView.CoreWebView2.ExecuteScriptAsync("window.__tzPdfShown=" + (shown ? "true" : "false") + ";");
             }
-            catch { }
+            catch (Exception fault) { Fault.Report(fault); }
         }
 
         /// <summary>Drop the PDF renderer. The editor's renderer, and the GPU process, stay.</summary>
@@ -171,7 +171,7 @@ namespace TypoZen
             var tcs = _pdfReadyTcs;
             _pdfReadyTcs = null;
             if (tcs != null) tcs.TrySetResult(false);
-            try { if (_pdfWebView != null && _pdfWebView.CoreWebView2 != null) _pdfCoreDying = _pdfWebView.CoreWebView2; } catch { }
+            try { if (_pdfWebView != null && _pdfWebView.CoreWebView2 != null) _pdfCoreDying = _pdfWebView.CoreWebView2; } catch (Exception fault) { Fault.Report(fault); }
             DiscardView(ref _pdfWebView);
         }
 
@@ -181,9 +181,9 @@ namespace TypoZen
             WebView2 wv = view;
             view = null;
             if (wv == null) return;
-            try { wv.Visible = false; } catch { }
-            try { if (_webViewPanel != null) _webViewPanel.Controls.Remove(wv); } catch { }
-            try { wv.Dispose(); } catch { }
+            try { wv.Visible = false; } catch (Exception fault) { Fault.Report(fault); }
+            try { if (_webViewPanel != null) _webViewPanel.Controls.Remove(wv); } catch (Exception fault) { Fault.Report(fault); }
+            try { wv.Dispose(); } catch (Exception fine) { Fault.Expected("it may have ended already", fine); }
         }
     }
 }

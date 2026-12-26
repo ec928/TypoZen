@@ -177,13 +177,14 @@ namespace TypoZen
                                 Thread.Sleep(5);
                             }
                         }
-                        catch
+                        catch (Exception fault)
                         {
+                            Fault.Report(fault);
                             initEvent.Set();
                         }
                         finally
                         {
-                            if (client != null) { try { client.Stop(); } catch { } }
+                            if (client != null) { try { client.Stop(); } catch (Exception fault) { Fault.Report(fault); } }
                         }
                     }) { IsBackground = true };
 
@@ -222,8 +223,9 @@ namespace TypoZen
                         WavFile.Write(outWavPath, bytes, _sampleRate, 1, 16);
                         return true;
                     }
-                    catch
+                    catch (Exception fault)
                     {
+                        Fault.Report(fault);
                         return false;
                     }
                 }
@@ -241,7 +243,7 @@ namespace TypoZen
                 {
                     if (_stream != null)
                     {
-                        try { _stream.Dispose(); } catch { }
+                        try { _stream.Dispose(); } catch (Exception fine) { Fault.Expected("it may have ended already", fine); }
                         _stream = null;
                     }
                 }

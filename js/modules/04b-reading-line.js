@@ -9,22 +9,18 @@
          * Preserve scroll so multi-line bold does not disorient mid-document.
          */
         function withSourceScrollPreserved(fn) {
-            if (!sourceEditor) { try { return fn(); } catch (e0) { return; } }
+            if (!sourceEditor) { return fn(); }
             let st = 0, sl = 0;
-            try {
-                st = sourceEditor.scrollTop || 0;
-                sl = sourceEditor.scrollLeft || 0;
-            } catch (e1) {}
+            st = sourceEditor.scrollTop || 0;
+            sl = sourceEditor.scrollLeft || 0;
             let result;
-            try { result = fn(); } catch (e2) { result = undefined; }
+            result = fn();
             function pin() {
-                try {
-                    sourceEditor.scrollTop = st;
-                    sourceEditor.scrollLeft = sl;
-                } catch (e3) {}
+                sourceEditor.scrollTop = st;
+                sourceEditor.scrollLeft = sl;
             }
             pin();
-            try { requestAnimationFrame(pin); } catch (e4) { setTimeout(pin, 0); }
+            requestAnimationFrame(pin);
             return result;
         }
 
@@ -43,25 +39,23 @@
         function applyTypewriterScroll(force) {
             if (!force && !state.typewriterMode) return;
             if (!mainContainer) return;
-            try {
-                if (state.mode === 'source' && sourceEditor) {
-                    const pos = sourceEditor.selectionStart || 0;
-                    // Scroll only -- this runs on every caret move, and it used to move the
-                    // caret to the start of its line each time (both Source surfaces).
-                    sourceEditor.scrollToOffset(pos, 0, 'center');   // the caret's line, centred
-                    return;
-                }
-                const block = currentActiveBlock
-                    || (document.activeElement && document.activeElement.classList
-                        && document.activeElement.classList.contains('block') ? document.activeElement : null);
-                if (!block || !editor.contains(block)) return;
-                const cRect = mainContainer.getBoundingClientRect();
-                const bRect = block.getBoundingClientRect();
-                const delta = (bRect.top + bRect.height / 2) - (cRect.top + cRect.height / 2);
-                if (force || Math.abs(delta) > 8) {
-                    mainContainer.scrollTop += delta;
-                }
-            } catch (e) {}
+            if (state.mode === 'source' && sourceEditor) {
+                const pos = sourceEditor.selectionStart || 0;
+                // Scroll only -- this runs on every caret move, and it used to move the
+                // caret to the start of its line each time (both Source surfaces).
+                sourceEditor.scrollToOffset(pos, 0, 'center');   // the caret's line, centred
+                return;
+            }
+            const block = currentActiveBlock
+                || (document.activeElement && document.activeElement.classList
+                    && document.activeElement.classList.contains('block') ? document.activeElement : null);
+            if (!block || !editor.contains(block)) return;
+            const cRect = mainContainer.getBoundingClientRect();
+            const bRect = block.getBoundingClientRect();
+            const delta = (bRect.top + bRect.height / 2) - (cRect.top + cRect.height / 2);
+            if (force || Math.abs(delta) > 8) {
+                mainContainer.scrollTop += delta;
+            }
         }
 
         /** Total document lines (same basis as status "total"). */
@@ -129,79 +123,71 @@
          * alone reported "Ln 73/4532" while viewing the last line. Prefer model indices.
          */
         function getCaretLineNumber(precomputedContent, knownTotal) {
-            try {
-                // The stats pass has just counted the lines of this same text; splitting it
-                // again here doubled that work on every pass.
-                const total = knownTotal >= 1 ? knownTotal : getTotalLineCount(precomputedContent);
-                let caret = 1;
+            // The stats pass has just counted the lines of this same text; splitting it
+            // again here doubled that work on every pass.
+            const total = knownTotal >= 1 ? knownTotal : getTotalLineCount(precomputedContent);
+            let caret = 1;
 
-                if (state.mode === 'source' && sourceEditor) {
-                    const pos = sourceEditor.selectionStart || 0;
-                    caret = sourceEditor.view
-                        ? sourceEditor.view.state.doc.lineAt(pos).number
-                        : (sourceEditor.value.substring(0, pos).split(/\r?\n/).length || 1);
+            if (state.mode === 'source' && sourceEditor) {
+                const pos = sourceEditor.selectionStart || 0;
+                caret = sourceEditor.view
+                    ? sourceEditor.view.state.doc.lineAt(pos).number
+                    : (sourceEditor.value.substring(0, pos).split(/\r?\n/).length || 1);
+            } else {
+                const sel = window.getSelection();
+                const selInEditor = !!(sel && sel.anchorNode && editor
+                    && editor.contains(sel.anchorNode));
+                let active = currentActiveBlock;
+                if (selInEditor) {
+                    active = getAncestorBlock(sel.anchorNode) || active;
+                }
+
+                // The cursor's line while it is on screen, wherever the keyboard is: it is the
+                // line shaded. Paged or scrolled away from, the line at the top of the view.
+                if (!active || !editor || !editor.contains(active) || !lineInView(active)) {
+                    return Math.min(Math.max(1, hardLineFromPreviewViewport() | 0), total);
                 } else {
-                    const sel = window.getSelection();
-                    const selInEditor = !!(sel && sel.anchorNode && editor
-                        && editor.contains(sel.anchorNode));
-                    let active = currentActiveBlock;
-                    if (selInEditor) {
-                        active = getAncestorBlock(sel.anchorNode) || active;
+                    let within = 0;
+                    const rawAttr = active.hasAttribute('data-raw')
+                        ? active.getAttribute('data-raw')
+                        : (active.innerText || '');
+                    const blockLines = linesInBlockRaw(rawAttr);
+                    if (selInEditor && sel.rangeCount && active.contains(sel.anchorNode)) {
+                        const r = document.createRange();
+                        r.selectNodeContents(active);
+                        r.setEnd(sel.anchorNode, sel.anchorOffset);
+                        within = r.toString().split(/\r?\n/).length - 1;
+                        if (within < 0) within = 0;
+                        if (within >= blockLines) within = blockLines - 1;
                     }
 
-                    // The cursor's line while it is on screen, wherever the keyboard is: it is the
-                    // line shaded. Paged or scrolled away from, the line at the top of the view.
-                    if (!active || !editor || !editor.contains(active) || !lineInView(active)) {
-                        return Math.min(Math.max(1, hardLineFromPreviewViewport() | 0), total);
+                    let mi = -1;
+                    mi = DocumentModel.modelIndexOfEl(active);
+
+                    if (mi >= 0 && DocumentModel.blocks
+                        && DocumentModel.blocks.length) {
+                        caret = modelBlockStartLine(mi) + within;
                     } else {
-                        let within = 0;
-                        const rawAttr = active.hasAttribute('data-raw')
-                            ? active.getAttribute('data-raw')
-                            : (active.innerText || '');
-                        const blockLines = linesInBlockRaw(rawAttr);
-                        if (selInEditor && sel.rangeCount && active.contains(sel.anchorNode)) {
-                            try {
-                                const r = document.createRange();
-                                r.selectNodeContents(active);
-                                r.setEnd(sel.anchorNode, sel.anchorOffset);
-                                within = r.toString().split(/\r?\n/).length - 1;
-                                if (within < 0) within = 0;
-                                if (within >= blockLines) within = blockLines - 1;
-                            } catch (e) { within = 0; }
-                        }
-
-                        let mi = -1;
-                        try {
-                            mi = DocumentModel.modelIndexOfEl(active);
-                        } catch (eMi) { mi = -1; }
-
-                        if (mi >= 0 && DocumentModel.blocks
-                            && DocumentModel.blocks.length) {
-                            caret = modelBlockStartLine(mi) + within;
-                        } else {
-                            const blocks = editor.querySelectorAll('.block');
-                            let line = 1;
-                            for (let i = 0; i < blocks.length; i++) {
-                                const b = blocks[i];
-                                const raw = b.hasAttribute('data-raw')
-                                    ? b.getAttribute('data-raw') : (b.innerText || '');
-                                const bl = linesInBlockRaw(raw);
-                                if (b === active) {
-                                    caret = line + within;
-                                    break;
-                                }
-                                line += bl;
+                        const blocks = editor.querySelectorAll('.block');
+                        let line = 1;
+                        for (let i = 0; i < blocks.length; i++) {
+                            const b = blocks[i];
+                            const raw = b.hasAttribute('data-raw')
+                                ? b.getAttribute('data-raw') : (b.innerText || '');
+                            const bl = linesInBlockRaw(raw);
+                            if (b === active) {
+                                caret = line + within;
+                                break;
                             }
+                            line += bl;
                         }
                     }
                 }
-
-                if (caret < 1) caret = 1;
-                if (caret > total) caret = total;
-                return caret;
-            } catch (e) {
-                return 1;
             }
+
+            if (caret < 1) caret = 1;
+            if (caret > total) caret = total;
+            return caret;
         }
 
         /**
@@ -278,27 +264,23 @@
         /** Update cache only while the source textarea still has focus. */
         function rememberStickyFromSourceIfFocused() {
             if (state.mode !== 'source' || !sourceEditor) return;
-            try {
-                if (!isSourceFocused()) return;
-                const pos = sourceEditor.selectionStart | 0;
-                const live = lineFromMarkdownOffset(sourceEditor.value || '', pos);
-                if (isPoisonedSourceLineOne(live, pos)) return; // keep cache
-                rememberStickyLine(live);
-            } catch (e) {}
+            if (!isSourceFocused()) return;
+            const pos = sourceEditor.selectionStart | 0;
+            const live = lineFromMarkdownOffset(sourceEditor.value || '', pos);
+            if (isPoisonedSourceLineOne(live, pos)) return; // keep cache
+            rememberStickyLine(live);
         }
 
         /** Update cache from preview selection/active block while focus is in the editor. */
         function rememberStickyFromPreviewIfFocused() {
             if (state.mode === 'source') return;
-            try {
-                const sel = window.getSelection();
-                const inEd = sel && sel.anchorNode && editor && editor.contains(sel.anchorNode);
-                if (!inEd && !(currentActiveBlock && editor && editor.contains(currentActiveBlock))) return;
-                const line = captureStickyDocumentLineLive();
-                // Do not collapse sticky to 1 when selection was destroyed by chrome
-                if ((line | 0) <= 1 && (_stickyLineCache | 0) > 1 && !inEd) return;
-                if (line >= 1) rememberStickyLine(line);
-            } catch (e) {}
+            const sel = window.getSelection();
+            const inEd = sel && sel.anchorNode && editor && editor.contains(sel.anchorNode);
+            if (!inEd && !(currentActiveBlock && editor && editor.contains(currentActiveBlock))) return;
+            const line = captureStickyDocumentLineLive();
+            // Do not collapse sticky to 1 when selection was destroyed by chrome
+            if ((line | 0) <= 1 && (_stickyLineCache | 0) > 1 && !inEd) return;
+            if (line >= 1) rememberStickyLine(line);
         }
 
         /**
@@ -317,16 +299,14 @@
                 if (b) {
                     mi = DocumentModel.modelIndexOfEl(b);
                     if (mi >= 0 && sel.rangeCount) {
-                        try {
-                            const raw = b.getAttribute('data-raw') || '';
-                            const blockLines = linesInBlockRaw(raw);
-                            const r = document.createRange();
-                            r.selectNodeContents(b);
-                            r.setEnd(sel.anchorNode, sel.anchorOffset);
-                            within = r.toString().split(/\r?\n/).length - 1;
-                            if (within < 0) within = 0;
-                            if (within >= blockLines) within = blockLines - 1;
-                        } catch (eW) { within = 0; }
+                        const raw = b.getAttribute('data-raw') || '';
+                        const blockLines = linesInBlockRaw(raw);
+                        const r = document.createRange();
+                        r.selectNodeContents(b);
+                        r.setEnd(sel.anchorNode, sel.anchorOffset);
+                        within = r.toString().split(/\r?\n/).length - 1;
+                        if (within < 0) within = 0;
+                        if (within >= blockLines) within = blockLines - 1;
                     }
                 }
             }
@@ -343,29 +323,23 @@
          * without clicking left sticky at an old caret and mode switch jumped away.
          */
         function hardLineFromPreviewViewport() {
-            try {
-                if (!DocumentModel.blocks
-                    || !DocumentModel.blocks.length) return 1;
-                const at = currentReadingBlock(), mi = at >= 0 ? at : _readingAnchor;
-                if (!(mi >= 0)) return Math.max(1, _stickyLineCache | 0);
-                return modelBlockStartLine(mi);
-            } catch (e) {
-                return Math.max(1, _stickyLineCache | 0, 1);
-            }
+            if (!DocumentModel.blocks
+                || !DocumentModel.blocks.length) return 1;
+            const at = currentReadingBlock(), mi = at >= 0 ? at : _readingAnchor;
+            if (!(mi >= 0)) return Math.max(1, _stickyLineCache | 0);
+            return modelBlockStartLine(mi);
         }
 
         /** Keep sticky cache aligned with the visible page while scrolling Preview. */
         function rememberStickyFromPreviewScroll() {
             if (state.mode === 'source') return;
-            try {
-                // Do not steal sticky line on scroll if search is open
-                const searchPane = document.getElementById('tab-search');
-                const showingSearch = searchPane && searchPane.classList.contains('active');
-                if (showingSearch && !window.__tzExternalSearchActive) return;
+            // Do not steal sticky line on scroll if search is open
+            const searchPane = document.getElementById('tab-search');
+            const showingSearch = searchPane && searchPane.classList.contains('active');
+            if (showingSearch && !window.__tzExternalSearchActive) return;
 
-                const line = hardLineFromPreviewViewport();
-                if (line >= 1) rememberStickyLine(line);
-            } catch (e) {}
+            const line = hardLineFromPreviewViewport();
+            if (line >= 1) rememberStickyLine(line);
         }
 
         /**
@@ -408,49 +382,39 @@
                     const y = Math.max(0, DocumentModel.prefixHeight(bi) - pad);
                     window.showDebugTelemetry('ensureVisible: seeding scroll to ' + y);
                     mainContainer.scrollTop = y;
-                } catch (eS) { window.showDebugTelemetry('ensureVisible: seed threw ' + eS.message); }
+                } catch (eS) { window.tzLogException('ensureVisible', eS); }
                 if (DocumentModel.virtEnabled) {
                     // Lock pin to target block — do not re-anchor from noisy scrollTop
-                    try {
-                        window.showDebugTelemetry('ensureVisible: calling mountVirtWindow anchorIndex=' + bi);
-                        mountVirtWindow(true, { anchorIndex: bi, anchorOffset: -pad });
-                    } catch (eM) {}
+                    window.showDebugTelemetry('ensureVisible: calling mountVirtWindow anchorIndex=' + bi);
+                    mountVirtWindow(true, { anchorIndex: bi, anchorOffset: -pad });
                 }
             }
 
             function snapOnce(el) {
                 if (!el) return 9999;
-                try {
-                    if (el.offsetHeight > 12) {
-                        DocumentModel.setMeasuredHeight(bi, blockOuterHeight(el));   // margins too (05-model)
+                if (el.offsetHeight > 12) {
+                    DocumentModel.setMeasuredHeight(bi, blockOuterHeight(el));   // margins too (05-model)
+                }
+                const isTwoCol = isPaginatedLayout();
+                if (isTwoCol) {
+                    const pg = twoColPageOfElement(el);
+                    if (pg === null) return 0;
+                    const target = pg * twoColPageWidth();
+                    const delta = target - (editor.scrollLeft || 0);
+                    editor.scrollLeft = target;
+                    currentTwoColPage = pg;
+                    return delta;
+                } else {
+                    const rect = el.getBoundingClientRect();
+                    const cRect = mainContainer.getBoundingClientRect();
+                    // Desired: block top just below the visible top (pad)
+                    const delta = rect.top - (cRect.top + pad);
+                    if (Math.abs(delta) < 3) return 0;
+                    mainContainer.scrollTop = Math.max(0, (mainContainer.scrollTop || 0) + delta);
+                    if (DocumentModel.virtEnabled) {
+                        mountVirtWindow(true, { anchorIndex: bi, anchorOffset: -pad });
                     }
-                } catch (eH) {}
-                try {
-                    const isTwoCol = isPaginatedLayout();
-                    if (isTwoCol) {
-                        const pg = twoColPageOfElement(el);
-                        if (pg === null) return 0;
-                        const target = pg * twoColPageWidth();
-                        const delta = target - (editor.scrollLeft || 0);
-                        editor.scrollLeft = target;
-                        currentTwoColPage = pg;
-                        return delta;
-                    } else {
-                        const rect = el.getBoundingClientRect();
-                        const cRect = mainContainer.getBoundingClientRect();
-                        // Desired: block top just below the visible top (pad)
-                        const delta = rect.top - (cRect.top + pad);
-                        if (Math.abs(delta) < 3) return 0;
-                        mainContainer.scrollTop = Math.max(0, (mainContainer.scrollTop || 0) + delta);
-                        if (DocumentModel.virtEnabled) {
-                            try {
-                                mountVirtWindow(true, { anchorIndex: bi, anchorOffset: -pad });
-                            } catch (eV) {}
-                        }
-                        return delta;
-                    }
-                } catch (eSnap) {
-                    return 9999;
+                    return delta;
                 }
             }
 
@@ -471,38 +435,32 @@
                 if (Math.abs(delta) < 3) break;
             }
 
-            try { clampMainScroll(); } catch (eC) {}
+            clampMainScroll();
             el = lineOnPage(bi);
 
             // 3) Last resort: if still fully off-screen, start-align then re-snap
             //    Skip for 2-col — getBoundingClientRect and scrollIntoView are
             //    broken for CSS overflow columns; the seed+snap above already handled it.
             if (el && !(isPaginatedLayout())) {
-                try {
-                    const r = el.getBoundingClientRect();
-                    const c = mainContainer.getBoundingClientRect();
-                    const fullyAbove = r.bottom < c.top + 4;
-                    const fullyBelow = r.top > c.bottom - 4;
-                    if (fullyAbove || fullyBelow) {
-                        try {
-                            el.scrollIntoView({ block: 'start', behavior: 'auto' });
-                        } catch (eSi) {}
-                        // scrollIntoView may use a different scroller — force mainContainer
-                        try {
-                            const r2 = el.getBoundingClientRect();
-                            const c2 = mainContainer.getBoundingClientRect();
-                            mainContainer.scrollTop = Math.max(
-                                0, (mainContainer.scrollTop || 0) + (r2.top - c2.top - pad));
-                        } catch (e2) {}
-                        if (DocumentModel.virtEnabled) {
-                            try { mountVirtWindow(true); } catch (eM2) {}
-                        }
-                        el = lineOnPage(bi);
-                        if (el) snapOnce(el);
-                        try { clampMainScroll(); } catch (eC2) {}
-                        el = lineOnPage(bi);
+                const r = el.getBoundingClientRect();
+                const c = mainContainer.getBoundingClientRect();
+                const fullyAbove = r.bottom < c.top + 4;
+                const fullyBelow = r.top > c.bottom - 4;
+                if (fullyAbove || fullyBelow) {
+                    el.scrollIntoView({ block: 'start', behavior: 'auto' });
+                    // scrollIntoView may use a different scroller — force mainContainer
+                    const r2 = el.getBoundingClientRect();
+                    const c2 = mainContainer.getBoundingClientRect();
+                    mainContainer.scrollTop = Math.max(
+                        0, (mainContainer.scrollTop || 0) + (r2.top - c2.top - pad));
+                    if (DocumentModel.virtEnabled) {
+                        mountVirtWindow(true);
                     }
-                } catch (eLast) {}
+                    el = lineOnPage(bi);
+                    if (el) snapOnce(el);
+                    clampMainScroll();
+                    el = lineOnPage(bi);
+                }
             }
             return el || lineOnPage(bi);
         }
@@ -512,14 +470,12 @@
         if (typeof document !== 'undefined' && !window.__tzCaretGenListeners) {
             window.__tzCaretGenListeners = true;
             const bumpCaretGenOnInput = function (e) {
-                try {
-                    const t = e && e.target;
-                    if (!t) return;
-                    if ((editor && (t === editor || editor.contains(t)))
-                        || (sourceEditor && (t === sourceEditor || (sourceEditor.contains && sourceEditor.contains(t))))) {
-                        window.__tzCaretGen = (window.__tzCaretGen || 0) + 1;
-                    }
-                } catch (eG) {}
+                const t = e && e.target;
+                if (!t) return;
+                if ((editor && (t === editor || editor.contains(t)))
+                    || (sourceEditor && (t === sourceEditor || (sourceEditor.contains && sourceEditor.contains(t))))) {
+                    window.__tzCaretGen = (window.__tzCaretGen || 0) + 1;
+                }
             };
             document.addEventListener('pointerdown', bumpCaretGenOnInput, true);
             document.addEventListener('mousedown', bumpCaretGenOnInput, true);
@@ -540,84 +496,74 @@
             let line = Math.max(1, line1Based | 0);
             if (window.markProgrammaticScroll) window.markProgrammaticScroll(800);
             rememberStickyLine(line);
-            try {
-                if (state.mode === 'source' && sourceEditor) {
-                    const total = countHardLines(sourceEditor.value || '');
-                    if (line > total) line = total;
-                    rememberStickyLine(line);
-                    _contentCache = sourceEditor.value || '';
-                    resizeSourceEditor();
-                    // A change of view carries the caret: the line goes to the top of the view,
-                    // the caret to its own place (holdViewCaret).
-                    const heldSrc = heldViewCaretFor(line1Based);
-                    scrollSourceToHardLine(line, !noFocus, !!heldSrc);
-                    const srcLine = heldSrc ? placeHeldViewCaret(heldSrc, noFocus) : 0;
-                    try { updateStatsNow({ forceCaretLine: srcLine || line }); } catch (eU) {}
-                    return;
-                }
-                if (!DocumentModel.blocks
-                    || !DocumentModel.blocks.length || !mainContainer) {
-                    try { updateStatsNow({ forceCaretLine: line }); } catch (eEarly) {}
-                    return;
-                }
-                const totalLines = (function () {
-                    let t = 0;
-                    for (let i = 0; i < DocumentModel.blocks.length; i++) {
-                        t += linesInBlockRaw(DocumentModel.blocks[i].raw);
-                    }
-                    return Math.max(1, t);
-                })();
-                if (line > totalLines) line = totalLines;
+            if (state.mode === 'source' && sourceEditor) {
+                const total = countHardLines(sourceEditor.value || '');
+                if (line > total) line = total;
                 rememberStickyLine(line);
-                const loc = modelLocationFromDocumentLine(line);
-                const bi = loc.blockIndex;
-                window.showDebugTelemetry('restoreSticky: line=' + line + ' maps to blockIndex=' + bi);
-                const el = ensureModelBlockVisible(bi, { topPad: pad });
-                const held = caretOffset == null ? heldViewCaretFor(line1Based) : null;
-                let caretLine = 0;
-                if (el) {
-                    window.showDebugTelemetry('restoreSticky: ensureModelBlockVisible returned el, setting focus');
-                    try {
-                        // An edit's reload (caretOffset given) already placed the caret -- a
-                        // paste over the cut may have moved it lines on. Leave a live caret
-                        // where it is; put one at the edit only if the remount lost it.
-                        // Live means in a line: a caret on the editor itself is a lost one.
-                        let keepLive = false;
-                        if (caretOffset != null) {
-                            try {
-                                const s = window.getSelection();
-                                keepLive = !!(s && s.rangeCount && s.anchorNode && s.anchorNode.isConnected
-                                    && editor.contains(s.anchorNode) && getAncestorBlock(s.anchorNode));
-                            } catch (eK) {}
-                        }
-                        // The live caret's line is the active one; only a caret placed here
-                        // makes this line active.
-                        if (!keepLive) currentActiveBlock = el;
-                        if (held) caretLine = placeHeldViewCaret(held, noFocus);
-                        else if (!noFocus && !keepLive) focusBlock(el, caretOffset != null ? caretOffset : 0);
-                    } catch (eF) {}
-                    // Focus/caret can nudge scroll in WebView2 — re-snap once
-                    try {
-                        const r = el.getBoundingClientRect();
-                        const c = mainContainer.getBoundingClientRect();
-                        if (!caretLine && (r.bottom < c.top + 8 || r.top > c.bottom - 8 || r.top < c.top - 2)) {
-                            ensureModelBlockVisible(bi, { topPad: pad });
-                        }
-                    } catch (eRe) {}
-                    // exact: an edit putting the line back where it was. ensureModelBlockVisible
-                    // lands within ~20 px of the padding (height estimates); close the gap.
-                    try {
-                        if (exact && !isPaginatedLayout()) {
-                            const d = Math.round(el.getBoundingClientRect().top
-                                - mainContainer.getBoundingClientRect().top) - pad;
-                            if (Math.abs(d) > 1) mainContainer.scrollTop += d;
-                        }
-                    } catch (eEx) {}
+                _contentCache = sourceEditor.value || '';
+                resizeSourceEditor();
+                // A change of view carries the caret: the line goes to the top of the view,
+                // the caret to its own place (holdViewCaret).
+                const heldSrc = heldViewCaretFor(line1Based);
+                scrollSourceToHardLine(line, !noFocus, !!heldSrc);
+                const srcLine = heldSrc ? placeHeldViewCaret(heldSrc, noFocus) : 0;
+                updateStatsNow({ forceCaretLine: srcLine || line });
+                return;
+            }
+            if (!DocumentModel.blocks
+                || !DocumentModel.blocks.length || !mainContainer) {
+                updateStatsNow({ forceCaretLine: line });
+                return;
+            }
+            const totalLines = (function () {
+                let t = 0;
+                for (let i = 0; i < DocumentModel.blocks.length; i++) {
+                    t += linesInBlockRaw(DocumentModel.blocks[i].raw);
                 }
-                // Force status to sticky line — getCaretLineNumber often returns 1 right
-                // after mode switch before selection settles.
-                try { updateStatsNow({ forceCaretLine: caretLine || line }); } catch (eU2) {}
-            } catch (e) {}
+                return Math.max(1, t);
+            })();
+            if (line > totalLines) line = totalLines;
+            rememberStickyLine(line);
+            const loc = modelLocationFromDocumentLine(line);
+            const bi = loc.blockIndex;
+            window.showDebugTelemetry('restoreSticky: line=' + line + ' maps to blockIndex=' + bi);
+            const el = ensureModelBlockVisible(bi, { topPad: pad });
+            const held = caretOffset == null ? heldViewCaretFor(line1Based) : null;
+            let caretLine = 0;
+            if (el) {
+                window.showDebugTelemetry('restoreSticky: ensureModelBlockVisible returned el, setting focus');
+                // An edit's reload (caretOffset given) already placed the caret -- a
+                // paste over the cut may have moved it lines on. Leave a live caret
+                // where it is; put one at the edit only if the remount lost it.
+                // Live means in a line: a caret on the editor itself is a lost one.
+                let keepLive = false;
+                if (caretOffset != null) {
+                    const s = window.getSelection();
+                    keepLive = !!(s && s.rangeCount && s.anchorNode && s.anchorNode.isConnected
+                        && editor.contains(s.anchorNode) && getAncestorBlock(s.anchorNode));
+                }
+                // The live caret's line is the active one; only a caret placed here
+                // makes this line active.
+                if (!keepLive) currentActiveBlock = el;
+                if (held) caretLine = placeHeldViewCaret(held, noFocus);
+                else if (!noFocus && !keepLive) focusBlock(el, caretOffset != null ? caretOffset : 0);
+                // Focus/caret can nudge scroll in WebView2 — re-snap once
+                const r = el.getBoundingClientRect();
+                const c = mainContainer.getBoundingClientRect();
+                if (!caretLine && (r.bottom < c.top + 8 || r.top > c.bottom - 8 || r.top < c.top - 2)) {
+                    ensureModelBlockVisible(bi, { topPad: pad });
+                }
+                // exact: an edit putting the line back where it was. ensureModelBlockVisible
+                // lands within ~20 px of the padding (height estimates); close the gap.
+                if (exact && !isPaginatedLayout()) {
+                    const d = Math.round(el.getBoundingClientRect().top
+                        - mainContainer.getBoundingClientRect().top) - pad;
+                    if (Math.abs(d) > 1) mainContainer.scrollTop += d;
+                }
+            }
+            // Force status to sticky line — getCaretLineNumber often returns 1 right
+            // after mode switch before selection settles.
+            updateStatsNow({ forceCaretLine: caretLine || line });
             } finally {
                 _inStickyRestore--;
             }

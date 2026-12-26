@@ -212,7 +212,7 @@ namespace TypoZen
         private static string ReadIfThere(string path)
         {
             try { return File.Exists(path) ? File.ReadAllText(path, Encoding.UTF8) : null; }
-            catch { return null; }
+            catch (Exception fault) { Fault.Report(fault); return null; }
         }
 
         private HostPrefs LoadHostPrefs() { return new HostPrefs(ReadIfThere(PrefsPath())); }
@@ -346,7 +346,7 @@ namespace TypoZen
             // Every document type comes through here on the way to the screen -- books, PDFs
             // and native tabs open by their own routes, and ApplyTabView alone missed them, so
             // a PDF kept the book's status layout, which has no page count (Ed, 2026-10-01).
-            try { ApplyStatusLayout(dt); } catch { }
+            try { ApplyStatusLayout(dt); } catch (Exception fault) { Fault.Report(fault); }
             _lookType = dt;
             _look = LoadHostPrefs().For(dt);
 

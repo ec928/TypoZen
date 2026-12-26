@@ -24,16 +24,14 @@
 
     /** A CSS colour as #rrggbb, whatever form the theme gave it in. */
     function hexOf(css, fallback) {
-        try {
-            const probe = document.createElement('span');
-            probe.style.color = css;
-            probe.style.display = 'none';
-            document.body.appendChild(probe);
-            const m = getComputedStyle(probe).color.match(/\d+(\.\d+)?/g);
-            probe.remove();
-            if (!m || m.length < 3) return fallback;
-            return '#' + m.slice(0, 3).map(v => ('0' + Math.round(+v).toString(16)).slice(-2)).join('');
-        } catch (e) { return fallback; }
+        const probe = document.createElement('span');
+        probe.style.color = css;
+        probe.style.display = 'none';
+        document.body.appendChild(probe);
+        const m = getComputedStyle(probe).color.match(/\d+(\.\d+)?/g);
+        probe.remove();
+        if (!m || m.length < 3) return fallback;
+        return '#' + m.slice(0, 3).map(v => ('0' + Math.round(+v).toString(16)).slice(-2)).join('');
     }
 
     /**
@@ -81,7 +79,7 @@
     function dropTask(task) {
         if (task && S.task === task) S.task = null;
         if (!task) return Promise.resolve(S.destroying);
-        const done = releaseDocument(task).catch(() => { });
+        const done = tzMayFail('destroyed while it was still opening', () => releaseDocument(task));
         S.destroying = Promise.resolve(S.destroying).then(() => done, () => done);
         return S.destroying;
     }
@@ -142,17 +140,15 @@
         S.active = on;
         window.tzPdfActive = on;
         // The page numbers and scrubber follow: a PDF's in Pages mode, or back to the document's.
-        try { updatePageIndicator(); } catch (e) { }
+        updatePageIndicator();
     }
 
     function teardown() {
         clearTimeout(S.reportTimer);
         // An export of this PDF stops with it (runExport reports it cancelled).
-        try { for (const k in exportJobs) exportJobs[k].cancelled = true; } catch (e) { }
+        for (const k in exportJobs) exportJobs[k].cancelled = true;
         // Reading this PDF aloud ends with it: its paragraphs are about to stop existing.
-        try {
-            if (_ttsCurrent && _ttsCurrent.el) stopReading();
-        } catch (e) { }
+        if (_ttsCurrent && _ttsCurrent.el) stopReading();
         // The viewer is released first, then its document. Abort drops the scroll listener
         // and resize observer PDF.js put on #pdfView, which would otherwise pin the viewer
         // for the rest of the session. The document goes by its loading task (dropTask).
@@ -162,25 +158,20 @@
         // goes through PDF.js reset, which takes the canvas wrapper out of the page
         // and only then sets the canvas size to zero. The loop below then finds no
         // canvas still in #pdfView.
-        try {
-            const pages = S.viewer && S.viewer._pages;
-            if (pages) for (let i = 0; i < pages.length; i++) {
-                try { pages[i].destroy(); } catch (eD) { }
+        const pages = S.viewer && S.viewer._pages;
+        const half = 'PDF.js taking down a document that was still opening';
+        if (pages) for (const page of pages) tzMayFail(half, () => page.destroy());
+        const live = document.getElementById('pdfView');
+        if (live) {
+            const canvases = live.querySelectorAll('canvas');
+            for (let i = 0; i < canvases.length; i++) {
+                canvases[i].width = 0;
+                canvases[i].height = 0;
             }
-        } catch (eP) { }
-        try {
-            const live = document.getElementById('pdfView');
-            if (live) {
-                const canvases = live.querySelectorAll('canvas');
-                for (let i = 0; i < canvases.length; i++) {
-                    canvases[i].width = 0;
-                    canvases[i].height = 0;
-                }
-            }
-        } catch (eC) { }
-        try { if (S.viewer) S.viewer.setDocument(null); } catch (e) { }
-        try { if (S.linkService) S.linkService.setDocument(null); } catch (e) { }
-        try { if (S.viewerAbort) S.viewerAbort.abort(); } catch (e) { }
+        }
+        if (S.viewer) tzMayFail(half, () => S.viewer.setDocument(null));
+        if (S.linkService) tzMayFail(half, () => S.linkService.setDocument(null));
+        if (S.viewerAbort) S.viewerAbort.abort();
         S.viewer = S.eventBus = S.linkService = S.findController = S.doc = null;
         S.viewerAbort = null;
         S.pageTexts = S.pageItems = S.pageStarts = S.outline = S.outlinePages = null;
@@ -218,7 +209,7 @@
         if (S.statsFor !== S.haystack) {
             S.statsFor = S.haystack;
             let words = 0;
-            try { words = countWordsForStats(S.haystack); } catch (e) { }
+            words = countWordsForStats(S.haystack);
             S.statsWords = words;
         }
         return {
@@ -232,7 +223,7 @@
         };
     };
     function refreshStats() {
-        try { updateStats(); } catch (e) { }
+        updateStats();
     }
 
     /**
@@ -252,7 +243,7 @@
     };
     function refreshScrubber() {
         // updatePageIndicator refreshes the scrubber too, and numbers the pages in the corner.
-        try { updatePageIndicator(); } catch (e) { }
+        updatePageIndicator();
     }
     /**
      * In Pages mode, fitted to the window, there is nothing to scroll to: the scroll bar
@@ -307,14 +298,11 @@
             for (const it of items || []) {
                 if (seq !== S.seq) return;
                 if (!it || !it.title) continue;
-                let page = -1;
-                try {
-                    let dest = it.dest;
-                    if (typeof dest === 'string') dest = await doc.getDestination(dest);
-                    if (Array.isArray(dest) && dest[0] != null) {
-                        page = (typeof dest[0] === 'object') ? await doc.getPageIndex(dest[0]) : (dest[0] | 0);
-                    }
-                } catch (e) { page = -1; }
+                const page = await tzMayFail('an outline can point at a page the PDF has not got', async () => {
+                    const dest = typeof it.dest === 'string' ? await doc.getDestination(it.dest) : it.dest;
+                    if (!Array.isArray(dest) || dest[0] == null) return -1;
+                    return typeof dest[0] === 'object' ? doc.getPageIndex(dest[0]) : dest[0] | 0;
+                }, -1);
                 if (page >= 0) flat.push({ page: page + 1, title: String(it.title).replace(/\s+/g, ' ').trim() });
                 await walk(it.items);
             }
@@ -324,7 +312,7 @@
         flat.sort((a, b) => a.page - b.page);
         S.outlinePages = flat;
         S.outlinePosted = null;
-        try { postOutlineAt(statusPage(S.viewer ? S.viewer.currentPageNumber : 1)); } catch (e) { }
+        postOutlineAt(statusPage(S.viewer ? S.viewer.currentPageNumber : 1));
     }
     function postOutlineAt(page) {
         const list = S.outlinePages;
@@ -332,17 +320,17 @@
         if (list && list.length) for (const e of list) { if (e.page <= page) title = e.title; else break; }
         if (title === S.outlinePosted) return;
         S.outlinePosted = title;
-        try { postMsg('chapter:-1\t' + title); } catch (e) { }
+        postMsg('chapter:-1\t' + title);
     }
 
     function reportPage(page) {
-        try { postOutlineAt(statusPage(page)); } catch (eO) { }
+        postOutlineAt(statusPage(page));
         refreshStats();
         refreshScrubber();
         clearTimeout(S.reportTimer);
         const gen = window.__docGen || 0;
         S.reportTimer = setTimeout(() => {
-            try { postMsg('book_position:' + page + '|gen=' + gen); } catch (e) { }
+            postMsg('book_position:' + page + '|gen=' + gen);
         }, 800);
     }
 
@@ -355,7 +343,7 @@
     window.tzOpenPdf = async function (url, page, view) {
         const seq = ++S.seq;
         // A PDF replaces a Word document's Print Layout (11-print-layout.js) on screen.
-        try { if (window.tzPrintLayout) window.tzPrintLayout.load(null); } catch (ePl) {}
+        if (window.tzPrintLayout) window.tzPrintLayout.load(null);
         try {
             await ensureLib();
             if (seq !== S.seq) return;
@@ -367,7 +355,7 @@
             try {
                 if (url === S.url && S.doc && (S.modified || S.editedCopy))
                     keepBytes = await S.doc.saveDocument();
-            } catch (e) { keepBytes = null; }
+            } catch (e) { window.tzLogException('keeping the PDF\'s unsaved changes', e); keepBytes = null; }
             if (seq !== S.seq) return;
             // The previous document is freed before the next one is opened, so a large PDF
             // does not sit in the worker beside its replacement.
@@ -375,7 +363,7 @@
             if (seq !== S.seq) return;
             // The PDF look held for this PDF (view_profile, 03-shell.js), in force before
             // the viewer draws, as a book's is.
-            try { takePendingViewProfile(); } catch (eVp) {}
+            takePendingViewProfile();
             // Before the viewer exists, so pagesinit -> applyView lays it out this way first
             // time rather than drawing 1-column scroll and switching.
             if (view && (view.cols === 1 || view.cols === 2)) S.cols = view.cols;
@@ -389,7 +377,7 @@
             // book, replaceBook also takes the book's styles and layout down.
             S.clearingModel = true;
             try { loadMarkdownContent('', { replaceBook: true }); }
-            catch (e) { }
+            catch (e) { window.tzLogException('clearing the page for a PDF', e); }
             finally { S.clearingModel = false; }
             show(true);
             const host = hostEl();
@@ -422,7 +410,7 @@
             // PDF.js's editor asks for a change of tool itself (highlighting a selection from
             // reading mode, say); in its own app the app answers, so here the page does.
             // (PDF.js 6 asks with showannotationeditorui; older builds with switchannotationeditormode.)
-            const answerMode = (ev) => { if (seq === S.seq && ev && ev.mode != null) { try { viewer.annotationEditorMode = { mode: ev.mode, editId: ev.editId, isFromKeyboard: ev.isFromKeyboard, mustEnterInEditMode: ev.mustEnterInEditMode, editComment: ev.editComment }; } catch (e) { } } };
+            const answerMode = (ev) => { if (seq === S.seq && ev && ev.mode != null) { viewer.annotationEditorMode = { mode: ev.mode, editId: ev.editId, isFromKeyboard: ev.isFromKeyboard, mustEnterInEditMode: ev.mustEnterInEditMode, editComment: ev.editComment }; } };
             eventBus.on('showannotationeditorui', answerMode);
             eventBus.on('switchannotationeditormode', answerMode);
             eventBus.on('annotationeditormodechanged', (ev) => {
@@ -430,7 +418,7 @@
                 const name = Object.keys(EDIT_MODES).find(k => EDIT_MODES[k] === ev.mode) || 'none';
                 S.editMode = name;
                 window.tzPdfEditing = name !== 'none';
-                try { postMsg('pdf_edit_mode:' + name); } catch (e) { }
+                postMsg('pdf_edit_mode:' + name);
             });
             for (const name of ['updateviewarea', 'pagerendered']) eventBus.on(name, () => { if (seq === S.seq) syncPdfWidth(); });
             let at = 1, sized = [];
@@ -487,19 +475,19 @@
             watchEdits(doc);
             viewer.setDocument(doc);
             linkService.setDocument(doc, null);
-            try { host.focus({ preventScroll: true }); } catch (e) { }
-            try { postMsg('pdf_loaded:' + doc.numPages); } catch (e) { }
+            host.focus({ preventScroll: true });
+            postMsg('pdf_loaded:' + doc.numPages);
             // The sidebar: the PDF's own outline, and its text for Search.
             doc.getOutline().then((o) => {
                 if (seq !== S.seq) return;
                 S.outline = o || [];
-                try { updateOutline(); } catch (e) { }
+                updateOutline();
                 resolveOutlinePages(doc, seq);
-            }).catch(() => { });
+            }).catch((e) => { if (seq === S.seq) window.tzLogException('the PDF\'s outline', e); });
             extractText(doc, seq);
         } catch (err) {
-            try { console.error('TypoZen PDF load failed', err); } catch (e) { }
-            try { postMsg('load_failed:' + String(err && err.message ? err.message : err)); } catch (e) { }
+            window.tzLogException('opening a PDF', err);
+            postMsg('load_failed:' + String(err && err.message ? err.message : err));
         }
     };
 
@@ -543,7 +531,7 @@
         S.password = null;                    // kept only while a PDF is open
         show(false);
         // The sidebar goes back to describing the editor's document.
-        try { updateOutline(); } catch (e) { }
+        updateOutline();
     };
 
     /** Settings > PDF pages in theme colours, from the host at start-up and on each toggle. */
@@ -568,18 +556,16 @@
     // way a theme is applied without a hook in each of them.
     let lastColours = '';
     let themeTimer = null;
-    try {
-        new MutationObserver(() => {
-            const cs = getComputedStyle(document.documentElement);
-            const now = cs.getPropertyValue('--bg').trim() + '|' + cs.getPropertyValue('--tx').trim();
-            if (now === lastColours) return;
-            const first = !lastColours;
-            lastColours = now;
-            if (first || !S.active) return;
-            clearTimeout(themeTimer);
-            themeTimer = setTimeout(window.tzPdfThemeChanged, 150);
-        }).observe(document.documentElement, { attributes: true, attributeFilter: ['style'] });
-    } catch (e) { }
+    new MutationObserver(() => {
+        const cs = getComputedStyle(document.documentElement);
+        const now = cs.getPropertyValue('--bg').trim() + '|' + cs.getPropertyValue('--tx').trim();
+        if (now === lastColours) return;
+        const first = !lastColours;
+        lastColours = now;
+        if (first || !S.active) return;
+        clearTimeout(themeTimer);
+        themeTimer = setTimeout(window.tzPdfThemeChanged, 150);
+    }).observe(document.documentElement, { attributes: true, attributeFilter: ['style'] });
 
     // ---- View: columns and Pages, from the toolbar's segmented controls ---------------------
     //
@@ -649,7 +635,7 @@
         })).then(() => {
             if (seq !== S.seq || !S.fitted || v.currentPageNumber !== n) return;
             if (sizeToFit(n).key !== S.fitKey) fitView();
-        }).catch(() => { });
+        }).catch((e) => { if (seq === S.seq) window.tzLogException('fitting a PDF page', e); });
     }
 
     function applyView(to) {
@@ -666,13 +652,13 @@
             if (v.currentPageNumber !== page) v.currentPageNumber = page;
             if (S.zoom) { S.fitted = false; freePdfWidth(); v.currentScale = S.zoom; } else fitView();
             if (v.currentPageNumber !== page) v.currentPageNumber = page;
-        } catch (e) { }
+        } catch (e) { window.tzLogException('PDF layout', e); }
         syncPdfScrollbar();
         refreshScrubber();
     }
 
     function postView() {
-        try { postMsg('view_state:reader,' + S.cols + ',' + S.scroll); } catch (e) { }
+        postMsg('view_state:reader,' + S.cols + ',' + S.scroll);
     }
 
     /** "scroll", "page", "pages" (two side by side) or "spreads" (two side by side, scrolling). */
@@ -699,7 +685,7 @@
     /** The zoom to come back to on this PDF: a scale set by hand, or 0 for the fit. */
     function keepZoom(scale) {
         S.zoom = scale;
-        try { postMsg('pdf_zoom_kept:' + (+scale.toFixed(4)) + '|gen=' + (window.__docGen || 0)); } catch (e) { }
+        postMsg('pdf_zoom_kept:' + (+scale.toFixed(4)) + '|gen=' + (window.__docGen || 0));
     }
 
     /**
@@ -713,7 +699,7 @@
         if (how === 'reset') { keepZoom(0); applyView(); return; }
         // Where the reader is now: PDF.js notes it on the next scroll event, so a zoom straight
         // after a jump went back to where it had been.
-        try { v.update(); } catch (e) { }
+        v.update();
         const s = v.currentScale || 1;
         S.fitted = false;
         keepZoom(Math.max(0.25, Math.min(8, how === 'in' ? s * 1.1 : s / 1.1)));
@@ -724,7 +710,7 @@
     // With ",fit" while the page is fitted to the window: Reset returns to the fit, which at a
     // given window size is 99% or 104%, and a bare number there read as a rounding error.
     function postZoom(scale) {
-        try { postMsg('pdf_zoom:' + Math.round((scale || 1) * 100) + (S.fitted ? ',fit' : '')); } catch (e) { }
+        postMsg('pdf_zoom:' + Math.round((scale || 1) * 100) + (S.fitted ? ',fit' : ''));
     }
 
     /** Pages mode turns with the wheel and the keys; Scroll mode scrolls natively. */
@@ -770,23 +756,19 @@
     }
     /** Called by hostEl() when it creates #pdfView, which does not exist at load. */
     function watchSize(host) {
-        try {
-            if (typeof ResizeObserver !== 'function') return;
-            let was = '';
-            new ResizeObserver(() => {
-                // Not for the sideways scroll bar coming and going (syncPdfWidth): that takes height.
-                const room = host.clientWidth + 'x' + host.offsetHeight;
-                if (room === was) return;
-                was = room;
-                if (!refitQueued) { refitQueued = true; requestAnimationFrame(refitIfFitted); }
-            }).observe(host);
-        } catch (e) { }
+        if (typeof ResizeObserver !== 'function') return;
+        let was = '';
+        new ResizeObserver(() => {
+            // Not for the sideways scroll bar coming and going (syncPdfWidth): that takes height.
+            const room = host.clientWidth + 'x' + host.offsetHeight;
+            if (room === was) return;
+            was = room;
+            if (!refitQueued) { refitQueued = true; requestAnimationFrame(refitIfFitted); }
+        }).observe(host);
     }
 
-    try {
-        document.addEventListener('wheel', onWheel, { capture: true, passive: false });
-        document.addEventListener('keydown', onKey, true);
-    } catch (e) { }
+    document.addEventListener('wheel', onWheel, { capture: true, passive: false });
+    document.addEventListener('keydown', onKey, true);
 
     /** Edit > Go to Page on a PDF. */
     window.tzPdfGotoPrompt = function () {
@@ -852,20 +834,22 @@
                 }
                 S.pageTexts[p - 1] = text;
                 S.pageItems[p - 1] = items;
-            } catch (e) { S.pageTexts[p - 1] = ''; S.pageItems[p - 1] = []; }
+            } catch (e) {
+                if (seq !== S.seq) return;                 // closed while it was being read
+                window.tzLogException('a PDF page\'s text', e);
+                S.pageTexts[p - 1] = ''; S.pageItems[p - 1] = [];
+            }
         }
         rebuildHaystack();
         S.textReady = true;
         refreshStats();
         // Marks resolve against the paragraphs now they are all known (02-layout.js).
-        try { if (typeof window.tzPdfMarksResolve === 'function') window.tzPdfMarksResolve(); } catch (e) { }
+        if (typeof window.tzPdfMarksResolve === 'function') window.tzPdfMarksResolve();
         // Pages that are pictures of text get their words read (Phase 3).
         if (seq === S.seq) startOcr();
         // A search typed while the text was still coming in is answered now it is all here.
-        try {
-            if (findState.query)
-                runFind(findState.query, true, { navigate: false });
-        } catch (e) { }
+        if (findState.query)
+            runFind(findState.query, true, { navigate: false });
     }
 
     function rebuildHaystack() {
@@ -915,7 +899,7 @@
         const a = at(start, false), b = at(end, true);
         if (!a || !b) return null;
         const r = document.createRange();
-        try { r.setStart(a.node, a.off); r.setEnd(b.node, b.off); } catch (e) { return null; }
+        r.setStart(a.node, a.off); r.setEnd(b.node, b.off);
         return r;
     }
 
@@ -933,10 +917,8 @@
             if (!r) continue;
             if (i === idx) current = r; else all.push(r);
         }
-        try {
-            if (all.length) CSS.highlights.set('typozen-find', new Highlight(...all));
-            if (current) CSS.highlights.set('typozen-find-current', new Highlight(current));
-        } catch (e) { }
+        if (all.length) CSS.highlights.set('typozen-find', new Highlight(...all));
+        if (current) CSS.highlights.set('typozen-find-current', new Highlight(current));
         return current;
     }
 
@@ -970,7 +952,7 @@
     function onTextLayer() {
         paintBand('read');
         paintBand('arrive');
-        try { if (typeof window.tzPdfMarksRepaint === 'function') window.tzPdfMarksRepaint(); } catch (e) { }
+        if (typeof window.tzPdfMarksRepaint === 'function') window.tzPdfMarksRepaint();
         if (!S.findMatches || !S.findMatches.length) return;
         const cur = paintFind();
         if (cur && S.pendingReveal) { S.pendingReveal = false; revealRange(cur); }
@@ -1434,7 +1416,7 @@
         else { S.ocrRun++; ocrStatus(''); }          // stop; text already read stays
     };
 
-    function ocrStatus(text) { try { postMsg('pdf_ocr_status:' + text); } catch (e) { } }
+    function ocrStatus(text) { postMsg('pdf_ocr_status:' + text); }
 
     function needsOcr(p) {
         const t = S.pageTexts && S.pageTexts[p];
@@ -1456,7 +1438,7 @@
         await page.render({ canvas, viewport: vp, background: '#ffffff' }).promise;
         const bytes = await canvasBytes(canvas, true, 92);
         canvas.width = canvas.height = 0;
-        try { page.cleanup(); } catch (e) { }
+        page.cleanup();
         return { bytes, w: vp1.width, h: vp1.height };
     }
 
@@ -1582,7 +1564,7 @@
                             const img = await ocrImage(doc, p, rot);
                             if (!alive()) return;
                             const r = await fetch(base + (p + 1) + '/recognize', { method: 'POST', body: img.bytes.buffer });
-                            const got = await r.json().catch(() => null);
+                            const got = await tzMayFail('an error comes back as plain text', () => r.json(), null);
                             if (r.status === 503) {
                                 ocrStatus('Scanned pages cannot be read: Windows has no text recognition language installed');
                                 S.ocrStats.error = 'no-language';
@@ -1598,19 +1580,19 @@
                         // a search or a voice never meets "00 on o o".
                         if (!bestScore || bestScore.good < 3 || bestScore.ratio < 0.3) best = { w: best ? best.w : 1, h: best ? best.h : 1, rot: 0, lines: [], empty: true };
                         data = best;
-                        try { await fetch(base + (p + 1) + '/save', { method: 'POST', body: JSON.stringify(data) }); } catch (e) { }
+                        try { await fetch(base + (p + 1) + '/save', { method: 'POST', body: JSON.stringify(data) }); } catch (e) { window.tzLogException('keeping recognised text', e); }
                     }
                     if (!alive()) return;
                     const vp = (await S.doc.getPage(p + 1)).getViewport({ scale: 1 });
                     applyOcr(p, data, vp.width, vp.height);
                     rebuildHaystack();
                     refreshStats();
-                    try {
-                        if (findState.query)
-                            runFind(findState.query, true, { navigate: false });
-                    } catch (e) { }
+                    if (findState.query)
+                        runFind(findState.query, true, { navigate: false });
                 } catch (e) {
+                    if (!alive()) return;                  // closed while it was being read
                     failed++;
+                    window.tzLogException('reading a scanned page', e);
                     (window.__tzOcrTrace = window.__tzOcrTrace || []).push('p' + (p + 1) + ': ' + (e && e.message || e));
                 }
                 done++;
@@ -1618,11 +1600,11 @@
                 S.ocrStats.ms.push(Math.round(performance.now() - t0));
             }
             // Marks made on recognised text find their paragraphs now it is all here.
-            try { if (typeof window.tzPdfMarksResolve === 'function') window.tzPdfMarksResolve(); } catch (e) { }
+            if (typeof window.tzPdfMarksResolve === 'function') window.tzPdfMarksResolve();
             ocrStatus(failed ? failed + (failed === 1 ? ' scanned page' : ' scanned pages') + ' could not be read' : '');
         } finally {
             if (S.ocrStats) S.ocrStats.finished = true;
-            try { if (task) await dropTask(task); } catch (e) { }
+            if (task) await dropTask(task);
         }
     }
 
@@ -1644,12 +1626,10 @@
     S.editMode = 'none';
 
     function watchEdits(doc) {
-        try {
-            // Unsaved changes: the host marks the tab and guards closing it.
-            // (AnnotationStorage keeps its own flag private, so the page keeps one too.)
-            doc.annotationStorage.onSetModified = () => { if (S.doc === doc) S.modified = true; try { postMsg('pdf_modified:1'); } catch (e) { } };
-            doc.annotationStorage.onResetModified = () => { if (S.doc === doc) S.modified = false; try { postMsg('pdf_modified:0'); } catch (e) { } };
-        } catch (e) { }
+        // Unsaved changes: the host marks the tab and guards closing it.
+        // (AnnotationStorage keeps its own flag private, so the page keeps one too.)
+        doc.annotationStorage.onSetModified = () => { if (S.doc === doc) S.modified = true; postMsg('pdf_modified:1'); };
+        doc.annotationStorage.onResetModified = () => { if (S.doc === doc) S.modified = false; postMsg('pdf_modified:0'); };
     }
 
     /** Edit > Annotate PDF: "highlight", "text", "draw", "picture", or "none" to read again. */
@@ -1659,20 +1639,20 @@
         const mode = EDIT_MODES[name] != null ? EDIT_MODES[name] : 0;
         S.editMode = mode ? name : 'none';
         window.tzPdfEditing = !!mode;
-        try { hideSelPop(); } catch (e) { }
-        try { v.annotationEditorMode = { mode }; } catch (e) { }
+        hideSelPop();
+        v.annotationEditorMode = { mode };
         if (name === 'picture') {
             // A picture is placed at once: PDF.js asks for the image file itself.
-            const add = () => { try { S.eventBus.dispatch('switchannotationeditorparams', { source: null, type: 2 /* CREATE */, value: true }); } catch (e) { } };
+            const add = () => { S.eventBus.dispatch('switchannotationeditorparams', { source: null, type: 2 /* CREATE */, value: true }); };
             const once = (ev) => { if (ev && ev.mode === mode) { S.eventBus.off('annotationeditormodechanged', once); add(); } };
             S.eventBus.on('annotationeditormodechanged', once);
         }
-        try { postMsg('pdf_edit_mode:' + S.editMode); } catch (e) { }
+        postMsg('pdf_edit_mode:' + S.editMode);
     };
 
     /** Undo, redo, delete, selectAll in the annotation editor (Edit menu). */
     window.tzPdfEditAction = function (name) {
-        try { S.eventBus.dispatch('editingaction', { source: null, name }); } catch (e) { }
+        if (S.eventBus) S.eventBus.dispatch('editingaction', { source: null, name });
     };
 
     /**
@@ -1701,14 +1681,14 @@
      * drawing session ends -- which is when the tool is put down.
      */
     async function commitEdits() {
-        try { const ae = document.activeElement; if (ae && document.getElementById('pdfView').contains(ae)) ae.blur(); } catch (e) { }
+        const ae = document.activeElement; if (ae && document.getElementById('pdfView').contains(ae)) ae.blur();
         if (S.editMode !== 'none' && S.viewer && S.eventBus) {
             await new Promise((resolve) => {
                 const t = setTimeout(done, 2000);
-                function done() { clearTimeout(t); try { S.eventBus.off('annotationeditormodechanged', once); } catch (e) { } resolve(); }
+                function done() { clearTimeout(t); S.eventBus.off('annotationeditormodechanged', once); resolve(); }
                 function once(ev) { if (ev && ev.mode === 0) done(); }
                 S.eventBus.on('annotationeditormodechanged', once);
-                try { S.viewer.annotationEditorMode = { mode: 0 }; } catch (e) { done(); }
+                try { S.viewer.annotationEditorMode = { mode: 0 }; } catch (e) { window.tzLogException('putting the PDF tool down', e); done(); }
             });
         }
         await new Promise(r => setTimeout(r, 30));
@@ -1725,19 +1705,17 @@
 
     // A stroke drawn is a change straight away, though PDF.js only commits the drawing when
     // the tool is put down: otherwise Save stayed greyed after drawing.
-    try {
-        document.addEventListener('pointerup', (e) => {
-            if (S.active && S.editMode === 'draw' && e.target && e.target.closest && e.target.closest('#pdfView')) {
-                try { postMsg('pdf_modified:1'); } catch (x) { }
-            }
-        }, true);
-    } catch (e) { }
+    document.addEventListener('pointerup', (e) => {
+        if (S.active && S.editMode === 'draw' && e.target && e.target.closest && e.target.closest('#pdfView')) {
+            postMsg('pdf_modified:1');
+        }
+    }, true);
 
     /** Saved to a file: the PDF on screen is now that file, with nothing unsaved. */
     window.tzPdfSaved = function (url) {
         if (url) S.url = url;
         S.editedCopy = false;
-        try { S.doc.annotationStorage.resetModified(); } catch (e) { }
+        if (S.doc) S.doc.annotationStorage.resetModified();
     };
 
     // ---- Saving pages and pictures as images (Phase 2b) ---------------------------------
@@ -1826,7 +1804,7 @@
         await page.render({ canvas, viewport: vp, background: '#ffffff' }).promise;
         let bytes = await canvasBytes(canvas, jpeg, quality);
         canvas.width = canvas.height = 0;
-        try { page.cleanup(); } catch (e) { }
+        page.cleanup();
         if (!bytes) throw new Error('page ' + p + ' could not be encoded');
         bytes = withDpi(bytes, Math.round(scale * 72), jpeg);
         return { bytes, reduced: k < 1 };
@@ -1887,7 +1865,7 @@
             let done = false;
             const t = setTimeout(() => { if (!done) { done = true; resolve(null); } }, 10000);
             try { store.get(id, (o) => { if (!done) { done = true; clearTimeout(t); resolve(o); } }); }
-            catch (e) { clearTimeout(t); resolve(null); }
+            catch (e) { window.tzLogException('a picture in the PDF', e); clearTimeout(t); resolve(null); }
         });
     }
 
@@ -1922,7 +1900,8 @@
      */
     async function sameAsJpeg(canvas, jpegBytes) {
         let bmp;
-        try { bmp = await createImageBitmap(new Blob([jpegBytes], { type: 'image/jpeg' })); } catch (e) { return false; }
+        bmp = await tzMayFail('some JPEGs in a PDF are not whole', () => createImageBitmap(new Blob([jpegBytes], { type: 'image/jpeg' })), null);
+        if (!bmp) return false;
         if (bmp.width !== canvas.width || bmp.height !== canvas.height) { bmp.close(); return false; }
         const c = document.createElement('canvas');
         c.width = bmp.width; c.height = bmp.height;
@@ -1974,7 +1953,7 @@
         const base = String(job.base || 'PDF').replace(/[\\/:*?"<>|]+/g, ' ').trim() || 'PDF';
         const width = Math.max(3, String(pages).length);
         const result = { job: job.job, kind: job.kind, files: 0, small: 0, repeats: 0, originals: 0, unreadable: 0, reduced: 0, error: '', cancelled: false };
-        const report = (done) => { try { postMsg('pdf_export_progress:' + job.job + '|' + done + '|' + job.pages.length + '|' + result.files); } catch (e) { } };
+        const report = (done) => { postMsg('pdf_export_progress:' + job.job + '|' + done + '|' + job.pages.length + '|' + result.files); };
         // The export reads its own copy of the document, never the viewer's. Cleaning up the
         // viewer's pages after each one threw away pictures it still had cached, and the next
         // export then waited on objects that never came (runs 2, 4 and 5 of the suite came
@@ -2072,7 +2051,7 @@
                         await upload(job.job, job.perPage ? 'p' + pad(p, width) + '/' + name : name, bytes);
                         result.files++;
                     }
-                    try { page.cleanup(); } catch (e) { }
+                    page.cleanup();
                 }
                 done++;
                 report(done);
@@ -2080,9 +2059,9 @@
         } catch (err) {
             result.error = String(err && err.message ? err.message : err);
         } finally {
-            try { if (task) await dropTask(task); } catch (e) { }
+            if (task) await dropTask(task);
             delete exportJobs[job.job];
-            try { postMsg('pdf_export_done:' + JSON.stringify(result)); } catch (e) { }
+            postMsg('pdf_export_done:' + JSON.stringify(result));
         }
     }
 
@@ -2096,12 +2075,12 @@
                 const vp = (await S.doc.getPage(1)).getViewport({ scale: 1 });
                 info.w = vp.width; info.h = vp.height;
             }
-        } catch (e) { }
-        try { postMsg('pdf_export_info:' + JSON.stringify(info)); } catch (e) { }
+        } catch (e) { window.tzLogException('PDF export details', e); }
+        postMsg('pdf_export_info:' + JSON.stringify(info));
     };
     window.tzPdfExportRun = function (json) {
         let job = null;
-        try { job = JSON.parse(json); } catch (e) { return; }
+        try { job = JSON.parse(json); } catch (e) { window.tzLogException('PDF export request', e); return; }
         if (!job || !job.job || !Array.isArray(job.pages)) return;
         runExport(job);
     };
@@ -2121,7 +2100,7 @@
                 row.className = 'outline-item outline-h' + Math.min(6, level);
                 row.innerText = it.title;
                 row.onclick = function () {
-                    try { if (it.dest) S.linkService.goToDestination(it.dest); } catch (e) { }
+                    if (it.dest) S.linkService.goToDestination(it.dest);
                 };
                 list.appendChild(row);
                 add(it.items, level + 1);

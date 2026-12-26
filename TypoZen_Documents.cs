@@ -119,7 +119,7 @@ namespace TypoZen
 
         private static string FullPathOr(string path)
         {
-            try { return Path.GetFullPath(path); } catch { return path; }
+            try { return Path.GetFullPath(path); } catch (Exception fault) { Fault.Report(fault); return path; }
         }
 
         // ---- Leaving, switching, closing -----------------------------------------------
@@ -210,7 +210,7 @@ namespace TypoZen
                 }
             }
             finally { EndTabOp(); }
-            try { SyncDiskWatchers(); } catch { }
+            try { SyncDiskWatchers(); } catch (Exception fault) { Fault.Report(fault); }
         }
 
         /// <summary>
@@ -378,13 +378,13 @@ namespace TypoZen
             if (onScreen && kind == DocKind.Engine)
             {
                 RebuildTabStrip();
-                try { BringToFrontForHandoff(); } catch { }
+                try { BringToFrontForHandoff(); } catch (Exception fault) { Fault.Report(fault); }
             }
             else ShowTab(tab, book);
             Dispatcher.BeginInvoke(new Action(() =>
             {
-                try { AddRecentFile(path); } catch { }
-                try { SyncDiskWatchers(); } catch { }
+                try { AddRecentFile(path); } catch (Exception fault) { Fault.Report(fault); }
+                try { SyncDiskWatchers(); } catch (Exception fault) { Fault.Report(fault); }
             }), DispatcherPriority.Background);
         }
 
@@ -397,7 +397,7 @@ namespace TypoZen
                 if (LoadHostPrefs().LastOpenDirectory != _lastOpenDirectory && !SuppressDocumentTraces())
                     ChangePrefs(p => p.LastOpenDirectory = _lastOpenDirectory);
             }
-            catch { }
+            catch (Exception fault) { Fault.Report(fault); }
         }
 
         /// <summary>
@@ -501,7 +501,7 @@ namespace TypoZen
                 // a PDF the page on screen stays until its own is up -- the editor in between
                 // would hide a PDF still showing, and end its renderer (LeavePdfSurface).
                 if (kind != DocKind.Pdf) ShowSurface(kind == DocKind.Native ? Surface.Native : Surface.Editor);
-                try { ApplyStatusLayout(StatusTypeOf(tab)); } catch { }
+                try { ApplyStatusLayout(StatusTypeOf(tab)); } catch (Exception fault) { Fault.Report(fault); }
                 RefreshEditingAvailability();
                 RebuildTabStrip();
                 if (kind != DocKind.Engine) ClearStatusFigures();
@@ -532,8 +532,8 @@ namespace TypoZen
         {
             Dispatcher.BeginInvoke(new Action(() =>
             {
-                try { TakePagePrefs(null); } catch { }
-                try { PersistTabSession(); } catch { }
+                try { TakePagePrefs(null); } catch (Exception fault) { Fault.Report(fault); }
+                try { PersistTabSession(); } catch (Exception fault) { Fault.Report(fault); }
             }), DispatcherPriority.Background);
         }
 

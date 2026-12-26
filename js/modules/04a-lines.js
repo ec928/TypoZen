@@ -116,10 +116,8 @@
             // b starting with a block marker ("- item", "## x"): rendered alone its marker is
             // not text and would be dropped; joined as text it stays, as it always did.
             if (/^[ \t]*(#{1,6}[ \t]|>|[-*+][ \t]|\d+[.)][ \t]|\|)/.test(b)) return a + b;
-            try {
-                const r = insertMarkdownIntoLine(a, 1e9, b);   // the end of a (| 0 safe, unlike MAX_SAFE_INTEGER)
-                return r ? r.raw : a + b;
-            } catch (e) { return a + b; }
+            const r = insertMarkdownIntoLine(a, 1e9, b);   // the end of a (| 0 safe, unlike MAX_SAFE_INTEGER)
+            return r ? r.raw : a + b;
         }
 
         /**
@@ -204,7 +202,7 @@
             dropEmptyMarks(el);
             mergeAdjacentInline(el);
             let md = null;
-            try { md = blockHtmlToMarkdown(el); } catch (eMd) { return null; }
+            md = blockHtmlToMarkdown(el);
             if (md == null) return null;
             const check = make(String(md));
             const plainSp = function (t) { return String(t || '').replace(/\u00a0/g, ' '); };   // an edge space is drawn as a no-break one
@@ -251,7 +249,7 @@
             start = Math.max(0, Math.min(start | 0, vis.length));
             end = Math.max(start, Math.min(end | 0, vis.length));
             const want = vis.slice(start, end);
-            const imgs = pics ? Array.prototype.slice.call(el.querySelectorAll('img')) : [];
+            let imgs = pics ? Array.prototype.slice.call(el.querySelectorAll('img')) : [];
             const kept = pics ? pics.to - pics.from : 0;
             if (!want && !kept) return '';
             // The point for an offset, moved past or before the pictures it does not know of.
@@ -274,6 +272,7 @@
             tail.setStart(pe.node, pe.offset);
             tail.setEnd(el, el.childNodes.length);
             tail.deleteContents();
+            imgs = imgs.filter(function (im) { return el.contains(im); });
             if (start > 0 || (pics && pics.from > 0)) {
                 const ps = imgs.length ? pointWith(start, pics.from) : pointForOffset(el, start);
                 const first = document.createTreeWalker(el, NodeFilter.SHOW_TEXT).nextNode();
@@ -286,7 +285,7 @@
             }
             dropEmptyMarks(el);
             let md = null;
-            try { md = blockHtmlToMarkdown(el); } catch (eMd) { return null; }
+            md = blockHtmlToMarkdown(el);
             if (md == null) return null;
             md = String(md);
             if (start > 0) md = md.replace(/^[ \t]*(#{1,6}[ \t]+|>[ \t]?|[-*+][ \t]+(?:\[[ xX]?\][ \t]+)?|\d+[.)][ \t]+)/, '');
@@ -421,7 +420,7 @@
                 // The bold (or code, or link) all of whose words went: "****" was left in the file.
                 removeEmptyInlineMarks(f);
                 let md0 = null;
-                try { md0 = blockHtmlToMarkdown(f); } catch (eMd0) { return null; }
+                md0 = blockHtmlToMarkdown(f);
                 if (md0 == null) return null;
                 const check0 = make(String(md0));
                 return sameVisibleText(check0.textContent, suffix) ? String(md0) : null;
@@ -466,7 +465,7 @@
             removeEmptyInlineMarks(a);
             mergeAdjacentInline(a);
             let md = null;
-            try { md = blockHtmlToMarkdown(a); } catch (eMd) { return null; }
+            md = blockHtmlToMarkdown(a);
             if (md == null) return null;
             // The words must be exactly what the reader kept; otherwise do not trust the marks.
             const check = make(String(md));

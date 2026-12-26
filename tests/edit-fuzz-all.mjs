@@ -11,6 +11,7 @@
 import { spawn } from 'child_process';
 import path from 'path';
 import { fileURLToPath } from 'url';
+import { faultWatchEnv } from './fault-watch.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const minutes = Number(process.argv[2] || 5), SECONDS = 95, AT_ONCE = 4;
@@ -27,7 +28,7 @@ function one([name, layout], s) {
     const secs = Math.max(20, Math.min(SECONDS, left));
     return new Promise((done) => {
         let out = '';
-        const p = spawn(process.execPath, [path.join(here, name + '.mjs'), layout, String(s)], { env: { ...process.env, FUZZ_SECONDS: String(secs) } });
+        const p = spawn(process.execPath, [path.join(here, name + '.mjs'), layout, String(s)], { env: faultWatchEnv({ ...process.env, FUZZ_SECONDS: String(secs) }) });
         const stuck = setTimeout(() => { out += '\n  FAIL did not finish'; p.kill(); }, (secs + 75) * 1000);
         p.stdout.on('data', d => out += d); p.stderr.on('data', d => out += d);
         p.on('close', (code) => {

@@ -38,7 +38,7 @@ namespace TypoZen
                 }
                 return MemoryLexicon.FromJson(path);
             }
-            catch { return null; }
+            catch (Exception fault) { Fault.Report(fault); return null; }
         }
 
         /// <summary>The comparison the build sorts by; lookups and the sort check must agree.</summary>
@@ -241,7 +241,7 @@ namespace TypoZen
                         }
                     }
                 }
-                catch { }
+                catch (Exception fault) { Fault.Report(fault); }
                 return false;
             }
         }

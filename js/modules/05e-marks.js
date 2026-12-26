@@ -123,46 +123,44 @@
             const htmlStr = parseInline(body);
             const plainChars = [];
             const marks = [];
-            try {
-                if (typeof document !== 'undefined' && document.createElement) {
-                    const div = document.createElement('div');
-                    div.innerHTML = htmlStr;
-                    function walk(node, st) {
-                        if (!node) return;
-                        if (node.nodeType === 3) {
-                            const t = String(node.nodeValue || '');
-                            for (let i = 0; i < t.length; i++) {
-                                const ch = t.charAt(i);
-                                if (ch === '​') continue;
-                                plainChars.push(ch);
-                                marks.push({
-                                    bold: !!st.bold,
-                                    italic: !!st.italic,
-                                    strike: !!st.strike
-                                });
-                            }
-                            return;
+            if (typeof document !== 'undefined' && document.createElement) {
+                const div = document.createElement('div');
+                div.innerHTML = htmlStr;
+                function walk(node, st) {
+                    if (!node) return;
+                    if (node.nodeType === 3) {
+                        const t = String(node.nodeValue || '');
+                        for (let i = 0; i < t.length; i++) {
+                            const ch = t.charAt(i);
+                            if (ch === '​') continue;
+                            plainChars.push(ch);
+                            marks.push({
+                                bold: !!st.bold,
+                                italic: !!st.italic,
+                                strike: !!st.strike
+                            });
                         }
-                        if (node.nodeType !== 1) return;
-                        const tag = (node.tagName || '').toLowerCase();
-                        const next = {
-                            bold: st.bold || tag === 'strong' || tag === 'b',
-                            italic: st.italic || tag === 'em' || tag === 'i',
-                            strike: st.strike || tag === 'del' || tag === 's' || tag === 'strike'
-                        };
-                        const kids = node.childNodes;
-                        for (let k = 0; k < kids.length; k++) walk(kids[k], next);
+                        return;
                     }
-                    walk(div, { bold: false, italic: false, strike: false });
-                    const plainJoined = plainChars.join('');
-                    for (let i = 0; i < plainJoined.length; i++) {
-                        if (/\s/.test(plainJoined.charAt(i))) {
-                            marks[i] = { bold: false, italic: false, strike: false };
-                        }
-                    }
-                    return { plain: plainJoined, marks: marks, html: htmlStr };
+                    if (node.nodeType !== 1) return;
+                    const tag = (node.tagName || '').toLowerCase();
+                    const next = {
+                        bold: st.bold || tag === 'strong' || tag === 'b',
+                        italic: st.italic || tag === 'em' || tag === 'i',
+                        strike: st.strike || tag === 'del' || tag === 's' || tag === 'strike'
+                    };
+                    const kids = node.childNodes;
+                    for (let k = 0; k < kids.length; k++) walk(kids[k], next);
                 }
-            } catch (eDom) {}
+                walk(div, { bold: false, italic: false, strike: false });
+                const plainJoined = plainChars.join('');
+                for (let i = 0; i < plainJoined.length; i++) {
+                    if (/\s/.test(plainJoined.charAt(i))) {
+                        marks[i] = { bold: false, italic: false, strike: false };
+                    }
+                }
+                return { plain: plainJoined, marks: marks, html: htmlStr };
+            }
             const stripped = String(htmlStr).replace(/<[^>]+>/g, '');
             for (let i = 0; i < stripped.length; i++) {
                 plainChars.push(stripped.charAt(i));
@@ -548,10 +546,8 @@
                 else cands.push(body.slice(0, s0) + strip(mid) + body.slice(e0));
             }
             // Last: the marks model. Right, but it writes a mark round each word.
-            try {
-                const viaModel = applyInlineFormatToRaw(body, a, b, type, { refuseIfLossy: true });
-                if (viaModel != null) cands.push(viaModel);
-            } catch (eM) {}
+            const viaModel = applyInlineFormatToRaw(body, a, b, type, { refuseIfLossy: true });
+            if (viaModel != null) cands.push(viaModel);
             const right = cands.filter(function (c) { return c !== body && ok(c); });
             // Four or more asterisks together are asterisks to other programs: the last choice.
             const best = right.find(function (c) { return !/\*{4,}/.test(c); }) || right[0];
@@ -593,49 +589,47 @@
          */
         function wholeLineInlineFormat(body, type) {
             if (type !== 'bold' && type !== 'italic' && type !== 'strike') return null;
-            try {
-                const lead = (body.match(/^\s*/) || [''])[0];
-                const trail = (body.slice(lead.length).match(/\s*$/) || [''])[0];
-                const core = body.slice(lead.length, body.length - trail.length);
-                if (!core) return body;
-                const before = plainAndMarksFromMarkdown(core);
-                const nonSpace = function (pm) {
-                    const ix = [];
-                    for (let i = 0; i < pm.plain.length; i++) if (!/\s/.test(pm.plain.charAt(i))) ix.push(i);
-                    return ix;
-                };
-                const allOn = function (pm) {
-                    const ix = nonSpace(pm);
-                    return ix.length > 0 && ix.every(function (i) { return pm.marks[i] && pm.marks[i][type]; });
-                };
-                const noneOn = function (pm) {
-                    return !nonSpace(pm).some(function (i) { return pm.marks[i] && pm.marks[i][type]; });
-                };
-                const m = type === 'bold' ? '**' : type === 'italic' ? '*' : '~~';
-                const inner = type === 'bold' ? core.replace(/\*\*(?=\S)([\s\S]*?\S)\*\*/g, '$1')
-                    : type === 'strike' ? core.replace(/~~(?=\S)([\s\S]*?\S)~~/g, '$1')
-                    : core.replace(/\*\*\*(?=\S)([^*]*[^*\s])\*\*\*/g, '**$1**');
-                // Every word already marked: the mark comes off. Otherwise it goes on, round
-                // the line as written, or round the line with the same mark inside it taken off.
-                const off = allOn(before);
-                const candidates = [];
-                if (off) {
-                    if (core.slice(0, m.length) === m && core.slice(-m.length) === m) candidates.push(core.slice(m.length, -m.length));
-                    if (inner != null) candidates.push(inner);
-                } else {
-                    candidates.push(m + core + m);
-                    if (inner != null) candidates.push(m + inner + m);
-                }
-                // Four or more asterisks together are asterisks to other programs: bold on
-                // "***a*** b" is "***a* b**", not "*****a*** b**". Such a line is the last choice.
-                const soup = function (x) { return /\*{4,}/.test(x) ? 1 : 0; };
-                candidates.sort(function (x, y) { return soup(x) - soup(y); });
-                for (let c = 0; c < candidates.length; c++) {
-                    const pm = plainAndMarksFromMarkdown(candidates[c]);
-                    if (pm.plain === before.plain && (off ? noneOn(pm) : allOn(pm))) return lead + candidates[c] + trail;
-                }
-                return body;
-            } catch (e) { return body; }
+            const lead = (body.match(/^\s*/) || [''])[0];
+            const trail = (body.slice(lead.length).match(/\s*$/) || [''])[0];
+            const core = body.slice(lead.length, body.length - trail.length);
+            if (!core) return body;
+            const before = plainAndMarksFromMarkdown(core);
+            const nonSpace = function (pm) {
+                const ix = [];
+                for (let i = 0; i < pm.plain.length; i++) if (!/\s/.test(pm.plain.charAt(i))) ix.push(i);
+                return ix;
+            };
+            const allOn = function (pm) {
+                const ix = nonSpace(pm);
+                return ix.length > 0 && ix.every(function (i) { return pm.marks[i] && pm.marks[i][type]; });
+            };
+            const noneOn = function (pm) {
+                return !nonSpace(pm).some(function (i) { return pm.marks[i] && pm.marks[i][type]; });
+            };
+            const m = type === 'bold' ? '**' : type === 'italic' ? '*' : '~~';
+            const inner = type === 'bold' ? core.replace(/\*\*(?=\S)([\s\S]*?\S)\*\*/g, '$1')
+                : type === 'strike' ? core.replace(/~~(?=\S)([\s\S]*?\S)~~/g, '$1')
+                : core.replace(/\*\*\*(?=\S)([^*]*[^*\s])\*\*\*/g, '**$1**');
+            // Every word already marked: the mark comes off. Otherwise it goes on, round
+            // the line as written, or round the line with the same mark inside it taken off.
+            const off = allOn(before);
+            const candidates = [];
+            if (off) {
+                if (core.slice(0, m.length) === m && core.slice(-m.length) === m) candidates.push(core.slice(m.length, -m.length));
+                if (inner != null) candidates.push(inner);
+            } else {
+                candidates.push(m + core + m);
+                if (inner != null) candidates.push(m + inner + m);
+            }
+            // Four or more asterisks together are asterisks to other programs: bold on
+            // "***a*** b" is "***a* b**", not "*****a*** b**". Such a line is the last choice.
+            const soup = function (x) { return /\*{4,}/.test(x) ? 1 : 0; };
+            candidates.sort(function (x, y) { return soup(x) - soup(y); });
+            for (let c = 0; c < candidates.length; c++) {
+                const pm = plainAndMarksFromMarkdown(candidates[c]);
+                if (pm.plain === before.plain && (off ? noneOn(pm) : allOn(pm))) return lead + candidates[c] + trail;
+            }
+            return body;
         }
 
         /** Has every word in a..b of a line's text this mark? */

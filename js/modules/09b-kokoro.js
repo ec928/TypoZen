@@ -42,7 +42,7 @@ tzWhenIdleAfterStartup(function loadNlp() {
  */
 function dropKokoroCopies() {
     ['transformers-cache', 'kokoro-voices'].forEach(function (name) {
-        try { caches.delete(name).catch(function () {}); } catch (e) {}
+        tzMayFail('no cache in Privacy Mode', () => caches.delete(name));
     });
 }
 
@@ -56,7 +56,7 @@ window.setKokoroExtension = function (payload) {
     const parts = payload.split('|');
     _kokoroExt = { base: parts[0], model: parts[1], dtype: parts[2] || 'fp16' };
     if (_kokoroVoice === 'system_default') {
-        try { window.setKokoroVoice('af_heart', 'Heart'); } catch (e) {}
+        window.setKokoroVoice('af_heart', 'Heart');
     } else if (isKokoroVoice(_kokoroVoice) && !_isKokoroReady && !_isKokoroInitializing) {
         // The user's saved voice is a Kokoro voice — silently start loading the engine
         // so it's ready by the time they hit Play. In idle time after startup, not during
@@ -87,7 +87,7 @@ async function setupKokoro(silent = false, successMsg = "Kokoro is ready. Pick a
     // speech plays, so there is no fallback worth offering -- the Windows voices are it.
     if (!navigator.gpu) {
         showSpeechNotice("Kokoro needs a graphics card with WebGPU. Using the Windows voices instead.", 5000);
-        try { window.setKokoroVoice('windows_voice', 'Windows voice'); } catch (e) {}
+        window.setKokoroVoice('windows_voice', 'Windows voice');
         return;
     }
 
@@ -145,7 +145,7 @@ async function setupKokoro(silent = false, successMsg = "Kokoro is ready. Pick a
         _isKokoroReady = true;
         if (_readCaption.start) readCaption('start', null);
         _audioCtx = new (window.AudioContext || window.webkitAudioContext)();
-        try { window.chrome.webview.postMessage("cmd:kokoro_ready"); } catch(e){}
+        postMsg("cmd:kokoro_ready");
 
         if (!silent) {
             showSpeechNotice(successMsg, 4000);
@@ -154,10 +154,9 @@ async function setupKokoro(silent = false, successMsg = "Kokoro is ready. Pick a
     } catch (err) {
         _isKokoroInitializing = false;
         if (_readCaption.start) readCaption('start', null);
-        console.error(err);
-        try { if (typeof window.showDebugTelemetry === 'function') window.showDebugTelemetry("Kokoro init failed: " + err.message); } catch(e){}
+        window.tzLogException('Kokoro did not start', err);
         showSpeechNotice("Kokoro could not start: " + err.message + ". Using the Windows voices.", 6000);
-        try { window.setKokoroVoice('windows_voice', 'Windows voice'); } catch (e) {}
+        window.setKokoroVoice('windows_voice', 'Windows voice');
     }
 }
 
@@ -171,7 +170,7 @@ let _kokoroWorker = null;
  */
 function unloadKokoro() {
     if (!_kokoroWorker && !_isKokoroReady && !_isKokoroInitializing) return;
-    try { if (_kokoroWorker) _kokoroWorker.terminate(); } catch (e) {}
+    if (_kokoroWorker) _kokoroWorker.terminate();
     _kokoroWorker = null;
     _kokoroEngine = null;
     _kokoroMade = new Map();
@@ -194,10 +193,10 @@ function silenceKokoro() {
     _isGenerating = false;
     _isPlayingChunk = false;
     if (_kokoroAudioSource) {
-        try { _kokoroAudioSource.onended = null; _kokoroAudioSource.stop(); } catch (e) {}
+        _kokoroAudioSource.onended = null; _kokoroAudioSource.stop();
         _kokoroAudioSource = null;
     }
-    try { if (_audioCtx && _audioCtx.state === 'suspended') _audioCtx.resume(); } catch (e) {}
+    if (_audioCtx && _audioCtx.state === 'suspended') _audioCtx.resume();
 }
 
 /** Go on after a pause. */
@@ -237,7 +236,7 @@ window.playKokoroSample = async function (text, voice, speed = 1.0) {
         const made = await _kokoroEngine.generate(applyTTSOverrides(text), { voice: voice, speed: speed });
         if (wanted()) await soundKokoro(made, wanted);
     } catch (e) {
-        console.error("Kokoro sample playback error:", e);
+        window.tzLogException('Kokoro sample', e);
         sayKokoroFailed(e);
     }
 };
@@ -288,7 +287,7 @@ async function prefetchNextKokoro(genId, playingLength) {
         try {
             const audio = await makeKokoro(group, voice);
             buffers.push(audio);
-        } catch (e) { return; }
+        } catch (e) { window.tzLogException('Kokoro, the next piece', e); return; }
     }
 
     // Only store if nothing has changed while we were generating
@@ -330,7 +329,7 @@ function buildSentenceGroups(text, quick) {
     const regex = /[^.!?\n]+[.!?\n]+(?:["'\u201d\u2019)\]]*)(?:\s|$)|[^.!?\n]+$/g;
     let sentences = [];
     if (typeof window.nlp === 'function') {
-        try { sentences = window.nlp(text).sentences().out('array'); } catch(e) {}
+        try { sentences = window.nlp(text).sentences().out('array'); } catch(e) { window.tzLogException('sentences', e); }
     }
     if (!sentences || sentences.length === 0) sentences = text.match(regex);
     if (!sentences || sentences.length === 0) return [];
@@ -378,7 +377,7 @@ async function processGenerationQueue(genId, voice, length) {
             _playQueue.push(audio);
             processPlayQueue(genId);
         } catch (e) {
-            console.error("Generate error:", e);
+            window.tzLogException('Kokoro, making speech', e);
             // Going on without a word left the reader waiting for a voice that never came.
             if (isPlaying && genId === _generationId) { stopReading(); sayKokoroFailed(e); }
         }
@@ -405,7 +404,7 @@ async function processPlayQueue(genId) {
     
     _isPlayingChunk = true;
     try { await soundKokoro(_playQueue.shift(), () => isPlaying && genId === _generationId); }
-    catch (e) { console.error("Playback error:", e); }
+    catch (e) { window.tzLogException('Kokoro, playing speech', e); }
     if (genId !== _generationId) return;
     _isPlayingChunk = false;
 

@@ -24,9 +24,10 @@ console.log('=== engine modules ===');
 {
     const names = engineModuleNames();
     assert(names.length >= 5, 'at least 5 modules listed (' + names.length + ')');
-    // 01a-source.js first: 01-core.js creates sourceEditor through its createSourceSurface.
-    assert(names[0] === '01a-source.js', 'first module is 01a-source.js');
-    assert(names[1] === '01-core.js', 'second module is 01-core.js');
+    assert(names[0] === '00-faults.js', '00-faults.js is first, so an error in any other is reported');
+    // Then 01a-source.js: 01-core.js creates sourceEditor through its createSourceSurface.
+    assert(names[1] === '01a-source.js', '01a-source.js is second');
+    assert(names[2] === '01-core.js', '01-core.js is third');
     assert(names.indexOf('04-lists.js') >= 0, '04-lists.js listed');
     assert(names.indexOf('05a-edit.js') >= 0, '05a-edit.js listed');
     assert(names.indexOf('07-stats-host.js') >= 0, '07-stats-host.js listed');

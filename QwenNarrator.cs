@@ -157,7 +157,7 @@ namespace TypoZen
                 if (File.Exists(known) && File.Exists(wanted) && new FileInfo(known).Length != new FileInfo(wanted).Length) return false;
                 return true;
             }
-            catch { return false; }
+            catch (Exception fault) { Fault.Report(fault); return false; }
         }
 
         /// <summary>Where this book's cast is saved. Always its own file.</summary>
@@ -195,7 +195,7 @@ namespace TypoZen
                     }
                 }
             }
-            catch { }
+            catch (Exception fault) { Fault.Report(fault); }
             return direct;
         }
 
@@ -206,7 +206,7 @@ namespace TypoZen
                 if (File.Exists(path))
                     return Json.Read(File.ReadAllText(path, Encoding.UTF8)) ?? new Dictionary<string, object>();
             }
-            catch { }
+            catch (Exception fault) { Fault.Report(fault); }
             return new Dictionary<string, object>();
         }
 
@@ -295,7 +295,7 @@ namespace TypoZen
             var inner = d.TryGetValue(key, out o) ? o as Dictionary<string, object> : null;
             if (inner != null)
                 foreach (var kv in inner)
-                    try { map[kv.Key] = Math.Max(1, Math.Min(10, Convert.ToDouble(kv.Value))); } catch { }
+                    try { map[kv.Key] = Math.Max(1, Math.Min(10, Convert.ToDouble(kv.Value))); } catch (Exception fault) { Fault.Report(fault); }
             return map;
         }
 
@@ -324,7 +324,7 @@ namespace TypoZen
             object mon;
             if (d.TryGetValue("monitor", out mon) && mon is bool) r.Monitor = (bool)mon;
             object bs;
-            if (d.TryGetValue("breezeStrength", out bs) && bs != null) { try { r.BreezeStrength = Math.Max(1, Math.Min(10, Convert.ToDouble(bs))); } catch { } }
+            if (d.TryGetValue("breezeStrength", out bs) && bs != null) { try { r.BreezeStrength = Math.Max(1, Math.Min(10, Convert.ToDouble(bs))); } catch (Exception fault) { Fault.Report(fault); } }
             if (d.TryGetValue("instruction", out i) && i is string) r.Instruction = (string)i;
             else if (d.TryGetValue("style", out s))
             {
@@ -492,7 +492,7 @@ namespace TypoZen
                 kept.Sort((a, b) => string.Compare(a.Value, b.Value, StringComparison.OrdinalIgnoreCase));
                 list.AddRange(kept);
             }
-            catch { }
+            catch (Exception fault) { Fault.Report(fault); }
             return list;
         }
 
@@ -530,7 +530,7 @@ namespace TypoZen
                 string name = meta.TryGetValue("name", out n) && n is string ? (string)n : "";
                 return (desc + " " + name).Trim();
             }
-            catch { return ""; }
+            catch (Exception fault) { Fault.Report(fault); return ""; }
         }
 
         /// <summary>What the page is sent: the narrator's voice and style, the reading speed, and this book's cast.</summary>

@@ -122,7 +122,7 @@ async function untilSessionHas(needle, timeoutMs) {
 setFlags({ autosave: true, sessionBodies: true });
 writeDoc(FILE, ORIGINAL);
 
-const app = await launchApp({ file: FILE, settleMs: 5000, view: true });
+const app = await launchApp({ file: FILE, settleMs: 5000, view: true, faultsExpected: true });
 try {
     await settledApp(app, 15000);
     await until(async () => {

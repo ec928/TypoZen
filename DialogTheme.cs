@@ -116,7 +116,7 @@ namespace TypoZen
                 int darkMode = dark ? 1 : 0;
                 DwmSetWindowAttribute(hwnd, 20, ref darkMode, sizeof(int));
             }
-            catch { }
+            catch (Exception fault) { Fault.Report(fault); }
         }
 
         /// <summary>The theme's highlight: TypoZen's real accent when readable on bg, or a Fluent blue fallback.</summary>

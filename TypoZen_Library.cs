@@ -101,7 +101,7 @@ namespace TypoZen
             _nativeSurfaceVisible = under == Surface.Native;
             if (_libraryReturnCols == 2 && _viewColumns != 2)
             {
-                try { ApplyColumnWindowGeometry(2); } catch { }
+                try { ApplyColumnWindowGeometry(2); } catch (Exception fault) { Fault.Report(fault); }
                 _viewColumns = 2;
             }
         }
@@ -115,8 +115,8 @@ namespace TypoZen
             if (on == Surface.Native) PaintNativeChrome(tab.NativeRole);
             else SendMsg("cmd:view_sync");      // the Library locked the view controls; the page says how it is
             RefreshEditingAvailability();
-            if (tab != null) try { ApplyStatusLayout(StatusTypeOf(tab)); } catch { }
-            if (on == Surface.Editor) try { _webView.Focus(); } catch { }
+            if (tab != null) try { ApplyStatusLayout(StatusTypeOf(tab)); } catch (Exception fault) { Fault.Report(fault); }
+            if (on == Surface.Editor) FocusEditorView();
             RebuildTabStrip();
         }
 
@@ -125,7 +125,7 @@ namespace TypoZen
             // Off screen first, so the theme given back below is allowed to paint.
             _librarySurfaceVisible = false;
             LeaveLibraryChrome();
-            try { if (_libraryWebView != null) _libraryWebView.Visible = false; } catch { }
+            try { if (_libraryWebView != null) _libraryWebView.Visible = false; } catch (Exception fault) { Fault.Report(fault); }
         }
 
         // ---- The window around the Library ---------------------------------------------
@@ -161,7 +161,7 @@ namespace TypoZen
                 _lblChapter.Visibility = string.IsNullOrEmpty(_libraryCounts)
                     ? Visibility.Collapsed : Visibility.Visible;
             }
-            catch { }
+            catch (Exception fault) { Fault.Report(fault); }
         }
 
         private void EnterLibraryChrome()
@@ -189,12 +189,12 @@ namespace TypoZen
                     ApplyLibraryCountsLabel();
                 }
             }
-            catch { }
+            catch (Exception fault) { Fault.Report(fault); }
             Program.PerfMark("library chrome: cols=" + _viewColumns + " twoCol=" + _prefs.IsTwoCol
                 + " state=" + WindowState + " width=" + Width);
             if (_viewColumns == 2)
             {
-                try { ApplyColumnWindowGeometry(1); } catch { }
+                try { ApplyColumnWindowGeometry(1); } catch (Exception fault) { Fault.Report(fault); }
                 _viewColumns = 1;
             }
             int t = LibraryThemeIndex();
@@ -229,7 +229,7 @@ namespace TypoZen
                     }
                 }
             }
-            catch { }
+            catch (Exception fault) { Fault.Report(fault); }
             UpdateSearchModeStatus();
             // Back to the document's theme; the document then applies its full view profile.
             if (_currentThemeIndex >= 0 && _currentThemeIndex < _themesList.Count)
@@ -308,7 +308,7 @@ namespace TypoZen
                 {
                     var created = new WebView2();
                     created.BackColor = _currentThemeBg;
-                    try { created.DefaultBackgroundColor = _currentThemeBg; } catch { }
+                    try { created.DefaultBackgroundColor = _currentThemeBg; } catch (Exception fault) { Fault.Report(fault); }
                     created.Dock = WinForms.DockStyle.Fill;
                     created.Visible = false;
                     _libraryWebView = created;
@@ -326,29 +326,19 @@ namespace TypoZen
                 var core = wv.CoreWebView2;
                 core.Settings.AreDevToolsEnabled = Program.DebugLogEnabled;
                 core.Settings.AreDefaultContextMenusEnabled = false;   // the page has its own
-                try { core.Settings.AreBrowserAcceleratorKeysEnabled = false; } catch { }
-                try { core.Settings.IsStatusBarEnabled = false; } catch { }
-                try { core.Settings.IsZoomControlEnabled = false; } catch { }
+                try { core.Settings.AreBrowserAcceleratorKeysEnabled = false; } catch (Exception fault) { Fault.Report(fault); }
+                try { core.Settings.IsStatusBarEnabled = false; } catch (Exception fault) { Fault.Report(fault); }
+                try { core.Settings.IsZoomControlEnabled = false; } catch (Exception fault) { Fault.Report(fault); }
                 // Both hosts before the first navigation: a mapping added later never
                 // reaches a page that is already running (TypoZen/CLAUDE.md).
                 core.SetVirtualHostNameToFolderMapping("localapp", _appDir,
                     CoreWebView2HostResourceAccessKind.Allow);
                 string covers = LibraryCatalog.CoverDir(CacheDir());
-                try { Directory.CreateDirectory(covers); } catch { }
+                try { Directory.CreateDirectory(covers); } catch (Exception fault) { Fault.Report(fault); }
                 core.SetVirtualHostNameToFolderMapping(LibraryCatalog.CoverHost, covers,
                     CoreWebView2HostResourceAccessKind.Allow);
-                core.NavigationStarting += (s, e) =>
-                {
-                    try
-                    {
-                        string uri = e.Uri ?? "";
-                        if (uri.StartsWith(LibraryPageUrl, StringComparison.OrdinalIgnoreCase)) return;
-                        e.Cancel = true;
-                    }
-                    catch { }
-                };
-                core.NewWindowRequested += (s, e) => { try { e.Handled = true; } catch { } };
-                core.DownloadStarting += (s, e) => { try { e.Cancel = true; e.Handled = true; } catch { } };
+                AttachNavigationGuards(core, new[] { LibraryPageUrl }, false, false);
+                core.DownloadStarting += (s, e) => { try { e.Cancel = true; e.Handled = true; } catch (Exception fault) { Fault.Report(fault); } };
                 core.WebMessageReceived += CoreWebView2_WebMessageReceived;
                 core.Navigate(LibraryPageUrl);
             }
@@ -369,7 +359,7 @@ namespace TypoZen
                 if (_libraryWebView != null && _libraryWebView.CoreWebView2 != null && _libraryPageReady)
                     _libraryWebView.CoreWebView2.PostWebMessageAsString(msg);
             }
-            catch { }
+            catch (Exception fault) { Fault.Report(fault); }
         }
 
         /// <summary>The Library's own theme to its page -- never whatever the window shows.</summary>
@@ -391,7 +381,7 @@ namespace TypoZen
         {
             string folder = LibraryFolder();
             bool missing = false;
-            try { missing = folder.Length > 0 && !Directory.Exists(folder); } catch { }
+            try { missing = folder.Length > 0 && !Directory.Exists(folder); } catch (Exception fault) { Fault.Report(fault); }
             var o = new Dictionary<string, object>
             {
                 { "folder", folder },
@@ -448,7 +438,7 @@ namespace TypoZen
                     _libraryProgress[bookPath] = pct;
                 }
             }
-            catch { }
+            catch (Exception fault) { Fault.Report(fault); }
         }
 
         private void RecordLibraryProgress(string fullPath, int pct)
@@ -468,7 +458,7 @@ namespace TypoZen
                         sb.AppendLine(kv.Value + "\t" + kv.Key);
                     SafeFile.Write(LibraryProgressPath(), sb.ToString());
                 }
-                catch { }
+                catch (Exception fault) { Fault.Report(fault); }
             }
             if (_libraryPageReady) PushLibraryProgress();
         }
@@ -647,12 +637,12 @@ namespace TypoZen
                     if (!string.IsNullOrEmpty(od) && Directory.Exists(Path.Combine(od, "Books")))
                         start = Path.Combine(od, "Books");
                 }
-                catch { }
+                catch (Exception fault) { Fault.Report(fault); }
                 if (start == null) start = Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments);
             }
             string picked = FolderPicker.Pick(DialogOwner(), "Choose your books folder", start, "Use This Folder");
             if (string.IsNullOrEmpty(picked)) return;
-            try { picked = Path.GetFullPath(picked); } catch { }
+            try { picked = Path.GetFullPath(picked); } catch (Exception fault) { Fault.Report(fault); }
             bool changed = !string.Equals(picked, LibraryFolder(), StringComparison.OrdinalIgnoreCase);
             _libraryFolder = picked;
             ChangePrefs(p => p.LibraryFolder = picked);
@@ -693,7 +683,7 @@ namespace TypoZen
             _libraryScanCts = null;
             _libraryScanning = false;
             _libraryFetching = false;
-            if (cts != null) try { cts.Cancel(); } catch { }
+            if (cts != null) try { cts.Cancel(); } catch (Exception fine) { Fault.Expected("it may have ended already", fine); }
         }
 
         /// <summary>
@@ -707,7 +697,7 @@ namespace TypoZen
             CancelLibraryScan();
             // A scan part-way through a book writes its cover, so let it stop first. It posts
             // to the UI thread without waiting for it, so this cannot deadlock.
-            if (scan != null) try { scan.Wait(2000); } catch { }
+            if (scan != null) try { scan.Wait(2000); } catch (Exception fine) { Fault.Expected("it may have ended already", fine); }
             try { File.Delete(LibraryCatalog.CatalogPath(CacheDir())); }
             catch (Exception ex) { LogFault("clear library", ex); }
             // Emptied but kept: the folder is mapped as a virtual host for the page.

@@ -31,6 +31,9 @@ Two fast entry points:
 
 **Random editing comes first: it is what finds faults** (`edit-fuzz-all.mjs`, below; every release).
 
+**Every suite also fails on a fault the page or the window reports,** whatever it was checking (`fault-watch.mjs`, loaded by `run-gate`,
+`version-smoke` and `edit-fuzz-all`; `app-harness.mjs` reads `debug.log`). A suite run by hand has it with `--import ./tests/fault-watch.mjs`.
+
 - **`.\tests\run-tests.ps1`** (or `.\Build_TypoZen.ps1 -Full`), ~14 min on the laptop, **not a step before a release**. It runs all headless suites until they
   are cut. Among them, worth running alone after a change to editing:
   - **`selection-attack.mjs`**: Randomized `Shift+click` / drag selections from any block type to any block type in **both editing layouts** (`scroll`, `pages`), pressing real keys (`Delete`, `Backspace`, `Enter`, `Shift+Enter`, typing, `Ctrl+X/C/V`, `Ctrl+B`, `Ctrl+I`), and applying the bullet, numbered, quote and heading formats as the right-click menu does (`fmt:` messages), and asserting:

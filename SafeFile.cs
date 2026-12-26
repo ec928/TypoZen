@@ -62,7 +62,7 @@ namespace TypoZen
             finally
             {
                 // Gone once swapped in. Kept only if it is the one copy left.
-                try { if (File.Exists(tmp) && (File.Exists(path) || !File.Exists(path + BackupExt))) File.Delete(tmp); } catch { }
+                if (File.Exists(path) || !File.Exists(path + BackupExt)) Delete(tmp);
             }
         }
 
@@ -72,14 +72,16 @@ namespace TypoZen
             string backup = path + BackupExt;
             Delete(backup);
             try { File.Replace(tmp, path, backup); }
-            catch
+            catch (Exception fine)
             {
+                Fault.Expected("OneDrive and some network drives refuse Replace", fine);
                 // OneDrive and some network drives refuse Replace: move the original aside, then
                 // the new one in, and put the original back if that fails.
                 if (File.Exists(path)) File.Move(path, backup);
                 try { File.Move(tmp, path); }
-                catch
+                catch (Exception refused)
                 {
+                    Fault.Expected("the new file cannot be moved in: the caller is told", refused);
                     if (!File.Exists(path) && File.Exists(backup)) File.Move(backup, path);
                     throw;
                 }
@@ -90,7 +92,10 @@ namespace TypoZen
         /// <summary>Gone if it can be: one that is in use, or not there, is passed over.</summary>
         internal static void Delete(params string[] files)
         {
-            foreach (string f in files) try { File.Delete(f); } catch { }
+            foreach (string f in files)
+            {
+                try { if (File.Exists(f)) File.Delete(f); } catch (Exception fine) { Fault.Expected("the file may be gone or in use", fine); }
+            }
         }
     }
 }

@@ -74,6 +74,7 @@ const CASES = [
     ['deleting words with a picture', ['abPICcd'], 0, 'Home ArrowRight S+ArrowRight S+ArrowRight S+ArrowRight Delete |x', ['axcd']],
     ['typing where words before a picture were', ['abPICcd'], 0, 'Home S+ArrowRight S+ArrowRight Delete |x', ['xPICcd']],
     ['deleting one of two pictures', ['PICPIC', 'b'], 0, 'Home Delete |x', ['xPIC', 'b']],
+    ['copy of a letter before a picture', ['abPICcd'], 0, 'Home ArrowRight S+ArrowRight C+c End C+v |x', ['abbxPICcd']],
     ['copy and paste of words with a picture', ['abPICcd'], 0, 'Home ArrowRight S+ArrowRight S+ArrowRight S+ArrowRight C+x C+v |x', ['abPICxcd']],
     ['a picture pasted into a line', ['PIC', 'abc'], 0, 'Home S+End C+c ArrowDown Home ArrowRight C+v |x', ['PIC', 'aPICxbc']],
     ['bold on a line starting bold-italic', ['***x*** y'], 0, 'End C+b', ['***x* y**']],

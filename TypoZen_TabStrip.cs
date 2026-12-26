@@ -109,8 +109,8 @@ namespace TypoZen
             {
                 if ((TabNameRoom() - _tabRoomBuilt).Length > 4) RebuildTabStrip();
             }
-            catch { }
-            try { UpdateTabScrollButtons(); } catch { }
+            catch (Exception fault) { Fault.Report(fault); }
+            try { UpdateTabScrollButtons(); } catch (Exception fault) { Fault.Report(fault); }
         }
         private Vector _tabRoomBuilt;       // the room (TabNameRoom) the strip was last drawn for
 
@@ -249,7 +249,7 @@ namespace TypoZen
                 _tabShownRoom = _tabRoomBuilt;
                 UpdateTabScrollButtons();
             }
-            catch { }
+            catch (Exception fault) { Fault.Report(fault); }
         }
 
         /// <summary>Windows' own icon font: Fluent on Windows 11, MDL2 on Windows 10.</summary>
@@ -336,7 +336,7 @@ namespace TypoZen
                 VerticalAlignment = VerticalAlignment.Top,
                 ToolTip = "New document tab"
             };
-            try { WindowChrome.SetIsHitTestVisibleInChrome(addBtn, true); } catch { }
+            try { WindowChrome.SetIsHitTestVisibleInChrome(addBtn, true); } catch (Exception fault) { Fault.Report(fault); }
             addBtn.Click += (s, e) => NewTab();
             _tabStrip.Children.Add(addBtn);
 
@@ -348,7 +348,7 @@ namespace TypoZen
                     UpdateTabScrollButtons();
                     ScrollActiveTabIntoView();
                 }
-                catch { }
+                catch (Exception fault) { Fault.Report(fault); }
             }), DispatcherPriority.Loaded);
         }
 
@@ -593,10 +593,10 @@ namespace TypoZen
                     var layer = System.Windows.Documents.AdornerLayer.GetAdornerLayer(_tabStrip);
                     if (layer != null) layer.Remove(_tabDropMarker);
                 }
-                catch { }
+                catch (Exception fault) { Fault.Report(fault); }
                 _tabDropMarker = null;
             }
-            try { if (Mouse.Captured != null) Mouse.Capture(null); } catch { }
+            try { if (Mouse.Captured != null) Mouse.Capture(null); } catch (Exception fault) { Fault.Report(fault); }
             if (was && _tabStripRebuildPending) RebuildTabStrip();
         }
 
@@ -616,7 +616,7 @@ namespace TypoZen
             if (active != null) _activeTabIndex = _tabs.IndexOf(active);
             RebuildTabStrip();
             // The session stores tabs in list order, so the new order survives a restart.
-            try { PersistTabSession(); } catch { }
+            try { PersistTabSession(); } catch (Exception fault) { Fault.Report(fault); }
         }
 
         /// <summary>The insertion line shown while a tab is dragged.</summary>

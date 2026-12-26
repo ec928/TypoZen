@@ -45,17 +45,15 @@ function readClock(s, estimate) {
  * up. A first start can run well past the usual time: it says so rather than look stuck.
  */
 window.setNarratorStarting = function (json) {
-    try {
-        if (!json) { readCaption('start', null); return; }
-        const o = typeof json === 'string' ? JSON.parse(json) : json;
-        const w = Number(o.waited) || 0, usual = Number(o.usual) || 0;
-        readCaption('start', {
-            text: 'Starting ' + (o.engine || 'the narrator') + ' · ' + readClock(w, usual) +
-                  (usual > 0 && w > usual ? ' · a first start takes longer' : ''),
-            progress: usual > 0 && w <= usual ? Math.min(0.95, w / usual) : null,
-            busy: true
-        });
-    } catch (e) {}
+    if (!json) { readCaption('start', null); return; }
+    const o = typeof json === 'string' ? JSON.parse(json) : json;
+    const w = Number(o.waited) || 0, usual = Number(o.usual) || 0;
+    readCaption('start', {
+        text: 'Starting ' + (o.engine || 'the narrator') + ' · ' + readClock(w, usual) +
+              (usual > 0 && w > usual ? ' · a first start takes longer' : ''),
+        progress: usual > 0 && w <= usual ? Math.min(0.95, w / usual) : null,
+        busy: true
+    });
 };
 
 /** The narrator did not start: say why, on the bar, until Retry or Close. */
@@ -131,7 +129,7 @@ function readBarAct(a) {
         readBarPost('menu');
     }
     else if (a === 'chapter') readBarPost('chapter');
-    else if (a === 'retry') { readCaption('fail', null); try { speakSelection(_toNarrate); } catch (e) {} }
+    else if (a === 'retry') { readCaption('fail', null); speakSelection(_toNarrate); }
     else if (a === 'close') { readCaption('fail', null); stopReading(); }
     else if (a === 'slower' || a === 'faster') {
         const v = readBarStep(a === 'faster' ? 1 : -1);
@@ -215,7 +213,7 @@ function readBarPlace() {
     const main = document.getElementById('main-container');
     const r = main ? main.getBoundingClientRect() : { left: 0, width: window.innerWidth };
     let hz = 1;
-    try { hz = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--host-zoom')) || 1; } catch (e) {}
+    hz = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--host-zoom')) || 1;
     _readBarEl.style.left = Math.round((r.left + r.width / 2) * hz) + 'px';
     // No wider than the text area, less a margin each side.
     _readBarEl.style.maxWidth = Math.max(200, Math.round((r.width - 24) * hz)) + 'px';
@@ -223,12 +221,10 @@ function readBarPlace() {
 window.addEventListener('resize', readBarPlace);
 
 window.setReadBar = function (json) {
-    try {
-        const s = typeof json === 'string' ? JSON.parse(json) : json;
-        _readBarState = Object.assign(_readBarState, s || {});
-        window._tzReadSpeed = Math.max(0.5, Math.min(2, Number(_readBarState.speed) || 1));
-        readBarPaint();
-    } catch (e) {}
+    const s = typeof json === 'string' ? JSON.parse(json) : json;
+    _readBarState = Object.assign(_readBarState, s || {});
+    window._tzReadSpeed = Math.max(0.5, Math.min(2, Number(_readBarState.speed) || 1));
+    readBarPaint();
 };
 
 let _speechNoticeTimer = 0;

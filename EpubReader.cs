@@ -76,7 +76,7 @@ namespace TypoZen
                 PrivateSessionRoot = dir;
                 return dir;
             }
-            catch { PrivateSessionRoot = null; return null; }
+            catch (Exception fault) { Fault.Report(fault); PrivateSessionRoot = null; return null; }
         }
 
         /// <summary>
@@ -101,23 +101,14 @@ namespace TypoZen
             string mine = PrivateSessionRoot;
             PrivateSessionRoot = null;
             PrivateMode = false;
-            if (mine != null) { try { Directory.Delete(mine, true); } catch { } }
+            if (mine != null) Folders.DeleteFolder(mine);
             SweepAbandonedPrivateSessions();
         }
 
         public static void SweepAbandonedPrivateSessions()
         {
-            try
-            {
-                foreach (var d in new DirectoryInfo(Path.GetTempPath()).GetDirectories("tz-*"))
-                {
-                    // Only ours, and only once it cannot be a live sibling instance.
-                    if (d.Name.Length != 35) continue;
-                    if ((DateTime.UtcNow - d.LastWriteTimeUtc).TotalHours < 12) continue;
-                    try { d.Delete(true); } catch { }
-                }
-            }
-            catch { }
+            // Only ours, and only once it cannot be a live sibling instance.
+            Folders.SweepTemp("tz-*", 12, d => d.Name.Length != 35);
         }
 
         /// <summary>
@@ -150,7 +141,7 @@ namespace TypoZen
                 string payloadPath = Path.Combine(dir, ".typozen-payload.json");
                 string stampPath = Path.Combine(dir, ".typozen-stamp");
                 string stampWas = null;
-                try { if (File.Exists(stampPath)) stampWas = File.ReadAllText(stampPath); } catch { }
+                try { if (File.Exists(stampPath)) stampWas = File.ReadAllText(stampPath); } catch (Exception fault) { Fault.Report(fault); }
 
                 using (var zip = ZipFile.OpenRead(epubPath))
                 {
@@ -171,7 +162,7 @@ namespace TypoZen
                                 if (!string.IsNullOrEmpty(cached) && cached.StartsWith("{" + PayloadFormat, StringComparison.Ordinal)) return cached;
                             }
                         }
-                        catch { }
+                        catch (Exception fault) { Fault.Report(fault); }
                     }
 
                     string opfPath = FindOpfPath(zip);
@@ -217,12 +208,13 @@ namespace TypoZen
                         key + "/" + opfDir, css, cssDirs, toc, landmarks, docs, "");
                     // Cache beside the assets so the next open of this book is a file read.
                     // Best effort: a failure here costs the next open its rebuild, nothing more.
-                    try { File.WriteAllText(payloadPath, payload, new UTF8Encoding(false)); } catch { }
+                    try { File.WriteAllText(payloadPath, payload, new UTF8Encoding(false)); } catch (Exception fault) { Fault.Report(fault); }
                     return payload;
                 }
             }
-            catch
+            catch (Exception fault)
             {
+                Fault.Report(fault);
                 return null;
             }
         }
@@ -410,7 +402,7 @@ namespace TypoZen
         private static string RelativeToOpf(string fromDir, string opfDir, string href)
         {
             string h = href.Split('#')[0];
-            try { h = Uri.UnescapeDataString(h); } catch { }
+            try { h = Uri.UnescapeDataString(h); } catch (Exception fine) { Fault.Expected("a % that starts no escape", fine); }
             string full = Join(fromDir, h);
             if (opfDir.Length > 0 && full.StartsWith(opfDir, StringComparison.OrdinalIgnoreCase))
             {
@@ -433,10 +425,9 @@ namespace TypoZen
             string want = "f1:" + zip.Entries.Count + ":" + zip.Entries.Sum(e => (long)e.Length);
             if (File.Exists(stamp))
             {
-                try { if (File.ReadAllText(stamp) == want) return; } catch { }
+                try { if (File.ReadAllText(stamp) == want) return; } catch (Exception fault) { Fault.Report(fault); }
             }
-            try { if (Directory.Exists(dir)) Directory.Delete(dir, true); } catch { }
-            Directory.CreateDirectory(dir);
+            Folders.MakeEmpty(dir);
 
             foreach (var e in zip.Entries)
             {
@@ -448,10 +439,10 @@ namespace TypoZen
                     Directory.CreateDirectory(Path.GetDirectoryName(dest));
                     e.ExtractToFile(dest, true);
                 }
-                catch { }
+                catch (Exception fault) { Fault.Report(fault); }
             }
-            try { RestoreObfuscatedFonts(zip, dir); } catch { }
-            try { File.WriteAllText(stamp, want); } catch { }
+            try { RestoreObfuscatedFonts(zip, dir); } catch (Exception fault) { Fault.Report(fault); }
+            try { File.WriteAllText(stamp, want); } catch (Exception fault) { Fault.Report(fault); }
         }
 
         /// <summary>
@@ -556,9 +547,9 @@ namespace TypoZen
             {
                 var dirs = new DirectoryInfo(root).GetDirectories()
                     .OrderByDescending(d => d.LastWriteTimeUtc).Skip(keep);
-                foreach (var d in dirs) { try { d.Delete(true); } catch { } }
+                foreach (var d in dirs) { Folders.DeleteFolder(d.FullName); }
             }
-            catch { }
+            catch (Exception fault) { Fault.Report(fault); }
         }
 
         // --- small helpers --------------------------------------------------------------
@@ -610,7 +601,7 @@ namespace TypoZen
                     return r.ReadToEnd();
                 }
             }
-            catch { return null; }
+            catch (Exception fault) { Fault.Report(fault); return null; }
         }
 
         private static string Attr(string tag, string name)

@@ -80,7 +80,7 @@ namespace TypoZen
                             var press = b;
                             Dispatcher.BeginInvoke(new Action(() => DebugPress(press)), DispatcherPriority.Normal);
                         }
-                try { _webView.CoreWebView2.ExecuteScriptAsync("window.__tzMenu = { prompt: " + Json.Text(found) + " };"); } catch { }
+                try { _webView.CoreWebView2.ExecuteScriptAsync("window.__tzMenu = { prompt: " + Json.Text(found) + " };"); } catch (Exception fault) { Fault.Report(fault); }
                 return;
             }
             if (arg == "settings" || arg.StartsWith("settings_", StringComparison.Ordinal)) { DebugSettings(arg); return; }
@@ -111,7 +111,7 @@ namespace TypoZen
             }
             sb.Append("\"tabs\":").Append(_tabs.Count).Append(',');
             sb.Append("\"library\":").Append(_librarySurfaceVisible ? "true" : "false").Append('}');
-            try { _webView.CoreWebView2.ExecuteScriptAsync("window.__tzMenu = " + sb + ";"); } catch { }
+            try { _webView.CoreWebView2.ExecuteScriptAsync("window.__tzMenu = " + sb + ";"); } catch (Exception fault) { Fault.Report(fault); }
         }
 
         /// <summary>
@@ -232,7 +232,7 @@ namespace TypoZen
                 });
             }
             string json = Json.Text(new Dictionary<string, object> { { "clicked", clicked }, { "rows", rows } });
-            try { _webView.CoreWebView2.ExecuteScriptAsync("window.__tzMenu = " + json + ";"); } catch { }
+            try { _webView.CoreWebView2.ExecuteScriptAsync("window.__tzMenu = " + json + ";"); } catch (Exception fault) { Fault.Report(fault); }
         }
 
         private static System.Windows.Controls.Button DebugRowButton(System.Windows.Controls.MenuItem row, string tag)
@@ -373,7 +373,7 @@ namespace TypoZen
                 { "zen", _prefs.ChromeAutoHide }, { "chromeHidden", _chromeHidden }, { "voice", voice != null ? voice.Text : "" }, { "voiceTip", ((FrameworkElement)FindElement("btnVoiceChip")).ToolTip }, { "zoom", _lblZoom.Text }, { "settings", _settingsWindow != null },
                 { "theme", _chromeTheme != null ? _chromeTheme.Name : "" }, { "status", status }, { "barWidth", strip.ActualWidth },
                 { "rowEnd", RowEnd(strip) }, { "row", CommandRowShown() }, { "tabRow", TabRowShown() }, { "statusRoom", StatusRoom(strip) }, { "sidebar", _sidebarOpen } });
-            try { _webView.CoreWebView2.ExecuteScriptAsync("window.__tzMenu = " + json + ";"); } catch { }
+            try { _webView.CoreWebView2.ExecuteScriptAsync("window.__tzMenu = " + json + ";"); } catch (Exception fault) { Fault.Report(fault); }
         }
 
         /// <summary>The command row's groups, left to right: "words", "icons" or "gone".</summary>
@@ -574,7 +574,7 @@ namespace TypoZen
                 { "hidden", hidden }, { "folderOpens", _debugFolderOpens }, { "canMinimise", _settingsWindow != null && _settingsWindow.ResizeMode != ResizeMode.NoResize },
                 { "statusBar", ((UIElement)FindElement("statusBar")).IsVisible },
                 { "sidebarTip", Convert.ToString(((FrameworkElement)FindElement("btnToggleSidebar")).ToolTip) } });
-            try { _webView.CoreWebView2.ExecuteScriptAsync("window.__tzMenu = " + json + ";"); } catch { }
+            try { _webView.CoreWebView2.ExecuteScriptAsync("window.__tzMenu = " + json + ";"); } catch (Exception fault) { Fault.Report(fault); }
         }
 
         private static IEnumerable<T> DebugFind<T>(DependencyObject root) where T : DependencyObject

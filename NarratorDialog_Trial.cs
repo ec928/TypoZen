@@ -209,7 +209,7 @@ namespace TypoZen
                     if (System.IO.Directory.Exists(otherDir)) targetDir = otherDir;
                     else targetDir = selectedDir;
                 }
-                try { if (!System.IO.Directory.Exists(targetDir)) System.IO.Directory.CreateDirectory(targetDir); } catch { }
+                try { if (!System.IO.Directory.Exists(targetDir)) System.IO.Directory.CreateDirectory(targetDir); } catch (Exception fault) { Fault.Report(fault); }
                 Folders.Show(targetDir);
             };
             TrialArrived = json =>
@@ -235,7 +235,7 @@ namespace TypoZen
                     }
                     else { var p = _pendingTrial; if (p != null) p.TrySetResult(json); }
                 }
-                catch { }
+                catch (Exception fault) { Fault.Report(fault); }
             };
         }
 

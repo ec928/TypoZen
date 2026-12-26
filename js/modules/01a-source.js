@@ -37,7 +37,7 @@
                 const list = listeners[type].slice();
                 for (let i = 0; i < list.length; i++) {
                     try { list[i].call(surface, ev); }
-                    catch (e) { try { window.tzLogException('source ' + type + ' listener', e); } catch (eL) {} }
+                    catch (e) { window.tzLogException('source ' + type + ' listener', e); }
                 }
             };
 
@@ -467,7 +467,7 @@
                             if ((u.viewportChanged || u.docChanged)
                                 && typeof state !== 'undefined' && state && state.mode === 'source'
                                 && typeof window.reportBookPosition === 'function') {
-                                try { window.reportBookPosition(); } catch (eRp) {}
+                                window.reportBookPosition();
                             }
                         })
                     ]
@@ -500,11 +500,9 @@
             }, true);
 
             // Word wrap follows body.nowrap, as the textarea's CSS did.
-            try {
-                new MutationObserver(() => {
-                    view.dispatch({ effects: wrapping.reconfigure(wrapExt()), annotations: programmatic.of(true) });
-                }).observe(document.body, { attributes: true, attributeFilter: ['class'] });
-            } catch (eWrap) {}
+            new MutationObserver(() => {
+                view.dispatch({ effects: wrapping.reconfigure(wrapExt()), annotations: programmatic.of(true) });
+            }).observe(document.body, { attributes: true, attributeFilter: ['class'] });
 
             const text = () => {
                 const d = view.state.doc;
@@ -522,7 +520,7 @@
                 if (view.inView) return;
                 const vp = view.viewport, d = view.state.doc;
                 if (d.lineAt(vp.to).number - d.lineAt(vp.from).number < 400) return;
-                try { view.setState(view.state); } catch (eFit) {}
+                view.setState(view.state);
             };
             const selectRange = (a, b, dir) => {
                 a = clamp(a); b = clamp(b);
@@ -650,7 +648,7 @@
                 getAttribute(n) { return host.getAttribute(n); },
                 setAttribute(n, v) { host.setAttribute(n, v); },
                 focus() { view.focus(); },
-                blur() { try { view.contentDOM.blur(); } catch (e) {} },
+                blur() { view.contentDOM.blur(); },
                 /**
                  * Mark these { start, end } ranges (sorted, as findState.matches is); the
                  * one at index `cur` as the current hit. An empty list clears them.
@@ -693,10 +691,8 @@
                     // off a line on screen, so the line's top lands where a block's top does in
                     // Preview -- else a switch from Preview comes out a few pixels low.
                     if (!align) {
-                        try {
-                            const from = view.viewport.from, c = view.coordsAtPos(from);
-                            if (c) m += Math.max(0, Math.round(c.top - view.documentTop - view.lineBlockAt(from).top));
-                        } catch (eGap) {}
+                        const from = view.viewport.from, c = view.coordsAtPos(from);
+                        if (c) m += Math.max(0, Math.round(c.top - view.documentTop - view.lineBlockAt(from).top));
                     }
                     view.dispatch({
                         effects: CM.EditorView.scrollIntoView(clamp(pos), { y: align || 'start', yMargin: m }),
@@ -747,11 +743,11 @@
         function setSourceDocExt(ext) {
             if (state) state.docExt = String(ext == null ? '' : ext).toLowerCase();
             // Code documents keep their indentation in Preview too (css: body.tz-code-doc).
-            try {
+            {
                 const code = typeof window.codeLanguageForPath === 'function'
                     && !!window.codeLanguageForPath('x.' + (state ? state.docExt : ''));
                 document.body.classList.toggle('tz-code-doc', code);
-            } catch (e) {}
+            }
         }
 
         /**
@@ -759,10 +755,8 @@
          * PDF, the page has the focus but the element that held it is hidden, and typing was lost.
          */
         function focusSourceIfNothing() {
-            try {
-                const at = document.activeElement;
-                if (state.mode === 'source' && sourceEditor && document.hasFocus() && (!at || at === document.body)) sourceEditor.focus();
-            } catch (e) {}
+            const at = document.activeElement;
+            if (state.mode === 'source' && sourceEditor && document.hasFocus() && (!at || at === document.body)) sourceEditor.focus();
         }
         window.addEventListener('focus', () => setTimeout(focusSourceIfNothing, 0));
 

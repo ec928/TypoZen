@@ -25,8 +25,11 @@
  *
  * options.env is merged into the child environment (TYPOZEN_PROFILE_DIR still wins).
  * Used by disk-conflict-app.mjs for TYPOZEN_DISK_PROMPT=Yes|No|Cancel.
+ *
+ * A fault in the app's log fails the suite, unless options.faultsExpected.
  */
 import { spawn, execSync, execFileSync } from 'child_process';
+import { readFaultLog } from './fault-watch.mjs';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
@@ -454,6 +457,7 @@ async function launchAppOnce(options) {
         }
     }
 
+    const checkLog = () => { if (!options.faultsExpected) readFaultLog(profileFile('debug.log')); };
     return {
         pid: child.pid,
         get page() { return current; },
@@ -485,6 +489,7 @@ async function launchAppOnce(options) {
             // refused with "TypoZen.exe is already running". At most 5 s.
             const end = Date.now() + 5000;
             while (Date.now() < end && child && child.pid && pidAlive(child.pid)) await sleep(100);
+            checkLog();
         },
         /** Ask the window to close and wait for the process to exit. True if it exited on
          *  its own; false if it was still running at the deadline and had to be killed. */
@@ -493,6 +498,7 @@ async function launchAppOnce(options) {
             requestClose(child.pid, hidden);
             const exited = await waitForExit(child.pid, timeoutMs || 10000);
             if (!exited) killOwn(child);
+            checkLog();
             return exited;
         }
     };

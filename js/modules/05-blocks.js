@@ -54,14 +54,12 @@
          */
         function isBlockFocused(block) {
             if (!block) return false;
-            try {
-                const active = document.activeElement;
-                if (active === block || (block.contains && block.contains(active))) return true;
-                if (editor && editor.contains && editor.contains(active)) {
-                    const sel = window.getSelection();
-                    if (sel && sel.anchorNode && block.contains(sel.anchorNode)) return true;
-                }
-            } catch (e) {}
+            const active = document.activeElement;
+            if (active === block || (block.contains && block.contains(active))) return true;
+            if (editor && editor.contains && editor.contains(active)) {
+                const sel = window.getSelection();
+                if (sel && sel.anchorNode && block.contains(sel.anchorNode)) return true;
+            }
             return false;
         }
 
@@ -82,22 +80,18 @@
 
         function markBlockEdited(block) {
             if (!block) return;
-            try { block.setAttribute(BLOCK_EDITED_ATTR, '1'); } catch (e) {}
+            block.setAttribute(BLOCK_EDITED_ATTR, '1');
             // A block's text is about to change, so the bookmark fingerprint cache built
             // from the old raws is no longer the document. Cheap: it only drops a reference.
-            try {
-                invalidateMarkCaches();
-            } catch (eM) {}
+            invalidateMarkCaches();
         }
 
         function blockWasEdited(block) {
             if (!block) return false;
-            try {
-                if (block.getAttribute(BLOCK_EDITED_ATTR) === '1') return true;
-                // Legacy in-session flags from the table/quote-only era
-                if (block.getAttribute('data-tz-table-edit') === '1') return true;
-                if (block.getAttribute('data-tz-quote-edit') === '1') return true;
-            } catch (e) {}
+            if (block.getAttribute(BLOCK_EDITED_ATTR) === '1') return true;
+            // Legacy in-session flags from the table/quote-only era
+            if (block.getAttribute('data-tz-table-edit') === '1') return true;
+            if (block.getAttribute('data-tz-quote-edit') === '1') return true;
             return false;
         }
 
@@ -112,7 +106,7 @@
                 // strip nested ** / * / ~~ after toolbar or contenteditable splits.
                 const md = coerceBlockRaw(blockHtmlToMarkdown(block));
                 return isScratchHintText(md) ? '' : md;
-            } catch (e) {
+            } catch (e) { window.tzLogException('reading a line back', e);
                 const fb = coerceBlockRaw(block.getAttribute('data-raw') || block.innerText || '');
                 return isScratchHintText(fb) ? '' : fb;
             }
@@ -137,12 +131,12 @@
                 const raw = serializeBlockDomToRaw(blk);
                 blk.setAttribute('data-raw', raw);
                 setBlockListIndentAttr(blk, raw);
-                try { blk.setAttribute('data-tz-dirty', '1'); } catch (e3) {}
-                try { DocumentModel.syncElToModel(blk); } catch (e4) {}
+                blk.setAttribute('data-tz-dirty', '1');
+                DocumentModel.syncElToModel(blk);
                 _contentCache = null;
-                try { syncScratchEmpty(); } catch (e5) {}
+                syncScratchEmpty();
             } catch (e) {
-                try { window.tzLogException('flushActiveBlockToRaw', e); } catch (eL) {}
+                window.tzLogException('flushActiveBlockToRaw', e);
             }
         }
 
@@ -157,7 +151,7 @@
             const raw = block.getAttribute('data-raw');
             // Images never appear in innerText. Fewer <img>s than data-raw ⇒ deleted image.
             if (raw != null && raw !== '' && countMdImages(raw) > block.querySelectorAll('img').length) {
-                try { return normalizeBlockRaw(blockHtmlToMarkdown(block)); } catch (e) {}
+                return normalizeBlockRaw(blockHtmlToMarkdown(block));
             }
             // Focused + real edit: DOM is the live surface.
             // Focused + caret only (or unfocused): data-raw is canonical.
@@ -184,24 +178,20 @@
             raw = coerceBlockRaw(raw);
             // Same reason as markBlockEdited: this rewrites a block's text, so the
             // fingerprints cached for bookmark resolution describe the previous document.
-            try {
-                invalidateMarkCaches();
-            } catch (eM) {}
+            invalidateMarkCaches();
             block.setAttribute('data-raw', raw);
-            try { block.removeAttribute('data-tz-dirty'); } catch (e0) {}
+            block.removeAttribute('data-tz-dirty');
             setBlockListIndentAttr(block, raw);
             renderBlockPreview(block, raw);
             // Stage A dual-write: model tracks the same raw as the attribute.
-            try { syncScratchEmpty(); } catch (eSc) {}
-            try {
-                let mi = DocumentModel.modelIndexOfEl(block);
-                if (mi < 0 && editor && block.parentNode === editor) {
-                    const all = editor.querySelectorAll('.block');
-                    mi = Array.prototype.indexOf.call(all, block);
-                    if (mi >= 0) block.setAttribute('data-model-index', String(mi));
-                }
-                if (mi >= 0) DocumentModel.setBlockRaw(mi, raw);
-            } catch (eM) {}
+            syncScratchEmpty();
+            let mi = DocumentModel.modelIndexOfEl(block);
+            if (mi < 0 && editor && block.parentNode === editor) {
+                const all = editor.querySelectorAll('.block');
+                mi = Array.prototype.indexOf.call(all, block);
+                if (mi >= 0) block.setAttribute('data-model-index', String(mi));
+            }
+            if (mi >= 0) DocumentModel.setBlockRaw(mi, raw);
         }
 
         /**
@@ -212,18 +202,12 @@
             if (!block) return '';
             let attr = block.getAttribute('data-raw');
             if (attr != null && String(attr).trim()) return coerceBlockRaw(attr);
-            try {
-                const fromGet = getBlockRaw(block);
-                if (fromGet != null && String(fromGet).trim()) return coerceBlockRaw(fromGet);
-            } catch (e) {}
-            try {
-                const fromMd = blockHtmlToMarkdown(block);
-                if (fromMd != null && String(fromMd).trim()) return coerceBlockRaw(fromMd);
-            } catch (e2) {}
-            try {
-                const fromText = (block.innerText || block.textContent || '').replace(/\u00a0/g, ' ');
-                if (String(fromText).trim()) return coerceBlockRaw(fromText);
-            } catch (e3) {}
+            const fromGet = getBlockRaw(block);
+            if (fromGet != null && String(fromGet).trim()) return coerceBlockRaw(fromGet);
+            const fromMd = blockHtmlToMarkdown(block);
+            if (fromMd != null && String(fromMd).trim()) return coerceBlockRaw(fromMd);
+            const fromText = (block.innerText || block.textContent || '').replace(/\u00a0/g, ' ');
+            if (String(fromText).trim()) return coerceBlockRaw(fromText);
             return coerceBlockRaw(attr != null ? attr : '');
         }
 
@@ -289,39 +273,37 @@
          * carry on typing with no visible change. Every editor scrolls to follow the caret.
          */
         function ensureCaretVisible(block) {
-            try {
-                if (!block || state.mode === 'source') return;
-                if (state.typewriterMode) { applyTypewriterScroll(true); return; }
-                const container = mainContainer;
-                if (!container) return;
+            if (!block || state.mode === 'source') return;
+            if (state.typewriterMode) { applyTypewriterScroll(true); return; }
+            const container = mainContainer;
+            if (!container) return;
 
-                const cRect = container.getBoundingClientRect();
-                const bRect = block.getBoundingClientRect();
-                // Pages (2-Col, two-page): the view does not scroll, it turns. A caret on a page
-                // not on screen -- after a long paste it is pages on -- turns to that page
-                // (Ed, 2026-11-26: the view stayed on the old page).
-                if (isPaginatedLayout()) {
-                    let q = bRect;
-                    try {
-                        const s = window.getSelection();
-                        if (s && s.rangeCount && block.contains(s.anchorNode)) {
-                            const r = s.getRangeAt(0).cloneRange(); r.collapse(true);
-                            q = r.getClientRects()[0] || bRect;
-                        }
-                    } catch (eQ) {}
-                    // The caret's own page: its paragraph may begin on the one before.
-                    const lp = twoColPageOfElement({ getBoundingClientRect: function () { return q; } });
-                    if (lp != null && lp !== PageGeometry.localIndex()) PageMap.gotoLocal(lp);
-                    return;
+            const cRect = container.getBoundingClientRect();
+            const bRect = block.getBoundingClientRect();
+            // Pages (2-Col, two-page): the view does not scroll, it turns. A caret on a page
+            // not on screen -- after a long paste it is pages on -- turns to that page
+            // (Ed, 2026-11-26: the view stayed on the old page).
+            if (isPaginatedLayout()) {
+                let q = bRect;
+                {
+                    const s = window.getSelection();
+                    if (s && s.rangeCount && block.contains(s.anchorNode)) {
+                        const r = s.getRangeAt(0).cloneRange(); r.collapse(true);
+                        q = r.getClientRects()[0] || bRect;
+                    }
                 }
-                const margin = 28;   // a little breathing room, not flush against the edge
+                // The caret's own page: its paragraph may begin on the one before.
+                const lp = twoColPageOfElement({ getBoundingClientRect: function () { return q; } });
+                if (lp != null && lp !== PageGeometry.localIndex()) PageMap.gotoLocal(lp);
+                return;
+            }
+            const margin = 28;   // a little breathing room, not flush against the edge
 
-                if (bRect.bottom > cRect.bottom - margin) {
-                    container.scrollTop += bRect.bottom - (cRect.bottom - margin);
-                } else if (bRect.top < cRect.top + margin) {
-                    container.scrollTop -= (cRect.top + margin) - bRect.top;
-                }
-            } catch (e) {}
+            if (bRect.bottom > cRect.bottom - margin) {
+                container.scrollTop += bRect.bottom - (cRect.bottom - margin);
+            } else if (bRect.top < cRect.top + margin) {
+                container.scrollTop -= (cRect.top + margin) - bRect.top;
+            }
         }
 
         /** Marks round the words of a text. The spaces at its ends stay outside: "** bold **" is not bold. */
@@ -360,7 +342,7 @@
                     : applyEditToRaw(raw, before, out);
                 block._tzSaid = { raw: next, out: out };
                 return next;
-            } catch (e) { return out; }
+            } catch (e) { window.tzLogException('reading a line back, its spelling', e); return out; }
         }
 
         /**
@@ -393,7 +375,7 @@
                 const shift = raw.length - before.length;
                 return raw.slice(0, from + shift) + typed + raw.slice(to + shift);
             }
-            try { console.warn('[TypoZen] edit inside text the screen does not show; saved as shown'); } catch (e) {}
+            console.warn('[TypoZen] edit inside text the screen does not show; saved as shown');
             return after;
         }
 
@@ -453,9 +435,7 @@
             // innerText on outer tags, so <strong><del>x</del></strong> became **x** and
             // strikethrough vanished when Preview → Source / flush. Walk children first.
             function keptSource(node, name) {
-                const v = node.getAttribute(name);
-                if (!v) return '';
-                try { return decodeURIComponent(v); } catch (e) { return ''; }
+                return tzDecodeUrl(node.getAttribute(name) || '', '');
             }
             function inlineNodeToMarkdown(node, keepBr) {
                 if (!node) return '';
