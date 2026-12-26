@@ -17,6 +17,8 @@ Product truth lives here and in the README; `docs/archive/` is history.
 |----------|-----|
 | `README.md` | User-facing product behaviour (current) |
 | `docs/for-agents.md` | This file — constraints, keyboard matrix, non-goals |
+| `docs/architecture.md` | How it is built, the design principles, the one path for each job, and where files live |
+| `docs/backlog.md` | What is still to do. The code health plan is first |
 | `docs/known-issues.md` | Product limits + fixed/mitigated notes (not a dump of suite noise) |
 | `docs/pdf-memory.md` | PDF GPU-private growth, and the five-open renderer dispose that bounds it (installed 2026-11-18 as 0.20.23; published in 0.20.24) |
 | `docs/testing-strategy.md` | 3-tier test structure (Fast Core, Attack/Gate, Scoped App/MSIX) |
@@ -63,6 +65,13 @@ fails when a job in its list is done in a second file, or when the same code app
 `node tests/reuse-review.mjs` lists every function and listener added since the last release; the installer is
 not built until each has been reviewed in `docs/reuse-review.md`. When you put a job on one path, add its owner to the
 list in `one-path-selftest.mjs`.
+
+**Two more rules for new code (Ed, 2026-12-26):**
+
+- **Store a fact once.** Before adding a variable or a flag, find what already holds that fact, and ask it. The layout and the keyboard's place are
+  still kept or moved in several places (`backlog.md`, "Code health plan", step 2): do not add another.
+- **Never hide an error.** No new empty `catch`. The 1,270 there are now are to go (step 1). One of them hid that 0.33.7 had taken out a
+  function still in use, and Ctrl+Z in a short Word file put another document on the page.
 
 The shared path is always the default. The one exception is a genuine performance gain (Ed, 2026-12-25): where
 timings show a separate, minimal routine is faster, build it, tell Ed, and add it to the fast-path table in
@@ -191,7 +200,8 @@ Shell / host: `TypoZen_App.cs`, `TypoZen.xaml`, `EpubReader.cs`, `TypoZen_Launch
 
 ```powershell
 node tests\run-gate.mjs --tier fast             # the core suites, ~2 min; --also "table" adds an area
-.\tests\run-tests.ps1                          # every headless suite; only for a change that reaches most areas
+node tests\edit-fuzz-all.mjs                   # random editing, 5 min: finds the most; before every release
+.\tests\run-tests.ps1                          # every headless suite, 14 min; not a step before a release
 $env:RUN_APP_E2E = '1'; .\tests\run-tests.ps1  # + real TypoZen.exe (slow; only if you changed the WPF shell / pagination that Chrome cannot see)
 ```
 

@@ -1,5 +1,10 @@
 # TypoZen Testing Strategy
 
+**Quality comes from the design; tests check what the design cannot rule out (Ed, 2026-12-26).** Between 23 and 26 December the full set ran 15 times at
+about 14 minutes and found four faults in TypoZen that could be traced; random editing found about 30 in one day. So the full set is no longer
+a step before a release, and the suites are to be cut to those that find things: `backlog.md`, "Code health plan", step 3. Do not add a suite for
+one fault. Change the design so that the fault cannot come again; if a check is still needed, it is a case in a core suite or an action in random editing.
+
 TypoZen’s tests are organized into **three outcome-focused tiers** so routine iteration stays fast, releases are guarded by randomized gesture/invariant sweeps rather than happy-path scripts alone, and real-app E2E runs stay scoped to what changed.
 
 ---
@@ -22,10 +27,12 @@ Two fast entry points:
 
 ---
 
-## Tier 2 — All headless suites & Invariant Attack Sweeps (~13 min on the laptop, for a change that reaches most areas)
+## Tier 2 — Random editing, and the suites for what changed
 
-- **`.\tests\run-tests.ps1`** (or `.\Build_TypoZen.ps1 -Full`):
-  Runs all headless suites, including the randomized property/attack sweeps:
+**Random editing comes first: it is what finds faults** (`edit-fuzz-all.mjs`, below; every release).
+
+- **`.\tests\run-tests.ps1`** (or `.\Build_TypoZen.ps1 -Full`), ~14 min on the laptop, **not a step before a release**. It runs all headless suites until they
+  are cut. Among them, worth running alone after a change to editing:
   - **`selection-attack.mjs`**: Randomized `Shift+click` / drag selections from any block type to any block type in **both editing layouts** (`scroll`, `pages`), pressing real keys (`Delete`, `Backspace`, `Enter`, `Shift+Enter`, typing, `Ctrl+X/C/V`, `Ctrl+B`, `Ctrl+I`), and applying the bullet, numbered, quote and heading formats as the right-click menu does (`fmt:` messages), and asserting:
     1. No lost or duplicated tokens
     2. Lines outside the selection stay byte-identical (the lines of a table the selection touches are excused; a numbered list below an Enter may count on)
@@ -40,7 +47,8 @@ Two fast entry points:
   - **`line-joins-browser.mjs`**: Splitting, joining and deleting lines at bold, lists, rules, pictures and spaces: 44 cases, each in a long and a short file, in two pages and one column.
   - **`controls-browser.mjs`**: Presses every visible toolbar/menu control across UI states.
 
-**Before a release, also run random editing** (not in the gate; it found about 30 defects on 2026-12-24 that the gate had passed):
+**Before every release, run random editing** (not in the gate; it found about 30 defects on 2026-12-24 that the gate had passed). `Build-Installer.ps1`
+does not check yet that it was run; it will (`backlog.md`, step 3):
 
       node tests/edit-fuzz-all.mjs            every layout, new seeds, about 5 minutes
       node tests/edit-fuzz-mixed.mjs <scroll|pages> <seed>

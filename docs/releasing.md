@@ -20,7 +20,7 @@ One version number, one build, one deploy target. In order:
 | --- | --- | --- |
 | Bump | edit `AppVersion` in `TypoZen_App.cs` | the single authority; everything else derives from it |
 | Random editing | `node tests\edit-fuzz-all.mjs` | ~5 min, no window. See **What to test** below |
-| Build | `.\Build_TypoZen.ps1` (`-Also "table\|source"`, `-Full`) | runs the core suites and any you add, compiles, stages assets to `bin/` |
+| Build | `.\Build_TypoZen.ps1` (`-Also "table\|source"`) | runs the core suites and any you add, compiles, stages assets to `bin/` |
 | Portable | `.\tools\Build-Portable.ps1` | assembles `dist/` |
 | Installer | `.\tools\Build-Installer.ps1` | writes `dist-installer\TypoZen-Setup-X.Y.Z.exe` |
 | Verify it | `.\tools\Test-Installer.ps1` | ~15s; installs, hash-checks, uninstalls |
@@ -42,14 +42,16 @@ run's own processes only and changes no setting.
 
 ### What to test
 
-Proportionate to the change, not everything every time (Ed, 2026-12-24). The full suite had passed 0.33.0 and
-0.33.4 with their faults in them; looking at the app and random editing found those.
+Quality comes from the design (`architecture.md`, "Design principles"); these checks are for what the design cannot rule out. They are proportionate
+to the change, not everything every time (Ed, 2026-12-24). The full suite had passed 0.33.0 and 0.33.4 with their faults in them; looking at the
+app and random editing found those.
 
 **Every release, the minimum** (about 10 minutes, most of it unattended):
 
 1. `.\Build_TypoZen.ps1`: the core suites, about 2 minutes. Saving leaves real files as they were, the
    ordinary writing keys, undo, each common feature used once, every control pressed once.
-2. `node tests\edit-fuzz-all.mjs`: 5 minutes of random editing with new seeds.
+2. `node tests\edit-fuzz-all.mjs`: 5 minutes of random editing with new seeds. **Never skip it: it finds the most.** Nothing checks yet that it was
+   run (`backlog.md`, "Code health plan", step 3).
 3. Look at the app: a narrow and a wide window; a document, a book, a PDF and an image; switch between them.
 4. `core-smoke` on the installed copy: 10 seconds. It also fails if the app logged a fault of its own while it ran.
 5. **Review the code for reuse** (Ed, 2026-12-25). `node tests\reuse-review.mjs` lists every function and listener that
@@ -73,8 +75,8 @@ Proportionate to the change, not everything every time (Ed, 2026-12-24). The ful
 | Tabs, opening and closing files | app suites `--app-filter "tab"` |
 | The installer or package | `Test-Installer.ps1`, `Test-Packaged.ps1` |
 
-**`-Full` (163 suites, 13 minutes on the laptop) is for a change that reaches most of these**, such as the document
-model or the page's layout, not for reassurance.
+**The full set (`-Full`, 172 suites, about 14 minutes on the laptop) is not a step before a release** (Ed, 2026-12-26). For a change that reaches most of
+these, such as the document model or the page's layout, run random editing for 15 minutes and the areas above. `-Full` goes when the suites have been cut.
 
 **`bin/` is staging, not disposable.** It exists so a build can be proven before it
 reaches the run location. `obj/` is the disposable one.
@@ -186,7 +188,7 @@ must not be shipped; a zip containing it is shipping a stale artefact.
 
 Two tiers (plus a fast `--tier fast` core mode — see [testing-strategy.md](testing-strategy.md)), and the distinction matters more than the count.
 
-**The headless suites** — 161 of them, invisible, run by `tests/run-gate.mjs` four at a time
+**The headless suites** — 172 of them, to be cut (`backlog.md`, "Code health plan"), invisible, run by `tests/run-gate.mjs` four at a time
 (`TZ_GATE_JOBS` to change it). `Build_TypoZen.ps1` runs the core ones, and more when asked
 (**What to test**, above); `tests/run-tests.ps1` runs them all.
 Everything that can be tested this way should be.

@@ -3,7 +3,7 @@
     Proves a refactor step only MOVED C# code: nothing added, removed or edited.
 
 .DESCRIPTION
-    Rule 2 of docs/architecture.md, Part 3. Run before committing each split step.
+    For moving code between files (docs/backlog.md, "Code health plan"). Run before committing a move.
 
     Compares every compiled *.cs file at a git baseline (default HEAD) with the working tree,
     as a multiset of lines (trimmed, blank lines ignored). File boundaries, line order and

@@ -6,39 +6,67 @@ defects live in `known-issues.md`; this file is what is still to do.
 Open: the code health plan (next), resuming Read Aloud, and two checks on the main PC (Fast Start, below). Everything else is built or decided,
 kept so it is not redone.
 
-## Code health plan (2026-12-26) -- **agreed as a plan, not started**
+## Code health plan (2026-12-26, revised the same day) -- **agreed as a plan, not started**
 
-Start a step when Ed says so. Measured at 0.33.8: exact repeats and near-copies in the app are gone (about 70 lines of
-71,000), so more hunting for duplicates is not worth it. What is left is hidden errors, a few very large functions, and
-tests that each carry their own set-up. None of it changes what TypoZen does, except the faults step 1 finds.
+Start a step when Ed says so. **The aim (Ed): quality by design, not a look of quality from testing before a release.** Make a
+kind of fault impossible, or make it show itself; test only what the design cannot rule out. The rules are in `architecture.md`,
+"Design principles". What a step puts right, `one-path-selftest` then refuses at every commit, so it cannot come back.
 
-**Rules for every step.** One kind of change per commit, tested only where it touches; the full
-set runs once, before a release. A test and the code it checks never
-change in the same commit. Moving code and fixing it are separate commits (`tools/Verify-PureMove.ps1` proves a move).
-Each step leaves the app working, so the work can stop after any of them. A release only when it holds something Ed would
-notice.
+**Measured at 0.33.8**
 
-1. **Hidden errors report themselves. First, in one thin slice across the whole app.** 1,279 places catch an error and say
-   nothing (755 in the page, 524 in the window; 260 are in `TypoZen_App.cs`, 144 in `03-shell.js`). About 290 of the page's
-   wrap TypoZen's own functions, where a fault shows only as something not happening.
-   - Report through the two routines there already are, `tzLogException` and `LogFault`, to the local log only: no message
-     on screen, autosave not turned off, nothing about the document in Privacy Mode, and a repeated fault logged once.
-   - Leave silent, with a word on why, those where failing is normal: deleting a file that may be gone, closing something closed.
-   - Run the suites once, to fill the log, and read it; Ed uses it for a few days. Fix what fires. Then remove the catches that never do.
-   - **Done when** the tests run with nothing unexplained in the log, and a new silent catch fails a self-test.
-2. **One set-up for the tests.** 240 of 306 test files have their own pass/fail routine and 118 start their own browser. The app is not
-   touched. Make the shared start page and checks, try them on five suites, then convert the rest in batches. `settle.mjs`
-   (`goToLine`, `settled`) and `layouts.mjs` are the pattern.
-   - **Done when** each converted suite makes as many checks as before, and still fails against a build broken on purpose.
-3. **One area at a time:** its code into its own file, its messages to named functions, its pointless catches out. The two
-   message handlers are `OnPageMessage` (1,100 lines, `TypoZen_App.cs`) and `handleCommand` (680, `03-shell.js`); `TypoZen_App.cs`
-   is 12,800 lines. A small area first (Help and Settings), to prove the method; then saving and sessions, where a mistake costs
-   most; then the web view, menus, and the rest only if it is still worth it.
-4. **Along the way:** unused styles (`.tts-player`, `.tts-btn`, `.tts-div`, `.tts-settings-pop`), unused constants (`FontSizePresets`,
-   `FallbackModel`, `STRIP`), and the obsolete refactoring plan in `architecture.md` (parts 1 to 3), which this replaces.
+| What | Found |
+| --- | --- |
+| Copied code | About 70 lines of 71,000 left. More hunting for copies is not worth it |
+| Hidden errors | 1,279 places catch an error and say nothing: 755 in the page, 524 in the window. They cost no time (a few billionths of a second each, 5 millionths when one fires). Counted while 16 suites ran, one of the page's fired, and it was a real fault: undo in a Word file or book (`known-issues.md`, fixed) |
+| Errors the page does report | Kept in memory; written to `debug.log` only with `--debug` |
+| Who has the keyboard | 43 places in 16 of the page's files move it, and none owns it. Roughly 4 in 10 of the faults in `known-issues.md` are about the caret, focus or typing (a search for the words) |
+| Which layout is on | In the page: `state.mode`, `viewMode`, `viewColumns`, `viewScroll`, `pageAdvance` and a CSS class. In the window: `_editorMode`, `_viewMode`, `_viewColumns`, `_viewScroll`, `_isPageAdvanceMode` |
+| Tests, 23 to 26 December, laptop | 15 full runs of about 14 minutes, 9 of them failed. 14 of the 17 failed runs of any size were traced: 3 showed faults in TypoZen, four in all, and most of the rest were faults in the tests or time limits. 153 of 172 suites failed in none. Random editing found about 30 faults in one day, after the full set had passed |
+| Slow suites | Mostly waiting: `keyboard-editing-pages-large` takes 110 s, with 24 s of work |
 
-**Level:** medium thinking, except high for deciding which errors matter (step 1) and for saving and sessions (step 3). A new
-session for each step.
+**Rules for every step.** One kind of change per commit; moving code and changing it are separate commits
+(`tools/Verify-PureMove.ps1` proves a move). A check that exists is not changed in the same commit as the code it checks. What is
+replaced is deleted in the same change. Each step leaves the app working, so the work can stop after any of them. Test only what
+the change touches. A release only when it holds something Ed would notice.
+
+1. **Errors cannot hide.**
+   - **One handler at each door:** where Windows or the browser calls TypoZen's code (a message, a command, a key, a click, a timer).
+     It writes the fault to the log and says where it was; that one action stops and the window goes on. If a document may be
+     half-changed, autosave stops, as it does today (`DocumentStateSuspect`). The same fault is logged once, and in Privacy Mode nothing is.
+   - **The page's faults go to the log always,** as `FAULT` lines like the window's (`LogFault`). `core-smoke` already fails on
+     one, so every check of the real app then finds them. The browser suites and random editing fail on one too.
+   - **Then the silent catches go,** a file at a time. The doors come first: in the window, an error that nothing catches turns
+     autosave off. The few places where failing is normal (deleting a file that may be gone) use one function that says so.
+   - **Done when** `one-path-selftest` refuses an empty catch, and random editing runs with nothing in the log.
+2. **One owner for each fact.**
+   - **The keyboard:** one function gives it to the text, a box or a dialog, and gives it back. Nothing else calls `focus()`.
+   - **The layout:** the page holds it once and works the rest out from that. The window keeps one copy of what the page last told it.
+   - **Done when** both are in the owners list of `one-path-selftest`, and the other copies are deleted.
+3. **Fewer tests: the ones that find things.**
+   - **Kept:** the core suites, the checks that saving leaves a file as it was, random editing, and the real app's quick run.
+     Any other suite stays only if it has found a real fault, or guards something these cannot reach (PDF, Read Aloud, the installer).
+     The figures above are four days on one PC: look at a suite's history, on the main PC too, before deleting it.
+   - **The installer is not built until random editing has passed on that code,** as it already is not without the reuse review. Today
+     it is run by hand and nothing notices when it is missed.
+   - **No full run before a release.** `-Full` goes when the suites have been cut.
+   - The suites that stay share one set-up and wait for a condition (`settle.mjs`), each changed when it is next worked on.
+   - **Done when** the checks for a release take about 10 minutes, and each suite says at its top what it found or guards.
+4. **The largest functions, when work takes us there:** `OnPageMessage` (1,100 lines, `TypoZen_App.cs`) and `handleCommand` (680,
+   `03-shell.js`) become a list of messages, each with a function of its own.
+
+**Along the way:** unused styles (`.tts-player`, `.tts-btn`, `.tts-div`, `.tts-settings-pop`, `.tz-help-note`, `.tz-help-link`, `.tz-about-sub`,
+`.tz-glyph-text`, `.search-item-image`) and unused constants (`FontSizePresets`, `FallbackModel`, `STRIP`).
+
+**What to expect.** Fewer faults, and faults that say where they are; a shorter release. Less code mostly in the tests (48,000 lines):
+the app gets less than 2% smaller, as 0.33.7 already took out 14,000 lines. No faster app: in a 4,582-line file a letter takes
+about 10 ms, Enter 40 to 60 and undo 80 to 90 (laptop, in Chrome).
+
+**Dropped from the first version of this plan:** the full set of tests before each release; moving 240 test files to one set-up as a job of
+its own, as many should go instead; finding faults by using the app for a few days, as the page's were not being logged.
+
+**Thinking level.** High for the design: where the doors go (step 1), and step 2. Medium for deleting the silent catches, cutting the tests,
+step 4 and an ordinary release; high if a check before a release finds a real fault. Extra only for a fault that high has not solved. More
+thinking did not prevent the copies up to 0.33.6: the check at every commit does. A new session for each step.
 
 **Not planned:** rewriting the Word, book or PDF readers; a new framework or message format; splitting files only for size.
 

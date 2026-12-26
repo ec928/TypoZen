@@ -1,266 +1,7 @@
-# TypoZen Architecture & Refactor Plan — Index
+# TypoZen architecture
 
-This file has three parts:
-
-1. **[Part 1 — OBSOLETE: original Antigravity/Gemini proposal](#part-1)** — kept verbatim for the record. **Do not act on it.**
-2. **[Part 2 — Errors in the Part 1 proposal](#part-2)** — every mistake found, with the verified fact.
-3. **[Part 3 — Current proposal](#part-3)** — the plan to follow, including the verified file and data layout.
-
----
-
-<a id="part-1"></a>
-
-# Part 1 — OBSOLETE: Original Antigravity/Gemini Proposal (2026-10-04)
-
-> [!CAUTION]
-> **OBSOLETE — DO NOT FOLLOW.** Everything between the two `====` markers below is the original document exactly as Antigravity/Gemini wrote it (commit `dc9e30b`), text unchanged. It contains factual errors and an unsafe plan; see Part 2. The plan to follow is Part 3.
-
-==================== BEGIN OBSOLETE TEXT (verbatim) ====================
-
-# TypoZen Architecture & Refactor Plan
-
-This document outlines the high-level architecture of TypoZen, its target file structure (where data and binaries live), and the active refactoring plan to dismantle the C# monolith (`TypoZen_App.cs`) into a manageable, agent-friendly file structure.
-
-## 1. Target File Structure & Caches
-
-TypoZen stores application binaries and user caches separately to ensure clean updates and safe uninstalls.
-
-### Application Data & Caches
-All user preferences, application state, and WebView2 cached data are stored securely in the user's Local AppData directory:
-*   **Path:** `%LocalAppData%\TypoZen_Cache` (e.g., `C:\Users\<User>\AppData\Local\TypoZen_Cache`)
-*   **Contents:**
-    *   `EBWebView/`: The Microsoft Edge WebView2 runtime profile and cache storage.
-    *   `window_state.json`: Persists window bounds, maximization state, and column layout preferences across sessions.
-    *   `recent_files.json` / Type preferences: Tracks recently opened files and file-type-specific view overrides (e.g., margins, font sizes for PDFs vs. Markdown).
-
-### Installation / Program Files
-Depending on how the user installs the app, the compiled binaries and UI assets live in one of the following locations:
-*   **MSIX (Microsoft Store):** Managed securely by Windows in `C:\Program Files\WindowsApps\...\`
-*   **Standalone Installer:** Typically defaults to `%LocalAppData%\Programs\TypoZen\` or `C:\Program Files\TypoZen\`.
-*   **Portable Zip:** Wherever the user extracts it.
-
-At runtime, the executable (`TypoZen.exe`) expects to find its frontend assets in adjacent directories (`css/`, `js/`, `fonts/`, `TypoZen_Template.html`, `TypoZen_Themes.json`).
-
----
-
-## 2. Source Code Organization
-
-The current repository layout follows a hybrid Native-Web structure:
-
-*   **`TypoZen_App.cs`** - The main window (about 13,500 lines; 22,300 in 0.33.6): WPF windowing, WebView2 initialization, saving, IPC bridging, and Native UI events.
-*   **`TypoZen_*.cs`** - Parts of the same window class, one job each: `Documents` (tabs, opening, leaving and showing a document: "Files and tabs: one path" below), `Surfaces` (which view is on screen), `Library`, `ViewMenu`, `Settings`, `PdfZoom` (zoom kept per PDF), `StatusBar` (fits the status bar to the window), `Prefs` and `Themes` ("Settings: one list" below), `Clear` (Clear Stored Data, one list), `PdfExport`, `DebugCapture` (what the app tests ask the window, with `--debug` only), `ReadAloud`, `Voices` and `VoiceSampler` ("Read Aloud: one path" below).
-*   **`Json.cs`** - Text into JSON and back, for everything that writes or reads it by hand. No size limit: .NET's own reader stops at 2 MB.
-*   **`SafeFile.cs`**, **`SettingsFile.cs`** - Writing a file, and the settings in one ("Settings: one list" and "Writing files: one path" below).
-*   **`Dialogs.cs`**, **`DialogTheme.cs`** - Every window of TypoZen's own ("Windows: one builder" below). **`TypoZen_ThemeWindow.cs`**, **`ExtensionsDialog.cs`** and **`NarratorDialog*.cs`** (a file a tab) are the larger ones.
-*   **`WavFile.cs`**, **`SoundRecorder.cs`**, **`Folders.cs`** - Wav files, recording for a voice clone, and folders: the disk one uses, and showing it in File Explorer.
-*   **`js/modules/`** - Frontend logic, broken into distinct domains:
-    *   `01-core.js` & `01a-source.js` - Initialization and CodeMirror 6 (Source mode) logic.
-    *   `02-layout.js` - Pagination and column logic.
-    *   `07-stats-host.js` - UI Outlining, word counting, read-time estimates.
-    *   `09-speech.js` to `09f-narrator.js` - Read Aloud.
-    *   `10-pdf.js` - PDF.js wrapper logic.
-*   **`css/typozen.css`** - Global stylesheet.
-*   **`tests/`** - JavaScript-based regression suites using Puppeteer/Headless Chrome.
-*   **`tools/`** - Build and release pipeline scripts (`Build-Portable.ps1`, `Build-Msix.ps1`).
-
----
-
-## 3. The Refactor Implementation Plan (Monolith Split)
-
-### Rationale
-`TypoZen_App.cs` was nearly 19,000 lines long when this was written. This is a severe architectural anti-pattern that slows down IDE performance, complicates git merges, and drastically reduces the efficiency and reliability of Agentic AI development. 
-
-### Approach: Safe Partial Classes
-To avoid breaking the build or introducing runtime regressions, we will use **Partial Classes**. This allows us to physically split the file into smaller logical pieces (`TypoZen_App.WebView.cs`, `TypoZen_App.Files.cs`, etc.) without altering namespaces, access modifiers, or internal logic.
-
-### Progress Tracker
-
-*   [ ] **Phase 1: Extract Static Utilities & Data Models**
-    *   [ ] Create `TypoZen_Models.cs`
-    *   [ ] Move `enum` definitions, simple data structs, and pure helper classes out of the main file.
-    *   [ ] Create `TypoZen_Utils.cs` for pure static helper functions (e.g., regex checks, string sanitization).
-
-*   [ ] **Phase 2: Split by Domain (Partial Classes)**
-    *   [ ] Add `partial` to `public class MainWindow` (or equivalent main class).
-    *   [ ] Extract `TypoZen_App.Themes.cs` (Theme parsing, color management, window chrome updates).
-    *   [ ] Extract `TypoZen_App.WebView.cs` (WebView2 lifecycle, `CoreWebView2_WebMessageReceived`, bridging).
-    *   [ ] Extract `TypoZen_App.Files.cs` (File I/O, saving, loading, recent files list).
-
-*   [ ] **Phase 3: IPC Modernization (Optional/Later)**
-    *   [ ] Replace the massive string-matching `if-else` blocks in `CoreWebView2_WebMessageReceived` with a structured JSON dispatcher schema.
-
-*   [ ] **Phase 4: Frontend Performance (JS)**
-    *   [ ] Refactor `07-stats-host.js` -> `updateOutline()` to use `sourceEditor.view.state.doc.iterLines()` instead of allocating array copies via `sourceEditor.value.split()`.
-
-==================== END OBSOLETE TEXT ====================
-
----
-
-<a id="part-2"></a>
-
-# Part 2 — Errors in the Part 1 Proposal
-
-Checked against the code on 2026-10-04 (0.14.1). Grouped by kind.
-
-## 2.1 Factual errors in the document
-
-| # | Part 1 claim | Verified fact |
-|---|---|---|
-| F1 | Cache lives in `%LocalAppData%\TypoZen_Cache` | Folder is `TypoZen_Cache` + an install suffix (`Program.CacheFolderName`). Installer and portable builds: `TypoZen_Cache_Portable`. MSIX: `TypoZen_Cache_<PackageFamilyName>`, and Windows redirects it into the package's private AppData. Plain `TypoZen_Cache` belongs only to the old 0.2.40 package. |
-| F2 | Cache holds `EBWebView/`, `window_state.json`, `recent_files.json` / "Type preferences" | Leaves out most of what's there: `settings.json` (prefs, including per-type prefs), `tabs_session.txt`, `book_positions.txt`, `bookmarks.txt`, `user_words.txt`, `typozen_user.lex`, `TypoZen_Themes.json`, `debug.log`, `perf.log`, `typozen_books/`, `typozen_load/`, `dictionaries/`, `extensions/`, `ocr/`, and the narrator files. "Type preferences" isn't a file. |
-| F3 | Installer goes to "`%LocalAppData%\Programs\TypoZen\` or `C:\Program Files\TypoZen\`" | Always `%LocalAppData%\Programs\TypoZen` (per-user Inno Setup install). |
-| F4 | "Add `partial` to `public class MainWindow` (or equivalent main class)" | There's no `MainWindow`. The class is `TypoZenWindow`; nobody checked. |
-| F5 | Source layout: `TypoZen_App.cs` plus 5 JS modules | There are **11 C# files** (`EpubReader`, `Extensions`, `Lexicon`, `NarratorDialog`, `PdfPictures`, `QwenInstaller`, `QwenNarrator`, `SpellCheck`, `TypoZen_Launch`, `TypoZen_TTS`, `TypoZen_App`) and **12 JS modules**. It misses `03-shell`, `04-lists`, `04b-format`, `05-model`, `06-render-epub`, `08-code`, `08b-compromise`, and `load-order.json`. |
-| F6 | "`01-core.js` & `01a-source.js` — Initialization …" / "`02-layout.js` — Pagination and column logic" | `01-core.js` is state, view selectors and sticky helpers; startup is in `03-shell.js`. `02-layout.js` (7,819 lines, a monolith of its own and not mentioned) also holds find/search, search history and reader find keys. |
-| F7 | `tests/` = "Puppeteer/Headless Chrome" suites | Also wrong by omission: about **239 `Pass(`/`Fail(` self-test checks and the E2E harness live inside `TypoZen_App.cs`**. |
-| F8 | Duplicates a module map | A module map already exists in `docs/for-agents.md`. Part 1 adds a second, less accurate copy, so there are now two sources of truth. |
-
-## 2.2 Errors in the plan
-
-| # | Part 1 claim | Problem |
-|---|---|---|
-| P1 | "MSBuild naturally handles multi-file compilation" | Not in this project. `TypoZen.csproj` lists every file with `<Compile Include=…>`. A new file without an entry silently isn't compiled, so the build breaks or code goes missing. |
-| P2 | Phase 1: move enums, structs and models to `TypoZen_Models.cs` "without a single line of code changing" | `DocKind`, `NativeRole`, `DocTab`, `DocType`, `TypePrefs`, `HostPrefs` and others are **private types nested inside `TypoZenWindow`**. Moving them to a top-level file means changing their access and every reference. That's not a zero-change move. |
-| P3 | Phase 1: `TypoZen_Utils.cs` — "update the main file to call `TypoZen_Utils.X()`" | That edits call sites, which contradicts "zero risk / no changes". |
-| P4 | Calls itself "zero risk", "near-zero risk of introducing bugs" | It has no verification step: no way to prove a move was only a move, no rule of one move per commit, no test gate per step. You asked for a plan that would "hopefully avoid the regression issues"; it has no mechanism for that. |
-| P5 | Phase 3: rewrite messaging between C# and the page as JSON, "Optional/Later" | Every message changes on both sides of the C#/page boundary. That's a behaviour rewrite, not a refactor. It's not safe, and since 0.14.1 fixed the NUL case it has no strong reason. |
-| P6 | Phase 4: outline needs `iterLines()` because of "heavy GC pressure" / "micro-stutters" | Never measured. Measured: splitting 18,000 lines takes about 3 ms; split plus regex takes about 7 ms per 2-second debounce. There's nothing to fix. |
-| P7 | Ordering | It misses the biggest, least-coupled win: moving the in-file self-tests and the standalone classes (`Program`, `ThemeInfo`, `CustomFontWindow`, `ThemeCustomizeWindow`, `FolderPicker`, `CloseAtEndFileStream`) out first. |
-
-## 2.3 Process errors during the same session
-
-| # | What happened | Effect |
-|---|---|---|
-| S1 | Wrote `architecture.md` with a double-quoted PowerShell here-string, so backticks became escape codes (`` `r `` → CR, `` `f `` → form feed, `` `0 `` → NUL, `` `t `` → tab). | The document itself was corrupted. The NUL made TypoZen show it cut short and marked it "Unsaved", one Ctrl+S from truncating the file on disk. |
-| S2 | First explanation blamed the file ("the fault of the file") and guessed TypoZen "treated the null byte as an EOF marker / stripped it". | Wrong. The actual cause was that the C#→page message call (`PostWebMessageAsString`) stops at the first NUL. Identified only after you pushed back. |
-| S3 | Audit said the codebase was "surprisingly clean" with "0 leftover `console.log`" and leftovers "successfully cleaned up", after you had asked it to tidy its leftovers. | Its own untracked scratch files were still in the repo root: `patch.js`, `patch2.js`, `patch_readme.js`, `patch_test.js`, `release_script.ps1`, `test.html`, `test_colspan.html`, `test_apca.js`, `test_pass.js`, `test_pass2.js`, `test_regex.js`, `tests/throwaway.md`. The `console.log` search found `test_*.js` and it didn't follow up. |
-| S4 | Audit checks were narrow but reported as broad: "unused CSS variables" checked only inside `typozen.css`; "CSS duplication" checked one class name. | Overstated how far the audit actually went. |
-| S5 | Said "TypoZen already has a fix … large files (>96 KB) would load perfectly" via the staged `fetch` path. | Unverified. |
-
----
-
-<a id="part-3"></a>
-
-# Part 3 — Current Proposal
-
-## 3.0 Is it worth doing? Recommendation (2026-10-04)
-
-**Short answer: modest value. Do steps 0–5; defer 6–11.**
-
-**It does not:**
-- Make the app faster or better for users. The compiled program is the same.
-- Fix regressions. Past regressions came from behaviour bugs (layout, alignment, state) and process mistakes (e.g. S1), not edits landing in the wrong place because the file is big. Targeted search and replace edits the 18.7k-line file reliably.
-- Fix an AI's refactoring record. The Part 1 failures were unchecked facts and unverified steps, which file size doesn't cause.
-
-**It does:**
-- Make the code easier to find your way around, for people and AIs: cheaper reads, and an edit is less likely to match the wrong one of two similar blocks.
-- Separate concerns. Test code stops sitting next to the code it tests, and a theme change no longer means opening the file that handles saving.
-
-**Costs:** a few hours, plus a small risk that `Verify-PureMove.ps1` and the test gate should catch. `git blame` on moved code points at the move commit; use `git log -C` / `--follow` to see past it.
-
-**Recommendation:**
-1. **Do steps 0–5:** `Program`, the standalone dialog and helper classes, then the self-tests and E2E harness. About an hour, near-zero risk because no code depends on how they're arranged, and most of the size reduction. (The exact line count moved hasn't been measured yet.)
-2. **Defer steps 6–11** (splitting `TypoZenWindow` into areas). They're the riskier part and give the least back. Pick one up only when working in that area actually becomes painful.
-3. **If regressions are the real problem, put the effort elsewhere:** tests around the behaviours that keep breaking. `js/modules/02-layout.js` (7.8k lines, layout and find code) has caused more regressions than `TypoZen_App.cs`.
-4. Skipping the refactor entirely is also a defensible choice. Feature work being paused only makes now the cheapest time to do it.
-
-## 3.1 Where TypoZen lives (verified 0.14.1)
-
-> Belongs in `README.md` (section "Files and folders"). Copy it there when Part 3 is accepted, and keep this as the detailed version.
-
-### Program files
-
-| Install type | Location |
-|---|---|
-| Installer (Inno Setup, per-user), the author's daily build | `%LocalAppData%\Programs\TypoZen\` |
-| Portable zip | Wherever it's extracted |
-| MSIX / Microsoft Store | `C:\Program Files\WindowsApps\<package>\` (read-only, managed by Windows) |
-
-The app folder holds `TypoZen.exe`, the `WebView2` DLLs, `TypoZen_Template.html`, `css/`, `js/` (modules plus `vendor/`: CodeMirror, PDF.js, compromise), `fonts/`, and the shipped `TypoZen_Themes.json`. Nothing in it is written at run time.
-
-### Profile / cache (per user)
-
-`%LocalAppData%\TypoZen_Cache<suffix>\`. The suffix is `_Portable` for installer and portable builds and `_<PackageFamilyName>` for MSIX, where Windows redirects it into `%LocalAppData%\Packages\<PFN>\LocalCache\Local\`. You can override it with the profile-dir switch (`Program.ProfileDirOverride`); E2E runs use their own folder.
-
-| Item | Purpose |
-|---|---|
-| `settings.json` | Host preferences, including per-document-type view prefs and last open folder |
-| `window_state.json` | Window size, position, maximised state |
-| `tabs_session.txt` | Open tabs for session restore |
-| `recovery\` | Unsaved text kept against a crash, one file per tab (`TypoZen_Recovery.cs`). Absent after an ordinary exit |
-| `library.json`, `library_covers\` | The Library's list of books and their covers |
-| `recent_files.json` | File → Open Recent |
-| `book_positions.txt` | Reading position per document |
-| `pdf_zoom.txt` | Zoom set by hand, per PDF; a fitted PDF has no line |
-| `bookmarks.txt` | Bookmarks |
-| `user_words.txt`, `typozen_user.lex` | User dictionary / lexicon |
-| `TypoZen_Themes.json` | User's custom themes (the shipped copy stays in the app folder) |
-| `dictionaries/` | Installed spell-check dictionaries |
-| `extensions/` | Installed extensions (File → Settings → Extensions) |
-| `ocr/` | OCR data |
-| `typozen_books/` | Extracted EPUB cache (served as `localbooks`) |
-| `typozen_load/` | Temporary staged document bodies over 96 KB (served as `localload`); old ones are swept |
-| `EBWebView/` | WebView2 browser profile |
-| `debug.log`, `perf.log` | Only with `--debug` / perf tracing; size-limited |
-| Narrator folder (`QwenNarrator.RootDir`) | `narrator.json`, `presets.json`, `voices/`, `narration.log`, installer `install.log` |
-
-Help → Clear data (`ClearChoices`) is the user-facing way to remove these items one by one.
-
-## 3.2 Source layout: target
-
-The module map stays in **`docs/for-agents.md`** (single source of truth). The C# target after the split:
-
-| File | Contents |
-|---|---|
-| `TypoZen_Program.cs` | `Program` (entry, single instance, logging, version) |
-| `TypoZen_Launch.cs` | (exists) launch request parsing |
-| `TypoZen_App.cs` | `partial class TypoZenWindow`: fields, constructor, window chrome, menus |
-| `TypoZen_App.Tabs.cs` | `DocTab`, session save/restore |
-| `TypoZen_TabStrip.cs` | (done) the tabs in the title bar: how each looks, the room its name gets (`TabNameRoom`), the arrows, dragging |
-| `TypoZen_App.Files.cs` | Open / save / encoding / disk watch / recent files |
-| `TypoZen_App.WebView.cs` | WebView2 setup, host mappings, `CoreWebView2_WebMessageReceived`, `SendMsg` |
-| `TypoZen_Prefs.cs`, `SettingsFile.cs` | (done, 0.33.7) settings and window state |
-| `TypoZen_Themes.cs` | (done, 0.33.7) theme load, menu, save and delete |
-| `TypoZen_PdfExport.cs` | (done, 0.33.7) PDF export (`PdfExportJob`) |
-| `Dialogs.cs`, `TypoZen_ThemeWindow.cs` | (done, 0.33.7) the pieces of every window; the font and theme windows |
-| `TypoZen_Interop.cs` | `FolderPicker`, `CloseAtEndFileStream` |
-| Existing files | Unchanged |
-
-`02-layout.js` (7.8k lines) is a candidate for a later, separate plan. It's out of scope here.
-
-## 3.3 Rules: how every step is done
-
-1. **Move only.** Cut and paste whole members. No renames, no reformatting, no "while I'm here" fixes. Nested private types stay nested: they move as part of a `partial class TypoZenWindow` block, never to top level.
-2. **Prove it's only a move.** Before committing, run `tools/Verify-PureMove.ps1` (to be written as step 0). It compares the sorted set of non-blank code lines across all `*.cs` files before and after. The only allowed differences are new `partial`/`namespace`/`using`/brace wrapper lines. Any other difference fails the step.
-3. **Register the file** in `TypoZen.csproj` (`<Compile Include=…>`) in the same commit.
-4. **Build, then run the full gate** (`Build_TypoZen.ps1`). This is a structural change, which is what the gate is for.
-5. **One step = one commit**, message `refactor(split): <step>`. If anything regresses, `git revert` that one commit.
-6. **No feature work** is mixed in while a step is open.
-7. An internal build goes to the author's machine after each phase (not each step) for a quick manual check.
-
-## 3.4 Steps and tracker
-
-| # | Step | Risk | Status |
-|---|---|---|---|
-| 0 | ~~Write `tools/Verify-PureMove.ps1`~~ — done, self-tested (see script header); ~~delete Part 1's leftover scratch files (S3)~~ — deleted 2026-10-04 | none | ☑ |
-| 1 | `Program` → `TypoZen_Program.cs` | very low | ☐ |
-| 2 | ~~The theme windows → `TypoZen_Dialogs.cs`~~ rewritten as `TypoZen_ThemeWindow.cs` (0.33.7) | very low | ☑ |
-| 3 | `FolderPicker`, `CloseAtEndFileStream` → `TypoZen_Interop.cs` | very low | ☐ |
-| 4 | Mark `TypoZenWindow` `partial` | very low | ☑ |
-| 5 | ~~Self-tests and E2E harness → `TypoZen_App.SelfTest.cs`~~ deleted from the app (0.33.7): what they checked is in `tests/` | low | ☑ |
-| — | **Checkpoint:** internal build to author, tag `refactor-a`. **Recommended stopping point (3.0).** | | ☐ |
-| 6 | Prefs → `TypoZen_Prefs.cs`, `SettingsFile.cs` (0.33.7) | low | ☑ |
-| 7 | Themes → `TypoZen_Themes.cs` (0.33.7) | low | ☑ |
-| 8 | PDF → `TypoZen_PdfExport.cs` (0.33.7) | low | ☑ |
-| 9 | Files → `TypoZen_App.Files.cs` | medium (most cross-references) | Opening: ☑ `TypoZen_Documents.cs` (0.33.7). Saving, disk watch: ☐ |
-| 10 | WebView bridge → `TypoZen_App.WebView.cs` | medium | ☐ |
-| 11 | Tabs and session → `TypoZen_App.Tabs.cs` | medium | Tabs: ☑ `TypoZen_Documents.cs`, `TypoZen_Surfaces.cs` (0.33.7). Tab strip: ☑ `TypoZen_TabStrip.cs`. Session: ☐ |
-| — | **Checkpoint:** internal build, tag `refactor-b`; update `for-agents.md` and the `typozen-internals` skill with the new file map | | ☐ |
-
-**Steps 6–11 are deferred** (3.0): do one only when work in that area is actually painful, using the same rules.
-
-**Explicitly not in this plan:** the Part 1 JSON messaging rewrite (P5), outline `iterLines()` (P6), splitting `02-layout.js`, and any behaviour change.
-
+How TypoZen is built and the rules its code keeps. What is still to be put right is in `backlog.md`, "Code health plan". The
+refactoring plans of October 2026 that were here are finished or replaced; git has them (this file at `eec1b62`).
 
 ## Architecture
 TypoZen is a **native shell around a browser engine**. The WPF side owns the window, tabs, menus and file I/O; everything inside the document area is HTML, CSS and JavaScript running in WebView2. Nearly every design decision follows from that split.
@@ -274,7 +15,7 @@ TypoZen is a **native shell around a browser engine**. The WPF side owns the win
 | Bridge | `WindowsFormsHost` → WebView2 (**WinForms flavour**) | `window.chrome.webview` messages |
 | Theming | Recursive logical/visual tree walk + `SystemColors` brush keys | CSS from the same `TypoZen_Themes.json` |
 | Typography | — | 4 families bundled in `fonts/`, `local()` first |
-| Engine | Tabs, session, file I/O, themes — all of it in `TypoZenWindow` (`TypoZen_App.cs`) | `js/modules/*` — `DocumentModel`, `HistoryManager`, virtualization |
+| Engine | Tabs, session, file I/O, themes: `TypoZenWindow`, in `TypoZen_App.cs` and the `TypoZen_*.cs` files (see [Build](#build)) | `js/modules/*` — `DocumentModel`, `HistoryManager`, virtualization |
 | Build | MSBuild / `Build_TypoZen.ps1` (CodeDom over all `*.cs`) | Runtime assets — edit without recompiling |
 
 Because the XAML, HTML template and theme JSON are all loaded at runtime, the shell chrome, editor engine and themes can be changed without touching C# or rebuilding. Only the `.cs` sources require a recompile — see [Build](#build) for what those are.
@@ -288,7 +29,15 @@ Because the XAML, HTML template and theme JSON are all loaded at runtime, the sh
 - **A bug is fixed where the job is done**, so every caller gets the fix. A fix in one caller leaves the same bug in the others; that is how editing came to have 35 functions that each changed the text and recorded their own undo step.
 - **Replacing means deleting.** A change that moves work to a shared function removes the old code in the same change. If the code has grown and nothing new was added for the user, the change is not finished.
 - **One module, one concern.** New code goes in the module that owns the job, or a new small module, not at the end of the largest file.
+- **One job, not one look.** Two pieces of code that look alike but do different jobs, and will change for different reasons, stay apart. Joined, each change to one has to work round the other.
+- **Each fact is stored once (Ed, 2026-12-26).** One place holds it and changes it; everything else asks, or works it out. A second copy is one more thing to forget to update. Where the window needs what the page knows, it keeps what the page last told it, in one field.
+- **An error is never hidden (Ed, 2026-12-26).** No empty `catch`. An error is caught where Windows or the browser calls TypoZen's code, and logged there. It is caught anywhere else only when the code has something better to do about it, or when failing is normal, and then the code says why.
+- **Quality comes from the design (Ed, 2026-12-26).** When the same kind of fault comes twice, change the design so that it cannot come again, and have `one-path-selftest` refuse the old way. A test for each fault only finds the ones already known.
 - **The shared path is always the default, except where a separate one is genuinely faster (Ed, 2026-12-25).** Then build it, with as little logic as the job needs. Time both first, and record it in the table below: what it skips, why that is safe, and the time before and after. "Might be faster" is not a reason.
+
+**Not yet true everywhere:** the layout is stored in several places, the keyboard has no owner, and about 1,270 places hide an error. `backlog.md`, "Code health plan", is the work. New code keeps the rules now.
+
+Checked on 2026-12-26 against current published guidance, which says the same: [.NET, on catching every error](https://learn.microsoft.com/en-us/dotnet/fundamentals/code-analysis/quality-rules/ca1031); [React](https://react.dev/learn/choosing-the-state-structure.md) and [Flutter](https://docs.flutter.dev/app-architecture/concepts.html), on storing a fact once; [Google, on joining code too early](https://testing.googleblog.com/2024/05/dont-dry-your-code-prematurely.html).
 
 | Fast path | Skips | Why it is safe | Measured |
 | --- | --- | --- | --- |
@@ -511,13 +260,16 @@ From the project folder:
 
 - Uses **MSBuild** when available; otherwise compiles with **`CSharpCodeProvider`** (CodeDom) against the WebView2 DLLs beside the sources. The provider is used rather than `Add-Type` because `Add-Type` collapses every failure into one opaque message with no file or line.
 - Output: `TypoZen.exe` in the project folder
-- The full self-test suite runs first — a failing suite fails the build
+- The core test suites run first, and any asked for with `-Also`; one that fails, fails the build (`docs/releasing.md`, "What to test")
 
 **Compiled sources.** Listed in `TypoZen.csproj`; the main ones are below. The CodeDom path finds them by globbing **`*.cs` in the project folder** — so anything with that extension dropped beside them is compiled too. A throwaway experiment goes somewhere else, or gets another extension.
 
 | Source | Holds |
 | --- | --- |
-| `TypoZen_App.cs` | `Program` (entry point, single-instance pipe, CLI), `TypoZenWindow` (the whole shell: tabs, session, menus, themes, file I/O, host↔page bridge), `ThemeInfo` |
+| `TypoZen_App.cs` | `Program` (entry point, single-instance pipe, CLI, the fault log) and `TypoZenWindow`: the window, menus, saving, the session, and the messages to and from the page. About 12,800 lines |
+| `TypoZen_*.cs` | Parts of the same window class, one job each: `Documents` (opening, leaving and showing a tab), `Surfaces` (which view is on screen), `Layout`, `TabStrip`, `StatusBar`, `ViewMenu`, `Library`, `Settings`, `Prefs`, `Themes`, `Clear`, `Recovery`, `PdfExport`, `PdfZoom`, `ReadAloud`, `Voices`, `VoiceSampler`, `TTS`, and `DebugCapture` (what the app tests ask the window, with `--debug` only) |
+| `Json.cs`, `SafeFile.cs`, `SettingsFile.cs`, `Folders.cs` | JSON read and written by hand (.NET's own reader stops at 2 MB); writing a file; the settings in one; the disk a folder uses, and showing it in File Explorer |
+| `Dialogs.cs`, `DialogTheme.cs`, `ThemedPrompt.cs` | Every window of TypoZen's own. The larger ones have files of their own: `TypoZen_ThemeWindow.cs`, `ExtensionsDialog.cs`, `NarratorDialog*.cs` (a file a tab) |
 | `TypoZen_FastStart.cs` | Fast Start: the copy that waits unseen after closing or sign-in, how a launch wakes it, the entry that starts it with Windows |
 | `EpubReader.cs` | `EpubReader` — unzip, `container.xml` → OPF → spine, and the cached JSON payload. No HTML processing (see [Books](#books)) |
 | `TypoZen_Launch.cs` | `LaunchRequest` — how a document was asked for: path plus ZenSeek's `--reader` / `--search` / `--line` / `--match-index` hints |
@@ -615,7 +367,7 @@ Open defects and deliberate limitations: [docs/known-issues.md](docs/known-issue
 **Agents / other tools:** read [docs/for-agents.md](docs/for-agents.md) first — keyboard matrix, non-goals (no code editor revival, no inventing defects from suite noise), and where truth lives. Parked developer-editor work: [docs/developer-editor-analysis.md](docs/developer-editor-analysis.md).
 
 ### Debugging
-A normal run writes no log and opens no port. To debug:
+A normal run logs only faults of the window, and opens no port. To debug:
 
 ```powershell
 .\TypoZen_Debug.bat "tests\large-scroll-mixed.md"
@@ -643,3 +395,44 @@ TypoZen includes built-in tools to help diagnose layout and focus issues:
 - **Telemetry Logging (`TypoZen_Debug.bat`)**: Launching TypoZen via this script passes the `--debug` flag, which records high-volume layout telemetry (such as progressive rendering and column measurements) to `debug.log` in TypoZen's data folder. It runs the copy in `bin\`.
 
 ---
+
+## Where TypoZen lives
+
+### Program files
+
+| Install type | Location |
+|---|---|
+| Installer (Inno Setup, per-user), the author's daily build | `%LocalAppData%\Programs\TypoZen\` |
+| Portable zip | Wherever it's extracted |
+| MSIX / Microsoft Store | `C:\Program Files\WindowsApps\<package>\` (read-only, managed by Windows) |
+
+The app folder holds `TypoZen.exe`, the `WebView2` DLLs, `TypoZen_Template.html`, `css/`, `js/` (modules plus `vendor/`: CodeMirror, PDF.js, compromise), `fonts/`, and the shipped `TypoZen_Themes.json`. Nothing in it is written at run time.
+
+### Profile / cache (per user)
+
+`%LocalAppData%\TypoZen_Cache<suffix>\`. The suffix is `_Portable` for installer and portable builds and `_<PackageFamilyName>` for MSIX, where Windows redirects it into `%LocalAppData%\Packages\<PFN>\LocalCache\Local\`. You can override it with the profile-dir switch (`Program.ProfileDirOverride`); E2E runs use their own folder.
+
+| Item | Purpose |
+|---|---|
+| `settings.json` | Host preferences, including per-document-type view prefs and last open folder |
+| `window_state.json` | Window size, position, maximised state |
+| `tabs_session.txt` | Open tabs for session restore |
+| `recovery\` | Unsaved text kept against a crash, one file per tab (`TypoZen_Recovery.cs`). Absent after an ordinary exit |
+| `library.json`, `library_covers\` | The Library's list of books and their covers |
+| `recent_files.json` | File → Open Recent |
+| `book_positions.txt` | Reading position per document |
+| `pdf_zoom.txt` | Zoom set by hand, per PDF; a fitted PDF has no line |
+| `bookmarks.txt` | Bookmarks |
+| `user_words.txt`, `typozen_user.lex` | User dictionary / lexicon |
+| `TypoZen_Themes.json` | User's custom themes (the shipped copy stays in the app folder) |
+| `dictionaries/` | Installed spell-check dictionaries |
+| `extensions/` | Installed extensions (File → Settings → Extensions) |
+| `ocr/` | OCR data |
+| `typozen_books/` | Extracted EPUB cache (served as `localbooks`) |
+| `typozen_load/` | Temporary staged document bodies over 96 KB (served as `localload`); old ones are swept |
+| `EBWebView/` | WebView2 browser profile |
+| `debug.log` | Faults of the window, always; with `--debug`, what the page reports too. Size-limited, and not written in Privacy Mode |
+| `perf.log` | Only when timing the start (`TYPOZEN_PERF`) |
+| Narrator folder (`QwenNarrator.RootDir`) | `narrator.json`, `presets.json`, `voices/`, `narration.log`, installer `install.log` |
+
+Clear Stored Data, in Settings (`ClearItems`, `TypoZen_Clear.cs`), is how the user removes these one by one.

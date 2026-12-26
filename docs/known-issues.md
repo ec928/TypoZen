@@ -76,6 +76,13 @@ Books, PDFs and Reader are not checked.
 
 ## Fixed / mitigated (kept briefly so regressions are recognized)
 
+### Ctrl+Z in a short Word file or book put the last document on the page — **fixed** (after 0.33.8)
+
+With a document edited and then a Word file or a book opened, Ctrl+Z or Edit > Undo showed that document in its place. Only on the page:
+the file was not touched. In 0.33.7 and 0.33.8, seen in the installed app with a Word file of 29 lines; a book of 800 stayed as it was, being past
+`REDRAW_MOST`. Opening one clears the undo history with a function that 0.33.7 had taken out, and an empty `catch` hid the error. They now
+have no undo, as they are read-only. `basic-features-browser`
+
 ### Text that went to the wrong place, or was lost — **fixed** (0.33.8)
 
 Found by random editing and by reading the code before the release. All were in 0.33.7 too.
