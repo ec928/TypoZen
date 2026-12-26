@@ -12,7 +12,8 @@ Start a step when Ed says so. Measured at 0.33.8: exact repeats and near-copies 
 71,000), so more hunting for duplicates is not worth it. What is left is hidden errors, a few very large functions, and
 tests that each carry their own set-up. None of it changes what TypoZen does, except the faults step 1 finds.
 
-**Rules for every step.** One kind of change per commit, with the full tests run. A test and the code it checks never
+**Rules for every step.** One kind of change per commit, tested only where it touches; the full
+set runs once, before a release. A test and the code it checks never
 change in the same commit. Moving code and fixing it are separate commits (`tools/Verify-PureMove.ps1` proves a move).
 Each step leaves the app working, so the work can stop after any of them. A release only when it holds something Ed would
 notice.
@@ -23,7 +24,7 @@ notice.
    - Report through the two routines there already are, `tzLogException` and `LogFault`, to the local log only: no message
      on screen, autosave not turned off, nothing about the document in Privacy Mode, and a repeated fault logged once.
    - Leave silent, with a word on why, those where failing is normal: deleting a file that may be gone, closing something closed.
-   - Run every suite and read the log; Ed uses it for a few days. Fix what fires. Then remove the catches that never do.
+   - Run the suites once, to fill the log, and read it; Ed uses it for a few days. Fix what fires. Then remove the catches that never do.
    - **Done when** the tests run with nothing unexplained in the log, and a new silent catch fails a self-test.
 2. **One set-up for the tests.** 240 of 306 test files have their own pass/fail routine and 118 start their own browser. The app is not
    touched. Make the shared start page and checks, try them on five suites, then convert the rest in batches. `settle.mjs`
