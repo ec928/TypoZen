@@ -76,6 +76,13 @@ Books, PDFs and Reader are not checked.
 
 ## Fixed / mitigated (kept briefly so regressions are recognized)
 
+### A line of only spaces lost letters, or a space came back — **fixed** (after 0.33.8)
+
+Random editing found two faults with one cause: such a line was drawn empty while its text kept the spaces, so the screen and the file
+disagreed about where the cursor was. Fast typing on one could lose a letter, and a space that was selected survived Enter. Backspace at its
+end and Delete at its start also acted on the line above or below. It is now drawn with its spaces, as tall as an empty line.
+Test: `line-joins-browser`; `edit-fuzz` no longer steps round these lines.
+
 ### Ctrl+Z in a short Word file or book put the last document on the page — **fixed** (after 0.33.8)
 
 With a document edited and then a Word file or a book opened, Ctrl+Z or Edit > Undo showed that document in its place. Only on the page:

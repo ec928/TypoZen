@@ -405,7 +405,7 @@
             // Nothing of A is kept (the selection started at the start of its line): line F
             // keeps its own structure and marks, as deleting whole lines does in Source.
             if (!prefix.length) {
-                if (fOff === 0) return rawF.trim() ? rawF : '';         // a line of only spaces shows none: they go too
+                if (fOff === 0) return rawF;
                 const pf0 = pointForOffset(f, fOff);
                 if (!pf0) return null;
                 const head = document.createRange();

@@ -2258,8 +2258,10 @@
 
             setBlockListIndentAttr(block, raw);
 
+            // A line of only spaces is drawn with them, as it is when they are typed. Drawn empty, the
+            // screen and the file did not agree on it, and an edit there put the spaces elsewhere.
             if (!raw.trim()) {
-                block.innerHTML = '';
+                block.textContent = String(raw).replace(/ /g, '\u00a0');
                 return;
             }
 

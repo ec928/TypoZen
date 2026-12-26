@@ -332,9 +332,8 @@
                 // Against the formatted line, a save in that moment lost a line's leading spaces.
                 const plain = block.hasAttribute('data-tz-paint') && !block.firstElementChild;
                 // Typed since it was last drawn: what the screen said when this Markdown was made from
-                // it, not a fresh drawing of it. A line of only spaces draws as an empty one, so its
-                // spaces counted as newly typed at every key and every word count, and were added
-                // again each time (two spaces and two Backspaces saved up to seven, 2026-12-24).
+                // it, not a fresh drawing of it. Where the two differ, what was typed counted as new at
+                // every key and every word count, and was added again each time (2026-12-24).
                 const said = block._tzSaid;       // forgotten when the line is redrawn (renderBlockPreview)
                 const before = said && said.raw === raw ? said.out : blockDomToMarkdown(createPreviewBlockEl(raw, plain));
                 const next = before === raw ? out       // the screen holds the whole line: nothing to keep

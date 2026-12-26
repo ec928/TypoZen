@@ -13,6 +13,8 @@
  *   - "- [ ] task" typed on a new line lost its box;
  *   - spaces at a line's end were lost by Enter and Delete, or saved as no-break spaces, and
  *     spaces typed on an empty line multiplied.
+ * And until after 0.33.8 a line of only spaces was drawn empty: a key there moved the spaces, or
+ * acted on the next line.
  *
  *   node tests/line-joins-browser.mjs            TZ_ROOT=<folder> for another build's page
  */
@@ -44,6 +46,11 @@ const CASES = [
     ['a cut that ends after a space typed under a line', ['a', '', 'b'], 1, 'Space S+ArrowLeft S+ArrowLeft Delete', ['a', 'b']],
     ['typing over a cut before a line\'s last space', ['ab', 'cdef ', 'two'], 0, 'Home ArrowRight S+ArrowDown S+End S+ArrowLeft |s', ['as ', 'two']],
     ['a cut before a line\'s last space', ['ab', 'cdef ', 'two'], 0, 'Home ArrowRight S+ArrowDown S+End S+ArrowLeft Delete', ['a ', 'two']],
+    ['a line of one space: split and joined', ['one', ' ', 'end'], 1, 'Home |mm Home ArrowRight Enter Backspace |x', ['one', 'mxm ', 'end']],
+    ['a line of one space: selected, and Enter', ['one', ' ', 'end'], 1, 'Home S+End Enter', ['one', '', '', 'end']],
+    ['a line of two spaces: a letter after them', ['one', '  ', 'end'], 1, 'End |x', ['one', '  x', 'end']],
+    ['a line of one space: Backspace takes the space', ['one', ' ', 'end'], 1, 'End Backspace |x', ['one', 'x', 'end']],
+    ['a line of one space: Delete takes the space', ['one', ' ', 'end'], 1, 'Home Delete |x', ['one', 'x', 'end']],
     ['spaces on an empty line', ['one', '', 'two'], 1, 'Space Space Space Backspace Backspace Backspace', ['one', '', 'two']],
     ['Enter in bold and back', ['**bold word**'], 0, 'Home ArrowRight ArrowRight Enter Backspace', ['**bold word**']],
     ['Backspace, bold onto bold', ['x **b**', '**c** d'], 1, 'Home Backspace', ['x **bc** d']],

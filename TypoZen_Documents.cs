@@ -119,6 +119,7 @@ namespace TypoZen
 
         private static string FullPathOr(string path)
         {
+            if (string.IsNullOrEmpty(path)) return path;     // an untitled document, on its first save
             try { return Path.GetFullPath(path); } catch (Exception fault) { Fault.Report(fault); return path; }
         }
 

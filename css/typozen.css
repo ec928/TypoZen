@@ -2570,8 +2570,8 @@
             cursor: text;
         }
         /* An empty line, and with it the space between two paragraphs (paraSpacingProps). One
-           emptied by typing holds a <br>, and is the same line. */
-        .block:is(:empty, [data-raw=""]:has(> br:only-child)) {
+           emptied by typing holds a <br>, and is the same line. So is one of only spaces. */
+        .block:is(:empty, .only-spaces, [data-raw=""]:has(> br:only-child)) {
             min-height: var(--blank-h, 1.82em);
             line-height: var(--blank-h, 1.82em);
             margin-bottom: 0;

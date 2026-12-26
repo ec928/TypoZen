@@ -131,8 +131,6 @@ try {
             if (!sel) { if (s[1] > 0) s = [s[0], s[1] - 1]; else if (s[0] > 0) s = [s[0] - 1, L[s[0] - 1].length]; }
             want = cut(['']);
         } else if (k < 60) {
-            // As for a paste below: drawn empty, so before or after its spaces is not known.
-            if (!sel && L[e[0]] && !L[e[0]].trim()) continue;
             if (!sel && unseen) continue;
             name = 'Delete'; run = () => kb.press('Delete');
             if (!sel) { if (e[1] < L[e[0]].length) e = [e[0], e[1] + 1]; else if (e[0] < L.length - 1) e = [e[0] + 1, 0]; }
@@ -142,8 +140,7 @@ try {
             const key = pick(['ArrowLeft', 'ArrowRight', 'ArrowDown', 'ArrowUp', 'End', 'Home']), n = 1 + int(4);
             name = 'Shift+' + key + ' x' + n; run = async () => { for (let i = 0; i < n; i++) await chord(['Shift'], key); }; want = { lines: L, caret: null };
         } else if (k < 86) {
-            // A line holding only spaces is drawn empty, so which side of them the caret is on is not known.
-            if (!sel && L[e[0]] && !L[e[0]].trim() || unseen) continue;
+            if (unseen) continue;
             const t = pick([['one'], ['one', 'two'], ['one', '', 'three'], ['one', 'two', 'three', 'four']]);
             name = 'paste ' + t.length; run = async () => { await page.evaluate(x => navigator.clipboard.writeText(x), t.join('\n')); await chord(['Control'], 'v'); }; want = cut(t);
         } else if (k < 88) { if (!sel) continue; name = 'Ctrl+X'; run = () => chord(['Control'], 'x'); want = cut(['']); }

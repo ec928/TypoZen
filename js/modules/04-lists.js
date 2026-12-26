@@ -170,6 +170,7 @@
 
         function setBlockListIndentAttr(block, raw) {
             if (!block) return;
+            block.classList.toggle('only-spaces', !!raw && !String(raw).trim());     // as tall as an empty line (typozen.css)
             const p = parseListLine(raw);
             if (p) {
                 block.setAttribute('data-list-indent', String(p.indent));
