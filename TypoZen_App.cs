@@ -6847,47 +6847,26 @@ namespace TypoZen
             // which only the host can do, because only the host knows where that document
             // lives. Opened the way File -> Open opens anything, never handed to the shell,
             // so a link to an .exe becomes a failed document open rather than a program.
-            // "Show in Folder" on the link chip. Same resolution as open_doc, then the
-            // same Explorer call the status-bar path already makes.
-            if (msg.StartsWith("reveal_doc:", StringComparison.Ordinal))
+            // "Show in Folder" on the link chip shows the same file in Explorer.
+            if (StartsWithAny(msg, LinkMessages))
             {
                 try
                 {
-                    string full = ResolveLinkPath(Uri.UnescapeDataString(msg.Substring("reveal_doc:".Length)));
+                    string full = LinkedFile(msg.Substring(msg.IndexOf(':') + 1));
                     if (full == null) return;
-                    if (File.Exists(full)) Folders.Show(full);
-                    else NotifyLink("Link target not found:\n\n" + full);
-                }
-                catch (Exception ex) { System.Diagnostics.Debug.WriteLine("reveal_doc: " + ex.Message); }
-                return;
-            }
-
-            if (msg.StartsWith("open_doc:", StringComparison.Ordinal))
-            {
-                try
-                {
-                    string full = ResolveLinkPath(Uri.UnescapeDataString(msg.Substring("open_doc:".Length)));
-                    if (full == null) return;
-                    if (File.Exists(full))
+                    if (msg.StartsWith("reveal_doc:", StringComparison.Ordinal)) { Folders.Show(full); return; }
+                    // Deferred, never straight from here. LoadFileFromPath pulls editor
+                    // state with a blocking script call, and that result cannot arrive
+                    // while this WebView2 message handler is still on the stack waiting
+                    // for it: it stalls to the timeout and reports that the editor could
+                    // not be reached. Session restore learned this the same way.
+                    Dispatcher.BeginInvoke(new Action(delegate
                     {
-                        // Deferred, never straight from here. LoadFileFromPath pulls editor
-                        // state with a blocking script call, and that result cannot arrive
-                        // while this WebView2 message handler is still on the stack waiting
-                        // for it: it stalls to the timeout and reports that the editor could
-                        // not be reached. Session restore learned this the same way.
-                        string openPath = full;
-                        Dispatcher.BeginInvoke(new Action(delegate
-                        {
-                            try { LoadFileFromPath(openPath); }
-                            catch (Exception ex)
-                            {
-                                NotifyLink("Could not open:\n\n" + openPath + "\n\n" + ex.Message);
-                            }
-                        }), DispatcherPriority.Background);
-                    }
-                    else NotifyLink("Link target not found:\n\n" + full);
+                        try { LoadFileFromPath(full); }
+                        catch (Exception ex) { NotifyLink("Could not open:\n\n" + full + "\n\n" + ex.Message); }
+                    }), DispatcherPriority.Background);
                 }
-                catch (Exception ex) { System.Diagnostics.Debug.WriteLine("open_doc: " + ex.Message); }
+                catch (Exception ex) { NotifyLink("This link was not opened.\n\n" + ex.Message); }
                 return;
             }
 
@@ -10196,6 +10175,8 @@ namespace TypoZen
             "open_user_guide", "feedback", "support", "host_open_dropped"
         };
 
+        private static readonly string[] LinkMessages = { "open_doc:", "reveal_doc:" };
+
         private static readonly string[] PdfMessageStarts =
         {
             "ready_pdf", "perf:", "telemetry:", "pdf_", "book_position:", "load_failed:", "chapter:", "view_state:reader",
@@ -13272,30 +13253,30 @@ namespace TypoZen
         }
 
         /// <summary>
-        /// A link's target as a full path, or null when it cannot be resolved.
+        /// The file a link in the document goes to, or null: then the reader has been told why.
         /// </summary>
         /// <remarks>
         /// Relative to the document that contains the link, which only the host knows.
         /// A trailing #section or ?query belongs to the link, not to the filename.
         /// </remarks>
-        private string ResolveLinkPath(string rel)
+        private string LinkedFile(string rel)
         {
-            if (rel == null) return null;
-            rel = rel.Trim();
+            rel = Uri.UnescapeDataString(rel).Trim();
             int cut = rel.IndexOfAny(new[] { '#', '?' });
             if (cut >= 0) rel = rel.Substring(0, cut);
             rel = rel.Replace('/', Path.DirectorySeparatorChar).Trim();
             if (rel.Length == 0) return null;
-            if (Path.IsPathRooted(rel)) return Path.GetFullPath(rel);
-
-            string baseDir = string.IsNullOrEmpty(_currentFilePath)
+            string baseDir = Path.IsPathRooted(rel) ? "" : string.IsNullOrEmpty(_currentFilePath)
                 ? null : Path.GetDirectoryName(_currentFilePath);
-            if (string.IsNullOrEmpty(baseDir))
+            if (baseDir == null)
             {
                 NotifyLink("This document has not been saved yet, so a link relative to it has nowhere to start from.\n\nSave it first, then the link will resolve beside it.");
                 return null;
             }
-            return Path.GetFullPath(Path.Combine(baseDir, rel));
+            string full = Path.GetFullPath(Path.Combine(baseDir, rel));
+            if (File.Exists(full)) return full;
+            NotifyLink("Link target not found:\n\n" + full);
+            return null;
         }
 
         /// <summary>

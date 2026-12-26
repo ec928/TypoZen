@@ -88,6 +88,7 @@ In 0.33.6 and earlier. Now `architecture.md`, "Settings: one list", "Writing fil
 - **Extensions:** pressing Install on a second download cancelled the first without saying so. It now asks to wait.
 - **Narrator Manager** said "Unsaved changes" before anything was changed, until a voice had been saved once. Stopping Script chapter
   hid that there were changes to save.
+- **A link to a file whose name Windows does not allow** did nothing when clicked. It now says why.
 - **Messages** came up under the Settings window, in Windows' own look.
 
 ### Opening, switching and closing tabs: faults from four ways of doing it — **fixed** (0.33.7)

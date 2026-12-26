@@ -480,22 +480,20 @@
          * findState -- so the sidebar buttons drive those checkboxes rather than keeping a
          * second copy of the answer. Open Ctrl+F after using them and it already agrees.
          */
+        function searchOptions() {
+            return [['sidebarMatchCase', 'findMatchCase'], ['sidebarWholeWord', 'findWholeWord']]
+                .map(ids => ids.map(id => document.getElementById(id))).filter(([btn, box]) => btn && box);
+        }
+
         function syncSearchOptionButtons() {
-            const pairs = [['sidebarMatchCase', 'findMatchCase'], ['sidebarWholeWord', 'findWholeWord']];
-            for (const [btnId, boxId] of pairs) {
-                const btn = document.getElementById(btnId);
-                const box = document.getElementById(boxId);
-                if (!btn || !box) continue;
+            for (const [btn, box] of searchOptions()) {
                 btn.setAttribute('aria-pressed', box.checked ? 'true' : 'false');
             }
         }
 
         function wireSearchOptionButtons() {
-            const pairs = [['sidebarMatchCase', 'findMatchCase'], ['sidebarWholeWord', 'findWholeWord']];
-            for (const [btnId, boxId] of pairs) {
-                const btn = document.getElementById(btnId);
-                const box = document.getElementById(boxId);
-                if (!btn || !box || btn.__tzWired) continue;
+            for (const [btn, box] of searchOptions()) {
+                if (btn.__tzWired) continue;
                 btn.__tzWired = true;
                 btn.addEventListener('click', function () {
                     box.checked = !box.checked;

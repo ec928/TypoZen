@@ -52,57 +52,21 @@ namespace TypoZen
                     r.Reader = true;
                     continue;
                 }
-                if (a.Equals("--search", StringComparison.OrdinalIgnoreCase)
-                    || a.Equals("-search", StringComparison.OrdinalIgnoreCase)
-                    || a.Equals("/search", StringComparison.OrdinalIgnoreCase))
+                string value;
+                int n;
+                if (TakesValue(args, ref i, out value, "--search", "-search", "/search"))
                 {
-                    if (i + 1 < args.Length)
-                    {
-                        i++;
-                        r.Search = args[i].Trim('\"', '\'');
-                    }
+                    if (value != null) r.Search = value;
                     continue;
                 }
-                if (a.StartsWith("--search=", StringComparison.OrdinalIgnoreCase))
+                if (TakesValue(args, ref i, out value, "--line", "-line"))
                 {
-                    r.Search = a.Substring("--search=".Length).Trim('\"', '\'');
+                    if (int.TryParse(value, out n) && n >= 0) r.Line = n;
                     continue;
                 }
-                if (a.Equals("--line", StringComparison.OrdinalIgnoreCase)
-                    || a.Equals("-line", StringComparison.OrdinalIgnoreCase))
+                if (TakesValue(args, ref i, out value, "--match-index", "--match", "-match-index"))
                 {
-                    if (i + 1 < args.Length)
-                    {
-                        i++;
-                        int n;
-                        if (int.TryParse(args[i].Trim('\"', '\''), out n) && n >= 0) r.Line = n;
-                    }
-                    continue;
-                }
-                if (a.StartsWith("--line=", StringComparison.OrdinalIgnoreCase))
-                {
-                    int n;
-                    if (int.TryParse(a.Substring("--line=".Length).Trim('\"', '\''), out n) && n >= 0)
-                        r.Line = n;
-                    continue;
-                }
-                if (a.Equals("--match-index", StringComparison.OrdinalIgnoreCase)
-                    || a.Equals("--match", StringComparison.OrdinalIgnoreCase)
-                    || a.Equals("-match-index", StringComparison.OrdinalIgnoreCase))
-                {
-                    if (i + 1 < args.Length)
-                    {
-                        i++;
-                        int n;
-                        if (int.TryParse(args[i].Trim('\"', '\''), out n) && n >= 0) r.MatchIndex = n;
-                    }
-                    continue;
-                }
-                if (a.StartsWith("--match-index=", StringComparison.OrdinalIgnoreCase))
-                {
-                    int n;
-                    if (int.TryParse(a.Substring("--match-index=".Length).Trim('\"', '\''), out n) && n >= 0)
-                        r.MatchIndex = n;
+                    if (int.TryParse(value, out n) && n >= 0) r.MatchIndex = n;
                     continue;
                 }
                 if (a.StartsWith("-", StringComparison.Ordinal))
@@ -114,6 +78,21 @@ namespace TypoZen
                 }
             }
             return r;
+        }
+
+        /// <summary>Is args[i] one of these options? Its value is the next argument, or follows "=" after the first name.</summary>
+        private static bool TakesValue(string[] args, ref int i, out string value, params string[] names)
+        {
+            string a = args[i].Trim('\"', '\'');
+            value = null;
+            if (a.StartsWith(names[0] + "=", StringComparison.OrdinalIgnoreCase)) value = a.Substring(names[0].Length + 1);
+            else if (Array.Exists(names, n => a.Equals(n, StringComparison.OrdinalIgnoreCase)))
+            {
+                if (i + 1 < args.Length) value = args[++i];
+            }
+            else return false;
+            if (value != null) value = value.Trim('\"', '\'');
+            return true;
         }
 
         public string ToPipeLine()

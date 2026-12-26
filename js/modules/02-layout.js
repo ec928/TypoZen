@@ -108,8 +108,8 @@
                         for (let k = bi; k < Math.min(b, bi + 8); k++) {
                             const el = lineOnPage(k);
                             if (!el) continue;
-                            const r = el.getBoundingClientRect();
-                            if (!r || (r.width === 0 && r.height === 0)) continue;
+                            const r = drawnRect(el);
+                            if (!r) continue;
                             return Math.max(0, Math.floor(((r.left - edRect.left) + sl + PAGE_EDGE_SLOP) / pitch));
                         }
                         return null;
@@ -1192,11 +1192,17 @@
          * Which page an element sits on, from its measured x in the column flow.
          * Returns null when the element is not laid out.
          */
+        /** Where an element is on screen, or null when nothing of it is drawn. */
+        function drawnRect(el) {
+            const r = el.getBoundingClientRect();
+            return r.width || r.height ? r : null;
+        }
+
         function twoColPageOfElement(el) {
             if (!el || !editor) return null;
             try {
-                const r = el.getBoundingClientRect();
-                if (!r || (r.width === 0 && r.height === 0)) return null;
+                const r = drawnRect(el);
+                if (!r) return null;
                 const edRect = editor.getBoundingClientRect();
                 // Position within the scrollable column flow, independent of where it is
                 // scrolled to right now.
@@ -1305,8 +1311,8 @@
             const host = (mainContainer || editor).getBoundingClientRect();
             const blocks = editor.querySelectorAll('.block');
             for (let i = 0; i < blocks.length; i++) {
-                const r = blocks[i].getBoundingClientRect();
-                if (r.width === 0 && r.height === 0) continue;
+                const r = drawnRect(blocks[i]);
+                if (!r) continue;
                 if (r.bottom <= host.top + 8) continue;      // scrolled past, or its last pixels
                 if (r.top >= host.bottom - 1) break;         // below the fold
                 const mi = DocumentModel.modelIndexOfEl(blocks[i]);
@@ -1436,8 +1442,8 @@
             const curPage = paged ? Math.max(0, Math.round(scrollLeft / pageW)) : -1;
             let best = null;
             for (let i = 0; i < blocks.length; i++) {
-                const r = blocks[i].getBoundingClientRect();
-                if (r.width === 0 && r.height === 0) continue;
+                const r = drawnRect(blocks[i]);
+                if (!r) continue;
                 if (r.bottom <= host.top + 1 || r.top >= host.bottom - 1) continue;   // above/below
                 if (r.right <= host.left + 1 || r.left >= host.right - 1) continue;   // another page
                 // Only blocks that this page reports as its own. A block split across a
@@ -1890,7 +1896,7 @@
             c = Math.max(0, Math.min(c | 0, PageChunks.counts.length - 1));
             const start = PageChunks.firstBlockOfChunk(c);
             const end = Math.min(n, PageChunks.endBlockOfChunk(c, n));
-            const frag = bookBlockFragment(start, end);
+            const frag = blocksFragment(start, end);
             return { index: c, nBlocks: n, frag: frag, start: start, end: end };
         }
 
@@ -1950,7 +1956,7 @@
                 // estimates for the ranges involved rather than being taught a wrong number.
                 start = Math.min(_base0, _span.lo);
                 end = Math.max(_base1, Math.min(n, _span.hi + 1));
-                const frag = bookBlockFragment(start, end);
+                const frag = blocksFragment(start, end);
                 editor.innerHTML = '';
                 editor.appendChild(frag);
             } else if (_warmPageChunk && _warmPageChunk.index === c

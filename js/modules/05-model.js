@@ -907,35 +907,24 @@
                     }
                 }
 
+                function spacer(which, height) {
+                    const el = document.createElement('div');
+                    el.className = 'virt-spacer';
+                    el.setAttribute('contenteditable', 'false');
+                    el.setAttribute('data-virt-spacer', which);
+                    el.style.cssText = 'height:' + height + 'px;margin:0;padding:0;border:0;outline:none;';
+                    return el;
+                }
+
                 function paintWindow(s, e) {
                     DocumentModel.virtStart = s;
                     DocumentModel.virtEnd = e;
                     const topH = DocumentModel.prefixHeight(s);
                     const botH = Math.max(0, DocumentModel.totalHeight() - DocumentModel.prefixHeight(e));
 
-                    const frag = document.createDocumentFragment();
-                    const top = document.createElement('div');
-                    top.className = 'virt-spacer';
-                    top.setAttribute('contenteditable', 'false');
-                    top.setAttribute('data-virt-spacer', 'top');
-                    top.style.cssText = 'height:' + topH + 'px;margin:0;padding:0;border:0;outline:none;';
-                    frag.appendChild(top);
-
-                    for (let i = s; i < e; i++) {
-                        const raw = DocumentModel.blocks[i] ? DocumentModel.blocks[i].raw : '';
-                        const el = createPreviewBlockEl(raw, false, i);
-                        el.setAttribute('data-model-index', String(i));
-                        if (_bookDocStarts[i]) el.setAttribute('data-chapter-start', '1');
-                        if (_bookUnitStarts[i]) el.setAttribute('data-unit-start', '1');
-                        frag.appendChild(el);
-                    }
-
-                    const bot = document.createElement('div');
-                    bot.className = 'virt-spacer';
-                    bot.setAttribute('contenteditable', 'false');
-                    bot.setAttribute('data-virt-spacer', 'bottom');
-                    bot.style.cssText = 'height:' + botH + 'px;margin:0;padding:0;border:0;outline:none;';
-                    frag.appendChild(bot);
+                    const frag = blocksFragment(s, e);
+                    frag.prepend(spacer('top', topH));
+                    frag.append(spacer('bottom', botH));
 
                     editor.innerHTML = '';
                     editor.appendChild(frag);
@@ -1009,6 +998,19 @@
             wrap.classList.toggle('scratch-empty', empty);
         }
         window.syncScratchEmpty = syncScratchEmpty;
+
+        /** Page elements for model blocks [start, end), marked where a book's chapters and units begin. */
+        function blocksFragment(start, end) {
+            const frag = document.createDocumentFragment();
+            for (let i = start; i < end; i++) {
+                const el = createPreviewBlockEl(DocumentModel.blocks[i] ? DocumentModel.blocks[i].raw : '', false, i);
+                el.setAttribute('data-model-index', String(i));
+                if (_bookDocStarts[i]) el.setAttribute('data-chapter-start', '1');
+                if (_bookUnitStarts[i]) el.setAttribute('data-unit-start', '1');
+                frag.appendChild(el);
+            }
+            return frag;
+        }
 
         function createPreviewBlockEl(raw, progressive, modelIndex) {
             const block = document.createElement('div');

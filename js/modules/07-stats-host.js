@@ -849,6 +849,14 @@
             postMsg('sidebar_state:' + (sidebar.classList.contains('collapsed') ? '0' : '1'));
         }
 
+        /** The sidebar opened, and kept open, on one of its tabs. */
+        function openSidebarOn(tab) {
+            if (!sidebar) return;
+            sidebar.classList.remove('collapsed');
+            postSidebarState();
+            switchTab(tab);
+        }
+
         /** Chapter (or heading) covering a block: the last outline entry at or before it. */
         function chapterTitleForBlock(bi) {
             const list = _chapterEntries;

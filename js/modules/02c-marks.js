@@ -671,8 +671,8 @@
             try {
                 const el = lineOnPage(blockIndex);
                 if (!el) return false;
-                const r = el.getBoundingClientRect();
-                if (r.width === 0 && r.height === 0) return false;
+                const r = drawnRect(el);
+                if (!r) return false;
                 // Any overlap with the reading surface (left or right column).
                 if (r.bottom <= hr.top + 1 || r.top >= hr.bottom - 1) return false;
                 if (r.right <= hr.left + 1 || r.left >= hr.right - 1) return false;

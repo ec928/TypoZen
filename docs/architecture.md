@@ -47,7 +47,7 @@ At runtime, the executable (`TypoZen.exe`) expects to find its frontend assets i
 
 The current repository layout follows a hybrid Native-Web structure:
 
-*   **`TypoZen_App.cs`** - The main window (about 13,600 lines; 22,300 in 0.33.6): WPF windowing, WebView2 initialization, saving, IPC bridging, and Native UI events.
+*   **`TypoZen_App.cs`** - The main window (about 13,500 lines; 22,300 in 0.33.6): WPF windowing, WebView2 initialization, saving, IPC bridging, and Native UI events.
 *   **`TypoZen_*.cs`** - Parts of the same window class, one job each: `Documents` (tabs, opening, leaving and showing a document: "Files and tabs: one path" below), `Surfaces` (which view is on screen), `Library`, `ViewMenu`, `Settings`, `PdfZoom` (zoom kept per PDF), `StatusBar` (fits the status bar to the window), `Prefs` and `Themes` ("Settings: one list" below), `Clear` (Clear Stored Data, one list), `PdfExport`, `DebugCapture` (what the app tests ask the window, with `--debug` only), `ReadAloud`, `Voices` and `VoiceSampler` ("Read Aloud: one path" below).
 *   **`Json.cs`** - Text into JSON and back, for everything that writes or reads it by hand. No size limit: .NET's own reader stops at 2 MB.
 *   **`SafeFile.cs`**, **`SettingsFile.cs`** - Writing a file, and the settings in one ("Settings: one list" and "Writing files: one path" below).

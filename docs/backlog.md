@@ -54,10 +54,10 @@ in the file on every page.
 
 Settings, saving, themes, Clear Stored Data, PDF export and every window on one path each: `architecture.md`, "Settings: one list", "Writing
 files: one path" and "Windows: one builder"; faults it fixed: `known-issues.md`. The self-tests inside the app are gone: `tests/` has them.
-The page lost 443 checks for things that are always there. Since 0.33.6 the page went from 41,416 lines to about 33,000, the app from 42,809
-to about 37,500, and `TypoZen_App.cs` from 22,300 to 13,600.
+The page lost 443 checks for things that are always there. Since 0.33.6 the page went from 41,416 lines to about 32,700, the app from 42,809
+to about 37,400, and `TypoZen_App.cs` from 22,300 to 13,500.
 
-**Left:** `tests/one-path-known.json` lists 25 smaller copies. Each goes when its code is next worked on.
+The 25 smaller copies older than 0.33.6 are joined too: `one-path-selftest` now refuses any code that is there twice.
 
 ## 0.33.6 -- **released** 2026-12-25
 

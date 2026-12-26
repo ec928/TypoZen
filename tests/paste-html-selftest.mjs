@@ -40,7 +40,7 @@ function extractFunction(name) {
 const dom = new JSDOM('<!doctype html><html><body></body></html>');
 const htmlToMarkdown = new Function(
     'DOMParser',
-    ['stripClipboardLeadRepeat', 'tableAlignToSep', 'safeUrl', 'splitLinkTitle', 'parseListLine', 'escapeHtml'].map(extractFunction).join('\n') + '\n'
+    ['stripClipboardLeadRepeat', 'tableAlignToSep', 'safeUrl', 'splitLinkTitle', 'parseListLine', 'escapeHtml', 'markWords'].map(extractFunction).join('\n') + '\n'
         + extractFunction('htmlToMarkdown') + '\nreturn htmlToMarkdown;'
 )(dom.window.DOMParser);
 

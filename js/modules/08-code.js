@@ -137,19 +137,13 @@
                     continue;
                 }
                 if (c === '"' || c === '\'' || c === '`') {
-                    let j = i + 1;
-                    while (j < n) {
-                        if (line.charAt(j) === '\\') { j += 2; continue; }
-                        if (line.charAt(j) === c) { j++; break; }
-                        j++;
-                    }
-                    tokens.push({ s: i, e: Math.min(j, n), t: 'string' });
-                    i = Math.min(j, n);
+                    const end = stringEnd(line, i);
+                    tokens.push({ s: i, e: end, t: 'string' });
+                    i = end;
                     continue;
                 }
                 if (c >= '0' && c <= '9') {
-                    let j = i;
-                    while (j < n && /[0-9a-fA-FxXbBoO._]/.test(line.charAt(j))) j++;
+                    const j = runEnd(line, i, /[0-9a-fA-FxXbBoO._]/);
                     tokens.push({ s: i, e: j, t: 'number' });
                     i = j;
                     continue;
@@ -159,8 +153,7 @@
                     // C#'s @"...", decorators) but not continue one, and starting the scan at
                     // i left j === i -- the loop never advanced and the page hung on the
                     // first '@' in any CSS, JS or C# file (2026-09-27).
-                    let j = i + 1;
-                    while (j < n && /[A-Za-z0-9_$]/.test(line.charAt(j))) j++;
+                    const j = runEnd(line, i + 1, /[A-Za-z0-9_$]/);
                     const word = line.slice(i, j);
                     if (CLIKE_KEYWORDS.has(word)) {
                         tokens.push({ s: i, e: j, t: 'keyword' });
@@ -175,6 +168,19 @@
                 i++;
             }
             return { tokens: tokens, state: st };
+        }
+
+        /** The end of a run of characters like `re`, from i. */
+        function runEnd(line, i, re) {
+            while (i < line.length && re.test(line.charAt(i))) i++;
+            return i;
+        }
+
+        /** The end of the string that starts at i, past its closing quote, or the end of the line. */
+        function stringEnd(line, i) {
+            const quote = line.charAt(i++);
+            while (i < line.length && line.charAt(i) !== quote) i += line.charAt(i) === '\\' ? 2 : 1;
+            return Math.min(i + 1, line.length);
         }
 
         /** XML / XAML. Small grammar, so this one is close to complete. */
@@ -250,29 +256,20 @@
             while (i < n) {
                 const c = line.charAt(i);
                 if (c === '"') {
-                    let j = i + 1;
-                    while (j < n) {
-                        if (line.charAt(j) === '\\') { j += 2; continue; }
-                        if (line.charAt(j) === '"') { j++; break; }
-                        j++;
-                    }
-                    const end = Math.min(j, n);
-                    let k = end;
-                    while (k < n && /\s/.test(line.charAt(k))) k++;
+                    const end = stringEnd(line, i);
+                    const k = runEnd(line, end, /\s/);
                     tokens.push({ s: i, e: end, t: line.charAt(k) === ':' ? 'attr' : 'string' });
                     i = end;
                     continue;
                 }
                 if (c === '-' || (c >= '0' && c <= '9')) {
-                    let j = i;
-                    while (j < n && /[0-9eE+\-.]/.test(line.charAt(j))) j++;
+                    const j = runEnd(line, i, /[0-9eE+\-.]/);
                     tokens.push({ s: i, e: j, t: 'number' });
                     i = j;
                     continue;
                 }
                 if (/[a-z]/.test(c)) {
-                    let j = i;
-                    while (j < n && /[a-z]/.test(line.charAt(j))) j++;
+                    const j = runEnd(line, i, /[a-z]/);
                     const w = line.slice(i, j);
                     if (w === 'true' || w === 'false' || w === 'null') {
                         tokens.push({ s: i, e: j, t: 'keyword' });

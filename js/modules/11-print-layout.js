@@ -831,30 +831,39 @@
                 addSideBlanks(p);
                 const sheets = pagesEl.querySelectorAll(':scope > .pl-sheet');
                 const total = sheets.length;
-                let num = 0, prevG = null;
-                const pick = function (refs, firstPage) {
+                const pick = function (refs, num, firstPage) {
                     if (!refs) return '';
                     const kind = firstPage ? 'first' : (p.eo && num % 2 === 0 && refs.even != null ? 'even' : 'default');
                     return refs[kind] != null ? (parts[refs[kind]] || '') : '';
                 };
-                for (let i = 0; i < total; i++) {
-                    const g = sheets[i]._g || p;
-                    const newSec = g !== prevG;
-                    prevG = g;
-                    num = (newSec && g.ps != null) ? g.ps : num + 1;
-                    const firstPage = newSec && !!g.tp;
+                for (const { sheet, g, num, first } of numberedPages(sheets, p)) {
                     const label = pageLabel(num, g.pf);
-                    addBand(sheets[i], 'pl-hdr', pick(g.hr, firstPage), 'top', g.hd, label, total);
-                    addBand(sheets[i], 'pl-ftr', pick(g.fr, firstPage), 'bottom', g.fd, label, total);
+                    addBand(sheet, 'pl-hdr', pick(g.hr, num, first), 'top', g.hd, label, total);
+                    addBand(sheet, 'pl-ftr', pick(g.fr, num, first), 'bottom', g.fd, label, total);
+                }
+            }
+
+            /**
+             * The sheets with their page numbers and sections. `blankBefore(sheet, prev, g, num)`
+             * may put a blank page before one that starts a section, and says whether it did.
+             */
+            function* numberedPages(sheets, p, blankBefore) {
+                let num = 0, prev = null;
+                for (const sheet of sheets) {
+                    const g = sheet._g || p, opens = g !== prev, restarts = opens && g.ps != null;
+                    let next = restarts ? g.ps : num + 1;
+                    if (opens && prev && blankBefore && blankBefore(sheet, prev, g, next) && !restarts) next++;
+                    prev = g;
+                    num = next;
+                    yield { sheet: sheet, g: g, num: num, first: opens && !!g.tp };
                     // A continuous section that starts part-way down this page: the page keeps the
                     // header, footer and number of the section it began in, but it is the new
                     // section's first page -- its count restarts here, and the next page is its
                     // second. (PDR's section 2 starts low on page 3, which shows "iii"; page 4
                     // shows "ii" under the inherited header, as in Word's PDF.)
-                    const mid = sheets[i]._mid;
-                    if (mid) for (let k = 0; k < mid.length; k++) {
-                        if (mid[k].ps != null) num = mid[k].ps;
-                        prevG = mid[k];
+                    for (const part of sheet._mid || []) {
+                        if (part.ps != null) num = part.ps;
+                        prev = part;
                     }
                 }
             }
@@ -862,31 +871,17 @@
             /**
              * A section that starts on an odd (or even) page (Word's w:type oddPage / evenPage):
              * when it would start on the other kind, Word leaves a blank page before it, which
-             * belongs to the section before (its header, footer and numbering). Counts the pages
-             * as finishPages does, so "odd" is the page's number, not its place in the file.
+             * belongs to the section before (its header, footer and numbering). "Odd" is the
+             * page's number, not its place in the file.
              */
             function addSideBlanks(p) {
-                const sheets = Array.prototype.slice.call(pagesEl.querySelectorAll(':scope > .pl-sheet'));
-                let num = 0, prevG = null;
-                for (let i = 0; i < sheets.length; i++) {
-                    const g = sheets[i]._g || p;
-                    const newSec = g !== prevG;
-                    if (newSec && prevG && (g.t === 'oddPage' || g.t === 'evenPage')) {
-                        const next = g.ps != null ? g.ps : num + 1;
-                        if ((next % 2 === 1) !== (g.t === 'oddPage')) {
-                            const blank = newSheet(prevG);
-                            pagesEl.insertBefore(blank.sheet, sheets[i]);
-                            num++;
-                        }
-                    }
-                    prevG = g;
-                    num = (newSec && g.ps != null) ? g.ps : num + 1;
-                    const mid = sheets[i]._mid;
-                    if (mid) for (let k = 0; k < mid.length; k++) {
-                        if (mid[k].ps != null) num = mid[k].ps;
-                        prevG = mid[k];
-                    }
-                }
+                const sheets = Array.from(pagesEl.querySelectorAll(':scope > .pl-sheet'));
+                Array.from(numberedPages(sheets, p, function (sheet, prev, g, num) {
+                    if (g.t !== 'oddPage' && g.t !== 'evenPage') return false;
+                    if ((num % 2 === 1) === (g.t === 'oddPage')) return false;
+                    pagesEl.insertBefore(newSheet(prev).sheet, sheet);
+                    return true;
+                }));
             }
 
             /** A page number in Word's format for it (w:pgNumType fmt). */

@@ -582,10 +582,8 @@
                         if (/\b(em|i)\b/.test(inherited)) italic = false;
                         // Wrap the text, not the surrounding whitespace: "** bold **" is
                         // not emphasis in Markdown, it is literal asterisks.
-                        const wrap = (mark) => kids.replace(/^(\s*)([\s\S]*?)(\s*)$/,
-                            (m, a, core, z) => core ? a + mark + core + mark + z : m);
-                        if (bold) kids = wrap('**');
-                        if (italic) kids = wrap('*');
+                        if (bold && kids.trim()) kids = markWords(kids, '**');
+                        if (italic && kids.trim()) kids = markWords(kids, '*');
                     }
                 }
 
@@ -601,8 +599,7 @@
                         if (t === 'pre' || t === 'code') { inCode = true; break; }
                     }
                     if (!inCode && (/^(tt|kbd|samp|var)$/.test(tag) || isMonospaceStyled(node))) {
-                        kids = kids.replace(/^(\s*)([\s\S]*?)(\s*)$/,
-                            (m, a, core, z) => core ? a + '`' + core + '`' + z : m);
+                        kids = markWords(kids, '`');
                     }
                 }
 

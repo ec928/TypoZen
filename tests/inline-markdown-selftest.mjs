@@ -59,7 +59,7 @@ const names = [
     'clearListIndentClasses', 'setBlockListIndentAttr', 'parseListLine', 'formatListLine',
     'listIndentPad', 'coerceBlockRaw', 'normalizeBlockRaw', 'isMultilineBlockRaw', 'isInlineUnmarkableRaw',
     'blockHtmlToMarkdown', 'isListLine', 'plainRangeToRawOffsets', 'plainAndMarksFromMarkdown',
-    'emitInlineMarkdownFromMarks', 'applyInlineFormatToRaw', 'applyMarksModelToBody', 'applyInlineFormatRest',
+    'emitInlineMarkdownFromMarks', 'applyInlineFormatToRaw', 'applyMarksModelToBody', 'applyInlineFormatRest', 'insideCode', 'rawOfWords', 'growOverSpans', 'markAfter', 'markBefore', 'cutFromSpan', 'markWords',
     'splitInlineFormatPrefix', 'stripListMarkerKeepBody', 'stripBlockPrefix', 'wholeLineInlineFormat',
     'transformRawForFormat', 'lineParts', 'markRangeInLine', 'rangeIsMarked', 'markedBody', 'lineKind',
     'boldAcrossLines', 'boldMarkersIn', 'withBoldAcross', 'splitLinkTitle', 'keptSourceAttr', 'blockDomToMarkdown', 'blockDomRebuild', 'applyEditToRaw', 'calloutTypeOfRaw',

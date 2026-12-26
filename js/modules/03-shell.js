@@ -587,8 +587,8 @@
                                 let target = null;
                                 for (let i = 0; i < blocks.length; i++) {
                                     const b = blocks[i];
-                                    const r = b.getBoundingClientRect();
-                                    if (r.width === 0 && r.height === 0) continue;
+                                    const r = drawnRect(b);
+                                    if (!r) continue;
                                     if (r.right <= er.left + 1 || r.left >= er.right - 1) continue;
                                     if (dir < 0) { target = b; break; }   // first on the page
                                     target = b;                            // ... or the last
@@ -1850,7 +1850,7 @@
                     copy.setAttribute(a.name, a.value);
                 }
                 copy.classList.add('tz-print-copy');
-                const frag = bookBlockFragment(0, n);
+                const frag = blocksFragment(0, n);
                 // A book's pictures load lazily, and a lazy image in a copy nobody scrolls
                 // never loads: the Standard Ebooks logo printed as a broken image. Make them
                 // eager before the copy is in the page, count them in, and let the host wait
@@ -2405,31 +2405,8 @@
                 try { if (!annotateSelection()) toggleMarkAtBlock(markTargetBlock()); } catch (eMk) {}
                 return;
             }
-            else if (cmd === "show_marks") {
-                try {
-                    const sb = document.getElementById('sidebar');
-                    if (sb) sb.classList.remove('collapsed');
-                    postMsg('sidebar_state:1');
-                    if (typeof switchTab === 'function') switchTab('marks');
-                } catch (eSm) {}
-                return;
-            }
-            else if (cmd === "show_outline") {
-                try {
-                    const sb = document.getElementById('sidebar');
-                    if (sb) sb.classList.remove('collapsed');
-                    postMsg('sidebar_state:1');
-                    if (typeof switchTab === 'function') switchTab('outline');
-                } catch (eSo) {}
-                return;
-            }
-            else if (cmd === "show_search") {
-                try {
-                    const sb = document.getElementById('sidebar');
-                    if (sb) sb.classList.remove('collapsed');
-                    postMsg('sidebar_state:1');
-                    if (typeof switchTab === 'function') switchTab('search');
-                } catch (eSs) {}
+            else if (/^show_(?:marks|outline|search)$/.test(cmd)) {
+                openSidebarOn(cmd.slice(5));
                 return;
             }
             else if (cmd === "return_jump") {
@@ -2461,13 +2438,7 @@
                     const input = document.getElementById('sidebarSearchInput');
                     if (input) {
                         try {
-                            const sel = window.getSelection();
-                            if (sel && !sel.isCollapsed && sel.toString().trim()) {
-                                input.value = sel.toString().trim().slice(0, 200);
-                            } else if (state.mode === 'source' && sourceEditor) {
-                                const a = sourceEditor.selectionStart, b = sourceEditor.selectionEnd;
-                                if (b > a) input.value = sourceEditor.value.substring(a, b).slice(0, 200);
-                            }
+                            input.value = selectionAsQuery() || input.value;
                             if (!String(input.value || '').trim()
                                 && typeof _lastSearchQuery === 'string' && _lastSearchQuery) {
                                 input.value = _lastSearchQuery;

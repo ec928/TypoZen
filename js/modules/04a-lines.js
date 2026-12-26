@@ -201,12 +201,7 @@
                 if (n.nodeType === 3 && !n.nodeValue.trim() && before && after && before.nodeType === 1
                     && before.tagName === after.tagName && /^(STRONG|B|EM|I|DEL|S|STRIKE)$/.test(before.tagName)) before.appendChild(n);
             });
-            try {
-                const marks = el.querySelectorAll('strong, b, em, i, del, s, strike, code, mark, u, a');
-                for (let i = marks.length - 1; i >= 0; i--) {
-                    if ((marks[i].textContent || '') === '' && !marks[i].querySelector('img, br')) marks[i].remove();
-                }
-            } catch (eE) {}
+            dropEmptyMarks(el);
             mergeAdjacentInline(el);
             let md = null;
             try { md = blockHtmlToMarkdown(el); } catch (eMd) { return null; }
@@ -217,6 +212,14 @@
             // A picture is not in that text: lines pasted after one deleted it.
             if (pics >= 0 && check.querySelectorAll('img').length !== pics + pastedPics) return null;
             return { raw: String(md), addedLength: pastedVis.length };
+        }
+
+        /** Takes out bold, links and so on with nothing left in them. */
+        function dropEmptyMarks(el) {
+            const marks = el.querySelectorAll('strong, b, em, i, del, s, strike, code, mark, u, a');
+            for (let i = marks.length - 1; i >= 0; i--) {
+                if (!marks[i].textContent && !marks[i].querySelector('img, br')) marks[i].remove();
+            }
         }
 
         /**
@@ -281,12 +284,7 @@
                 head.setEnd(ps.node, ps.offset);
                 head.deleteContents();
             }
-            try {
-                const marks = el.querySelectorAll('strong, b, em, i, del, s, strike, code, mark, u, a');
-                for (let i = marks.length - 1; i >= 0; i--) {
-                    if ((marks[i].textContent || '') === '' && !marks[i].querySelector('img, br')) marks[i].remove();
-                }
-            } catch (eE) {}
+            dropEmptyMarks(el);
             let md = null;
             try { md = blockHtmlToMarkdown(el); } catch (eMd) { return null; }
             if (md == null) return null;

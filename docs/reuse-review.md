@@ -3,10 +3,10 @@
 What each release added, looked at one by one before it is built: is there already a function for this job? `docs/releasing.md`,
 "What to test". The newest is first. `node tests/reuse-review.mjs` lists what is new and prints the heading.
 
-## 0.33.7 since v0.33.6: 426 new, code 6339b784
+## 0.33.7 since v0.33.6: 464 new, code 89fa5c72
 
 New code is what replaced the old paths, so most of this is one new function in the place of several. The page went from
-41,416 lines to about 33,000, and the app from 42,809 to about 37,500.
+41,416 lines to about 32,700, and the app from 42,809 to about 37,400.
 
 **Found to repeat something, and deleted in this review:**
 
@@ -28,6 +28,13 @@ New code is what replaced the old paths, so most of this is one new function in 
 | in the Extensions window: a card for downloads, one for narrators and one for online voices, and two ways to install | `Add`, `AddFrame`, `Install` (`ExtensionsDialog.cs`) |
 | in Narrator Manager: playing a rendered piece, selecting a voice, the cast's rows, starting Smart Cast, a shaded box, twice or three times each | `PlayRendered`, `SelectVoice`, `TakeCastRows`, one `press`, `Card` |
 | about 30 JSON readers of their own | `Json.Read`, `Json.Text` |
+| in `05e-marks.js`: growing a range over marks, its words without the end spaces, splitting a link or code, each two or three times | `growOverSpans`, `rawOfWords`, `cutFromSpan` |
+| putting marks round words, eight times | `markWords` (`05-blocks.js`) |
+| in Find: going to a match, gathering a page's text, taking the selection as the query, twice each | `showCurrentMatch`, `textIndex`, `selectionAsQuery` |
+| opening the sidebar on a tab, four times | `openSidebarOn` |
+| drawing a range of lines, in `05-model.js` and `06-render-epub.js` | `blocksFragment` |
+| counting printed pages twice; a book's selectors twice; the end of a string or word in the code colours | `numberedPages`, `bookCombinators`, `stringEnd`, `runEnd` |
+| in the app: launch options, a book's contents list, a file kept inside its folder, a link's file | `TakesValue`, `Nested`, `InsideDir`, `LinkedFile` |
 | four allow-lists written as ladders of `if` | `StartsWithAny` and a list each |
 | the theme drop-down the window no longer has | `_currentThemeIndex` |
 
@@ -70,4 +77,5 @@ New code is what replaced the old paths, so most of this is one new function in 
   and `Watch…` says what it does, in the order they always ran.
 - **`WavFile.cs`, `SoundRecorder.cs`, `Folders.cs`**: moved out of `NarratorDialog.cs` and `Extensions.cs`.
 
-**Not done here:** `tests/one-path-known.json` lists 25 smaller copies older than this release.
+**Checked:** the 25 smaller copies older than this release, joined last, were run old against new: 60,000 random lines formatted, 36,000 code
+lines, 12,000 selectors, 3,000 pastes, the six test books and 19 sets of launch options, with no difference.

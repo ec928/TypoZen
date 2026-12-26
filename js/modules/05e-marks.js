@@ -32,30 +32,17 @@
                 const esc = String(dest).replace(/&/g, '&amp;').replace(/</g, '&lt;')
                     .replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
                 return !!safeUrl(splitLinkTitle(esc).url, allowDataImage);
-                const parts = esc.match(/^(\S+)(\s+(?:&quot;.*&quot;|&#39;.*&#39;))\s*$/);
-                const u = String(parts ? parts[1] : esc).trim();
-                if (!u || /&quot;|&#39;|&lt;|&gt;/.test(u)) return false;
-                const probe = u.replace(/[\x00-\x20]/g, '').toLowerCase();
-                if (allowDataImage && /^data:image\//.test(probe)) return true;
-                return !/^(javascript|vbscript|data|about):/.test(probe);
+            }
+            /** Its two marks are not among the characters shown; what is between them is. */
+            function markedSpan(kind, marker, openStart, openEnd, closeStart, closeEnd) {
+                for (let k = openStart; k < openEnd; k++) hidden[k] = true;
+                for (let k = closeStart; k < closeEnd; k++) hidden[k] = true;
+                spans.push({ kind: kind, marker: marker, openStart: openStart, openEnd: openEnd, closeStart: closeStart, closeEnd: closeEnd });
             }
 
             // 1. Code spans first — literal body, no inner emphasis/links/images.
             let mask = raw.replace(/`([^`]*)`/g, function (m, body, offset) {
-                const openStart = offset;
-                const openEnd = offset + 1;
-                const closeStart = openEnd + body.length;
-                const closeEnd = offset + m.length;
-                hidden[openStart] = true;
-                hidden[closeStart] = true;
-                spans.push({
-                    kind: 'code',
-                    marker: '`',
-                    openStart: openStart,
-                    openEnd: openEnd,
-                    closeStart: closeStart,
-                    closeEnd: closeEnd
-                });
+                markedSpan('code', '`', offset, offset + 1, offset + 1 + body.length, offset + m.length);
                 return '\uE000'.repeat(m.length);
             });
 
@@ -74,39 +61,15 @@
                     });
                     return '\uE000'.repeat(m.length);
                 }
-                const openStart = offset;
-                const openEnd = offset + 2;
-                const closeStart = openEnd + alt.length;
-                const closeEnd = offset + m.length;
-                for (let k = openStart; k < openEnd; k++) hidden[k] = true;
-                for (let k = closeStart; k < closeEnd; k++) hidden[k] = true;
-                spans.push({
-                    kind: 'image-link',
-                    marker: '![',
-                    openStart: openStart,
-                    openEnd: openEnd,
-                    closeStart: closeStart,
-                    closeEnd: closeEnd
-                });
+                const closeStart = offset + 2 + alt.length, closeEnd = offset + m.length;
+                markedSpan('image-link', '![', offset, offset + 2, closeStart, closeEnd);
                 return '\uE000\uE000' + alt + '\uE000'.repeat(closeEnd - closeStart);
             });
 
             // 3. Links — hide [ and ](dest), keep label exposed for emphasis.
             mask = mask.replace(TZ_MD_LINK, function (m, label, dest, offset) {
-                const openStart = offset;
-                const openEnd = offset + 1;
-                const closeStart = openEnd + label.length;
-                const closeEnd = offset + m.length;
-                hidden[openStart] = true;
-                for (let k = closeStart; k < closeEnd; k++) hidden[k] = true;
-                spans.push({
-                    kind: 'link',
-                    marker: '[',
-                    openStart: openStart,
-                    openEnd: openEnd,
-                    closeStart: closeStart,
-                    closeEnd: closeEnd
-                });
+                const closeStart = offset + 1 + label.length, closeEnd = offset + m.length;
+                markedSpan('link', '[', offset, offset + 1, closeStart, closeEnd);
                 return '\uE000' + label + '\uE000'.repeat(closeEnd - closeStart);
             });
 
@@ -127,20 +90,8 @@
                     const lead = rule.hasLead ? arguments[1] : '';
                     const inner = rule.hasLead ? arguments[2] : arguments[1];
                     const mLen = rule.marker.length;
-                    const openStart = offset + lead.length;
-                    const openEnd = openStart + mLen;
-                    const closeStart = openEnd + inner.length;
-                    const closeEnd = closeStart + mLen;
-                    for (let k = openStart; k < openEnd; k++) hidden[k] = true;
-                    for (let k = closeStart; k < closeEnd; k++) hidden[k] = true;
-                    spans.push({
-                        kind: rule.kind,
-                        marker: rule.marker,
-                        openStart: openStart,
-                        openEnd: openEnd,
-                        closeStart: closeStart,
-                        closeEnd: closeEnd
-                    });
+                    const openEnd = offset + lead.length + mLen, closeStart = openEnd + inner.length;
+                    markedSpan(rule.kind, rule.marker, openEnd - mLen, openEnd, closeStart, closeStart + mLen);
                     return lead + '\uE000'.repeat(mLen) + inner + '\uE000'.repeat(mLen);
                 });
             }
@@ -235,16 +186,8 @@
                 // parseInline requires markers to hug non-space (\S). Keep leading/trailing
                 // spaces outside markers so "hello " / " hi" never produce **hello **.
                 if (!/\S/.test(text)) return text;
-                const lead = (text.match(/^\s*/) || [''])[0];
-                const trail = (text.match(/\s*$/) || [''])[0];
-                const core = text.slice(lead.length, text.length - trail.length);
-                if (!core) return text;
-                let s = core;
-                if (m.bold && m.italic) s = '***' + s + '***';
-                else if (m.bold) s = '**' + s + '**';
-                else if (m.italic) s = '*' + s + '*';
-                if (m.strike) s = '~~' + s + '~~';
-                return lead + s + trail;
+                const mark = m.bold && m.italic ? '***' : m.bold ? '**' : m.italic ? '*' : '';
+                return markWords(text, (m.strike ? '~~' : '') + mark, mark + (m.strike ? '~~' : ''));
             }
             let out = '';
             let i = 0;
@@ -305,73 +248,24 @@
                 const spans = o.spans || [];
                 const plainToRaw = o.plainToRaw || [];
                 if (plainStart === plainEnd) {
-                    for (let si = 0; si < spans.length; si++) {
-                        const s = spans[si];
-                        if (s.kind === 'code' && s.openEnd <= o.r0 && o.r0 <= s.closeStart) return null;
-                    }
+                    if (insideCode(spans, o.r0, o.r0)) return null;
                     return withPrefix(body.slice(0, o.r0) + m0 + m0 + body.slice(o.r0));
                 }
-                const ps = Math.max(0, Math.min(plainToRaw.length, plainStart | 0));
-                const pe = Math.max(ps, Math.min(plainToRaw.length, plainEnd | 0));
-                let tps = ps, tpe = pe;
-                while (tps < tpe && /\s/.test(body.charAt(plainToRaw[tps]))) tps++;
-                while (tpe > tps && /\s/.test(body.charAt(plainToRaw[tpe - 1]))) tpe--;
-                if (tps >= tpe) return null;
-                let r0 = plainToRaw[tps];
-                let r1 = plainToRaw[tpe - 1] + 1;
-                for (let si = 0; si < spans.length; si++) {
-                    const s = spans[si];
-                    if (s.kind === 'code' && s.openEnd <= r0 && r1 <= s.closeStart
-                        && (r0 > s.openEnd || r1 < s.closeStart)) {
-                        return null;
-                    }
-                }
-                let changed = true;
-                while (changed) {
-                    changed = false;
-                    for (let si = 0; si < spans.length; si++) {
-                        const s = spans[si];
-                        if (s.kind === 'code' || s.kind === 'image') {
-                            if (s.openStart < r1 && s.closeEnd > r0) {
-                                const n0 = Math.min(r0, s.openStart);
-                                const n1 = Math.max(r1, s.closeEnd);
-                                if (n0 !== r0 || n1 !== r1) { r0 = n0; r1 = n1; changed = true; }
-                            }
-                            continue;
-                        }
-                        if (s.openEnd <= r0 && r1 <= s.closeStart) continue;
-                        if (s.openStart < r0 && s.closeEnd > r0 && s.closeStart < r1) {
-                            const betweenOpen = body.slice(s.openEnd, r0);
-                            if (s.openEnd <= r0 && !/\S/.test(betweenOpen)) {
-                                r0 = s.openStart;
-                                changed = true;
-                                continue;
-                            }
-                        }
-                        if (s.openStart < r1 && s.closeEnd > r1 && r0 < s.openEnd) {
-                            const betweenClose = body.slice(r1, s.closeStart);
-                            if (r1 <= s.closeStart && !/\S/.test(betweenClose)) {
-                                r1 = s.closeEnd;
-                                changed = true;
-                                continue;
-                            }
-                        }
-                    }
-                }
+                const words = rawOfWords(body, plainToRaw, plainStart, plainEnd);
+                if (!words) return null;
+                if (spans.some(s => s.kind === 'code' && s.openEnd <= words.r0 && words.r1 <= s.closeStart
+                    && (words.r0 > s.openEnd || words.r1 < s.closeStart))) return null;
+                const { c0: r0, c1: r1 } = growOverSpans(body, spans, words.r0, words.r1);
                 const sel = body.slice(r0, r1);
                 let around = body.slice(Math.max(0, r0 - m0.length), r0) === m0 && body.slice(r1, r1 + m0.length) === m0;
-                if (around && m0 === '*') {
-                    const singleStar = (r0 < 2 || body[r0 - 2] !== '*') && body[r1 + 1] !== '*';
-                    const tripleStar = r0 >= 3 && body.slice(r0 - 3, r0) === '***' && body.slice(r1, r1 + 3) === '***';
-                    around = singleStar || tripleStar;
-                } else if (around && m0 === '**') {
-                    const exactDouble = (r0 < 3 || body[r0 - 3] !== '*') && body[r1 + 2] !== '*';
-                    const tripleStar = r0 >= 3 && body.slice(r0 - 3, r0) === '***' && body.slice(r1, r1 + 3) === '***';
-                    around = exactDouble || tripleStar;
+                if (around && m0 !== '~~') {
+                    // Exactly these stars, or all three of bold and italic together.
+                    const n = m0.length;
+                    const exactly = (r0 <= n || body[r0 - n - 1] !== '*') && body[r1 + n] !== '*';
+                    around = exactly || (r0 >= 3 && body.slice(r0 - 3, r0) === '***' && body.slice(r1, r1 + 3) === '***');
                 }
                 if (around) return withPrefix(body.slice(0, r0 - m0.length) + sel + body.slice(r1 + m0.length));
-                const sp = sel.match(/^(\s*)([\s\S]*?)(\s*)$/);
-                return withPrefix(body.slice(0, r0) + sp[1] + m0 + sp[2] + m0 + sp[3] + body.slice(r1));
+                return withPrefix(body.slice(0, r0) + markWords(sel, m0) + body.slice(r1));
             }
             return applyInlineFormatRest(body, plainStart, plainEnd, type, withPrefix);
         }
@@ -421,48 +315,66 @@
             }
         }
 
+        /** Is start..end inside inline code (at its edges too)? */
+        function insideCode(spans, start, end) {
+            return spans.some(s => s.kind === 'code' && s.openEnd <= start && end <= s.closeStart);
+        }
+
+        /** Where the words of a plain range are in the Markdown, without the spaces at its ends, or null. */
+        function rawOfWords(body, plainToRaw, plainStart, plainEnd) {
+            let a = Math.max(0, Math.min(plainToRaw.length, plainStart | 0));
+            let b = Math.max(a, Math.min(plainToRaw.length, plainEnd | 0));
+            while (a < b && /\s/.test(body.charAt(plainToRaw[a]))) a++;
+            while (b > a && /\s/.test(body.charAt(plainToRaw[b - 1]))) b--;
+            return a < b ? { r0: plainToRaw[a], r1: plainToRaw[b - 1] + 1 } : null;
+        }
+
+        /** The range made larger until it cuts no code or picture, and takes in marks it only just stops short of. */
+        function growOverSpans(body, spans, c0, c1) {
+            let changed = true;
+            while (changed) {
+                changed = false;
+                for (const s of spans) {
+                    if (s.kind === 'code' || s.kind === 'image') {
+                        if (s.openStart < c1 && s.closeEnd > c0 && (s.openStart < c0 || s.closeEnd > c1)) {
+                            c0 = Math.min(c0, s.openStart);
+                            c1 = Math.max(c1, s.closeEnd);
+                            changed = true;
+                        }
+                        continue;
+                    }
+                    if (s.openEnd <= c0 && c1 <= s.closeStart) continue;
+                    if (s.openEnd <= c0 && s.closeEnd > c0 && s.openStart < c0 && s.closeStart < c1
+                        && !/\S/.test(body.slice(s.openEnd, c0))) {
+                        c0 = s.openStart;
+                        changed = true;
+                    } else if (s.openStart < c1 && s.closeEnd > c1 && c0 < s.openEnd && c1 <= s.closeStart
+                        && !/\S/.test(body.slice(c1, s.closeStart))) {
+                        c1 = s.closeEnd;
+                        changed = true;
+                    }
+                }
+            }
+            return { c0: c0, c1: c1 };
+        }
+
+        /** A mark put after the last word of a text, or before its first. */
+        function markAfter(text, mark) { return text.replace(/\s*$/, sp => mark + sp); }
+        function markBefore(text, mark) { return text.replace(/^\s*/, sp => sp + mark); }
+
+        /** The inside of a span from r0 to r1 replaced by `mid`, and the span kept on what is left at each side of it. */
+        function cutFromSpan(body, s, r0, r1, mid) {
+            const open = body.slice(s.openStart, s.openEnd), close = body.slice(s.closeStart, s.closeEnd);
+            const left = body.slice(s.openEnd, r0), right = body.slice(r1, s.closeStart);
+            return body.slice(0, s.openStart) + (/\S/.test(left) ? markAfter(open + left, close) : left) + mid
+                + (/\S/.test(right) ? markBefore(right, open) + close : right) + body.slice(s.closeEnd);
+        }
+
         function applyInlineFormatRest(body, plainStart, plainEnd, type, withPrefix) {
             const offs = plainRangeToRawOffsets(body, plainStart, plainEnd);
             const r0 = offs.r0, r1 = offs.r1;
             const spans = offs.spans || [];
             const plainToRaw = offs.plainToRaw || [];
-
-            function expandSpanBounds(tr0, tr1) {
-                let c0 = tr0, c1 = tr1;
-                let changed = true;
-                while (changed) {
-                    changed = false;
-                    for (let si = 0; si < spans.length; si++) {
-                        const s = spans[si];
-                        if (s.kind === 'code' || s.kind === 'image') {
-                            if (s.openStart < c1 && s.closeEnd > c0) {
-                                const n0 = Math.min(c0, s.openStart);
-                                const n1 = Math.max(c1, s.closeEnd);
-                                if (n0 !== c0 || n1 !== c1) { c0 = n0; c1 = n1; changed = true; }
-                            }
-                            continue;
-                        }
-                        if (s.openEnd <= c0 && c1 <= s.closeStart) continue;
-                        if (s.openStart < c0 && s.closeEnd > c0 && s.closeStart < c1) {
-                            const betweenOpen = body.slice(s.openEnd, c0);
-                            if (s.openEnd <= c0 && !/\S/.test(betweenOpen)) {
-                                c0 = s.openStart;
-                                changed = true;
-                                continue;
-                            }
-                        }
-                        if (s.openStart < c1 && s.closeEnd > c1 && c0 < s.openEnd) {
-                            const betweenClose = body.slice(c1, s.closeStart);
-                            if (c1 <= s.closeStart && !/\S/.test(betweenClose)) {
-                                c1 = s.closeEnd;
-                                changed = true;
-                                continue;
-                            }
-                        }
-                    }
-                }
-                return { c0: c0, c1: c1 };
-            }
 
             function splitSpanCrossings(c0, c1, stripLinkMid) {
                 let before = body.slice(0, c0);
@@ -479,171 +391,65 @@
                         crossEnd.push(s);
                     }
                 }
+                const marksOf = s => [body.slice(s.openStart, s.openEnd), body.slice(s.closeStart, s.closeEnd)];
+                const dropped = s => stripLinkMid && (s.kind === 'link' || s.kind === 'image-link');
+                const without = (from, to) => from >= c0 && to - c0 <= mid.length ? mid.slice(0, from - c0) + mid.slice(to - c0) : mid;
                 crossStart.sort(function (a, b) { return b.openStart - a.openStart; });
-                for (let si = 0; si < crossStart.length; si++) {
-                    const s = crossStart[si];
-                    const openStr = body.slice(s.openStart, s.openEnd);
-                    const closeStr = body.slice(s.closeStart, s.closeEnd);
-                    const mb = before.match(/^([\s\S]*?)(\s*)$/);
-                    before = mb[1] + closeStr + mb[2];
-                    if (stripLinkMid && (s.kind === 'link' || s.kind === 'image-link')) {
-                        const relClose = s.closeStart - c0;
-                        const relEnd = s.closeEnd - c0;
-                        if (relClose >= 0 && relEnd <= mid.length) {
-                            mid = mid.slice(0, relClose) + mid.slice(relEnd);
-                        }
-                    } else {
-                        const mm = mid.match(/^(\s*)([\s\S]*)$/);
-                        mid = mm[1] + openStr + mm[2];
-                    }
+                for (const s of crossStart) {
+                    const [open, close] = marksOf(s);
+                    before = markAfter(before, close);
+                    mid = dropped(s) ? without(s.closeStart, s.closeEnd) : markBefore(mid, open);
                 }
                 crossEnd.sort(function (a, b) { return a.closeStart - b.closeStart; });
-                for (let si = 0; si < crossEnd.length; si++) {
-                    const s = crossEnd[si];
-                    const openStr = body.slice(s.openStart, s.openEnd);
-                    const closeStr = body.slice(s.closeStart, s.closeEnd);
-                    if (stripLinkMid && (s.kind === 'link' || s.kind === 'image-link')) {
-                        const relOpen = s.openStart - c0;
-                        const relOpenEnd = s.openEnd - c0;
-                        if (relOpen >= 0 && relOpenEnd <= mid.length) {
-                            mid = mid.slice(0, relOpen) + mid.slice(relOpenEnd);
-                        }
-                    } else {
-                        const mm = mid.match(/^([\s\S]*?)(\s*)$/);
-                        mid = mm[1] + closeStr + mm[2];
-                    }
-                    const ma = after.match(/^(\s*)([\s\S]*)$/);
-                    after = ma[1] + openStr + ma[2];
+                for (const s of crossEnd) {
+                    const [open, close] = marksOf(s);
+                    mid = dropped(s) ? without(s.openStart, s.openEnd) : markAfter(mid, close);
+                    after = markBefore(after, open);
                 }
                 return { before: before, mid: mid, after: after };
             }
 
+            if (type !== 'link' && type !== 'code') return null;
+            if (plainStart === plainEnd && insideCode(spans, r0, r0)) return null;
+            const linkOn = text => '[' + ((_pendingLink && _pendingLink.text) || text) + '](' + ((_pendingLink && _pendingLink.url) || 'https://') + ')';
+            if (plainStart === plainEnd) return withPrefix(body.slice(0, r0) + (type === 'link' ? linkOn('Link Text') : '``') + body.slice(r0));
+
+            // The spaces at the ends of the selection stay outside the marks.
+            const words = rawOfWords(body, plainToRaw, plainStart, plainEnd);
+            if (!words) return null;
+            const isAllOf = s => (r0 === s.openEnd && r1 === s.closeStart) || (words.r0 === s.openEnd && words.r1 === s.closeStart);
+            const isIn = s => s.openEnd <= words.r0 && words.r1 <= s.closeStart;
+            const instead = (s, text) => withPrefix(body.slice(0, s.openStart) + text + body.slice(s.closeEnd));
+            const inside = s => body.slice(s.openEnd, s.closeStart);
+            const selected = body.slice(words.r0, words.r1);
+
             if (type === 'link') {
-                if (plainStart === plainEnd) {
-                    for (let si = 0; si < spans.length; si++) {
-                        const s = spans[si];
-                        if (s.kind === 'code' && s.openEnd <= r0 && r0 <= s.closeStart) return null;
-                    }
-                    const lt0 = (_pendingLink && _pendingLink.text) || 'Link Text';
-                    const lu0 = (_pendingLink && _pendingLink.url) || 'https://';
-                    return withPrefix(body.slice(0, r0) + '[' + lt0 + '](' + lu0 + ')' + body.slice(r0));
-                }
-
-                const ps = Math.max(0, Math.min(plainToRaw.length, plainStart | 0));
-                const pe = Math.max(ps, Math.min(plainToRaw.length, plainEnd | 0));
-                let tps = ps, tpe = pe;
-                while (tps < tpe && /\s/.test(body.charAt(plainToRaw[tps]))) tps++;
-                while (tpe > tps && /\s/.test(body.charAt(plainToRaw[tpe - 1]))) tpe--;
-                if (tps >= tpe) return null;
-                const tr0 = plainToRaw[tps];
-                const tr1 = plainToRaw[tpe - 1] + 1;
-
-                // Existing link matching or enclosing selection.
-                for (let si = 0; si < spans.length; si++) {
-                    const s = spans[si];
+                // Links first: the selection is one, or is inside one. Then code.
+                for (const s of spans) {
                     if (s.kind !== 'link' && s.kind !== 'image-link') continue;
-                    if ((r0 === s.openEnd && r1 === s.closeStart) || (tr0 === s.openEnd && tr1 === s.closeStart)) {
-                        if (!_pendingLink) {
-                            return withPrefix(body.slice(0, s.openStart) + body.slice(s.openEnd, s.closeStart) + body.slice(s.closeEnd));
-                        }
-                        const lt1 = _pendingLink.text || body.slice(s.openEnd, s.closeStart);
-                        const lu1 = _pendingLink.url || 'https://';
-                        return withPrefix(body.slice(0, s.openStart) + '[' + lt1 + '](' + lu1 + ')' + body.slice(s.closeEnd));
-                    }
-                    if (s.openEnd <= tr0 && tr1 <= s.closeStart) {
-                        const destPart = body.slice(s.closeStart, s.closeEnd);
-                        const left = body.slice(s.openEnd, tr0);
-                        const midText = body.slice(tr0, tr1);
-                        const right = body.slice(tr1, s.closeStart);
-                        const lm = left.match(/^([\s\S]*?)(\s*)$/);
-                        const rm = right.match(/^(\s*)([\s\S]*)$/);
-                        const leftOut = lm[1] ? '[' + lm[1] + destPart + lm[2] : left;
-                        const rightOut = rm[2] ? rm[1] + '[' + rm[2] + destPart : right;
-                        const lt2 = (_pendingLink && _pendingLink.text) || midText;
-                        const lu2 = (_pendingLink && _pendingLink.url) || 'https://';
-                        return withPrefix(body.slice(0, s.openStart) + leftOut + '[' + lt2 + '](' + lu2 + ')' + rightOut + body.slice(s.closeEnd));
-                    }
+                    if (isAllOf(s)) return instead(s, _pendingLink ? linkOn(inside(s)) : inside(s));
+                    if (isIn(s)) return withPrefix(cutFromSpan(body, s, words.r0, words.r1, linkOn(selected)));
                 }
-
-                // Existing code span matching or enclosing selection.
-                for (let si = 0; si < spans.length; si++) {
-                    const s = spans[si];
+                for (const s of spans) {
                     if (s.kind !== 'code') continue;
-                    if ((r0 === s.openEnd && r1 === s.closeStart) || (tr0 === s.openEnd && tr1 === s.closeStart)) {
-                        const codeRaw = body.slice(s.openStart, s.closeEnd);
-                        const lt3 = (_pendingLink && _pendingLink.text) || codeRaw;
-                        const lu3 = (_pendingLink && _pendingLink.url) || 'https://';
-                        return withPrefix(body.slice(0, s.openStart) + '[' + lt3 + '](' + lu3 + ')' + body.slice(s.closeEnd));
-                    }
-                    if (s.openEnd <= tr0 && tr1 <= s.closeStart) {
-                        const left = body.slice(s.openEnd, tr0);
-                        const midText = body.slice(tr0, tr1);
-                        const right = body.slice(tr1, s.closeStart);
-                        const lm = left.match(/^([\s\S]*?)(\s*)$/);
-                        const rm = right.match(/^(\s*)([\s\S]*)$/);
-                        const leftOut = lm[1] ? '`' + lm[1] + '`' + lm[2] : left;
-                        const rightOut = rm[2] ? rm[1] + '`' + rm[2] + '`' : right;
-                        const lt4 = (_pendingLink && _pendingLink.text) || midText;
-                        const lu4 = (_pendingLink && _pendingLink.url) || 'https://';
-                        return withPrefix(body.slice(0, s.openStart) + leftOut + '[' + lt4 + '](' + lu4 + ')' + rightOut + body.slice(s.closeEnd));
-                    }
+                    if (isAllOf(s)) return instead(s, linkOn(body.slice(s.openStart, s.closeEnd)));
+                    if (isIn(s)) return withPrefix(cutFromSpan(body, s, words.r0, words.r1, linkOn(selected)));
                 }
-
-                const bndL = expandSpanBounds(tr0, tr1);
-                const splitL = splitSpanCrossings(bndL.c0, bndL.c1, true);
-                const matchL = splitL.mid.match(/^(\s*)([\s\S]*?)(\s*)$/);
-                const lt = (_pendingLink && _pendingLink.text) || (matchL && matchL[2]) || 'Link Text';
-                const lu = (_pendingLink && _pendingLink.url) || 'https://';
-                return withPrefix(splitL.before + matchL[1] + '[' + lt + '](' + lu + ')' + matchL[3] + splitL.after);
+            } else {
+                // All of a code span: its marks go. Inside one: it is split.
+                for (const s of spans) {
+                    if (s.kind !== 'code') continue;
+                    if (isAllOf(s)) return instead(s, inside(s));
+                    if (isIn(s)) return withPrefix(cutFromSpan(body, s, words.r0, words.r1, selected));
+                }
             }
 
-            if (type === 'code') {
-                if (plainStart === plainEnd) {
-                    for (let si = 0; si < spans.length; si++) {
-                        const s = spans[si];
-                        if (s.kind === 'code' && s.openEnd <= r0 && r0 <= s.closeStart) return null;
-                    }
-                    return withPrefix(body.slice(0, r0) + '``' + body.slice(r0));
-                }
-
-                // Trim outer whitespace in plain coordinates so trailing spaces stay outside backticks.
-                const ps = Math.max(0, Math.min(plainToRaw.length, plainStart | 0));
-                const pe = Math.max(ps, Math.min(plainToRaw.length, plainEnd | 0));
-                let tps = ps, tpe = pe;
-                while (tps < tpe && /\s/.test(body.charAt(plainToRaw[tps]))) tps++;
-                while (tpe > tps && /\s/.test(body.charAt(plainToRaw[tpe - 1]))) tpe--;
-                if (tps >= tpe) return null;
-                const tr0 = plainToRaw[tps];
-                const tr1 = plainToRaw[tpe - 1] + 1;
-
-                // Toggle OFF when selection matches an existing code span, or split inside one.
-                for (let si = 0; si < spans.length; si++) {
-                    const s = spans[si];
-                    if (s.kind !== 'code') continue;
-                    if ((r0 === s.openEnd && r1 === s.closeStart) || (tr0 === s.openEnd && tr1 === s.closeStart)) {
-                        return withPrefix(body.slice(0, s.openStart) + body.slice(s.openEnd, s.closeStart) + body.slice(s.closeEnd));
-                    }
-                    if (s.openEnd <= tr0 && tr1 <= s.closeStart) {
-                        const left = body.slice(s.openEnd, tr0);
-                        const mid = body.slice(tr0, tr1);
-                        const right = body.slice(tr1, s.closeStart);
-                        const lm = left.match(/^([\s\S]*?)(\s*)$/);
-                        const rm = right.match(/^(\s*)([\s\S]*)$/);
-                        const leftOut = lm[1] ? '`' + lm[1] + '`' + lm[2] : left;
-                        const rightOut = rm[2] ? rm[1] + '`' + rm[2] + '`' : right;
-                        return withPrefix(body.slice(0, s.openStart) + leftOut + mid + rightOut + body.slice(s.closeEnd));
-                    }
-                }
-
-                const bnd = expandSpanBounds(tr0, tr1);
-                const split = splitSpanCrossings(bnd.c0, bnd.c1, false);
-                const cleanMid = split.mid.replace(/`/g, '');
-                const match = cleanMid.match(/^(\s*)([\s\S]*?)(\s*)$/);
-                if (!match || !match[2]) return null;
-                return withPrefix(split.before + match[1] + '`' + match[2] + '`' + match[3] + split.after);
-            }
-
-            return null;
+            const { c0, c1 } = growOverSpans(body, spans, words.r0, words.r1);
+            const split = splitSpanCrossings(c0, c1, type === 'link');
+            const mid = type === 'link' ? split.mid : split.mid.replace(/`/g, '');
+            if (type === 'code' && !mid.trim()) return null;
+            return withPrefix(split.before + (type === 'code' ? markWords(mid, '`')
+                : mid.replace(/^(\s*)([\s\S]*?)(\s*)$/, (m, a, core, z) => a + linkOn(core || 'Link Text') + z)) + split.after);
         }
 
         /** A line a mark never goes on: a table, a fenced block or its fence, a rule, a

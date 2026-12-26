@@ -292,6 +292,9 @@
             return (sel && !sel.isCollapsed) ? sel.toString() : '';
         }
 
+        /** What is selected, to search for: Ctrl+F and the Search tab start with it. */
+        function selectionAsQuery() { return currentSelectionText().trim().slice(0, 200); }
+
         /**
          * Raise the popover.
          *
@@ -738,10 +741,7 @@
                 hideSelPop();
                 if (!q) return;
                 try {
-                    const sb = document.getElementById('sidebar');
-                    if (sb) sb.classList.remove('collapsed');
-                    postMsg('sidebar_state:1');
-                    if (typeof switchTab === 'function') switchTab('search');
+                    openSidebarOn('search');
                     const input = document.getElementById('sidebarSearchInput');
                     if (input) {
                         input.value = q;

@@ -30,27 +30,32 @@ namespace TypoZen
             public string Description { get; set; }
         }
 
+        private static VoiceOption Archetype(string id, string name, string description)
+        {
+            return new VoiceOption { Id = id, Name = name, Description = description };
+        }
+
         public static readonly List<VoiceOption> UniversalArchetypes = new List<VoiceOption>
         {
-            new VoiceOption { Id = "hero-youth-m", Name = "Hero / Youth (Male)", Description = "Clear bright tenor, thoughtful, observant, earnest, youthful hero" },
-            new VoiceOption { Id = "noble-matriarch-f", Name = "Noble Matriarch (Female)", Description = "Soft melodious contralto, composed, serene, poised, quiet penetrating authority" },
-            new VoiceOption { Id = "ruler-commander-m", Name = "Ruler / Commander (Male)", Description = "Deep resonant baritone, charismatic, dignified, natural command, emperor/duke" },
-            new VoiceOption { Id = "crone-inquisitor-f", Name = "Crone / Inquisitor (Female)", Description = "Elderly raspy dry voice, sharp biting cadences, cold severe authority" },
-            new VoiceOption { Id = "veteran-soldier-m", Name = "Veteran Soldier (Male)", Description = "Rough gravelly baritone, battle-scarred warrior, warm poetic cadence" },
-            new VoiceOption { Id = "servant-companion-m", Name = "Servant / Companion (Male)", Description = "Earthy grounded baritone, practical, loyal retainer, dry wit" },
-            new VoiceOption { Id = "maid-attendant-f", Name = "Maid / Attendant (Female)", Description = "Practical warm alto, bustling, caring yet firm, housekeeper" },
-            new VoiceOption { Id = "guard-sentry-m", Name = "Guard / Sentry (Male)", Description = "Gruff blunt tenor/baritone, barking military brevity, vigilant soldier" },
-            new VoiceOption { Id = "fierce-warrior-f", Name = "Fierce Warrior (Female)", Description = "Resonant mezzo, young desert warrior, clear, fierce, ringing intensity" },
-            new VoiceOption { Id = "arrogant-noble-m", Name = "Arrogant Noble (Male)", Description = "High-strung tenor, petulant, proud, theatrical, vain rival" },
-            new VoiceOption { Id = "scheming-courtier-m", Name = "Scheming Courtier (Male)", Description = "Silky smooth oily baritone, hypocritical warmth, polished, sinister vizier" },
-            new VoiceOption { Id = "scholar-mentat-m", Name = "Scholar / Mentat (Male)", Description = "Precise elderly intellectual, dry calculating clinical gravelly diction" },
-            new VoiceOption { Id = "twisted-minion-m", Name = "Twisted Minion (Male)", Description = "Sibilant tenor, purring whisper, sadistic, gloating, theatrical poisoner" },
-            new VoiceOption { Id = "tyrant-overlord-m", Name = "Tyrant / Overlord (Male)", Description = "Deep rumbling bass, heavy, guttural, menacing tyrannical villain" },
-            new VoiceOption { Id = "nomad-chieftain-m", Name = "Nomad Chieftain (Male)", Description = "Weathered desert baritone, solemn, sand-blown, reverent, tribal naib" },
-            new VoiceOption { Id = "sorrowful-healer-m", Name = "Sorrowful Healer (Male)", Description = "Melancholic gentle tenor, soft-spoken with heavy hesitant weary grief" },
-            new VoiceOption { Id = "synthetic-drone-x", Name = "Synthetic Drone (Neutral)", Description = "Crisp synthesized neutral mid-register, hyper-articulate, understated wit" },
-            new VoiceOption { Id = "ingenue-ward-f", Name = "Ingenue / Ward (Female)", Description = "Lyrical soprano, sweet, innocent, curious melodic delivery, young princess" },
-            new VoiceOption { Id = "alien-emissary-x", Name = "Alien Emissary (Neutral)", Description = "Spacious ethereal echoing resonant cadence, ancient, enigmatic cosmic entity" }
+            Archetype("hero-youth-m", "Hero / Youth (Male)", "Clear bright tenor, thoughtful, observant, earnest, youthful hero"),
+            Archetype("noble-matriarch-f", "Noble Matriarch (Female)", "Soft melodious contralto, composed, serene, poised, quiet penetrating authority"),
+            Archetype("ruler-commander-m", "Ruler / Commander (Male)", "Deep resonant baritone, charismatic, dignified, natural command, emperor/duke"),
+            Archetype("crone-inquisitor-f", "Crone / Inquisitor (Female)", "Elderly raspy dry voice, sharp biting cadences, cold severe authority"),
+            Archetype("veteran-soldier-m", "Veteran Soldier (Male)", "Rough gravelly baritone, battle-scarred warrior, warm poetic cadence"),
+            Archetype("servant-companion-m", "Servant / Companion (Male)", "Earthy grounded baritone, practical, loyal retainer, dry wit"),
+            Archetype("maid-attendant-f", "Maid / Attendant (Female)", "Practical warm alto, bustling, caring yet firm, housekeeper"),
+            Archetype("guard-sentry-m", "Guard / Sentry (Male)", "Gruff blunt tenor/baritone, barking military brevity, vigilant soldier"),
+            Archetype("fierce-warrior-f", "Fierce Warrior (Female)", "Resonant mezzo, young desert warrior, clear, fierce, ringing intensity"),
+            Archetype("arrogant-noble-m", "Arrogant Noble (Male)", "High-strung tenor, petulant, proud, theatrical, vain rival"),
+            Archetype("scheming-courtier-m", "Scheming Courtier (Male)", "Silky smooth oily baritone, hypocritical warmth, polished, sinister vizier"),
+            Archetype("scholar-mentat-m", "Scholar / Mentat (Male)", "Precise elderly intellectual, dry calculating clinical gravelly diction"),
+            Archetype("twisted-minion-m", "Twisted Minion (Male)", "Sibilant tenor, purring whisper, sadistic, gloating, theatrical poisoner"),
+            Archetype("tyrant-overlord-m", "Tyrant / Overlord (Male)", "Deep rumbling bass, heavy, guttural, menacing tyrannical villain"),
+            Archetype("nomad-chieftain-m", "Nomad Chieftain (Male)", "Weathered desert baritone, solemn, sand-blown, reverent, tribal naib"),
+            Archetype("sorrowful-healer-m", "Sorrowful Healer (Male)", "Melancholic gentle tenor, soft-spoken with heavy hesitant weary grief"),
+            Archetype("synthetic-drone-x", "Synthetic Drone (Neutral)", "Crisp synthesized neutral mid-register, hyper-articulate, understated wit"),
+            Archetype("ingenue-ward-f", "Ingenue / Ward (Female)", "Lyrical soprano, sweet, innocent, curious melodic delivery, young princess"),
+            Archetype("alien-emissary-x", "Alien Emissary (Neutral)", "Spacious ethereal echoing resonant cadence, ancient, enigmatic cosmic entity")
         };
 
         public sealed class CharacterCast

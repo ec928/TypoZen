@@ -12,6 +12,7 @@
  *   RUN_APP_E2E=1 node tests/tabs-app.mjs     (~20 s, hidden desktop)
  */
 import fs from 'fs';
+import path from 'path';
 import { launchApp, profileFile, sleep } from './app-harness.mjs';
 
 if (process.env.RUN_APP_E2E !== '1') { console.log('skipped (set RUN_APP_E2E=1)'); process.exit(0); }
@@ -99,6 +100,10 @@ try {
     s = await wait(() => { const v = session(); return v && v.count === 2 ? v : null; }, 6000);
     assert(s && s.count === 2 && idx(s, 'C') < 0 && idx(s, 'A') >= 0 && idx(s, 'B') >= 0, 'C is closed; A and B stay', s);
     assert(!(await shown()).includes(docs.C), 'and C is no longer on screen');
+
+    console.log('\n=== follow a link to another file ===');
+    await app.eval((p) => postMsg('open_doc:' + encodeURIComponent(p + '#part')), path.basename(file.C));
+    assert(await showing('C'), 'a link in a document opens the file beside it');
 } catch (e) {
     failed++; console.error('  FAIL ' + e.message.split('\n')[0]);
 } finally {

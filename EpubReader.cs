@@ -328,16 +328,10 @@ namespace TypoZen
                         "<nav\\b[^>]*(?:epub:type\\s*=\\s*\"[^\"]*\\btoc\\b[^\"]*\"|role\\s*=\\s*\"doc-toc\")[^>]*>([\\s\\S]*?)</nav>",
                         RegexOptions.IgnoreCase);
                     string body = tocNav.Success ? tocNav.Groups[1].Value : nav;
-                    int depth = 0;
-                    foreach (Match t in Regex.Matches(body,
-                        "<ol\\b[^>]*>|</ol>|<a\\b[^>]*href\\s*=\\s*\"([^\"]+)\"[^>]*>([\\s\\S]*?)</a>", RegexOptions.IgnoreCase))
+                    foreach (var t in Nested(body, "<ol\\b[^>]*>|</ol>|<a\\b[^>]*href\\s*=\\s*\"([^\"]+)\"[^>]*>([\\s\\S]*?)</a>", "<ol"))
                     {
-                        string v = t.Value;
-                        if (v.StartsWith("</", StringComparison.Ordinal)) { depth = Math.Max(0, depth - 1); continue; }
-                        if (v.StartsWith("<ol", StringComparison.OrdinalIgnoreCase)) { depth++; continue; }
-                        string href = RelativeToOpf(navDir, opfDir, t.Groups[1].Value);
-                        string text = StripTags(t.Groups[2].Value);
-                        if (text.Length > 0) outp.Add(TocJson(text, Math.Max(1, depth), href));
+                        string text = StripTags(t.Key.Groups[2].Value);
+                        if (text.Length > 0) outp.Add(TocJson(text, Math.Max(1, t.Value), RelativeToOpf(navDir, opfDir, t.Key.Groups[1].Value)));
                     }
                     if (outp.Count > 0) return outp;
                 }
@@ -349,18 +343,15 @@ namespace TypoZen
                 if (ncx != null)
                 {
                     string ncxDir = DirOf(Join(opfDir, ncxHref));
-                    int depth = 0;
                     string label = null;
-                    foreach (Match t in Regex.Matches(ncx,
-                        "<navPoint\\b[^>]*>|</navPoint>|<text[^>]*>([\\s\\S]*?)</text>|<content\\b[^>]*src\\s*=\\s*\"([^\"]+)\"",
-                        RegexOptions.IgnoreCase))
+                    foreach (var t in Nested(ncx,
+                        "<navPoint\\b[^>]*>|</navPoint>|<text[^>]*>([\\s\\S]*?)</text>|<content\\b[^>]*src\\s*=\\s*\"([^\"]+)\"", "<navPoint"))
                     {
-                        string v = t.Value;
-                        if (v.StartsWith("</", StringComparison.Ordinal)) { depth = Math.Max(0, depth - 1); continue; }
-                        if (v.StartsWith("<navPoint", StringComparison.OrdinalIgnoreCase)) { depth++; label = null; continue; }
-                        if (v.StartsWith("<text", StringComparison.OrdinalIgnoreCase)) { if (label == null) label = StripTags(t.Groups[1].Value); continue; }
-                        if (depth == 0 || string.IsNullOrEmpty(label)) continue;   // docTitle / pageList
-                        outp.Add(TocJson(label, depth, RelativeToOpf(ncxDir, opfDir, t.Groups[2].Value)));
+                        string v = t.Key.Value;
+                        if (v.StartsWith("<navPoint", StringComparison.OrdinalIgnoreCase)) { label = null; continue; }
+                        if (v.StartsWith("<text", StringComparison.OrdinalIgnoreCase)) { if (label == null) label = StripTags(t.Key.Groups[1].Value); continue; }
+                        if (t.Value == 0 || string.IsNullOrEmpty(label)) continue;   // docTitle / pageList
+                        outp.Add(TocJson(label, t.Value, RelativeToOpf(ncxDir, opfDir, t.Key.Groups[2].Value)));
                         label = "";
                     }
                 }
@@ -450,14 +441,8 @@ namespace TypoZen
             foreach (var e in zip.Entries)
             {
                 if (e.FullName.EndsWith("/")) continue;
-                string dest = Path.GetFullPath(Path.Combine(dir, e.FullName.Replace('/', Path.DirectorySeparatorChar)));
-                // Zip-slip: an archive must not write outside its own directory.
-                // Trailing separator so dest = dir + "_evil\\…" does not match.
-                string rootPrefix = Path.GetFullPath(dir);
-                if (!rootPrefix.EndsWith(Path.DirectorySeparatorChar.ToString())
-                    && !rootPrefix.EndsWith(Path.AltDirectorySeparatorChar.ToString()))
-                    rootPrefix += Path.DirectorySeparatorChar;
-                if (!dest.StartsWith(rootPrefix, StringComparison.OrdinalIgnoreCase)) continue;
+                string dest = InsideDir(dir, e.FullName);
+                if (dest == null) continue;
                 try
                 {
                     Directory.CreateDirectory(Path.GetDirectoryName(dest));
@@ -534,18 +519,33 @@ namespace TypoZen
                 else continue;
 
                 string rel = Uri.UnescapeDataString(uri.Groups[1].Value).Replace('\\', '/').TrimStart('/');
-                string file = Path.GetFullPath(Path.Combine(dir, rel.Replace('/', Path.DirectorySeparatorChar)));
-                // Same trailing-separator prefix as ExtractIfStale. Without it,
-                // dir + "_evil" matches and a hostile encryption.xml can XOR a sibling.
-                string rootPrefix = Path.GetFullPath(dir);
-                if (!rootPrefix.EndsWith(Path.DirectorySeparatorChar.ToString())
-                    && !rootPrefix.EndsWith(Path.AltDirectorySeparatorChar.ToString()))
-                    rootPrefix += Path.DirectorySeparatorChar;
-                if (!file.StartsWith(rootPrefix, StringComparison.OrdinalIgnoreCase) || !File.Exists(file)) continue;
+                string file = InsideDir(dir, rel);
+                if (file == null || !File.Exists(file)) continue;
                 byte[] bytes = File.ReadAllBytes(file);
                 int n = Math.Min(length, bytes.Length);
                 for (int i = 0; i < n; i++) bytes[i] ^= key[i % key.Length];
                 File.WriteAllBytes(file, bytes);
+            }
+        }
+
+        /// <summary>Where a file of the archive goes in `dir`, or null when its name leads out of it: "../" in a hostile book.</summary>
+        private static string InsideDir(string dir, string name)
+        {
+            string full = Path.GetFullPath(Path.Combine(dir, name.Replace('/', Path.DirectorySeparatorChar)));
+            // With its separator, or dir + "_evil" would pass.
+            string root = Path.GetFullPath(dir).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar) + Path.DirectorySeparatorChar;
+            return full.StartsWith(root, StringComparison.OrdinalIgnoreCase) ? full : null;
+        }
+
+        /// <summary>The tags a pattern finds, each with how many of the opening ones it is inside. A closing tag only counts.</summary>
+        private static IEnumerable<KeyValuePair<Match, int>> Nested(string text, string pattern, string opening)
+        {
+            int depth = 0;
+            foreach (Match t in Regex.Matches(text, pattern, RegexOptions.IgnoreCase))
+            {
+                if (t.Value.StartsWith("</", StringComparison.Ordinal)) { depth = Math.Max(0, depth - 1); continue; }
+                if (t.Value.StartsWith(opening, StringComparison.OrdinalIgnoreCase)) depth++;
+                yield return new KeyValuePair<Match, int>(t, depth);
             }
         }
 

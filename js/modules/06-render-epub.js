@@ -717,20 +717,6 @@
                 .trim();
         }
 
-        /** Page elements for model blocks [start, end) of a book, marked for chapter breaks. */
-        function bookBlockFragment(start, end) {
-            const frag = document.createDocumentFragment();
-            for (let i = start; i < end; i++) {
-                const raw = DocumentModel.blocks[i] ? DocumentModel.blocks[i].raw : '';
-                const el = createPreviewBlockEl(raw, false, i);
-                el.setAttribute('data-model-index', String(i));
-                if (_bookDocStarts[i]) el.setAttribute('data-chapter-start', '1');
-                if (_bookUnitStarts[i]) el.setAttribute('data-unit-start', '1');
-                frag.appendChild(el);
-            }
-            return frag;
-        }
-
         /**
          * Blocks for a whole book, and where each spine document starts.
          *
@@ -1440,7 +1426,7 @@
                 mountPageChunk(PageChunks.chunkOfBlock(at));
             } else {
                 PageChunks.mounted = -1;
-                const all = bookBlockFragment(0, n);
+                const all = blocksFragment(0, n);
                 editor.innerHTML = '';
                 editor.appendChild(all);
             }
@@ -1813,22 +1799,28 @@
             return { sels: sels };
         }
 
-        /** A selector's compounds and the combinators between them, at the top level. */
-        function bookCompounds(s) {
-            const parts = [];
-            let depth = 0, cur = '', comb = null;
+        /** Where a selector's combinators are (a space, > + ~), at the top level. */
+        function bookCombinators(s) {
+            const at = [];
+            let depth = 0;
             for (let i = 0; i < s.length; i++) {
                 const c = s[i];
                 if (c === '(' || c === '[') depth++;
                 else if (c === ')' || c === ']') depth--;
-                if (depth === 0 && (c === ' ' || c === '>' || c === '+' || c === '~')) {
-                    if (cur) { parts.push({ comb: comb, sel: cur }); cur = ''; comb = ' '; }
-                    if (c !== ' ') comb = c;
-                    continue;
-                }
-                cur += c;
+                else if (depth === 0 && (c === ' ' || c === '>' || c === '+' || c === '~')) at.push(i);
             }
-            if (cur) parts.push({ comb: comb, sel: cur });
+            return at;
+        }
+
+        /** A selector's compounds and the combinators between them, at the top level. */
+        function bookCompounds(s) {
+            const parts = [];
+            let from = 0, comb = null;
+            for (const i of bookCombinators(s).concat(s.length)) {
+                if (i > from) { parts.push({ comb: comb, sel: s.slice(from, i) }); comb = ' '; }
+                if (i < s.length && s[i] !== ' ') comb = s[i];
+                from = i + 1;
+            }
             return parts;
         }
 
@@ -1892,17 +1884,8 @@
 
         /** Add :not(.block) to the selector's subject, before any pseudo-element. */
         function bookKeepOffBlocks(s) {
-            let depth = 0, subjectFrom = 0;
-            for (let i = 0; i < s.length; i++) {
-                const c = s[i];
-                if (c === '(' || c === '[') depth++;
-                else if (c === ')' || c === ']') depth--;
-                else if (depth === 0 && (c === ' ' || c === '>' || c === '+' || c === '~')) subjectFrom = i + 1;
-            }
-            const subject = s.slice(subjectFrom);
-            const pm = /::?(before|after|first-line|first-letter|marker)\b|::[\w-]+/i.exec(subject);
-            const at = subjectFrom + (pm ? pm.index : subject.length);
-            return s.slice(0, at) + ':not(.block)' + s.slice(at);
+            const at = bookCombinators(s), from = at.length ? at[at.length - 1] + 1 : 0;
+            return s.slice(0, from) + bookBeforePseudoElement(s.slice(from), ':not(.block)');
         }
 
         /** A list of CSSRules rewritten through the allowlist, as CSS text. */

@@ -4,12 +4,9 @@
  *  1. Owners: each job listed is done in one file. Code that needs it calls that file. A new name
  *     in a list is a second path, not a way round the check.
  *  2. Copies: no piece of code appears twice, in the page or in the shell. A piece is WINDOW
- *     tokens in a row that are the same except for the text and numbers in them. Those there were
- *     when the check began (2026-12-25) are in one-path-known.json, which can only get shorter:
- *     a new copy fails, and so does a listed one that has gone (--trim takes it out).
+ *     tokens in a row that are the same except for the text and numbers in them.
  *
  *   node tests/one-path-selftest.mjs           about a second; every build and every commit
- *   node tests/one-path-selftest.mjs --trim    take what has been put right off the list
  */
 import fs from 'fs';
 import path from 'path';
@@ -17,7 +14,6 @@ import { functionStarting } from './code-parts.mjs';
 import { appDir, engineModuleNames } from './engine-source.mjs';
 
 const WINDOW = 60;
-const KNOWN = path.join(appDir, 'tests', 'one-path-known.json');
 let failed = 0;
 const fail = (msg) => { failed++; console.error('  FAIL ' + msg); };
 
@@ -120,16 +116,6 @@ function copiesIn(files) {
 // The Library is a page of its own, so its script is not one of the modules.
 const library = { name: 'library.js', text: read('js/library.js') };
 const found = new Map([...copiesIn([...page, library]), ...copiesIn(shell)]);
-const known = fs.existsSync(KNOWN) ? JSON.parse(fs.readFileSync(KNOWN, 'utf8')) : null;
-const save = (list) => fs.writeFileSync(KNOWN, JSON.stringify(list, null, 2) + '\n');
-if (!known) { save([...found.keys()].sort()); console.log('  list made: ' + found.size); }
-else {
-    for (const [pair, c] of found) if (!known.includes(pair)) {
-        fail(`the same code twice: ${c.at} (${pair}). Make it one function with parameters.`);
-    }
-    const gone = known.filter(p => !found.has(p));
-    if (gone.length && process.argv.includes('--trim')) { save(known.filter(p => found.has(p))); console.log('  taken off the list: ' + gone.length); }
-    else if (gone.length) fail(`${gone.length} on the list are no longer copies: run it with --trim\n       ` + gone.slice(0, 5).join('\n       '));
-}
+for (const [pair, c] of found) fail(`the same code twice: ${c.at} (${pair}). Make it one function with parameters.`);
 if (failed) { console.error('ONE PATH: FAILED'); process.exit(1); }
-console.log(`ONE PATH: ${OWNERS.length} jobs with one owner, no new copies (${found.size} old ones left to put right)`);
+console.log(`ONE PATH: ${OWNERS.length} jobs with one owner, no code twice`);

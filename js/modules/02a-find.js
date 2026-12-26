@@ -33,9 +33,7 @@
                 if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return;
                 if (state.mode === 'source') return;
 
-                const t = e.target;
-                if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || isSourceNode(t))) return;
-                if (t && t.closest && t.closest('#sidebar, #findBar, #tableModal, #helpModal, #aboutModal, #narrHelpModal')) return;
+                if (keyIsForAField(e.target)) return;
 
                 e.preventDefault();
                 e.stopPropagation();
@@ -96,17 +94,7 @@
             if (!bar || !input) return;
             bar.classList.add('open');
             if (prefill != null && prefill !== '') input.value = prefill;
-            else if (!input.value) {
-                try {
-                    const sel = window.getSelection();
-                    if (sel && !sel.isCollapsed && sel.toString().trim()) {
-                        input.value = sel.toString().trim().slice(0, 200);
-                    } else if (state.mode === 'source' && sourceEditor) {
-                        const a = sourceEditor.selectionStart, b = sourceEditor.selectionEnd;
-                        if (b > a) input.value = sourceEditor.value.substring(a, b).slice(0, 200);
-                    }
-                } catch (e) {}
-            }
+            else if (!input.value) input.value = selectionAsQuery();
             runFind(input.value, false, { navigate: false });
             findFromHere();
             try { syncFindReplaceAvailability(); } catch (eRep) {}
@@ -355,47 +343,39 @@
             try { captureReturnJump(); } catch (eRj) {}
             findState.index = index;
             findState.unseen = false;
-            const findBarOpen = isFindBarOpen();
-            if (state.mode === 'source' || findState.kind === 'source' || isSourceSurfaceActive()) {
-                const m = findState.matches[findState.index];
-                // Always select + scroll the hit in Source so the list and the text agree.
-                scrollSourceMatchIntoView(m.start, m.end, true);
+            showCurrentMatch(true);
+            // Only reclaim focus for Ctrl+F; sidebar jumps leave the caret on the match.
+            if (isFindBarOpen()) focusFindInput(false);
+        };
+
+        /** Goes to the match the count is at. `chosen`: clicked in the list, not stepped to. */
+        function showCurrentMatch(chosen) {
+            const m = findState.matches[findState.index], barOpen = isFindBarOpen();
+            if (findState.kind === 'source' || isSourceSurfaceActive()) {
+                // Chosen, it is always selected, so the list and the text agree.
+                scrollSourceMatchIntoView(m.start, m.end, chosen || barOpen);
+                // Every way here moves the ring, or it stays on whichever hit was last clicked.
                 paintSourceHighlights();
             } else if (findState.kind === 'pdf') {
                 window.tzPdfShowMatches(findState.matches, findState.index, true);
             } else if (findState.kind === 'model') {
-                revealModelMatch(findState.matches[findState.index], true, !findBarOpen);
+                revealModelMatch(m, true, !barOpen);
             } else {
                 const r = revealCurrentVisualMatch();
-                if (r) {
-                    // Same arrival flash as marks / model search.
-                    try {
-                        let n = r.startContainer;
-                        if (n && n.nodeType === 3) n = n.parentElement;
-                        const blk = n && n.closest ? n.closest('.block') : null;
-                        const mi = blk
-                            ? DocumentModel.modelIndexOfEl(blk) : -1;
-                        if (mi >= 0) flashMarkFocus(mi);
-                    } catch (eFl) {}
-                }
+                const at = r && r.startContainer, el = at && at.nodeType === 3 ? at.parentElement : at;
+                const block = chosen && el ? el.closest('.block') : null;
+                const mi = block ? DocumentModel.modelIndexOfEl(block) : -1;
+                if (mi >= 0) flashMarkFocus(mi);   // as marks and the model search do on arrival
             }
             updateFindCount();
-            // Only reclaim focus for Ctrl+F; sidebar jumps leave the caret on the match.
-            if (findBarOpen) focusFindInput(false);
-        };
+        }
 
-        /** Collect text nodes under #editor only (skips sidebar, find bar, etc.). */
-        function collectEditorTextNodes() {
+        /** The text nodes under an element, without the empty ones. */
+        function textNodesUnder(root) {
             const nodes = [];
-            if (!editor) return nodes;
-            const walker = document.createTreeWalker(editor, NodeFilter.SHOW_TEXT, {
-                acceptNode: function (node) {
-                    if (!node.nodeValue || node.nodeValue.length === 0) return NodeFilter.FILTER_REJECT;
-                    return NodeFilter.FILTER_ACCEPT;
-                }
-            });
+            const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
             let n;
-            while ((n = walker.nextNode())) nodes.push(n);
+            while ((n = walker.nextNode())) if (n.nodeValue) nodes.push(n);
             return nodes;
         }
 
@@ -404,7 +384,11 @@
          * Uses rendered text (inner text flow) so find matches what the user sees.
          */
         function buildWysiwygSearchIndex() {
-            const nodes = collectEditorTextNodes();
+            return textIndex(editor ? textNodesUnder(editor) : [], true);
+        }
+
+        /** The words of some text nodes in one string, and where each character is. `lines`: a line break between blocks. */
+        function textIndex(nodes, lines) {
             const parts = [];
             const map = []; // map[charIndex] = { node, offset }
             let lastBlock = null;
@@ -417,7 +401,7 @@
                 // snippets read as "...marker row 14- bullet item o...". The newline also
                 // gives this surface line numbers, which the model path already had.
                 let block = null;
-                try { block = getAncestorBlock(node); } catch (e) {}
+                if (lines) try { block = getAncestorBlock(node); } catch (e) {}
                 if (lastBlock !== null && block !== lastBlock) {
                     map.push({ node: node, offset: 0, boundary: true });
                     parts.push('\n');
@@ -784,27 +768,7 @@
          * Build text-node index under a single root (one .block), for post-mount highlight.
          */
         function buildSearchIndexInRoot(root) {
-            const nodes = [];
-            if (!root) return { haystack: '', map: [] };
-            const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, {
-                acceptNode: function (node) {
-                    if (!node.nodeValue || node.nodeValue.length === 0) return NodeFilter.FILTER_REJECT;
-                    return NodeFilter.FILTER_ACCEPT;
-                }
-            });
-            let n;
-            while ((n = walker.nextNode())) nodes.push(n);
-            let haystack = '';
-            const map = [];
-            for (let i = 0; i < nodes.length; i++) {
-                const node = nodes[i];
-                const text = node.nodeValue;
-                for (let j = 0; j < text.length; j++) {
-                    map.push({ node: node, offset: j });
-                    haystack += text.charAt(j);
-                }
-            }
-            return { haystack: haystack, map: map };
+            return textIndex(root ? textNodesUnder(root) : [], false);
         }
 
         /**
@@ -1345,21 +1309,7 @@
             }
             if (!(findState.unseen && dir > 0)) findState.index = (findState.index + dir + findState.matches.length) % findState.matches.length;
             findState.unseen = false;
-            if (state.mode === 'source' || findState.kind === 'source') {
-                const m = findState.matches[findState.index];
-                scrollSourceMatchIntoView(m.start, m.end, isFindBarOpen());
-                // Up/Down and the find bar's arrows come through here, not findJumpTo,
-                // which is the mouse path. Without this the ring stayed on whichever hit
-                // was last clicked while the count and the list moved on.
-                paintSourceHighlights();
-            } else if (findState.kind === 'pdf') {
-                window.tzPdfShowMatches(findState.matches, findState.index, true);
-            } else if (findState.kind === 'model') {
-                revealModelMatch(findState.matches[findState.index], true, !isFindBarOpen());
-            } else {
-                revealCurrentVisualMatch();
-            }
-            updateFindCount();
+            showCurrentMatch(false);
             focusFindInput(false);
         }
 

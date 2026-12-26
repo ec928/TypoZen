@@ -326,6 +326,11 @@
             } catch (e) {}
         }
 
+        /** Marks round the words of a text. The spaces at its ends stay outside: "** bold **" is not bold. */
+        function markWords(text, open, close) {
+            return text.replace(/^(\s*)([\s\S]*?)(\s*)$/, (m, a, words, z) => a + open + words + (close == null ? open : close) + z);
+        }
+
         /**
          * The Markdown for a block after an edit: what was edited, and the rest of the line as
          * it was written.
@@ -476,20 +481,10 @@
                 }
                 // Only a space left in it, after Space over a whole bold word: "****" went into the file.
                 if (/^(?:del|s|strike|strong|b|em|i)$/.test(tag) && !inner.trim()) return inner;
-                if (tag === 'del' || tag === 's' || tag === 'strike') {
-                    const match = inner.match(/^(\s*)([\s\S]*?)(\s*)$/);
-                    return match[1] + '~~' + match[2] + '~~' + match[3];
-                }
-                if (tag === 'strong' || tag === 'b') {
-                    const mark = node.getAttribute('data-mark') === 'u' ? '__' : '**';
-                    const match = inner.match(/^(\s*)([\s\S]*?)(\s*)$/);
-                    return match[1] + mark + match[2] + mark + match[3];
-                }
-                if (tag === 'em' || tag === 'i') {
-                    const mark = node.getAttribute('data-mark') === 'u' ? '_' : '*';
-                    const match = inner.match(/^(\s*)([\s\S]*?)(\s*)$/);
-                    return match[1] + mark + match[2] + mark + match[3];
-                }
+                if (tag === 'del' || tag === 's' || tag === 'strike') return markWords(inner, '~~');
+                const under = node.getAttribute && node.getAttribute('data-mark') === 'u';
+                if (tag === 'strong' || tag === 'b') return markWords(inner, under ? '__' : '**');
+                if (tag === 'em' || tag === 'i') return markWords(inner, under ? '_' : '*');
                 if (tag === 'code') {
                     if (node.parentElement && (node.parentElement.tagName || '').toLowerCase() === 'pre') {
                         return inner;

@@ -158,20 +158,10 @@
                 applyFormatting('h' + e.code.slice(5));
             }
             // Zoom: host owns WebView2.ZoomFactor — page only requests (reliable when editor focused)
-            else if ((e.ctrlKey || e.metaKey) && (e.key === '+' || e.key === '=' || e.code === 'NumpadAdd')) {
+            else if ((e.ctrlKey || e.metaKey) && zoomOfKey(e)) {
                 e.preventDefault();
                 e.stopPropagation();
-                postMsg('zoom:in');
-            }
-            else if ((e.ctrlKey || e.metaKey) && (e.key === '-' || e.key === '_' || e.code === 'NumpadSubtract')) {
-                e.preventDefault();
-                e.stopPropagation();
-                postMsg('zoom:out');
-            }
-            else if ((e.ctrlKey || e.metaKey) && (e.key === '0' || e.code === 'Numpad0')) {
-                e.preventDefault();
-                e.stopPropagation();
-                postMsg('zoom:reset');
+                postMsg('zoom:' + zoomOfKey(e));
             }
             // Tabs: host owns DocTab list
             else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'w') {
@@ -231,6 +221,19 @@
             }
         }, { passive: false, capture: true });
 
+        /** Which way a key zooms, with Ctrl. */
+        function zoomOfKey(e) {
+            if (e.key === '+' || e.key === '=' || e.code === 'NumpadAdd') return 'in';
+            if (e.key === '-' || e.key === '_' || e.code === 'NumpadSubtract') return 'out';
+            return e.key === '0' || e.code === 'Numpad0' ? 'reset' : '';
+        }
+
+        /** Was a key pressed in a text field, Source, the sidebar or a window, not in the document as shown? */
+        function keyIsForAField(t) {
+            return !!t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || isSourceNode(t)
+                || !!(t.closest && t.closest('#sidebar, #findBar, #tableModal, #helpModal, #aboutModal, #narrHelpModal')));
+        }
+
         /**
          * Page / scroll keyboard navigation. Product rules (docs/for-agents.md, README):
          *
@@ -247,8 +250,7 @@
         document.addEventListener('keydown', function (e) {
             if (e.ctrlKey || e.metaKey || e.altKey) return;
             const t = e.target;
-            if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || isSourceNode(t))) return;
-            if (t && t.closest && t.closest('#sidebar, #findBar, #tableModal, #helpModal, #aboutModal, #narrHelpModal, #aboutModal')) return;
+            if (keyIsForAField(t)) return;
 
             const hasSearchHits = !!(findState.matches && findState.matches.length);
             // Reader sets contenteditable=false; Preview keeps a real caret.

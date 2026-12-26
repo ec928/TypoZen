@@ -264,17 +264,15 @@ namespace TypoZen
 
             // Engine first would leave a usable marker before the model arrived, so the
             // patched engine.js is written last -- see the install order below.
-            x.Files.Add(new ExtensionFile { Url = OrtBase + "ort-wasm-simd-threaded.jsep.mjs", Path = "ort-wasm-simd-threaded.jsep.mjs", Bytes = 44484, Sha256 = KokoroShaOf("ort-wasm-simd-threaded.jsep.mjs") });
-            x.Files.Add(new ExtensionFile { Url = OrtBase + "ort-wasm-simd-threaded.jsep.wasm", Path = "ort-wasm-simd-threaded.jsep.wasm", Bytes = 21596019, Sha256 = KokoroShaOf("ort-wasm-simd-threaded.jsep.wasm") });
-            x.Files.Add(new ExtensionFile { Url = HfBase + "config.json", Path = hf + "config.json", Bytes = 44, Sha256 = KokoroShaOf("config.json") });
-            x.Files.Add(new ExtensionFile { Url = HfBase + "tokenizer.json", Path = hf + "tokenizer.json", Bytes = 3497, Sha256 = KokoroShaOf("tokenizer.json") });
-            x.Files.Add(new ExtensionFile { Url = HfBase + "tokenizer_config.json", Path = hf + "tokenizer_config.json", Bytes = 113, Sha256 = KokoroShaOf("tokenizer_config.json") });
-            x.Files.Add(new ExtensionFile { Url = HfBase + "onnx/" + model, Path = hf + "onnx/" + model, Bytes = modelBytes, Sha256 = KokoroShaOf("onnx/" + model) });
-            foreach (string row in Voices)
-            {
-                string v = VoiceId(row);
-                x.Files.Add(new ExtensionFile { Url = HfBase + "voices/" + v + ".bin", Path = hf + "voices/" + v + ".bin", Bytes = 522240, Sha256 = KokoroShaOf("voices/" + v + ".bin") });
-            }
+            Action<string, string, string, long> add = (from, to, file, bytes) =>
+                x.Files.Add(new ExtensionFile { Url = from + file, Path = to + file, Bytes = bytes, Sha256 = KokoroShaOf(file) });
+            add(OrtBase, "", "ort-wasm-simd-threaded.jsep.mjs", 44484);
+            add(OrtBase, "", "ort-wasm-simd-threaded.jsep.wasm", 21596019);
+            add(HfBase, hf, "config.json", 44);
+            add(HfBase, hf, "tokenizer.json", 3497);
+            add(HfBase, hf, "tokenizer_config.json", 113);
+            add(HfBase, hf, "onnx/" + model, modelBytes);
+            foreach (string row in Voices) add(HfBase, hf, "voices/" + VoiceId(row) + ".bin", 522240);
             // Checked as downloaded, before PatchEngine rewrites its two addresses.
             x.Files.Add(new ExtensionFile { Url = KokoroJs, Path = "engine.js", Bytes = 2135146, Sha256 = KokoroShaOf("engine.js"), PatchEngine = true });
             return x;

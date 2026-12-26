@@ -49,7 +49,7 @@ function extractFunction(name) {
 
 const names = [
     'escapeHtml', 'safeUrl', 'parseInline',
-    'plainAndMarksFromMarkdown', 'emitInlineMarkdownFromMarks', 'applyInlineFormatToRaw', 'applyMarksModelToBody', 'applyInlineFormatRest',
+    'plainAndMarksFromMarkdown', 'emitInlineMarkdownFromMarks', 'applyInlineFormatToRaw', 'applyMarksModelToBody', 'applyInlineFormatRest', 'insideCode', 'rawOfWords', 'growOverSpans', 'markAfter', 'markBefore', 'cutFromSpan', 'markWords',
     'plainRangeToRawOffsets'
 ];
 let src = 'const _tzImageData = {}; function tzRequestPendingImages() {}\n';
