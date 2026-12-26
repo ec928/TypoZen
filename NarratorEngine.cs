@@ -6,7 +6,6 @@ using System.Net;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
-using System.Web.Script.Serialization;
 
 namespace TypoZen
 {
@@ -24,16 +23,63 @@ namespace TypoZen
     {
         public string Name;                 // "Qwen", "Breeze": in the log and the messages
         public int Port;
-        public Func<string, string> RootDir;            // cacheDir -> the extension folder
-        public Func<string, string> CacheDir;           // cacheDir -> where rendered audio goes
-        public Func<string, string> PythonPath;         // cacheDir -> the environment's python.exe
-        public Func<string, string> ScriptPath;         // appDir -> sidecar.py beside the exe
-        public Func<string, bool> EnvironmentReady;     // cacheDir -> installed and finished
+        public string Folder;               // under the extensions folder: "QwenTTS"
+        public string ModelFile;            // a file its model has, in RootDir; null when Python alone says it is there
         public Func<string, string> ExtraArgs = c => ""; // cacheDir -> more command-line arguments
         /// <summary>The start clock's wording: what a normal start takes.</summary>
         public Func<int, string> StartingMessage;
         /// <summary>The longest a start may take before it is given up.</summary>
         public int StartLimitSeconds = 180;
+
+        // The narrator as a reading voice, beside Kokoro's and Windows' own. Everything that differs
+        // between the two is here, so nothing else has to ask which of them it is.
+        /// <summary>Its id in the list of reading voices.</summary>
+        public string VoiceId { get { return Name.ToLowerInvariant() + "_narrator"; } }
+        /// <summary>The web hosts the page fetches its audio from; the second in Privacy Mode.</summary>
+        public string HostName;
+        public string PrivateHostName { get { return HostName + "p"; } }
+        /// <summary>What a normal start takes, for the reading bar.</summary>
+        public int UsualStartSeconds;
+        public Func<string, List<KeyValuePair<string, string>>> SavedVoices;    // cacheDir -> (id, name)
+        public Func<string, string> CurrentVoice;                               // cacheDir -> id
+        public Action<string, string> SetVoice;                                 // cacheDir, id
+        public Func<string, string, string> VoiceDescription;                   // cacheDir, id
+        public Func<string, string, double, bool, string> PageSettingsJson;     // cacheDir, book, speed, private
+
+        public static NarratorEngine[] All { get { return new[] { QwenNarrator.Engine, BreezeNarrator.Engine }; } }
+
+        /// <summary>The narrator of that name, as the page or a log says it ("breeze"); Qwen for any other.</summary>
+        public static NarratorEngine Named(string name)
+        {
+            return Array.Find(All, n => string.Equals(n.Name, name, StringComparison.OrdinalIgnoreCase)) ?? QwenNarrator.Engine;
+        }
+
+        public string RootDir(string cacheDir) { return Path.Combine(ExtensionCatalog.ExtensionsDir(cacheDir), Folder); }
+        /// <summary>Where the rendered audio and the group manifests live.</summary>
+        public string CacheDir(string cacheDir) { return Path.Combine(RootDir(cacheDir), "narration"); }
+        private string PythonPath(string cacheDir) { return Path.Combine(RootDir(cacheDir), "venv", "Scripts", "python.exe"); }
+        private string ScriptPath(string appDir) { return Path.Combine(appDir, "tools", Name.ToLowerInvariant() + "-narrator", "sidecar.py"); }
+
+        /// <summary>
+        /// The environment in the data folder is there and finished: an install still under way,
+        /// or stopped part-way, leaves install.part behind (NarratorInstaller) and does not count.
+        /// </summary>
+        public bool EnvironmentReady(string cacheDir)
+        {
+            string root = RootDir(cacheDir);
+            return File.Exists(PythonPath(cacheDir)) && !File.Exists(Path.Combine(root, "install.part"))
+                && (ModelFile == null || File.Exists(Path.Combine(root, ModelFile)));
+        }
+
+        public string VoicesDir(string cacheDir) { return Path.Combine(RootDir(cacheDir), "voices"); }
+
+        /// <summary>A voice's name as the reader knows it; the voice in use when no id is given.</summary>
+        public string VoiceName(string cacheDir, string id = null)
+        {
+            if (string.IsNullOrEmpty(id)) id = CurrentVoice(cacheDir);
+            foreach (var v in SavedVoices(cacheDir)) if (v.Key == id) return v.Value;
+            return id;
+        }
 
         /// <summary>This session's folder for audio rendered in Privacy Mode (set at start-up).</summary>
         public string PrivateCacheDir;
@@ -70,7 +116,7 @@ namespace TypoZen
         {
             try
             {
-                string dir = CacheDir != null ? CacheDir(cacheDir) : null;
+                string dir = CacheDir(cacheDir);
                 if (string.IsNullOrEmpty(dir) || !Directory.Exists(dir)) return;
                 var di = new DirectoryInfo(dir);
                 var files = di.GetFiles("*.wav");
@@ -157,7 +203,7 @@ namespace TypoZen
                 string text;
                 using (var r = new StreamReader(ex.Response.GetResponseStream(), Encoding.UTF8)) text = r.ReadToEnd();
                 object err;
-                var d = new JavaScriptSerializer().Deserialize<Dictionary<string, object>>(text);
+                var d = Json.Read(text);
                 throw new Exception(d != null && d.TryGetValue("error", out err) ? Convert.ToString(err) : text);
             }
         }
@@ -188,7 +234,7 @@ namespace TypoZen
                 req.Timeout = 2000;
                 using (var resp = (HttpWebResponse)req.GetResponse())
                 using (var reader = new StreamReader(resp.GetResponseStream()))
-                    return new JavaScriptSerializer().Deserialize<Dictionary<string, object>>(reader.ReadToEnd());
+                    return Json.Read(reader.ReadToEnd());
             }
             catch { return null; }
         }

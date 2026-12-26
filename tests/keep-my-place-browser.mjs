@@ -153,7 +153,7 @@ async function run(lay, part) {
         for (const sizes of [[[900, 700]], [[1000, 800], [1150, 850], [1280, 900]]]) {
             for (const [width, height] of sizes) { await page.setViewport({ width, height }); await sleep(30); }
             await sleep(500);
-            const now = await page.evaluate(i => { const e = elementForModelIndex(+i); return e ? Math.round(e.getBoundingClientRect().top) : null; }, i);
+            const now = await page.evaluate(i => { const e = lineOnPage(+i); return e ? Math.round(e.getBoundingClientRect().top) : null; }, i);
             ok(now != null && Math.abs(now - y) <= 8, 'the text being read stays put when the window becomes ' + sizes[sizes.length - 1].join(' x ') + ' (' + y + ' -> ' + now + ')');
         }
     }

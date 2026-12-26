@@ -129,16 +129,14 @@ console.log('\n--- 5. the theme editor never substitutes a font ---');
     // for anything it did not recognise -- and the dialog previews AND saves from that
     // selection, so opening Customize Theme on Solarized Light and saving rewrote its font
     // to Inter. The font was installed and offered; only the stack text differed.
-    // Theme editor lives in TypoZen_App.cs (and optionally TypoZen_Themes.cs if split).
-    let appCs = fs.readFileSync(path.join(appDir, 'TypoZen_App.cs'), 'utf8');
-    const themesCs = path.join(appDir, 'TypoZen_Themes.cs');
-    if (fs.existsSync(themesCs)) appCs += '\n' + fs.readFileSync(themesCs, 'utf8');
-    assert(/int selectedFont = -1;/.test(appCs),
-        'the editor does not default the font selection to preset 0');
-    assert(/LeadingFamily\(_fontPresets\[i\]\[1\]\)/.test(appCs),
+    const appCs = ['TypoZen_App.cs', 'TypoZen_Themes.cs', 'TypoZen_ThemeWindow.cs']
+        .map(f => fs.readFileSync(path.join(appDir, f), 'utf8')).join('\n');
+    assert(/bool now = .*SameFamily\(stack, p\[1\]\)/.test(appCs),
         'the editor matches on the leading family, not the whole stack string');
-    assert(/\? _resetFn/.test(appCs),
+    assert(/stacks\.Add\(now \? stack : p\[1\]\)/.test(appCs),
         'saving without changing the family keeps the theme stack verbatim');
+    assert(/if \(list\.SelectedIndex < 0 && [^\n]*\n\s*\{\s*\n\s*stacks\.Add\(stack\)/.test(appCs),
+        'a font that is not on the list is added as itself, not replaced by the first one');
     // The picker lists typefaces, not one row per hand-written stack. Asserted on the
     // declaration itself -- an earlier version of this grepped the whole file for "(Serif)"
     // and failed on the comment explaining the change.

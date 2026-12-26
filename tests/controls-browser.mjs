@@ -28,11 +28,11 @@ function check(ok, msg) {
 // The host's own messages (TypoZen_App.cs: toolbar buttons, menus, shortcuts).
 const FMT = ['bold', 'italic', 'strike', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'list', 'ol', 'checklist', 'quote', 'link', 'table'];
 const CMDS = ['cut', 'select_all', 'mark_toggle', 'show_marks', 'show_outline', 'show_search', 'toggle_focus',
-    'toggle_search_sidebar', 'toggle_sidebar', 'toggle_typewriter', 'find', 'find_replace', 'wordwrap_on', 'sidebar_edge:0',
-    'sidebar_edge:1', 'view_set:mode:source', 'view_set:mode:reader', 'view_set:columns:2'];
+    'toggle_search_sidebar', 'toggle_sidebar', 'toggle_typewriter', 'find', 'find_replace', 'wordwrap_off', 'wordwrap_on',
+    'sidebar_edge:1', 'sidebar_edge:0', 'view_set:mode:source', 'view_set:mode:reader', 'view_set:columns:2'];
 // Commands whose whole effect is outside the page (the clipboard, a message to the host),
-// so "nothing changed on the page" is right for them. Kept short and named on purpose.
-const NO_PAGE_EFFECT = new Set(['cmd:copy', 'cmd:view_sync', 'cmd:return_jump']);
+// or closes what is not open, so "nothing changed on the page" is right for them. Kept short and named on purpose.
+const NO_PAGE_EFFECT = new Set(['cmd:copy', 'cmd:view_sync', 'cmd:return_jump', 'cmd:sidebar_edge:0']);
 
 const DOC = '# Title\n\nFirst paragraph with some words.\n\n| A | B |\n|---|---|\n| 1 | 2 |\n\nLast paragraph here.';
 

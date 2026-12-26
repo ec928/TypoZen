@@ -1,7 +1,7 @@
 /**
  * Format > Callout and Format > Normal text, in Preview and Source.
  *
- * The rules are in 04-lists.js above calloutPlan (Ed approved 2026-11-21): a header above
+ * The rules are in 05f-format.js above calloutPlan (Ed approved 2026-11-21): a header above
  * the selected lines and "> " on each; ">" for a blank line inside; a blank line before
  * the header inside a quote and after the box when text follows; another type retypes
  * the header; the same type takes the box apart and keeps a title. Each case checks the
@@ -38,7 +38,7 @@ try {
         await settled(page);
     };
     // The host's path for a menu or toolbar click: freeze the selection, then format.
-    const fmt = async (t) => { await page.evaluate((x) => { freezeFormatSelection(); applyFormatting(x); }, t); await settled(page); };
+    const fmt = async (t) => { await page.evaluate((x) => { applyFormatting(x); }, t); await settled(page); };
     const clickLine = async (i) => {
         const el = await page.$('#editor .block[data-model-index="' + i + '"]');
         await el.click();

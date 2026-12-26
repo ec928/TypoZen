@@ -1,0 +1,519 @@
+// TypoZen module: 04a-lines.js
+// Classic script; shares page globals. Load order: js/modules/load-order.json.
+//
+// Lines cut and joined, keeping their marks: what is left of a line a selection starts or ends in,
+// and two lines made one.
+
+        /** Is there a picture of this line in the range? A picture has no text, so a test of the
+         *  range's text alone took the end of a picture line for its start: Enter after a picture
+         *  pushed it down instead of starting a line below it (2026-12-24). */
+        function rangeHasPicture(block, range) {
+            return Array.prototype.some.call(block.querySelectorAll('img'), function (i) { return range.intersectsNode(i); });
+        }
+
+        /** How many characters a line shows, as locateOffsetInBlock counts them. */
+        function visibleLengthOfBlock(el) {
+            // The browser's own <br> at the end of an edited line is not there once it is redrawn.
+            let n = 0, br = 0;
+            const tw = document.createTreeWalker(el, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT);
+            for (let x = tw.nextNode(); x; x = tw.nextNode()) {
+                if (x.nodeName === 'BR') br++;
+                else if (x.nodeType === 3 && x.nodeValue) { n += br + x.nodeValue.length; br = 0; }
+            }
+            return n;
+        }
+
+        /** Where a line ends as it is drawn: its characters, and the pictures its last text is before. */
+        function endOfLinePoint(el) {
+            const imgs = el.querySelectorAll('img');
+            const last = imgs[imgs.length - 1];
+            let after = false;
+            if (last) {
+                const r = document.createRange();
+                r.selectNodeContents(el);
+                r.setStartAfter(last);
+                after = r.toString() === '';
+            }
+            return { offset: visibleLengthOfBlock(el), pics: after ? imgs.length : 0 };
+        }
+
+        /** The caret where two lines were joined: `at` is endOfLinePoint of the first. */
+        function placeCaretAtJoin(el, at) {
+            const img = at.pics ? el.querySelectorAll('img')[at.pics - 1] : null;
+            if (!img) { setCaretAtOffset(el, at.offset); return; }
+            const r = document.createRange();
+            r.setStartAfter(img);
+            selectRange(r);
+        }
+
+        /** The caret with `tail` characters and `pics` pictures of the line after it: 0 and 0 is
+         *  the line's end. An offset in characters cannot say which side of a picture it is. */
+        function placeCaretBeforeTail(el, tail, pics) {
+            const imgs = el.querySelectorAll('img');
+            const next = pics ? imgs[imgs.length - pics] : null;
+            if (next) {
+                // The words after it may be before that picture or after it.
+                const r = document.createRange();
+                r.selectNodeContents(el);
+                r.setStartBefore(next);
+                if (r.toString().length === tail) {
+                    window.getSelection().collapse(next.parentNode, Array.prototype.indexOf.call(next.parentNode.childNodes, next));
+                    return;
+                }
+            }
+            if (tail > 0 && el.querySelector('img')) {
+                const tw = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+                const texts = [];
+                while (tw.nextNode()) texts.push(tw.currentNode);
+                for (let i = texts.length - 1, left = tail; i >= 0; i--) {
+                    const n = texts[i].nodeValue.length;
+                    if (n >= left) { window.getSelection().collapse(texts[i], n - left); return; }
+                    left -= n;
+                }
+            }
+            const end = endOfLinePoint(el);
+            placeCaretAtJoin(el, tail > 0 ? { offset: Math.max(0, end.offset - tail), pics: 0 } : end);
+        }
+
+        /** Merge neighbouring inline elements that mean the same (bold next to bold, a link
+         *  next to the same link), so a line put back together does not save as **a****b**. */
+        function mergeAdjacentInline(root) {
+            const same = function (a, b) {
+                if (!a || !b || a.nodeType !== 1 || b.nodeType !== 1 || a.tagName !== b.tagName) return false;
+                if (!/^(STRONG|B|EM|I|CODE|DEL|S|STRIKE|MARK|U|A)$/.test(a.tagName)) return false;
+                if (a.tagName === 'A' && a.getAttribute('href') !== b.getAttribute('href')) return false;
+                return true;
+            };
+            const walk = function (el) {
+                let n = el.firstChild;
+                while (n) {
+                    const next = n.nextSibling;
+                    if (same(n, next)) {
+                        while (next.firstChild) n.appendChild(next.firstChild);
+                        next.remove();
+                        continue;   // compare n with its new neighbour
+                    }
+                    if (n.nodeType === 1) walk(n);
+                    n = n.nextSibling;
+                }
+            };
+            root.normalize();   // an empty text node between two halves of a word kept them apart
+            walk(root);
+        }
+
+        /**
+         * Two pieces of one line's Markdown joined, each keeping its marks: "**os**" and
+         * "**car**" make "**oscar**", not "**os****car**" (a multi-line paste joined the
+         * kept head and the first pasted line as strings). Falls back to a + b when the
+         * result does not read as the two pieces.
+         */
+        function concatMarkdown(a, b) {
+            a = String(a == null ? '' : a);
+            b = String(b == null ? '' : b);
+            if (!a) return b;
+            if (!b) return a;
+            if (a.indexOf('\n') >= 0 || b.indexOf('\n') >= 0) return a + b;
+            // b starting with a block marker ("- item", "## x"): rendered alone its marker is
+            // not text and would be dropped; joined as text it stays, as it always did.
+            if (/^[ \t]*(#{1,6}[ \t]|>|[-*+][ \t]|\d+[.)][ \t]|\|)/.test(b)) return a + b;
+            try {
+                const r = insertMarkdownIntoLine(a, 1e9, b);   // the end of a (| 0 safe, unlike MAX_SAFE_INTEGER)
+                return r ? r.raw : a + b;
+            } catch (e) { return a + b; }
+        }
+
+        /**
+         * Two whole lines joined by Backspace or Delete. As they are written, except where marks
+         * meet: Enter inside bold and Backspace again left "**bo****ld**", which other programs
+         * show with its asterisks.
+         */
+        function joinLineRaws(a, b) {
+            return /[*_~`]$/.test(a) && /^[*_~`]/.test(b) ? concatMarkdown(a, b) : a + b;
+        }
+
+        /**
+         * Line `raw` with Markdown `pasted` inserted at visible offset `off` (or replacing
+         * `[off, endOff)` when `endOff > off`), each part keeping its own marks.
+         * Returns { raw, addedLength } or null (a table or fence line, or a result that
+         * does not read as the line with the paste in it).
+         */
+        function insertMarkdownIntoLine(raw, off, pasted, endOff) {
+            raw = String(raw == null ? '' : raw);
+            pasted = String(pasted == null ? '' : pasted);
+            if (raw.indexOf('\n') >= 0 || pasted.indexOf('\n') >= 0) return null;
+            const make = function (r) {
+                const el = document.createElement('div');
+                el.className = 'block';
+                el.setAttribute('data-raw', r);
+                renderBlockPreview(el, r);
+                return el;
+            };
+            const unwrap = function (nodes) {
+                while (nodes.length === 1 && nodes[0].nodeType === 1
+                       && (/^(P|H[1-6]|BLOCKQUOTE|LI|UL|OL|DIV)$/.test(nodes[0].tagName) || nodes[0].classList.contains('task-text'))) {
+                    nodes = Array.from(nodes[0].childNodes);
+                }
+                return nodes;
+            };
+            const el = make(raw);
+            const pics = endOff > off ? -1 : el.querySelectorAll('img').length;
+            const vis = el.textContent || '';
+            off = Math.max(0, Math.min(off | 0, vis.length));
+            endOff = endOff != null ? Math.max(off, Math.min(endOff | 0, vis.length)) : off;
+            const leadSp = (/^[ \t\u00a0]+/.exec(pasted) || [''])[0].replace(/\u00a0/g, ' ');
+            const trailSp = (/[ \t\u00a0]+$/.exec(pasted) || [''])[0].replace(/\u00a0/g, ' ');
+            const p = make(pasted);
+            const pastedPics = p.querySelectorAll('img').length;
+            const pNodes = unwrap(Array.from(p.childNodes));
+            // Rendered, those spaces are no-break spaces: read them as spaces, or each edge
+            // space was added a second time.
+            const pVis = (p.textContent || '').replace(/ /g, ' ');
+            if (leadSp && !pVis.startsWith(leadSp)) pNodes.unshift(document.createTextNode(leadSp));
+            if (trailSp && !pVis.endsWith(trailSp)) pNodes.push(document.createTextNode(trailSp));
+            const pastedVis = pNodes.map(function (n) { return n.textContent || ''; }).join('');
+            if (!pastedVis) return null;
+            if (endOff > off) {
+                const pcA = pointForOffset(el, off);
+                const pcB = pointForOffset(el, endOff);
+                if (!pcA || !pcB) return null;
+                const delRange = document.createRange();
+                delRange.setStart(pcA.node, pcA.offset);
+                delRange.setEnd(pcB.node, pcB.offset);
+                delRange.deleteContents();
+            }
+            const pc = pointForOffset(el, off);
+            if (!pc) return null;
+            const tailRange = document.createRange();
+            tailRange.setStart(pc.node, pc.offset);
+            tailRange.setEnd(el, el.childNodes.length);
+            const tailNodes = unwrap(Array.from(tailRange.extractContents().childNodes));
+            let host = el;
+            while (host.children.length === 1 && host.firstElementChild
+                   && /^(P|H[1-6]|BLOCKQUOTE|LI|UL|OL|DIV)$/.test(host.firstElementChild.tagName)) {
+                host = host.firstElementChild;
+            }
+            const textHost = host.querySelector('.task-text') || host;
+            pNodes.forEach(function (n) { textHost.appendChild(n); });
+            tailNodes.forEach(function (n) { textHost.appendChild(n); });
+            // A space at the edge of the paste, with bold on both sides, is bold too: one run, not two.
+            [pNodes[0], pNodes[pNodes.length - 1]].forEach(function (n) {
+                const before = n.previousSibling, after = n.nextSibling;
+                if (n.nodeType === 3 && !n.nodeValue.trim() && before && after && before.nodeType === 1
+                    && before.tagName === after.tagName && /^(STRONG|B|EM|I|DEL|S|STRIKE)$/.test(before.tagName)) before.appendChild(n);
+            });
+            try {
+                const marks = el.querySelectorAll('strong, b, em, i, del, s, strike, code, mark, u, a');
+                for (let i = marks.length - 1; i >= 0; i--) {
+                    if ((marks[i].textContent || '') === '' && !marks[i].querySelector('img, br')) marks[i].remove();
+                }
+            } catch (eE) {}
+            mergeAdjacentInline(el);
+            let md = null;
+            try { md = blockHtmlToMarkdown(el); } catch (eMd) { return null; }
+            if (md == null) return null;
+            const check = make(String(md));
+            const plainSp = function (t) { return String(t || '').replace(/\u00a0/g, ' '); };   // an edge space is drawn as a no-break one
+            if (plainSp(check.textContent) !== plainSp(vis.slice(0, off) + pastedVis + vis.slice(endOff))) return null;
+            // A picture is not in that text: lines pasted after one deleted it.
+            if (pics >= 0 && check.querySelectorAll('img').length !== pics + pastedPics) return null;
+            return { raw: String(md), addedLength: pastedVis.length };
+        }
+
+        /**
+         * The Markdown of the part of one line shown between visible offsets start..end.
+         *
+         * The line is rendered, everything outside the part is removed, and the rest is
+         * serialised against the line's own Markdown, so a part that starts inside **bold**
+         * comes out as **...** and a link keeps its address. A part that does not start at
+         * the line's start leaves the heading / list / quote marker behind (it was not
+         * selected). Null for a table or a fence, or when the result does not read exactly
+         * as the part -- the caller then copies the words shown.
+         *
+         * pics: {from, to}, the pictures before the part and up to its end. A picture has no
+         * characters, so offsets alone cannot say whether it was selected; without pics it is
+         * left out or in by chance ("b![](p)" copied from "ab![](p)cd" lost the picture).
+         */
+        function partialLineMarkdown(raw, start, end, pics) {
+            raw = String(raw == null ? '' : raw);
+            if (raw.indexOf('\n') >= 0) return null;
+            const make = function (r) {
+                const el = document.createElement('div');
+                el.className = 'block';
+                el.setAttribute('data-raw', r);
+                renderBlockPreview(el, r);
+                return el;
+            };
+            const el = make(raw);
+            const vis = el.textContent || '';
+            start = Math.max(0, Math.min(start | 0, vis.length));
+            end = Math.max(start, Math.min(end | 0, vis.length));
+            const want = vis.slice(start, end);
+            const imgs = pics ? Array.prototype.slice.call(el.querySelectorAll('img')) : [];
+            const kept = pics ? pics.to - pics.from : 0;
+            if (!want && !kept) return '';
+            // The point for an offset, moved past or before the pictures it does not know of.
+            const pointWith = function (offset, count) {
+                const at = pointForOffset(el, offset) || { node: el, offset: 0 };
+                const r = document.createRange();
+                r.setStart(at.node, at.offset);
+                r.collapse(true);
+                const before = imgs[count - 1], after = imgs[count];
+                if (before && r.comparePoint(before.parentNode, Array.prototype.indexOf.call(before.parentNode.childNodes, before)) >= 0) {
+                    r.setStartAfter(before);
+                } else if (after && r.comparePoint(after.parentNode, Array.prototype.indexOf.call(after.parentNode.childNodes, after)) < 0) {
+                    r.setStartBefore(after);
+                }
+                return { node: r.startContainer, offset: r.startOffset };
+            };
+            const pe = imgs.length ? pointWith(end, pics.to) : pointForOffset(el, end);
+            if (!pe) return null;
+            const tail = document.createRange();
+            tail.setStart(pe.node, pe.offset);
+            tail.setEnd(el, el.childNodes.length);
+            tail.deleteContents();
+            if (start > 0 || (pics && pics.from > 0)) {
+                const ps = imgs.length ? pointWith(start, pics.from) : pointForOffset(el, start);
+                const first = document.createTreeWalker(el, NodeFilter.SHOW_TEXT).nextNode();
+                if (!ps || (!first && !imgs.length)) return null;
+                const head = document.createRange();
+                if (imgs.length && (!first || (imgs[0].compareDocumentPosition(first) & 4))) head.setStartBefore(imgs[0]);
+                else head.setStart(first, 0);
+                head.setEnd(ps.node, ps.offset);
+                head.deleteContents();
+            }
+            try {
+                const marks = el.querySelectorAll('strong, b, em, i, del, s, strike, code, mark, u, a');
+                for (let i = marks.length - 1; i >= 0; i--) {
+                    if ((marks[i].textContent || '') === '' && !marks[i].querySelector('img, br')) marks[i].remove();
+                }
+            } catch (eE) {}
+            let md = null;
+            try { md = blockHtmlToMarkdown(el); } catch (eMd) { return null; }
+            if (md == null) return null;
+            md = String(md);
+            if (start > 0) md = md.replace(/^[ \t]*(#{1,6}[ \t]+|>[ \t]?|[-*+][ \t]+(?:\[[ xX]?\][ \t]+)?|\d+[.)][ \t]+)/, '');
+            // The serializer drops a line's leading space. Here it is part of what was selected, and
+            // without it the check below failed: " a **b**" copied from mid-line lost its bold.
+            const lead = start > 0 ? /^[ \t\u00a0]*/.exec(want)[0].replace(/\u00a0/g, ' ') : '';
+            if (lead) md = md.replace(/^[ \t]+/, '');
+            const check = make(md);
+            if (pics && check.querySelectorAll('img').length !== kept) return null;
+            return sameVisibleText(check.textContent, want.slice(lead.length)) ? lead + md : null;
+        }
+
+        // ---- Deleting across a table or code block edge (0.20.9, Ed: "like normal apps") ----
+        //
+        // A delete that started or ended inside a table joined the rest of the table into the
+        // first line as words. Word and Google Docs never merge across a table edge: the text
+        // outside is deleted, rows wholly inside the selection go, and the row where the
+        // selection ends keeps its shape with the selected cells emptied. Same here, and the
+        // same for a code block (only its selected code goes). The two ends stay two blocks.
+
+        /**
+         * Do two visible texts read the same? Preview draws leading spaces, runs and (since
+         * 0.21.34) trailing spaces as no-break spaces, so a line re-rendered from pieces can
+         * hold U+00A0 where the pieces hold a space, or the other way round. Comparing them
+         * raw failed the check, and the caller fell back to joining plain text: typing over
+         * a selection from "One |two" into the next heading dropped the "## " (2026-11-22).
+         */
+        function sameVisibleText(a, b) {
+            const n = function (s) { return String(s || '').replace(/ /g, ' '); };
+            return n(a) === n(b);
+        }
+
+        /** One end of a delete inside a fenced code block: keep the fence, cut its code. */
+        function trimFenceAt(raw, off, side) {
+            const lines = String(raw).split('\n');
+            if (!tzFenceOpen(lines[0])) return null;
+            const closed = tzFenceRawClosed(raw);
+            const body = lines.slice(1, closed ? -1 : undefined).join('\n');
+            const el = document.createElement('div');
+            el.className = 'block';
+            renderBlockPreview(el, raw);
+            const code = el.querySelector('pre code') || el.querySelector('pre');
+            if (!code || (code.textContent || '').replace(/\n$/, '') !== body) return null;
+            const o = Math.max(0, Math.min(off, body.length));
+            const kept = side === 'end' ? body.slice(o) : body.slice(0, o);
+            return lines[0] + '\n' + kept + (closed ? '\n' + lines[lines.length - 1] : '');
+        }
+
+        function isTableRaw(raw) { const l = String(raw).split('\n'); return l.length >= 2 && /^\s*\|/.test(l[0]) && /^\s*\|?\s*:?-/.test(l[1]); }
+        function isFenceRaw(raw) { return tzFenceRaw(raw); }
+
+        /**
+         * The blocks that replace lines A..F when either end is in a table or code block, or
+         * null when neither is (the ordinary join then applies).
+         */
+        function piecesAcrossBlockEdge(rawA, prefix, rawF, suffix, headPic) {
+            rawA = String(rawA == null ? '' : rawA);
+            rawF = String(rawF == null ? '' : rawF);
+            const aBlock = isTableRaw(rawA) || isFenceRaw(rawA);
+            const fBlock = isTableRaw(rawF) || isFenceRaw(rawF);
+            if (!aBlock && !fBlock) return null;
+            const visOf = function (raw) { const d = document.createElement('div'); d.className = 'block'; renderBlockPreview(d, raw); return d.textContent || ''; };
+            const aOff = String(prefix || '').length;
+            const visF = visOf(rawF);
+            const fOff = Math.max(0, visF.length - String(suffix || '').length);
+            let head;
+            if (isTableRaw(rawA)) head = trimTableAt(rawA, aOff, 'start');
+            else if (isFenceRaw(rawA)) head = trimFenceAt(rawA, aOff, 'start');
+            else head = headPic ? rawA : aOff ? partialLineMarkdown(rawA, 0, aOff) : '';   // a picture before the cut stays
+            let tail;
+            if (isTableRaw(rawF)) tail = trimTableAt(rawF, fOff, 'end');
+            else if (isFenceRaw(rawF)) tail = trimFenceAt(rawF, fOff, 'end');
+            else tail = fOff === 0 ? rawF : partialLineMarkdown(rawF, fOff, visF.length);
+            if (head == null || tail == null) return null;
+            const pieces = [];
+            if (head !== '') pieces.push(head);
+            if (head !== '' && tail !== '') pieces.push('');          // a table needs a blank line from its neighbour
+            if (tail !== '') pieces.push(tail);
+            if (!pieces.length) pieces.push('');
+            return pieces;
+        }
+
+        /**
+         * The Markdown of line A up to the cut joined to line F from the cut, marks kept.
+         *
+         * prefix / suffix are what the reader sees (visible text). Joining them as text
+         * stripped the formatting of both partial lines: a delete from inside **bold** to
+         * inside a [link](url) left plain words and lost the link's address. Here A and F
+         * are rendered, A is cut at the caret and F's tail -- with its bold, italic, code
+         * and links -- is appended, and the edit is serialised against A's own Markdown
+         * (blockHtmlToMarkdown changes only what was edited). A keeps its structure (a
+         * heading stays a heading), as a delete across lines does in Source.
+         *
+         * Returns null when the result's visible text is not exactly prefix + suffix, or for
+         * a table or a fence; the caller then joins the visible text as before.
+         */
+        function joinLinesKeepingMarks(rawA, prefix, rawF, suffix) {
+            rawA = String(rawA == null ? '' : rawA);
+            rawF = String(rawF == null ? '' : rawF);
+            prefix = String(prefix || '');
+            suffix = String(suffix || '');
+            if (rawA.indexOf('\n') >= 0 || rawF.indexOf('\n') >= 0) return null;
+            const make = function (raw) {
+                const el = document.createElement('div');
+                el.className = 'block';
+                el.setAttribute('data-raw', raw);
+                renderBlockPreview(el, raw);
+                return el;
+            };
+            const a = make(rawA), f = make(rawF);
+            const visA = a.textContent || '', visF = f.textContent || '';
+            if (visA.slice(0, prefix.length) !== prefix) return null;
+            if (suffix && visF.slice(visF.length - suffix.length) !== suffix) return null;
+            if (suffix.length > visF.length) return null;
+            const fOff = visF.length - suffix.length;
+
+            // Nothing of A is kept (the selection started at the start of its line): line F
+            // keeps its own structure and marks, as deleting whole lines does in Source.
+            if (!prefix.length) {
+                if (fOff === 0) return rawF;
+                const pf0 = pointForOffset(f, fOff);
+                if (!pf0) return null;
+                const head = document.createRange();
+                const firstText = (function () {
+                    const tw = document.createTreeWalker(f, NodeFilter.SHOW_TEXT);
+                    return tw.nextNode();
+                })();
+                if (!firstText) return null;
+                head.setStart(firstText, 0);
+                head.setEnd(pf0.node, pf0.offset);
+                head.deleteContents();
+                // The bold (or code, or link) all of whose words went: "****" was left in the file.
+                removeEmptyInlineMarks(f);
+                let md0 = null;
+                try { md0 = blockHtmlToMarkdown(f); } catch (eMd0) { return null; }
+                if (md0 == null) return null;
+                const check0 = make(String(md0));
+                return sameVisibleText(check0.textContent, suffix) ? String(md0) : null;
+            }
+
+            // A: keep what is before the caret.
+            const pa = pointForOffset(a, prefix.length);
+            if (!pa) return null;
+            const ra = document.createRange();
+            ra.setStart(pa.node, pa.offset);
+            ra.setEnd(a, a.childNodes.length);
+            ra.deleteContents();
+
+            // F: what is after the caret, marks and all; F's own structure stays behind.
+            let nodes = [];
+            if (suffix.length) {
+                const pf = pointForOffset(f, fOff);
+                if (!pf) return null;
+                const rf = document.createRange();
+                rf.setStart(pf.node, pf.offset);
+                rf.setEnd(f, f.childNodes.length);
+                const frag = rf.extractContents();
+                nodes = Array.from(frag.childNodes);
+                while (nodes.length === 1 && nodes[0].nodeType === 1
+                       && /^(P|H[1-6]|BLOCKQUOTE|LI|UL|OL|DIV|LABEL|SPAN)$/.test(nodes[0].tagName)
+                       && !nodes[0].getAttribute('href')
+                       && (nodes[0].tagName !== 'SPAN' || /task|list|quote|body/i.test(nodes[0].className || ''))) {
+                    nodes = Array.from(nodes[0].childNodes);
+                }
+                nodes = nodes.filter(function (nd) {
+                    return !(nd.nodeType === 1 && (nd.tagName === 'INPUT' || (nd.querySelector && nd.querySelector('input'))));
+                });
+            }
+            // Append inside A's line, after any inline mark the caret was in.
+            let host = a;
+            while (host.children.length === 1 && host.firstElementChild
+                   && /^(P|H[1-6]|BLOCKQUOTE|LI|DIV)$/.test(host.firstElementChild.tagName)) {
+                host = host.firstElementChild;
+            }
+            const textHost = host.querySelector('.task-text') || host;
+            nodes.forEach(function (nd) { textHost.appendChild(nd); });
+            removeEmptyInlineMarks(a);
+            mergeAdjacentInline(a);
+            let md = null;
+            try { md = blockHtmlToMarkdown(a); } catch (eMd) { return null; }
+            if (md == null) return null;
+            // The words must be exactly what the reader kept; otherwise do not trust the marks.
+            const check = make(String(md));
+            if (!sameVisibleText(check.textContent, prefix + suffix)) return null;
+            return String(md);
+        }
+
+        /**
+         * The edit that takes a selection across lines out: what is kept of its first and last line
+         * becomes one line, marks and all. `spec` is the selection (multiLineSelection).
+         */
+        function joinAcrossLines(lines, spec) {
+            const from = spec.fromIdx, to = spec.toIdx, suffix = String(spec.suffix || '');
+            // A line of only spaces is drawn with no-break ones: as the file has them.
+            const prefix = lines[from].trim() ? String(spec.prefix || '') : lines[from].slice(0, String(spec.prefix || '').length);
+            // Selected from before a picture, or to after one: the picture is part of it.
+            const first = spec.headPic === false ? '' : lines[from], last = spec.tailPic === false ? '' : lines[to];
+            let joined = joinLinesKeepingMarks(spec.headPic ? '' : first, prefix, last, suffix);
+            if (spec.headPic && joined != null) joined = first + (isListLine(joined) ? stripListMarkerKeepBody(joined) : joined);
+            if (joined == null) {
+                // A table or code block at one end joins as its words; an ordinary line keeps its marks.
+                const part = function (raw, a, b) { return raw.indexOf('\n') < 0 ? partialLineMarkdown(raw, a, b) : null; };
+                const head = (prefix && part(first, 0, prefix.length)) || prefix;
+                let tail = suffix;
+                if (suffix && last.indexOf('\n') < 0) {
+                    const n = visibleTextOfModelLine(to).length, mark = splitInlineFormatPrefix(last).prefix;
+                    const md = part(last, n - suffix.length, n);
+                    if (md != null) tail = md;
+                    // Its own marker stays behind when it joins another line.
+                    if (head && mark && mark.trim() && tail.indexOf(mark) === 0 && suffix.indexOf(mark.trim()) !== 0) tail = tail.slice(mark.length);
+                } else if (last.indexOf('\n') >= 0) tail = tail.replace(/[\r\n\t]+/g, ' ').replace(/\s+$/, '');
+                joined = concatMarkdown(head, tail);
+            }
+            joined = coerceBlockRaw(joined);
+            // A first line of only spaces: they stay, unless a bullet or heading comes up to them.
+            let offset = prefix.length;
+            if (offset && joined && !spec.headPic && !prefix.trim() && !first.trim() && !/^[ \t]/.test(joined)) {
+                if (splitInlineFormatPrefix(joined).prefix) offset = 0;
+                else joined = prefix + joined;
+            }
+            const pieces = piecesAcrossBlockEdge(first, prefix, last, suffix, spec.headPic);
+            return {
+                from: from, to: to, reload: true, lines: pieces || [joined],
+                // Nothing before the cut, and it ended in a table: the caret is in that cell.
+                caret: pieces && pieces.length === 1 && !prefix && !spec.headPic && spec.endCell >= 0
+                    ? { line: from, cell: spec.endCell, tail: suffix.length } : { line: from, offset: offset, pics: spec.headPic ? 1 : 0, cell: spec.startCell >= 0 ? spec.startCell : undefined }
+            };
+        }

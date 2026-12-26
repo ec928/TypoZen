@@ -36,6 +36,11 @@ export function readEngineSource() {
     return parts.join('\n');
 }
 
+/** The Read Aloud modules (09*.js), in load order, for a suite that runs some of their functions alone. */
+export function readSpeechSource() {
+    return engineModulePaths().filter(p => /^09/.test(path.basename(p))).map(p => fs.readFileSync(p, 'utf8').replace(/\r\n/g, '\n')).join('\n');
+}
+
 /** Script tags to inject into TypoZen_Template.html (production). */
 export function engineScriptTags() {
     return engineModuleNames()

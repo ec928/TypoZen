@@ -88,16 +88,7 @@ namespace TypoZen
 
         public static void Save(string cacheDir, LibraryCatalogFile f)
         {
-            string p = CatalogPath(cacheDir);
-            Directory.CreateDirectory(cacheDir);
-            string tmp = p + ".new";
-            File.WriteAllText(tmp, ToJson(f), new UTF8Encoding(false));
-            if (File.Exists(p))
-            {
-                try { File.Replace(tmp, p, null); return; }
-                catch { try { File.Delete(p); } catch { } }
-            }
-            File.Move(tmp, p);
+            SafeFile.Write(CatalogPath(cacheDir), ToJson(f));
         }
 
         // ---- Scan ---------------------------------------------------------------------
@@ -516,10 +507,7 @@ namespace TypoZen
                                 .First(c => c.FormatID == System.Drawing.Imaging.ImageFormat.Jpeg.Guid);
                             var ep = new System.Drawing.Imaging.EncoderParameters(1);
                             ep.Param[0] = new System.Drawing.Imaging.EncoderParameter(System.Drawing.Imaging.Encoder.Quality, 86L);
-                            string tmp = dest + ".new";
-                            bmp.Save(tmp, codec, ep);
-                            if (File.Exists(dest)) { try { File.Delete(tmp); } catch { } }
-                            else File.Move(tmp, dest);
+                            SafeFile.Make(dest, tmp => { bmp.Save(tmp, codec, ep); return true; }, false);
                         }
                     }
                 }

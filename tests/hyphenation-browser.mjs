@@ -82,7 +82,7 @@ try {
     const WORD = 'incomprehensibility';
 
     console.log('\n=== ragged right leaves words whole ===');
-    await page.evaluate(() => handleCommand('set_justify:0'));
+    await page.evaluate(() => handleCommand('view_profile:{"justify":0}'));
     await settled(page);
     const off = await page.evaluate(measure, WORD);
     info('hyphens: ' + off.style + ', "' + WORD + '" occupies ' + off.lines + ' line(s)');
@@ -90,7 +90,7 @@ try {
     assert(off.lines === 1, 'the word is not broken (' + off.lines + ' line)');
 
     console.log('\n=== justified breaks them ===');
-    await page.evaluate(() => handleCommand('set_justify:1'));
+    await page.evaluate(() => handleCommand('view_profile:{"justify":1}'));
     await settled(page);
     const on = await page.evaluate(measure, WORD);
     info('hyphens: ' + on.style + ', "' + WORD + '" occupies ' + on.lines + ' line(s)');
@@ -116,7 +116,7 @@ try {
     }));
     assert(short[0].lines > 1 && short[0].gap <= 1, 'control: a paragraph reaches the edge (' + JSON.stringify(short[0]) + ')');
     assert(short[1].lines > 1 && short[1].gap > 4 && short[1].hyphens === 'manual', 'a heading is not stretched or hyphenated (' + JSON.stringify(short[1]) + ')');
-    await page.evaluate(() => handleCommand('set_justify:0'));
+    await page.evaluate(() => handleCommand('view_profile:{"justify":0}'));
     await settled(page);
     const back = await page.evaluate(measure, WORD);
     info('hyphens: ' + back.style + ', ' + back.lines + ' line(s)');

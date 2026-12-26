@@ -260,6 +260,11 @@ try {
         'and the edit actually reached the file on disk -- not just the page');
     assert(onDisk.indexOf(MARKER) >= 0, 'without losing what was already in it');
 
+    // Errors the app caught and carried on from: once, no themes at all had loaded and nothing else said so.
+    let faults = [];
+    try { faults = fs.readFileSync(profileFile('debug.log'), 'utf8').split(/\r?\n/).filter(l => l.includes('] FAULT ')); } catch (e) { }
+    assert(!faults.length, 'the app logged no fault' + (faults.length ? ': ' + faults[0] : ''));
+
     const secs = Math.round((Date.now() - started) / 1000);
     console.log('\npassed=' + passed + ' failed=' + failed + '  (' + secs + 's)');
     if (secs > 30) console.warn('  !!   over 30s -- trim this, it is a smoke test');

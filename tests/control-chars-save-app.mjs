@@ -4,7 +4,7 @@
  * The host reads the document back from the page as a JSON-escaped script result. Its own
  * unescape read \f and \b as the letters f and b, so saving a file that held a form feed
  * (a page break in old text and source files) or a backspace quietly changed it. Fixed in
- * 0.14.12 by using the shared JsonUnescape.
+ * 0.14.12 by using the shared Json.Unescape.
  *
  *   RUN_APP_E2E=1 node tests/control-chars-save-app.mjs     (~10 s, hidden desktop)
  */

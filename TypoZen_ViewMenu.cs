@@ -69,10 +69,10 @@ namespace TypoZen
 
         private string FontRowName()
         {
-            if (_fontType == 1) return "Serif";
-            if (_fontType == 2) return "Sans-Serif";
-            if (_fontType != 3) return "Theme";
-            string first = (_customFontFamily ?? "").Split(',')[0].Trim(' ', '\'', '"');
+            if (_prefs.FontType == 1) return "Serif";
+            if (_prefs.FontType == 2) return "Sans-Serif";
+            if (_prefs.FontType != 3) return "Theme";
+            string first = (_prefs.FontFamily ?? "").Split(',')[0].Trim(' ', '\'', '"');
             return first.Length > 0 ? ShortName(first) : "Custom";
         }
 
@@ -91,11 +91,11 @@ namespace TypoZen
 
         private void FillStepRows(MenuItem size, MenuItem lines, MenuItem paragraphs, MenuItem margins)
         {
-            FillStepRow(size, "Text Size", "text size", SizeNames, () => _fontSize, SetFontSizeOverride);
-            FillStepRow(lines, "Line Spacing", "line spacing", SpacingNames, () => _lineSpacing, SetLineSpacing);
-            FillStepRow(paragraphs, "Paragraph Spacing", "paragraph spacing", SpacingNames, () => _paraSpacing, SetParaSpacing);
+            FillStepRow(size, "Text Size", "text size", SizeNames, () => _look.FontSize, i => ChangeLook(l => l.FontSize = i));
+            FillStepRow(lines, "Line Spacing", "line spacing", SpacingNames, () => _look.LineSpacing, i => ChangeLook(l => l.LineSpacing = i));
+            FillStepRow(paragraphs, "Paragraph Spacing", "paragraph spacing", SpacingNames, () => _look.ParaSpacing, i => ChangeLook(l => l.ParaSpacing = i));
             FillStepRow(margins, "Margins", "margins", MarginNames,
-                () => Math.Max(0, Array.IndexOf(MarginKeys, _margin)), i => SetMarginChoice(MarginKeys[i]));
+                () => Math.Max(0, Array.IndexOf(MarginKeys, _look.Margin)), i => ChangeLook(l => l.Margin = MarginKeys[i]));
         }
 
         /// <summary>Label, minus, value, plus. Left and Right step it from the keyboard.</summary>

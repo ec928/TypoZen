@@ -17,7 +17,7 @@ namespace TypoZen
     /// Authors -> author -> series, Series, Books. Play opens a book through the same path
     /// as Open Recent, so it comes back at its saved place.
     ///
-    /// The tab is a native tab (DocKind.Library, NativeRole.Library) with no file: that gives
+    /// It covers the active tab as a native page does (NativeRole.Library), with no file: that gives
     /// it the read-only chrome, the Save lock and the editor-message guard for free. Its page
     /// (library.html) runs in its own WebView, created on first open and discarded when the
     /// tab closes. The catalogue (library.json) and covers (library_covers\) come from
@@ -32,8 +32,6 @@ namespace TypoZen
         private bool _librarySurfaceVisible;
         private bool _libraryCreating;
         private bool _libraryPageReady;
-        private bool _libraryReturnWasPdf;
-        private bool _libraryReturnWasNative;
         private int _libraryReturnCols;
         private string _libraryFolder;                 // null = not read from settings yet
         private List<LibraryBook> _libraryBooks;       // the last complete list
@@ -42,11 +40,6 @@ namespace TypoZen
         private bool _libraryScanning;
         private int _libraryScanDone, _libraryScanTotal;
         private const string LibraryPageUrl = "https://localapp/library.html";
-
-        private static bool IsLibraryTab(DocTab tab)
-        {
-            return tab != null && tab.Kind == DocKind.Library;
-        }
 
         /// <summary>Pinned Library icon, Ctrl+L: toggle the Library surface.</summary>
         private void ToggleLibrary()
@@ -65,8 +58,6 @@ namespace TypoZen
                 return;
             }
             EnsureAtLeastOneTab();
-            _libraryReturnWasPdf = _pdfSurfaceVisible;
-            _libraryReturnWasNative = _nativeSurfaceVisible && !_librarySurfaceVisible;
             _libraryReturnCols = _viewColumns;
 
             ShowLibrarySurface();
@@ -78,16 +69,36 @@ namespace TypoZen
             if (_libraryPageReady && _libraryBooks == null && !_libraryScanning) StartLibraryScan();
         }
 
-        /// <summary>
-        /// Prepare to leave Library for a tab switch / new tab / file open: hide Library and
-        /// restore the underlying surface flags so SyncActiveTabFromEditor sees the real tab.
-        /// </summary>
-        private void PrepareToLeaveLibraryForTabSwitch()
+        // ---- Surface ------------------------------------------------------------------
+
+        private void ShowLibrarySurface()
+        {
+            ShowSurface(Surface.Library);
+            if (_libraryWebView == null || _libraryWebView.CoreWebView2 == null)
+            {
+                EnsureLibrarySurfaceAsync();
+                return;
+            }
+            PushLibraryTheme();
+            PushLibraryProgress();
+        }
+
+        /// <summary>Leave the Library for the document it covers.</summary>
+        private void CloseLibrary(bool disposeWebView)
         {
             if (!_librarySurfaceVisible) return;
+            UncoverActiveTab();
+            if (disposeWebView) DiscardLibrarySurface();
+            ShowActiveTabAgain();
+        }
+
+        /// <summary>The Library off the active tab, whose page then answers for it (LeaveTab).</summary>
+        private void UncoverActiveTab()
+        {
             HideLibrarySurface();
-            _pdfSurfaceVisible = _libraryReturnWasPdf;
-            _nativeSurfaceVisible = _libraryReturnWasNative;
+            Surface under = SurfaceOf(ActiveTab());
+            _pdfSurfaceVisible = under == Surface.Pdf;
+            _nativeSurfaceVisible = under == Surface.Native;
             if (_libraryReturnCols == 2 && _viewColumns != 2)
             {
                 try { ApplyColumnWindowGeometry(2); } catch { }
@@ -95,101 +106,17 @@ namespace TypoZen
             }
         }
 
-        /// <summary>Leave Library and return immediately to the underlying active document tab.</summary>
-        private void CloseLibrary(bool disposeWebView)
+        /// <summary>The active tab back on screen, as it was: nothing is loaded again.</summary>
+        private void ShowActiveTabAgain()
         {
-            if (!_librarySurfaceVisible) return;
-            if (disposeWebView)
-            {
-                DiscardLibrarySurface();
-                LeaveLibraryChrome();
-            }
-            else
-            {
-                HideLibrarySurface();
-            }
-
-            DocTab tab = (_activeTabIndex >= 0 && _activeTabIndex < _tabs.Count) ? _tabs[_activeTabIndex] : null;
-            if (_libraryReturnWasPdf && tab != null && IsPdfTab(tab))
-            {
-                _pdfSurfaceVisible = true;
-                _nativeSurfaceVisible = false;
-                try
-                {
-                    if (_pdfWebView != null)
-                    {
-                        _pdfWebView.Visible = true;
-                        _pdfWebView.BringToFront();
-                        _pdfWebView.Focus();
-                        if (_pdfWebView.CoreWebView2 != null)
-                            _pdfWebView.CoreWebView2.ExecuteScriptAsync("window.__tzPdfShown=true;");
-                    }
-                }
-                catch { }
-                try { SetDocumentMenusEnabled(true, NativeRole.None); } catch { }
-                try { SetZoomMenusEnabled(true, NativeRole.None); } catch { }
-                UnlockSidebarButton();
-                RefreshEditingAvailability();
-                try { ApplyStatusLayout(DocType.Pdf); } catch { }
-                UpdateSearchModeStatus();
-            }
-            else if (_libraryReturnWasNative && tab != null && IsNativeTab(tab))
-            {
-                ShowNativeSurface();
-                PaintNativeChrome(tab.NativeRole);
-                RefreshEditingAvailability();
-            }
-            else
-            {
-                ShowEditorSurface();
-                RefreshEditingAvailability();
-                if (tab != null) try { ApplyStatusLayout(StatusTypeOf(tab)); } catch { }
-                if (_libraryReturnCols == 2 && _viewColumns != 2)
-                {
-                    try { ApplyColumnWindowGeometry(2); } catch { }
-                    _viewColumns = 2;
-                }
-                try { if (_webView != null) _webView.Focus(); } catch { }
-            }
+            var tab = ActiveTab();
+            Surface on = SurfaceOf(tab);
+            ShowSurface(on);
+            if (on == Surface.Native) PaintNativeChrome(tab.NativeRole);
+            RefreshEditingAvailability();
+            if (tab != null) try { ApplyStatusLayout(StatusTypeOf(tab)); } catch { }
+            if (on == Surface.Editor) try { _webView.Focus(); } catch { }
             RebuildTabStrip();
-        }
-
-        /// <summary>Legacy tab path (kept so older callers compile; redirects to OpenLibrary).</summary>
-        private void ApplyLibraryTab(DocTab tab)
-        {
-            OpenLibrary();
-        }
-
-        // ---- Surface ------------------------------------------------------------------
-
-        private void ShowLibrarySurface()
-        {
-            HidePdfSurface();
-            _librarySurfaceVisible = true;
-            // Native as far as every guard is concerned: SendMsg keeps editor commands off
-            // the hidden document, the Ctrl shortcuts that edit stand down.
-            _nativeSurfaceVisible = true;
-            UpdateSearchModeStatus();
-            try
-            {
-                if (_webView != null) _webView.Visible = false;
-                if (_nativeWebView != null) _nativeWebView.Visible = false;
-            }
-            catch { }
-            if (_libraryWebView == null || _libraryWebView.CoreWebView2 == null)
-            {
-                EnsureLibrarySurfaceAsync();
-                return;
-            }
-            try
-            {
-                _libraryWebView.Visible = true;
-                _libraryWebView.BringToFront();
-                _libraryWebView.Focus();
-            }
-            catch { }
-            PushLibraryTheme();
-            PushLibraryProgress();
         }
 
         private void HideLibrarySurface()
@@ -262,7 +189,7 @@ namespace TypoZen
                 }
             }
             catch { }
-            Program.PerfMark("library chrome: cols=" + _viewColumns + " twoCol=" + _isTwoColumnMode
+            Program.PerfMark("library chrome: cols=" + _viewColumns + " twoCol=" + _prefs.IsTwoCol
                 + " state=" + WindowState + " width=" + Width);
             if (_viewColumns == 2)
             {
@@ -320,7 +247,7 @@ namespace TypoZen
         {
             if (_libraryThemeName == null)
             {
-                try { _libraryThemeName = LoadHostPrefs().LibraryTheme ?? ""; } catch { _libraryThemeName = ""; }
+                _libraryThemeName = LoadHostPrefs().LibraryTheme;
             }
             string name = _libraryThemeName;
             int at = _themesList.FindIndex(x => x != null && x.Name == name);
@@ -329,18 +256,10 @@ namespace TypoZen
             return at;
         }
 
-        /// <summary>The theme picker and menu tick show idx, without applying anything.</summary>
+        /// <summary>The menu tick shows idx, without applying anything.</summary>
         private void ShowThemeAsChosen(int idx)
         {
-            if (_cmbThemes != null && _cmbThemes.SelectedIndex != idx)
-            {
-                _themeComboSilent = true;
-                try { _cmbThemes.SelectedIndex = idx; }
-                finally { _themeComboSilent = false; }
-            }
-            if (_themeMenuItems != null)
-                for (int i = 0; i < _themeMenuItems.Count; i++)
-                    if (_themeMenuItems[i] != null) _themeMenuItems[i].IsChecked = (i == idx);
+            for (int i = 0; i < _themeMenuItems.Count; i++) _themeMenuItems[i].IsChecked = i == idx;
         }
 
         /// <summary>
@@ -359,14 +278,8 @@ namespace TypoZen
         {
             // Only a pick from the theme menu: startup and the theme editor call ApplyTheme too.
             if (!_themePickByUser || !LibraryOnScreen()) return false;
-            try
-            {
-                var prefs = LoadHostPrefs();
-                prefs.LibraryTheme = _themesList[idx].Name;
-                WriteHostPrefs(prefs);
-            }
-            catch (Exception ex) { LogFault("library theme", ex); }
             _libraryThemeName = _themesList[idx].Name;
+            ChangePrefs(p => p.LibraryTheme = _libraryThemeName);
             ShowThemeAsChosen(idx);
             ApplyThemeChrome(_themesList[idx]);
             PushLibraryTheme();
@@ -379,12 +292,7 @@ namespace TypoZen
             _librarySurfaceVisible = false;
             _libraryPageReady = false;
             CancelLibraryScan();
-            WebView2 wv = _libraryWebView;
-            _libraryWebView = null;
-            if (wv == null) return;
-            try { wv.Visible = false; } catch { }
-            try { if (_webViewPanel != null) _webViewPanel.Controls.Remove(wv); } catch { }
-            try { wv.Dispose(); } catch { }
+            DiscardView(ref _libraryWebView);
         }
 
         private async void EnsureLibrarySurfaceAsync()
@@ -557,7 +465,7 @@ namespace TypoZen
                     var sb = new System.Text.StringBuilder();
                     foreach (var kv in _libraryProgress)
                         sb.AppendLine(kv.Value + "\t" + kv.Key);
-                    WriteStateFileAtomic(LibraryProgressPath(), sb.ToString());
+                    SafeFile.Write(LibraryProgressPath(), sb.ToString());
                 }
                 catch { }
             }
@@ -660,7 +568,7 @@ namespace TypoZen
             if (msg.StartsWith("lib_reveal:", StringComparison.Ordinal))
             {
                 string path = msg.Substring(11);
-                if (IsLibraryBookPath(path)) RevealInExplorer(path);
+                if (IsLibraryBookPath(path)) Folders.Show(path);
                 return true;
             }
             if (msg == "lib_choose_folder")
@@ -712,29 +620,13 @@ namespace TypoZen
             LoadFileFromPath(path);
         }
 
-        private static void RevealInExplorer(string path)
-        {
-            try
-            {
-                if (!File.Exists(path)) return;
-                Process.Start(new ProcessStartInfo
-                {
-                    FileName = "explorer.exe",
-                    Arguments = "/select,\"" + path + "\"",
-                    UseShellExecute = true
-                });
-            }
-            catch { }
-        }
-
         // ---- Folder and catalogue -----------------------------------------------------
 
         private string LibraryFolder()
         {
             if (_libraryFolder == null)
             {
-                try { _libraryFolder = LoadHostPrefs().LibraryFolder ?? ""; }
-                catch { _libraryFolder = ""; }
+                _libraryFolder = LoadHostPrefs().LibraryFolder;
             }
             return _libraryFolder;
         }
@@ -762,13 +654,7 @@ namespace TypoZen
             try { picked = Path.GetFullPath(picked); } catch { }
             bool changed = !string.Equals(picked, LibraryFolder(), StringComparison.OrdinalIgnoreCase);
             _libraryFolder = picked;
-            try
-            {
-                var prefs = LoadHostPrefs();
-                prefs.LibraryFolder = picked;
-                WriteHostPrefs(prefs);
-            }
-            catch (Exception ex) { LogFault("library folder", ex); }
+            ChangePrefs(p => p.LibraryFolder = picked);
             if (changed)
             {
                 CancelLibraryScan();
@@ -854,7 +740,7 @@ namespace TypoZen
             if (count == 0) return;
             string what = count == 1 ? "1 ePub is online-only, so its cover, title and author have not been read."
                                      : count + " ePubs are online-only, so their covers, titles and authors have not been read.";
-            if (ThemedPrompt.ShowChoices(what + "\n\nTypoZen will download " + HumanSize(bytes) + " from OneDrive, one book at a time, "
+            if (ThemedPrompt.ShowChoices(what + "\n\nTypoZen will download " + Dialogs.Size(bytes) + " from OneDrive, one book at a time, "
                     + "and free the space again after each one. You can keep using TypoZen meanwhile.",
                     "Get missing covers", "Get covers", null, "Cancel") != WinForms.DialogResult.Yes) return;
             if (_libraryScanning || SuppressDocumentTraces()) return;
@@ -879,11 +765,11 @@ namespace TypoZen
                     else
                     {
                         // Not in Privacy Mode, should it be turned on meanwhile.
-                        Action save = () => { lock (_librarySaveLock) if (!cts.IsCancellationRequested && !_privacyMode) LibraryCatalog.Save(cache, list); };
+                        Action save = () => { lock (_librarySaveLock) if (!cts.IsCancellationRequested && !_prefs.PrivacyMode) LibraryCatalog.Save(cache, list); };
                         DateTime saved = DateTime.UtcNow;
                         finished = LibraryCatalog.FetchCovers(list.books, LibraryCatalog.CoverDir(cache), cts.Token, (book, done, total) =>
                         {
-                            if (_privacyMode) { cts.Cancel(); return; }
+                            if (_prefs.PrivacyMode) { cts.Cancel(); return; }
                             if ((DateTime.UtcNow - saved).TotalSeconds > 1) { save(); saved = DateTime.UtcNow; }
                             string json = LibraryCatalog.ToJson(new List<LibraryBook> { book });
                             Dispatcher.BeginInvoke(new Action(() =>

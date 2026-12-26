@@ -6,7 +6,6 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.RegularExpressions;
 using System.Threading;
-using System.Web.Script.Serialization;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
@@ -183,13 +182,13 @@ namespace TypoZen
                 Directory.CreateDirectory(Path.GetDirectoryName(path));
                 byte[] raw = Encoding.UTF8.GetBytes(key);
                 byte[] enc = ProtectedData.Protect(raw, null, DataProtectionScope.CurrentUser);
-                File.WriteAllBytes(path, enc);
+                SafeFile.Write(path, enc);
             }
             catch (Exception)
             {
                 // Fallback to obscure storage if DPAPI fails on specific system configurations
                 Directory.CreateDirectory(Path.GetDirectoryName(path));
-                File.WriteAllText(path, key, Encoding.UTF8);
+                SafeFile.Write(path, key, Encoding.UTF8);
             }
         }
 
@@ -244,7 +243,7 @@ namespace TypoZen
   ""endpoint"": ""https://generativelanguage.googleapis.com/v1beta/models/{0}:generateContent""
 }
 ";
-                    File.WriteAllText(path, defaultJson, Encoding.UTF8);
+                    SafeFile.Write(path, defaultJson, Encoding.UTF8);
                 }
             }
             catch { }
@@ -260,8 +259,7 @@ namespace TypoZen
                 if (File.Exists(path))
                 {
                     string json = File.ReadAllText(path, Encoding.UTF8);
-                    var ser = new JavaScriptSerializer();
-                    var dict = ser.Deserialize<Dictionary<string, object>>(json);
+                    var dict = Json.Read(json);
                     if (dict != null)
                     {
                         foreach (var k in new[] { "model", "Model", "preferredModel", "PreferredModel", "primaryModel" })
@@ -339,26 +337,20 @@ namespace TypoZen
                 Directory.CreateDirectory(Path.GetDirectoryName(path));
                 var sb = new StringBuilder();
                 sb.AppendLine("{");
-                sb.AppendLine(string.Format("  \"model\": \"{0}\",", EscapeJsonString(config.model ?? DefaultModel)));
+                sb.AppendLine(string.Format("  \"model\": \"{0}\",", Json.Escape(config.model ?? DefaultModel)));
                 sb.AppendLine("  \"fallbackModels\": [");
                 var list = config.fallbackModels ?? new List<string>();
                 for (int i = 0; i < list.Count; i++)
                 {
                     string comma = (i < list.Count - 1) ? "," : "";
-                    sb.AppendLine(string.Format("    \"{0}\"{1}", EscapeJsonString(list[i]), comma));
+                    sb.AppendLine(string.Format("    \"{0}\"{1}", Json.Escape(list[i]), comma));
                 }
                 sb.AppendLine("  ],");
-                sb.AppendLine(string.Format("  \"endpoint\": \"{0}\"", EscapeJsonString(string.IsNullOrWhiteSpace(config.endpoint) ? "https://generativelanguage.googleapis.com/v1beta/models/{0}:generateContent" : config.endpoint)));
+                sb.AppendLine(string.Format("  \"endpoint\": \"{0}\"", Json.Escape(string.IsNullOrWhiteSpace(config.endpoint) ? "https://generativelanguage.googleapis.com/v1beta/models/{0}:generateContent" : config.endpoint)));
                 sb.AppendLine("}");
-                File.WriteAllText(path, sb.ToString(), Encoding.UTF8);
+                SafeFile.Write(path, sb.ToString(), Encoding.UTF8);
             }
             catch { }
-        }
-
-        private static string EscapeJsonString(string s)
-        {
-            if (string.IsNullOrEmpty(s)) return "";
-            return s.Replace("\\", "\\\\").Replace("\"", "\\\"");
         }
 
         #endregion
@@ -1102,8 +1094,7 @@ Remember to return ONLY the JSON object.",
             parasList = new List<int>();
             payloadTitle = "";
             if (string.IsNullOrEmpty(jsonPayload)) return;
-            var ser = new JavaScriptSerializer { MaxJsonLength = 20 * 1024 * 1024 };
-            var data = ser.Deserialize<Dictionary<string, object>>(jsonPayload);
+            var data = Json.Read(jsonPayload);
             if (data == null) return;
             object bObj;
             if (data.TryGetValue("blocks", out bObj) && bObj is System.Collections.IEnumerable bEnum)
@@ -1159,9 +1150,8 @@ Remember to return ONLY the JSON object.",
             {
                 try
                 {
-                    var ser = new JavaScriptSerializer { MaxJsonLength = 20 * 1024 * 1024 };
                     var repJson = File.ReadAllText(repCatalogPath, Encoding.UTF8);
-                    var repDict = ser.Deserialize<Dictionary<string, object>>(repJson);
+                    var repDict = Json.Read(repJson);
                     object archList;
                     if (repDict != null && repDict.TryGetValue("archetypes", out archList) && archList is System.Collections.IEnumerable aEnum)
                     {
@@ -1194,31 +1184,16 @@ Remember to return ONLY the JSON object.",
             return AnalyzeAndCast(bookTitle, blocksList, availableVoices, onProgress, null, DefaultModel, cancellationToken);
         }
 
-        internal static void ShowApiKeyDialog(
-            Window owner,
-            Func<string, TextBlock> heading,
-            Func<string, TextBlock> note,
-            Func<string, Button> button,
-            Func<string, Button> primary,
-            Button apiKeyBtn)
+        internal static void ShowApiKeyDialog(Window owner, Button apiKeyBtn)
         {
             var cfg = LoadConfig();
-            var keyWin = new Window
-            {
-                Title = "Google Gemini API & Model Settings",
-                Width = 560, Height = 410,
-                WindowStartupLocation = WindowStartupLocation.CenterOwner,
-                Owner = owner, ResizeMode = ResizeMode.NoResize,
-                ShowInTaskbar = false,
-                Background = owner.Background, Foreground = owner.Foreground
-            };
-            DialogTheme.Apply(keyWin, owner);
+            var keyWin = Dialogs.Make(owner, "Google Gemini API & Model Settings", 560);
             var pnl = new StackPanel { Margin = new Thickness(20) };
-            pnl.Children.Add(heading("Google Gemini API Key"));
-            pnl.Children.Add(note("Required for AI character casting and dialogue quote attribution. Stored securely on your PC via Windows Data Protection (DPAPI)."));
+            pnl.Children.Add(Dialogs.Heading("Google Gemini API Key"));
+            pnl.Children.Add(Dialogs.Note("Required for AI character casting and dialogue quote attribution. Stored securely on your PC via Windows Data Protection (DPAPI)."));
 
             var linkRow = new DockPanel { Margin = new Thickness(0, 4, 0, 8) };
-            var openSiteBtn = button("Get Key at Google AI Studio \u2197");
+            var openSiteBtn = Dialogs.Button("Get Key at Google AI Studio \u2197");
             openSiteBtn.ToolTip = "Open https://aistudio.google.com/app/apikey in your default browser";
             openSiteBtn.Click += (s, e) =>
             {
@@ -1247,34 +1222,19 @@ Remember to return ONLY the JSON object.",
             var keyBox = new TextBox { Text = GetApiKey(), Margin = new Thickness(0, 0, 0, 12), Height = 28, VerticalContentAlignment = VerticalAlignment.Center };
             pnl.Children.Add(keyBox);
 
-            pnl.Children.Add(heading("Model Configuration (gemini.json)"));
-            pnl.Children.Add(note("Specify the primary Gemini model to use. Advanced fallback models and endpoints are saved in gemini.json."));
+            pnl.Children.Add(Dialogs.Heading("Model Configuration (gemini.json)"));
+            pnl.Children.Add(Dialogs.Note("Specify the primary Gemini model to use. Advanced fallback models and endpoints are saved in gemini.json."));
 
             var modelRow = new DockPanel { Margin = new Thickness(0, 0, 0, 16) };
 
             var configButtons = new StackPanel { Orientation = Orientation.Horizontal };
             DockPanel.SetDock(configButtons, Dock.Right);
 
-            var findFileBtn = button("Find gemini.json \ud83d\udcc1");
+            var findFileBtn = Dialogs.Button("Find gemini.json \ud83d\udcc1");
             findFileBtn.ToolTip = "Highlight gemini.json in Windows File Explorer.\r\nPath: %LOCALAPPDATA%\\TypoZen\\gemini.json";
-            findFileBtn.Click += (s, e) =>
-            {
-                try
-                {
-                    string cfgPath = EnsureConfigFileExists();
-                    System.Diagnostics.Process.Start("explorer.exe", "/select,\"" + cfgPath + "\"");
-                }
-                catch
-                {
-                    try
-                    {
-                        System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(Path.GetDirectoryName(ConfigFilePath())) { UseShellExecute = true });
-                    }
-                    catch { }
-                }
-            };
+            findFileBtn.Click += (s, e) => Folders.Show(EnsureConfigFileExists());
 
-            var openFileBtn = button("Open File \u270e");
+            var openFileBtn = Dialogs.Button("Open File \u270e");
             openFileBtn.ToolTip = "Open gemini.json in your default text editor (e.g. Notepad) to edit models and endpoints directly.";
             openFileBtn.Margin = new Thickness(0);
             openFileBtn.Click += (s, e) =>
@@ -1305,11 +1265,10 @@ Remember to return ONLY the JSON object.",
             modelRow.Children.Add(modelBox);
             pnl.Children.Add(modelRow);
 
-            var keyBtns = new DockPanel();
-            var saveKey = primary("Save Settings");
-            var clearKey = button("Clear Key");
-            var cancelKey = button("Cancel");
-            cancelKey.IsCancel = true;
+            var clearKey = Dialogs.Button("Clear Key");
+            clearKey.Height = 30;
+            Button saveKey;
+            Dialogs.Fill(keyWin, pnl, Dialogs.Ends(clearKey, DialogTheme.OkCancel(keyWin, "Save Settings", out saveKey)));
             saveKey.Click += (sk, se) =>
             {
                 SaveApiKey(keyBox.Text.Trim());
@@ -1328,14 +1287,6 @@ Remember to return ONLY the JSON object.",
                 if (apiKeyBtn != null) apiKeyBtn.Content = "API Key...";
                 keyWin.DialogResult = true;
             };
-            var rightBtns = new StackPanel { Orientation = Orientation.Horizontal };
-            rightBtns.Children.Add(saveKey);
-            rightBtns.Children.Add(cancelKey);
-            DockPanel.SetDock(rightBtns, Dock.Right);
-            keyBtns.Children.Add(rightBtns);
-            keyBtns.Children.Add(clearKey);
-            pnl.Children.Add(keyBtns);
-            keyWin.Content = pnl;
             keyWin.ShowDialog();
         }
 
@@ -1429,15 +1380,6 @@ Remember to return ONLY the JSON object.",
         private static readonly object _bgGate = new object();
         private static CancellationTokenSource _bgRun;
 
-        public static void CancelBackgroundScripting()
-        {
-            lock (_bgGate)
-            {
-                try { if (_bgRun != null) _bgRun.Cancel(); } catch { }
-                _bgRun = null;
-            }
-        }
-
         /// <summary>
         /// Background Phase-2 chapter scripting for an existing book cast when AutoSmartCast is enabled.
         /// Runs silently in the background, saves the new quote attributions to the book's cast file,
@@ -1482,8 +1424,7 @@ Remember to return ONLY the JSON object.",
 
                     if (onMergedJson != null && deltaScript.Count > 0)
                     {
-                        var ser = new JavaScriptSerializer { MaxJsonLength = int.MaxValue };
-                        string mergePayload = ser.Serialize(new Dictionary<string, object>
+                        string mergePayload = Json.Text(new Dictionary<string, object>
                         {
                             { "castScript", deltaScript },
                             { "castCues", deltaCues }
@@ -1648,8 +1589,7 @@ Remember to return ONLY the JSON object.",
                 }
             };
 
-            var serializer = new JavaScriptSerializer { MaxJsonLength = 20 * 1024 * 1024 };
-            string jsonPayload = serializer.Serialize(reqBody);
+            string jsonPayload = Json.Text(reqBody);
             byte[] payloadBytes = Encoding.UTF8.GetBytes(jsonPayload);
 
             var request = (HttpWebRequest)WebRequest.Create(url);
@@ -1685,7 +1625,7 @@ Remember to return ONLY the JSON object.",
         {
             try
             {
-                var root = new JavaScriptSerializer().Deserialize<Dictionary<string, object>>(body);
+                var root = Json.Read(body);
                 object err, msg;
                 if (root != null && root.TryGetValue("error", out err) && err is Dictionary<string, object> e
                     && e.TryGetValue("message", out msg) && msg is string s && s.Trim().Length > 0)
@@ -1710,8 +1650,7 @@ Remember to return ONLY the JSON object.",
 
         public static GeminiCastResult ParseGeminiResponse(string respJson, string model)
         {
-            var ser = new JavaScriptSerializer { MaxJsonLength = 20 * 1024 * 1024 };
-            var root = ser.Deserialize<Dictionary<string, object>>(respJson);
+            var root = Json.Read(respJson);
             if (root == null) throw new FormatException("Empty JSON response from Gemini API.");
 
             object candidatesObj;
@@ -1744,7 +1683,7 @@ Remember to return ONLY the JSON object.",
                 cleanJson = cleanJson.Substring(0, cleanJson.Length - 3);
             cleanJson = cleanJson.Trim();
 
-            var data = ser.Deserialize<Dictionary<string, object>>(cleanJson);
+            var data = Json.Read(cleanJson);
             if (data == null) throw new FormatException("Could not deserialize cast output from Gemini.");
 
             var result = new GeminiCastResult { ModelUsed = model };

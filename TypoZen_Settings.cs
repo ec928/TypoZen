@@ -34,20 +34,9 @@ namespace TypoZen
             if (_settingsWindow != null) { try { _settingsWindow.Activate(); } catch { } return; }
             try
             {
-                var win = new Window
-                {
-                    Title = "Settings",
-                    Width = 620,
-                    SizeToContent = SizeToContent.Height,
-                    MaxHeight = SystemParameters.WorkArea.Height - 32,
-                    WindowStartupLocation = WindowStartupLocation.CenterOwner,
-                    // Only an X. Minimised, it would leave the main window locked with nothing to show why.
-                    ResizeMode = ResizeMode.NoResize,
-                    ShowInTaskbar = false,
-                    FontFamily = FontFamily
-                };
-                try { win.Owner = this; } catch { }
-                DialogTheme.Apply(win, this);
+                // Only an X. Minimised, it would leave the main window locked with nothing to show why.
+                var win = Dialogs.Make(this, "Settings", 620);
+                win.FontFamily = FontFamily;
                 win.Resources.MergedDictionaries.Add((ResourceDictionary)XamlReader.Parse(SettingsStyles));
                 win.Content = BuildSettings(win);
                 // KeyDown, not Preview: a list that is open takes Esc for itself.
@@ -128,28 +117,28 @@ namespace TypoZen
 
             var saving = SettingsGroup(win, page, "Saving and history");
             SettingsSwitch(win, saving, "Autosave", "Saves a moment after you stop typing. Only documents that already have a file.",
-                () => _autosave, SetAutosave, true);
+                () => _prefs.Autosave, SetAutosave, true);
             SettingsSwitch(win, saving, "Remember unsaved documents", "Text you have not saved is still there the next time TypoZen opens.",
-                () => _sessionRestoreContent, SetSessionRestoreContent, true);
+                () => _prefs.SessionBodies, SetSessionRestoreContent, true);
             SettingsSwitch(win, saving, "Keep a recent files list", "Turning this off also forgets the list. Favourites stay.",
-                () => _recentFilesEnabled, SetRecentFilesEnabled, true);
+                () => _prefs.RecentFiles, SetRecentFilesEnabled, true);
             SettingsButton(win, saving, "Stored data", () => "Choose what TypoZen should forget. Your documents are not touched.",
                 "Clear...", "Clear Stored Data", ClearStoredData);
 
             var window = SettingsGroup(win, page, "Window");
-            SettingsSwitch(win, window, "Status bar", null, () => _statusBarVisible, SetStatusBarVisible, false);
+            SettingsSwitch(win, window, "Status bar", null, () => _prefs.StatusBar, SetStatusBarVisible, false);
             SettingsSwitch(win, window, "Scrubber", "Shows how far you have read. Drag it to move.",
-                () => _scrubberVisible, SetScrubberVisible, false);
+                () => _prefs.Scrubber, SetScrubberVisible, false);
             SettingsSwitch(win, window, "Open the sidebar from the left edge", "When the sidebar is closed, moving the pointer to the edge shows it.",
-                () => _sidebarAutoHide, SetSidebarAutoHide, false);
+                () => _prefs.SidebarAutoHide, SetSidebarAutoHide, false);
 
             var files = SettingsGroup(win, page, "PDF and Word");
             SettingsSwitch(win, files, "PDF pages in theme colours", "Good for text. Pictures are recoloured too.",
-                () => _pdfThemeColours, SetPdfThemeColours, false);
+                () => _prefs.PdfThemeColours, SetPdfThemeColours, false);
             SettingsSwitch(win, files, "Read text in scanned PDF pages", "Recognised on this computer, so it can be searched, selected and read aloud.",
-                () => _pdfOcr, SetPdfOcr, false);
+                () => _prefs.PdfOcr, SetPdfOcr, false);
             SettingsSwitch(win, files, "Word documents in print layout", "Shows pages as in Word. When off, they read like a book.",
-                () => _docxPrintLayout, SetDocxPrintLayout, false);
+                () => _prefs.WordPrintLayout, SetDocxPrintLayout, false);
 
             var more = SettingsGroup(win, page, "Dictionary and extensions");
             SettingsDictionary(win, more);
@@ -157,13 +146,7 @@ namespace TypoZen
                 "Open...", "Open Extensions", ShowExtensionsDialog);
 
             // No Close button: X, Esc and a click outside close it, and every row fits without scrolling on a laptop.
-            return new ScrollViewer
-            {
-                Content = page,
-                VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
-                HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
-                Focusable = false
-            };
+            return Dialogs.Scrolling(page);
         }
 
         /// <summary>A heading, and the box its rows go in.</summary>
@@ -224,7 +207,7 @@ namespace TypoZen
             box.Click += (s, e) => { set(box.IsChecked == true); SyncSettings(); };
             _settingsSync.Add(() =>
             {
-                bool locked = holdsTraces && _privacyMode;
+                bool locked = holdsTraces && _prefs.PrivacyMode;
                 box.IsChecked = get() && !locked;
                 box.IsEnabled = !locked;
                 if (holdsTraces) note.Text = locked ? "Off while Privacy Mode is on." : about;
@@ -290,7 +273,7 @@ namespace TypoZen
                     int current = 0;        // a saved choice whose folder has gone: the built-in one answers
                     foreach (var d in FindDictionaries())
                     {
-                        if (d.Key == _dictionaryChoice) current = ids.Count;
+                        if (d.Key == _prefs.Dictionary) current = ids.Count;
                         ids.Add(d.Key);
                         pick.Items.Add(d.Value);
                     }
@@ -302,7 +285,7 @@ namespace TypoZen
             SettingsAdd(win, group, SettingsRow(text, pick));
         }
 
-        /// <summary>A whole row that is one switch, so a click anywhere on it counts; and a scrollbar in the theme.</summary>
+        /// <summary>A whole row that is one switch, so a click anywhere on it counts.</summary>
         private const string SettingsStyles = @"
 <ResourceDictionary xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation'
                     xmlns:x='http://schemas.microsoft.com/winfx/2006/xaml'>
@@ -339,33 +322,6 @@ namespace TypoZen
               <Setter TargetName='track' Property='Opacity' Value='0.4'/>
             </Trigger>
           </ControlTemplate.Triggers>
-        </ControlTemplate>
-      </Setter.Value>
-    </Setter>
-  </Style>
-  <Style TargetType='ScrollBar'>
-    <Setter Property='Width' Value='10'/>
-    <Setter Property='MinWidth' Value='10'/>
-    <Setter Property='Background' Value='Transparent'/>
-    <Setter Property='Template'>
-      <Setter.Value>
-        <ControlTemplate TargetType='ScrollBar'>
-          <Track x:Name='PART_Track' IsDirectionReversed='True'>
-            <Track.DecreaseRepeatButton><RepeatButton Command='ScrollBar.PageUpCommand' Opacity='0' Focusable='False'/></Track.DecreaseRepeatButton>
-            <Track.IncreaseRepeatButton><RepeatButton Command='ScrollBar.PageDownCommand' Opacity='0' Focusable='False'/></Track.IncreaseRepeatButton>
-            <Track.Thumb>
-              <Thumb>
-                <Thumb.Template>
-                  <ControlTemplate TargetType='Thumb'>
-                    <Border x:Name='t' Background='{DynamicResource TzBorder}' CornerRadius='3' Margin='2,2'/>
-                    <ControlTemplate.Triggers>
-                      <Trigger Property='IsMouseOver' Value='True'><Setter TargetName='t' Property='Background' Value='{DynamicResource TzMuted}'/></Trigger>
-                    </ControlTemplate.Triggers>
-                  </ControlTemplate>
-                </Thumb.Template>
-              </Thumb>
-            </Track.Thumb>
-          </Track>
         </ControlTemplate>
       </Setter.Value>
     </Setter>

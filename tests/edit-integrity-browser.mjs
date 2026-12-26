@@ -251,8 +251,8 @@ async function main() {
                 const sleep = (ms) => new Promise(r => setTimeout(r, ms));
                 const start = firstVisibleModelIndex() + 1;
                 const raws = DocumentModel.blocks.slice(start, start + 4).map(b => b.raw);
-                const a = elementForModelIndex(start);
-                const b = elementForModelIndex(start + 3);
+                const a = lineOnPage(start);
+                const b = lineOnPage(start + 3);
                 if (!a || !b) return { ok: false };
                 const r = document.createRange();
                 r.setStart(a.firstChild || a, 0);
@@ -261,7 +261,7 @@ async function main() {
                 sel.removeAllRanges();
                 sel.addRange(r);
                 await sleep(120);
-                removeCrossBlockSelection();
+                deleteSelection();
                 await sleep(400);
                 return { ok: true, start: start, removed: raws };
             });

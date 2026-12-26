@@ -80,10 +80,7 @@ namespace TypoZen
             {
                 string root = RootDir(cacheDir);
                 var drive = new DriveInfo(Path.GetPathRoot(Path.GetFullPath(root)));
-                long have = 0;
-                try { if (Directory.Exists(root)) foreach (var f in new DirectoryInfo(root).GetFiles("*", SearchOption.AllDirectories)) have += f.Length; }
-                catch { }
-                long need = Math.Max(1L << 30, NeedFree - have);
+                long need = Math.Max(1L << 30, NeedFree - Folders.Size(root));
                 if (drive.AvailableFreeSpace < need)
                     return Name + " needs about " + (need >> 30) + " GB free on " + drive.Name
                          + " and there is " + (drive.AvailableFreeSpace >> 30) + " GB.";
@@ -126,13 +123,9 @@ namespace TypoZen
             if (File.Exists(exe)) return null;
             string archive = Path.Combine(root, "python.tar.gz");
             report(0, 0, "Downloading Python");
-            Download(PythonUrl, archive, (done, total) => report(done, total, "Downloading Python"));
+            ExtensionInstaller.Download(PythonUrl, archive, () => _cancel, (done, total) => report(done, total, "Downloading Python"));
             if (_cancel) return "cancelled";
-            string sha;
-            using (var h = System.Security.Cryptography.SHA256.Create())
-            using (var s = File.OpenRead(archive))
-                sha = BitConverter.ToString(h.ComputeHash(s)).Replace("-", "").ToLowerInvariant();
-            if (sha != PythonSha256)
+            if (!string.Equals(ExtensionInstaller.HashOf(archive), PythonSha256, StringComparison.OrdinalIgnoreCase))
             {
                 File.Delete(archive);
                 return "The Python download did not match its checksum, so it was discarded.";
@@ -155,31 +148,6 @@ namespace TypoZen
             if (code != 0) return "The downloaded Python does not run (see install.log).";
             note("python ready: " + exe);
             return null;
-        }
-
-        /// <summary>A plain download, stopping when cancelled. report(done, total).</summary>
-        private void Download(string url, string dest, Action<long, long> report)
-        {
-            System.Net.ServicePointManager.SecurityProtocol = System.Net.SecurityProtocolType.Tls12;
-            var req = (System.Net.HttpWebRequest)System.Net.WebRequest.Create(url);
-            req.UserAgent = "TypoZen";
-            req.Timeout = 30000;
-            req.ReadWriteTimeout = 60000;
-            using (var resp = req.GetResponse())
-            using (var src = resp.GetResponseStream())
-            using (var dst = new FileStream(dest, FileMode.Create, FileAccess.Write, FileShare.None, 1 << 16))
-            {
-                long total = resp.ContentLength, n = 0;
-                var buf = new byte[1 << 16];
-                int read;
-                while ((read = src.Read(buf, 0, buf.Length)) > 0)
-                {
-                    if (_cancel) return;
-                    dst.Write(buf, 0, read);
-                    n += read;
-                    report(n, total > 0 ? total : 0);
-                }
-            }
         }
 
         /// <summary>
@@ -313,7 +281,6 @@ namespace TypoZen
             };
         }
 
-        public static string InstallFlag(string cacheDir) { return Create().InstallFlag(cacheDir); }
         public static string Preflight(string cacheDir) { return Create().Preflight(cacheDir); }
     }
 }

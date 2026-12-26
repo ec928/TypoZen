@@ -39,7 +39,8 @@ function extractFn(name) {
 
 const dom = new JSDOM('<!doctype html><body></body>');
 const { htmlFragmentToText, sanitizeBookHtml } = new Function('DOMParser',
-    extractFn('htmlFragmentToText') + '\n' + extractFn('sanitizeBookHtml') +
+    'function bookInlineStyle() {}\n' + extractFn('htmlFragmentToText') + '\n' +   // a style's own rules: book-style suites
+     extractFn('sanitizeBookHtml') +
     '\nreturn { htmlFragmentToText, sanitizeBookHtml };')(dom.window.DOMParser);
 
 console.log('--- 1. a block’s text is what a reader sees, never markup ---');

@@ -5,8 +5,8 @@
  * top of the page (a book in Pages) or of the document, wherever the cursor was. Now a
  * cursor in the text is the starting point -- from the start of the word it is in -- and
  * the reach is unchanged: the rest of the page in Pages, the rest of the document
- * otherwise. No cursor in the text, or a cursor left on another page, starts where it
- * always did. The text the page would send to the speech engine is caught before it
+ * otherwise. No cursor in the text, or a cursor left on another page, starts at
+ * the top of what is on screen. The text the page would send to the speech engine is caught before it
  * reaches the host, so nothing is spoken.
  *
  *   RUN_APP_E2E=1 node tests/read-aloud-app.mjs
@@ -65,7 +65,7 @@ const readFrom = async function (a) {
 const firstVisibleBlockText = () => {
     const editor = document.getElementById('editor');
     const host = editor.getBoundingClientRect();
-    const b = [...editor.querySelectorAll('.block')].find(x => { const r = x.getBoundingClientRect(); return r.right > host.left && r.left < host.right && r.bottom > host.top && r.top < host.bottom && r.bottom > 0 && r.top < window.innerHeight && x.textContent.trim().length > 20; });
+    const b = [...editor.querySelectorAll('.block')].find(x => { const r = x.getBoundingClientRect(); return r.right > host.left + 1 && r.left < host.right - 1 && r.bottom > host.top + 1 && r.top < host.bottom - 1 && r.bottom > 0 && r.top < window.innerHeight && x.textContent.trim().length > 20; });
     return b ? b.textContent.trim() : '';
 };
 
@@ -80,8 +80,12 @@ try {
     assert(/Line 6 of 4582/.test(r.all || '') && !/Line 4 of 4582/.test(r.all || ''), 'carries on past it, and nothing before it is read');
     assert((r.all || '').length > 100000, 'and to the end of the document, not just the part on screen (' + (r.all || '').length + ' chars over ' + (r.queued.length + 1) + ' blocks)');
 
+    // From what is on screen, for every voice. Until 0.33.7 a Windows or Kokoro voice went back to
+    // the top of the document, and a narrator did not.
+    await app.eval(async () => { goToModelBlock(900); await new Promise(r => setTimeout(r, 800)); });
+    const seen = await app.eval(firstVisibleBlockText);
     r = await app.eval(readFrom, { none: true });
-    assert(/Section 1 of 140/.test((r.all || '').slice(0, 200)), 'no cursor in the text: from the top, as before');
+    assert(seen && (r.all || '').slice(0, 400).includes(seen.slice(0, 20)) && !/Section 1 of 140/.test(r.all), 'no cursor in the text: from the top of the screen (' + seen.slice(0, 30) + ')');
 
     console.log('\n=== Source mode ===');
     await app.eval(async () => { handleCommand('view_set:mode:source'); await new Promise(r => setTimeout(r, 800)); });
@@ -146,7 +150,18 @@ try {
             return !readingCaret();
         });
         info('cursor now off the page: ' + gone);
-        const top = await app.eval(firstVisibleBlockText);
+        // The first words on the page, which may be the middle of a paragraph begun on the one before.
+        const top = await app.eval(() => {
+            const h = document.getElementById('editor').getBoundingClientRect(), r = document.createRange();
+            const on = b => b.width > 0 && b.left >= h.left - 1 && b.right <= h.right + 1 && b.top >= h.top - 1 && b.bottom <= h.bottom + 1;
+            const words = document.createTreeWalker(document.getElementById('editor'), NodeFilter.SHOW_TEXT);
+            let n, said = '';
+            while ((n = words.nextNode()) && said.length < 60) for (const w of n.data.matchAll(/\S+/g)) {
+                r.setStart(n, w.index); r.setEnd(n, w.index + w[0].length);
+                if (on(r.getBoundingClientRect())) said += w[0] + ' ';
+            }
+            return said.trim();
+        });
         const r2 = await app.eval(readFrom, { none: true, keepCaret: true });
         info('next page starts: ' + JSON.stringify(top.slice(0, 40)));
         info('read aloud sends:  ' + JSON.stringify((r2.text || '').slice(0, 40)));
@@ -157,7 +172,7 @@ try {
                 return r.right > h.left && r.left < h.right && r.bottom > h.top && r.top < h.bottom && r.bottom > 0 && r.top < window.innerHeight; });
             return { caretSeenAsVisible: !!c, caretText: c ? c.text.slice(0, 25) : null, firstVisible: first ? first.textContent.trim().slice(0, 25) : null };
         })));
-        assert(gone && top && !(r2.text || '').startsWith(word) && (r2.all || '').includes(top.slice(0, 25)),
+        assert(gone && top && !(r2.text || '').startsWith(word) && (r2.text || '').startsWith(top.slice(0, 15)),
             'a cursor left on a page turned away from: this page, not the cursor\'s');
     } else {
         assert(false, 'a page with at least two paragraphs to test with');

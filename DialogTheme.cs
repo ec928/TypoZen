@@ -75,6 +75,23 @@ namespace TypoZen
             };
         }
 
+        /// <summary>Cancel and the button that does it, side by side on the right, for a dialog's footer.</summary>
+        public static System.Windows.Controls.StackPanel OkCancel(Window win, string okText, out System.Windows.Controls.Button ok)
+        {
+            var row = new System.Windows.Controls.StackPanel
+            {
+                Orientation = System.Windows.Controls.Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right
+            };
+            row.Children.Add(new System.Windows.Controls.Button
+            {
+                Content = "Cancel", MinWidth = 88, Height = 30, Margin = new Thickness(0, 0, 8, 0), IsCancel = true
+            });
+            ok = new System.Windows.Controls.Button { Content = okText, MinWidth = 88, Height = 30, IsDefault = true, Padding = new Thickness(12, 4, 12, 4) };
+            SetPrimary(win, ok);
+            row.Children.Add(ok);
+            return row;
+        }
+
         /// <summary>Style a button as the dialog's primary (or destructive) action with accessible hover states.</summary>
         public static void SetPrimary(Window win, System.Windows.Controls.Button btn, bool destructive = false)
         {
@@ -377,6 +394,47 @@ namespace TypoZen
     <Setter Property='Background' Value='{DynamicResource TzField}'/>
     <Setter Property='BorderBrush' Value='{DynamicResource TzBorder}'/>
     <Setter Property='BorderThickness' Value='1'/>
+  </Style>
+  <Style TargetType='ScrollBar'>
+    <Setter Property='Width' Value='10'/>
+    <Setter Property='MinWidth' Value='10'/>
+    <Setter Property='Background' Value='Transparent'/>
+    <Setter Property='Template'>
+      <Setter.Value>
+        <ControlTemplate TargetType='ScrollBar'>
+          <Track x:Name='PART_Track' IsDirectionReversed='True'>
+            <Track.DecreaseRepeatButton><RepeatButton x:Name='back' Command='ScrollBar.PageUpCommand' Opacity='0' Focusable='False'/></Track.DecreaseRepeatButton>
+            <Track.IncreaseRepeatButton><RepeatButton x:Name='on' Command='ScrollBar.PageDownCommand' Opacity='0' Focusable='False'/></Track.IncreaseRepeatButton>
+            <Track.Thumb>
+              <Thumb>
+                <Thumb.Template>
+                  <ControlTemplate TargetType='Thumb'>
+                    <Border x:Name='t' Background='{DynamicResource TzBorder}' CornerRadius='3' Margin='2,2'/>
+                    <ControlTemplate.Triggers>
+                      <Trigger Property='IsMouseOver' Value='True'><Setter TargetName='t' Property='Background' Value='{DynamicResource TzMuted}'/></Trigger>
+                    </ControlTemplate.Triggers>
+                  </ControlTemplate>
+                </Thumb.Template>
+              </Thumb>
+            </Track.Thumb>
+          </Track>
+          <ControlTemplate.Triggers>
+            <Trigger Property='Orientation' Value='Horizontal'>
+              <Setter TargetName='PART_Track' Property='IsDirectionReversed' Value='False'/>
+              <Setter TargetName='back' Property='Command' Value='ScrollBar.PageLeftCommand'/>
+              <Setter TargetName='on' Property='Command' Value='ScrollBar.PageRightCommand'/>
+            </Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+    <Style.Triggers>
+      <Trigger Property='Orientation' Value='Horizontal'>
+        <Setter Property='Width' Value='Auto'/>
+        <Setter Property='MinWidth' Value='0'/>
+        <Setter Property='Height' Value='10'/>
+      </Trigger>
+    </Style.Triggers>
   </Style>
   <Style TargetType='CheckBox'><Setter Property='Foreground' Value='{DynamicResource TzText}'/><Setter Property='FocusVisualStyle' Value='{x:Null}'/></Style>
   <Style TargetType='RadioButton'><Setter Property='Foreground' Value='{DynamicResource TzText}'/><Setter Property='FocusVisualStyle' Value='{x:Null}'/></Style>

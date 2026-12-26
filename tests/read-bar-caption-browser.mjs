@@ -111,7 +111,7 @@ try {
     assert(closed, 'Close stops the reading (the host then takes the bar down)');
 
     // Any other pop-up while reading sits above the bar, not on it.
-    await page.evaluate(() => { __host('cmd:read_bar:{"show":true}'); showKokoroStatus('Something else to say.'); });
+    await page.evaluate(() => { __host('cmd:read_bar:{"show":true}'); showSpeechNotice('Something else to say.'); });
     s = await look();
     assert(s.popup && !s.popupOverBar, 'a pop-up while reading sits above the bar');
 

@@ -75,7 +75,8 @@ try {
 console.log('\n=== a PDF ===');
 const pdf = await launchApp({ file: 'tests/pdf-sample.pdf', settleMs: 8000, visible: true });
 try {
-    const on = await pdf.eval(() => !!window.tzPdfActive && window.tzPdfState().pages);
+    let on = 0;                             // the page is up before the file has been read
+    for (let i = 0; i < 50 && !on; i++) { on = await pdf.eval(() => !!window.tzPdfActive && window.tzPdfState().pages); if (!on) await new Promise(r => setTimeout(r, 200)); }
     assert(on === 3, 'control: the PDF opened (' + on + ' pages)');
     await sleep(800);
     const all = shell('controls').controls;

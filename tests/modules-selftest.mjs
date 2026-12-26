@@ -28,7 +28,7 @@ console.log('=== engine modules ===');
     assert(names[0] === '01a-source.js', 'first module is 01a-source.js');
     assert(names[1] === '01-core.js', 'second module is 01-core.js');
     assert(names.indexOf('04-lists.js') >= 0, '04-lists.js listed');
-    assert(names.indexOf('04b-format.js') >= 0, '04b-format.js listed');
+    assert(names.indexOf('05a-edit.js') >= 0, '05a-edit.js listed');
     assert(names.indexOf('07-stats-host.js') >= 0, '07-stats-host.js listed');
     assert(names.indexOf('09-speech.js') >= 0, '09-speech.js listed');
     assert(names[names.length - 1] === '11-print-layout.js', 'last module is 11-print-layout.js');
@@ -145,7 +145,7 @@ console.log('--- the split did not duplicate or shadow anything ---');
     assert(dupFns.length === 0,
         'no function is defined in two modules (' + dupFns.length + ')');
 
-    const dupLets = Object.keys(letHome).filter(k => letHome[k].length > 1);
+    const dupLets = Object.keys(letHome).filter(k => new Set(letHome[k]).size > 1);
     if (dupLets.length) {
         for (const k of dupLets.slice(0, 5)) console.log('      ' + k + ': ' + letHome[k].join(', '));
     }

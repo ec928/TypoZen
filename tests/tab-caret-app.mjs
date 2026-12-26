@@ -46,7 +46,7 @@ async function run(name, k, waitMs, wheel) {
         await p.evaluate(s => goToModelBlock(DocumentModel.blocks.findIndex(b => b.raw.includes(s))), line);
         await settledApp(app, 5000); await sleep(300);
         const at = await p.evaluate(s => {
-            const t = document.createTreeWalker(elementForModelIndex(DocumentModel.blocks.findIndex(b => b.raw.includes(s))), 4).nextNode();
+            const t = document.createTreeWalker(lineOnPage(DocumentModel.blocks.findIndex(b => b.raw.includes(s))), 4).nextNode();
             const r = document.createRange(); r.setStart(t, 8); r.setEnd(t, 8);
             const b = r.getBoundingClientRect(); return [b.left + 1, b.top + b.height / 2];
         }, line);

@@ -2690,8 +2690,8 @@
         /* TTS Reading Mode Tracking */
         /* The rest of the page is NOT faded while reading: at 70% it washed out every
            paragraph but one, and the reading tint already says which one is being read. */
-        #editor.tts-reading-mode .block.tts-active,
-        #editor.tts-reading-mode .block.focused.tts-active {
+        #editor .block.tts-active,
+        #editor .block.focused.tts-active {
             opacity: 1;
             background-color: var(--read-bg);
             transition: background-color 0.2s;

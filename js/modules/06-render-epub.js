@@ -178,8 +178,8 @@
                 prefix[blocks.length] = c.words;
                 _bookWordPrefix = { blocks: blocks, prefix: prefix };
                 // Chapter marks on the scrubber move to their positions by words.
-                try { if (typeof updatePageScrubber === 'function') updatePageScrubber(); } catch (eSc) {}
-                try { if (typeof _lastProgressPosted !== 'undefined') _lastProgressPosted = -1; postBookProgress(); } catch (ePg) {}
+                try { updatePageScrubber(); } catch (eSc) {}
+                try { _lastProgressPosted = -1; postBookProgress(); } catch (ePg) {}
                 // Two more steps, each short: join the text (its parts are cached), then post
                 // the count without re-scanning it.
                 setTimeout(function () {
@@ -199,7 +199,7 @@
 
         function loadBookPayload(payload, resumeAt) {
             // A book replaces a PDF on screen (10-pdf.js).
-            try { if (window.tzPdfActive && typeof window.tzClosePdf === 'function') window.tzClosePdf(); } catch (eP) {}
+            if (window.tzPdfActive) window.tzClosePdf();
             let data = payload;
             if (typeof data === 'string') {
                 try { data = JSON.parse(data); } catch (e) { data = null; }
@@ -223,7 +223,7 @@
             // here, before the profile restyles the page, while its layout is still clean.
             let sizeHold = null;
             try {
-                const pv = (typeof _pendingViewProfile !== 'undefined') ? _pendingViewProfile : null;
+                const pv = _pendingViewProfile;
                 if (pv && mainContainer && (Math.abs(+pv.dw || 0) >= 1 || Math.abs(+pv.dh || 0) >= 1)) {
                     // The host's change is in WPF units: x its DPI scale = device pixels,
                     // / devicePixelRatio (which includes the zoom) = this page's pixels.
@@ -241,6 +241,11 @@
                 }
             } catch (eVp) {}
 
+            // The last document off the page, and the last book's leavings with it, before anything
+            // below restyles what is there.
+            editor.innerHTML = '';
+            clearBookSession();
+
             for (let i = 0; i < data.docs.length; i++) {
                 if (!data.docs[i] || !data.docs[i].html) continue;
                 data.docs[i].html = xhtmlPrefixedSvgToHtml(xhtmlSelfClosingToHtml(data.docs[i].html));
@@ -249,24 +254,15 @@
             const split = bookBlocksFromDocs(data.docs);
             const toc = bookRepairTocByTitle(bookTocToBlockIndices(data.toc, split.docStart),
                 split.blocks, split.docStarts);
-            _bookDocStarts = {};
             for (let i = 0; i < split.docStarts.length; i++) _bookDocStarts[split.docStarts[i]] = 1;
             try {
                 _bookUnits = bookBuildUnits(toc, split.blocks, data.landmarks, split.docStart, split.docStarts);
             } catch (eU) { _bookUnits = []; }
-            _bookUnitStarts = {};
             for (let i = 0; i < _bookUnits.length; i++) if (_bookUnits[i].start > 0) _bookUnitStarts[_bookUnits[i].start] = 1;
             _bookPlateBlocks = bookFindPlateBlocks(split.blocks, split.docStarts);
             _bookAssetsBase = String(data.assetsBase || '');
             _bookDocIndex = split.docStart;
             _bookBlockDirs = split.dirs || [];
-            _bookAnchorIndex = null;   // belongs to the book that is open, not to the session
-            _bookTitleIndex = null;
-            _bookPosLast = -1;
-            _bookTextScaleK = 0;
-            _bookTextKs = {};    // a new book: its text size is measured afresh
-            _bookTextProvisional = {};
-            if (_bookPosTimer) { clearTimeout(_bookPosTimer); _bookPosTimer = null; }
 
             // A different book is arriving: the scroller must start at the beginning.
             //
@@ -291,7 +287,6 @@
             // divide the publisher's own numbers rather than numbers it divided before.
             _bookCssTexts = data.css || [];
             _bookCssDirs = data.cssDirs || [];
-            _bookEmDivisor = 1;
             try { applyBookStyles(_bookCssTexts, data.assetsBase || ''); } catch (eS) {}
             try { applyBookLanguage(data.docs); } catch (eLang) {}
 
@@ -315,84 +310,16 @@
             // block: 0.7 s on a 45,000-paragraph omnibus (2026-09-30).
             state.lastSavedContent = '';
 
-            // A book is read-only and paginated: that is what it is, not a preference.
-            // Going through the same commands a reader would use keeps one code path.
-            state.mode = 'reader';
-            state.viewMode = 'reader';
-            state.viewScroll = 'pagination';
-            setEditorEditable(false);
+            showBookView();
 
-            // Reader is pages only. Setting the mode without the pagination it implies left
-            // a book in reader + scroll -- a combination resolveViewState cannot produce --
-            // and since Reader locks the scroll selector there was no way to click out of
-            // it. Opening a book while the previous document was scrolling put the reader
-            // there every time; the only escape was a round trip through Preview.
-            //
-            // The class is set here rather than through syncPaginationClass() because that
-            // remounts the document to turn virtualisation off, and this loader mounts the
-            // book itself a few statements below. Going through it would lay the book out
-            // twice, the first time as Markdown.
-            state.pageAdvance = true;
-            editor.classList.add('page-mode');
-            editor.classList.add('reader-mode');
-            PageMap.invalidate();
-
-            // MUST show #editor and hide #source-editor BEFORE mounting.
-            //
-            // Coming from a Source-mode tab, syncModeSurface left editor at display:none
-            // and the textarea visible. loadBookPayload used to fill the hidden editor
-            // and never flip the surfaces -- so the old Source document stayed on screen
-            // ("wrong book" / hash-looking garbage / 9/19 pages) until a 2-col switch
-            // called remountBookSurface, which did show the editor. Measure also needs a
-            // visible box: layout at width 0 poisons PageChunks.
-            try {
-                if (typeof syncModeSurface === 'function') syncModeSurface();
-                else {
-                    if (editor) editor.style.display = '';
-                    if (sourceEditor) sourceEditor.style.display = 'none';
-                    applyEditorChromeForMode();
-                }
-            } catch (eSurf) {
-                try { if (editor) editor.style.display = ''; } catch (eE) {}
-                try { if (sourceEditor) sourceEditor.style.display = 'none'; } catch (eS) {}
-                try { applyEditorChromeForMode(); } catch (eC0) {}
-            }
-
-            // Tell the shell, or the toolbar keeps showing Preview while the document is
-            // in Reader -- the selectors are driven by what the page reports, not by what
-            // it happens to be doing.
-            try { postMsg('mode_changed:reader'); } catch (eM) {}
-            try { postViewState(currentViewState()); } catch (eV) {}
-
-            editor.innerHTML = '';
-            DocumentModel.virtEnabled = DocumentModel.shouldVirtualize();
-            if (DocumentModel.virtEnabled) {
-                bindVirtScroll();
-                mountVirtWindow(true, { anchorIndex: 0, anchorOffset: 0 });
-            } else if (pageWindowingActive()) {
-                // Paginated, and pagination refuses virtualisation because the browser can
-                // only fragment what it has laid out. Without this the omnibus opened with
-                // all 40,656 of its blocks in one multi-column flow -- precisely the case
-                // page windowing exists to prevent, arrived at by a different door.
-                PageChunks.invalidate();
-                PageChunks.ensure(DocumentModel.blocks.length);
-                // Straight to the range being resumed into, rather than mounting the front
-                // of the book and correcting afterwards. The correction works, but it is a
-                // second layout the reader watches happen: opening a book you are 3,000
-                // blocks into showed its cover for a moment and then jumped.
-                const wantBlock = (resumeAt > 0 && resumeAt < DocumentModel.blocks.length)
-                    ? resumeAt : 0;
-                mountPageChunk(PageChunks.chunkOfBlock(wantBlock));
-                if (wantBlock > 0) {
-                    try { goToModelBlock(wantBlock); } catch (eG) {}
-                }
-            } else {
-                editor.appendChild(bookBlockFragment(0, DocumentModel.blocks.length));
-            }
-
-            currentActiveBlock = editor.querySelector('.block');
-            // Theme-sized body text: run now and again after layout/fonts settle.
-            try { scheduleNormaliseBookTextSize(); } catch (eN) {}
+            // Straight to the place being resumed into, rather than mounting the front of the
+            // book and correcting afterwards. The correction works, but it is a second layout the
+            // reader watches happen: opening a book you are 3,000 blocks into showed its cover
+            // for a moment and then jumped.
+            PageChunks.invalidate();
+            const wantBlock = resumeAt > 0 && resumeAt < DocumentModel.blocks.length ? resumeAt : 0;
+            mountBook(wantBlock);
+            if (wantBlock > 0) goToModelBlock(wantBlock);
             // Page numbers and the scrubber, now rather than at the first page turn: a book
             // that has just opened is exactly when a reader looks for where they are.
             try { updatePageIndicator(); } catch (eP) {}
@@ -409,13 +336,12 @@
             // Drop the fingerprint cache first: it was built from the previous document's
             // blocks, and this is the point at which the book is the model.
             try {
-                if (typeof invalidateMarkCaches === 'function') invalidateMarkCaches();
+                invalidateMarkCaches();
             } catch (eMkC) {}
             try { resolveMarksAfterDocumentLoad(); } catch (eMk) {}
             // Search results belonged to the previous tab/document — re-run or clear.
             try {
-                if (typeof invalidateSearchForDocumentChange === 'function')
-                    invalidateSearchForDocumentChange();
+                invalidateSearchForDocumentChange();
             } catch (eInv) {}
 
             // A Word document can also be shown in Print Layout (11-print-layout.js).
@@ -583,7 +509,7 @@
 
         function buildBookTitleIndex() {
             const map = {};
-            if (typeof DocumentModel === 'undefined' || DocumentModel.kind !== 'epub') return map;
+            if (DocumentModel.kind !== 'epub') return map;
             const toc = DocumentModel.toc || [];
             for (let i = 0; i < toc.length; i++) {
                 const key = bookTitleKey(toc[i].title);
@@ -657,7 +583,7 @@
 
         function buildBookAnchorIndex() {
             const map = {};
-            if (typeof DocumentModel === 'undefined' || DocumentModel.kind !== 'epub') return map;
+            if (DocumentModel.kind !== 'epub') return map;
             const re = /\b(?:id|name)\s*=\s*(?:"([^"]+)"|'([^']+)'|([^\s>]+))/gi;
             const blocks = DocumentModel.blocks;
             for (let i = 0; i < blocks.length; i++) {
@@ -677,49 +603,43 @@
 
         /** The block carrying a given anchor, or -1. */
         function findBookBlockWithId(id) {
-            if (!id || typeof DocumentModel === 'undefined' || DocumentModel.kind !== 'epub') return -1;
+            if (!id || DocumentModel.kind !== 'epub') return -1;
             if (!_bookAnchorIndex) _bookAnchorIndex = buildBookAnchorIndex();
             return Object.prototype.hasOwnProperty.call(_bookAnchorIndex, id)
                 ? _bookAnchorIndex[id] : -1;
         }
 
         /**
-         * Show a model block, using whatever navigation the current layout actually uses.
-         *
-         * One place, because there were three -- the outline, search and the TOC each had
-         * their own, and each had to learn separately that seeding scrollTop under
-         * virtualisation does nothing.
+         * Show a line of the document: the one way there, whatever the view (the outline, a link,
+         * a mark, a search result, Return from Jump, a line number, a resume). In Pages it turns
+         * to the line's page; in scroll it brings the line up and puts the caret on it.
+         * opts.line: the row, for a line of several. opts.noFocus: leave the keyboard where it is.
+         * opts.search: a search result, so the search is not re-pointed at what is nearest.
          */
-        function goToModelBlock(idx) {
-            if (typeof DocumentModel === 'undefined' || !DocumentModel.blocks.length) return;
+        function goToModelBlock(idx, opts) {
+            opts = opts || {};
+            if (!DocumentModel.blocks.length) return;
             const bi = Math.max(0, Math.min(idx | 0, DocumentModel.blocks.length - 1));
             try {
-                const line = modelBlockStartLine(bi);
+                const line = opts.line || modelBlockStartLine(bi);
                 if (isPaginatedLayout()) {
                     goToPageHoldingBlock(bi);
-                    _readingAnchor = bi;
                     rememberStickyLine(line);
-                    // Paginated path does not go through restoreStickyDocumentLine, so
-                    // status Ln stayed at 1 after resume/tab return. Force it.
-                    try { updateStatsNow({ forceCaretLine: line }); } catch (eSt) {}
+                    // The paged path does not go through restoreStickyDocumentLine, so
+                    // status Ln stayed at 1 after a resume or a tab's return.
+                    updateStatsNow({ forceCaretLine: line });
                 } else {
-                    restoreStickyDocumentLine(line);
+                    restoreStickyDocumentLine(line, opts.noFocus);
                     _readingAnchor = bi;
                 }
-                // Align search 1/N to the reading region without yanking the view.
-                try {
-                    if (typeof syncSearchIndexToLocation === 'function'
-                        && !window.__tzExternalSearchActive) {
-                        syncSearchIndexToLocation();
-                    }
-                } catch (eSync) {}
-                // Print Layout over the Reader goes there too (the outline, a resume).
-                try { if (window.tzPrintLayout) window.tzPrintLayout.followBlock(bi); } catch (ePl) {}
+                // Search 1/N follows the reading place, without moving the view.
+                if (!opts.search && !window.__tzExternalSearchActive) syncSearchIndexToLocation();
+                // Print Layout over the Reader goes there too.
+                if (window.tzPrintLayout) window.tzPrintLayout.followBlock(bi);
             } catch (e) {
                 window.showDebugTelemetry('goToModelBlock: ' + e.message);
             }
         }
-
 
         /**
          * Split one spine document into blocks: the top-level children of <body>.
@@ -1288,11 +1208,11 @@
         let _bookWordPrefix = null;
         function bookWordPrefix() {
             const w = _bookWordPrefix;
-            return (w && DocumentModel && w.blocks === DocumentModel.blocks) ? w.prefix : null;
+            return (w && w.blocks === DocumentModel.blocks) ? w.prefix : null;
         }
         /** How far through the book a block is, 0..1: by words once counted, by blocks until then. */
         function bookProgressOfBlock(bi) {
-            const n = DocumentModel && DocumentModel.blocks ? DocumentModel.blocks.length : 0;
+            const n = DocumentModel.blocks ? DocumentModel.blocks.length : 0;
             if (!n) return 0;
             const p = bookWordPrefix();
             const i = Math.max(0, Math.min(n, bi | 0));
@@ -1301,7 +1221,7 @@
         }
         /** The block at a fraction of the way through the book. */
         function bookBlockAtProgress(f) {
-            const n = DocumentModel && DocumentModel.blocks ? DocumentModel.blocks.length : 0;
+            const n = DocumentModel.blocks ? DocumentModel.blocks.length : 0;
             if (!n) return 0;
             const p = bookWordPrefix();
             const x = Math.max(0, Math.min(1, f));
@@ -1396,7 +1316,7 @@
         /** beforeLayout: the caller lays the range out next, so no relayout here (mountPageChunk). */
         function normaliseBookTextSize(beforeLayout) {
             if (!editor) return;
-            if (typeof DocumentModel === 'undefined' || DocumentModel.kind !== 'epub') {
+            if (DocumentModel.kind !== 'epub') {
                 editor.style.fontSize = '';
                 _bookTextScaleK = 0;
                 return;
@@ -1407,7 +1327,7 @@
             const blocks = editor.querySelectorAll('.block');
             const unitOf = function (el) {
                 const bi = DocumentModel.modelIndexOfEl ? DocumentModel.modelIndexOfEl(el) : -1;
-                return (bi >= 0 && typeof bookUnitOfBlock === 'function') ? bookUnitOfBlock(bi) : null;
+                return (bi >= 0) ? bookUnitOfBlock(bi) : null;
             };
             // Group what is mounted by book; measure any book not yet known, unscaled.
             const groups = new Map();
@@ -1473,12 +1393,11 @@
             if (!changed || beforeLayout) return;
             // If the range was already laid out, lay it out again on the same page.
             try {
-                if (typeof isPaginatedLayout === 'function' && isPaginatedLayout()
-                    && typeof PageGeometry !== 'undefined' && PageGeometry._stride > 0) {
+                if (isPaginatedLayout() && PageGeometry._stride > 0) {
                     const page = PageGeometry.localIndex();
                     PageGeometry.relayout();
                     PageGeometry.go(page);
-                    if (typeof updatePageIndicator === 'function') updatePageIndicator();
+                    updatePageIndicator();
                 }
             } catch (ePg) {}
         }
@@ -1489,60 +1408,58 @@
          * newly mounted boxes.
          */
         function scheduleNormaliseBookTextSize() {
-            if (typeof DocumentModel === 'undefined' || DocumentModel.kind !== 'epub') return;
+            if (DocumentModel.kind !== 'epub') return;
             try { normaliseBookTextSize(); } catch (e) {}
         }
 
         /**
-         * Remount a book from model HTML blocks. Never go through loadMarkdownContent —
-         * that path calls fromMarkdown and treats HTML as Markdown source.
+         * A book is read-only and in pages: that is what it is, not a preference. The page's state
+         * and classes for it, and the shell told. Pages is set here, not through
+         * syncPaginationClass, which would lay the document out as Markdown first; and the editor
+         * is shown before the book is mounted, since a layout measured at width 0 poisons PageChunks.
          */
-        function remountBookSurface(opts) {
-            opts = opts || {};
-            if (!editor || typeof DocumentModel === 'undefined' || DocumentModel.kind !== 'epub')
-                return false;
-            const n = DocumentModel.blocks.length;
-            if (!n) return false;
-
-            DocumentModel.virtEnabled = false;
-            try { unbindVirtScroll(); } catch (eV) {}
-
-            // Books stay paginated Reader.
+        function showBookView() {
             state.mode = 'reader';
-            state.viewMode = 'reader';
             state.viewScroll = 'pagination';
             state.pageAdvance = true;
-            editor.classList.add('page-mode');
-            editor.classList.add('reader-mode');
-            try { editor.style.display = ''; } catch (eD) {}
-            if (sourceEditor) {
-                try { sourceEditor.style.display = 'none'; } catch (eS) {}
-            }
+            editor.classList.add('page-mode', 'reader-mode');
             setEditorEditable(false);
             PageMap.invalidate();
+            syncModeSurface();
+            postMsg('mode_changed:reader');
+            postViewState(currentViewState());
+        }
 
-            const anchor = (opts.anchorBlock != null && opts.anchorBlock >= 0)
-                ? (opts.anchorBlock | 0)
-                : ((_readingAnchor >= 0) ? _readingAnchor : 0);
-
-            if (pageWindowingActive() || n >= PAGE_WINDOW_MIN_BLOCKS) {
+        /** Lay the book out around a block: its range, or the whole of a short book. */
+        function mountBook(at) {
+            const n = DocumentModel.blocks.length;
+            DocumentModel.virtEnabled = false;
+            unbindVirtScroll();
+            if (pageWindowingActive()) {
                 PageChunks.ensure(n);
-                mountPageChunk(PageChunks.chunkOfBlock(Math.min(anchor, n - 1)));
+                mountPageChunk(PageChunks.chunkOfBlock(at));
             } else {
                 PageChunks.mounted = -1;
-                const frag = bookBlockFragment(0, n);
+                const all = bookBlockFragment(0, n);
                 editor.innerHTML = '';
-                editor.appendChild(frag);
+                editor.appendChild(all);
             }
-            currentActiveBlock = elementForModelIndex(Math.min(anchor, n - 1))
-                || editor.querySelector('.block');
-            try { applyEditorChromeForMode(); } catch (eC) {}
-            try { scheduleNormaliseBookTextSize(); } catch (eN) {}
-            try { updatePageIndicator(); } catch (eI) {}
-            try { goToPageHoldingBlock(Math.min(anchor, n - 1)); } catch (eG) {}
-            try { postViewState(currentViewState()); } catch (eV) {}
-            try { postMsg('mode_changed:reader'); } catch (eM) {}
-            return true;
+            currentActiveBlock = lineOnPage(at) || editor.querySelector('.block');
+            scheduleNormaliseBookTextSize();
+        }
+
+        /**
+         * The book on the page laid out again, at a block (columns, a change of view). Never
+         * through loadMarkdownContent, which would read its HTML as Markdown.
+         */
+        function remountBookSurface(at) {
+            const n = DocumentModel.blocks.length;
+            if (DocumentModel.kind !== 'epub' || !n) return;
+            at = Math.max(0, Math.min(at | 0, n - 1));
+            showBookView();
+            mountBook(at);
+            updatePageIndicator();
+            goToPageHoldingBlock(at);
         }
 
         /**
@@ -1639,7 +1556,7 @@
                     try { editor.scrollLeft = 0; } catch (eS) {}
                 }
                 try { PageMap.invalidate(); } catch (eM) {}
-                try { if (typeof PageChunks !== 'undefined') PageChunks.invalidate(); } catch (eC) {}
+                try { PageChunks.invalidate(); } catch (eC) {}
                 try { currentTwoColPage = 0; } catch (eT) {}
 
                 // Destination mode FIRST, then editability. Calling setEditorEditable while
@@ -1657,17 +1574,7 @@
                     setEditorEditable(state.mode === 'wysiwyg');
                 } catch (eE) {}
 
-                try {
-                    if (typeof syncModeSurface === 'function') syncModeSurface();
-                    else {
-                        const src = state.mode === 'source';
-                        if (editor) editor.style.display = src ? 'none' : '';
-                        if (sourceEditor) sourceEditor.style.display = src ? 'block' : 'none';
-                        applyEditorChromeForMode();
-                    }
-                } catch (eSurf) {
-                    try { applyEditorChromeForMode(); } catch (eCh) {}
-                }
+                syncModeSurface();
                 try { updatePageIndicator(); } catch (eI) {}
                 try { postViewState(currentViewState()); } catch (eV) {}
             } catch (e) {
@@ -2075,7 +1982,7 @@
                     sheet.replaceSync(String(cssTexts[i] || '').replace(/@import[^;]*;/gi, ''));
                 } catch (e) { continue; }
                 // Relative urls resolve against this stylesheet's own folder.
-                const dir = (typeof _bookCssDirs !== 'undefined' && _bookCssDirs[i]) || '';
+                const dir = (_bookCssDirs[i]) || '';
                 out += bookCssRules(sheet.cssRules, emDivisor, base + dir);
             }
             el.textContent = out;
@@ -2123,7 +2030,7 @@
                     const el = all[i];
                     // Inline style is the second way a book's CSS reaches the page, so it
                     // goes through the same allowlist as its stylesheets (applyBookStyles).
-                    if (typeof bookInlineStyle === 'function') bookInlineStyle(el);
+                    bookInlineStyle(el);
                     const attrs = el.attributes;
                     for (let a = attrs.length - 1; a >= 0; a--) {
                         const name = attrs[a].name.toLowerCase();
@@ -2357,7 +2264,7 @@
         function boldAcrossLines(block, raw) {
             const none = { pre: false, post: false };
             const mi = parseInt(block.getAttribute('data-model-index'), 10);
-            if (!(mi >= 0) || typeof DocumentModel === 'undefined' || !DocumentModel.blocks) return none;
+            if (!(mi >= 0) || !DocumentModel.blocks) return none;
             const all = DocumentModel.blocks;
             if (!all[mi] || all[mi].raw !== raw) return none;
             // This runs for every line drawn, and nearly always there is no ** anywhere near.
@@ -2401,7 +2308,7 @@
             // A book's block renders its own markup. Everything below this is the Markdown
             // renderer, and none of it applies: there is no list indent to derive, no fence
             // to detect, no inline syntax to parse. The book already said what it meant.
-            if (typeof DocumentModel !== 'undefined' && DocumentModel.kind === 'epub') {
+            if (DocumentModel.kind === 'epub') {
                 block.innerHTML = sanitizeBookHtml(raw);
                 // At render, not at load: the raw stays exactly as the publisher wrote it.
                 rewriteBookUrls(block);
@@ -2545,340 +2452,6 @@
         // A table is ONE .block whose data-raw holds the whole markdown, so every edit
         // is a pure string transform. Keeping these free of DOM lets them be tested
         // directly (tests/table-edit-selftest.mjs) instead of only through the browser.
-
-        /** Split "| a | b |" into ["a","b"], tolerating missing outer pipes. */
-        function splitTableRow(line) {
-            let s = String(line == null ? '' : line).trim();
-            if (s.indexOf('|') === 0) s = s.slice(1);
-            if (/(^|[^\\])\|$/.test(s)) s = s.slice(0, -1);
-            // "\|" is a pipe in the cell, not a new column. The model holds the plain pipe;
-            // formatTableMarkdown and the serializer escape it again.
-            return s.split(/(?<!\\)\|/).map(function (c) { return c.trim().replace(/\\\|/g, '|'); });
-        }
-
-        /** Markdown table -> { header, align, rows, cols }, or null if it isn't one. */
-        function parseTableMarkdown(raw) {
-            const lines = String(raw == null ? '' : raw)
-                .split('\n')
-                .map(function (l) { return l.trim(); })
-                .filter(function (l) { return l.indexOf('|') === 0; });
-            if (lines.length < 2) return null;
-
-            const sepCells = splitTableRow(lines[1]);
-            if (!sepCells.length) return null;
-            const isSep = sepCells.every(function (c) { return /^:?-+:?$/.test(c); });
-            if (!isSep) return null;
-
-            const header = splitTableRow(lines[0]);
-            const align = sepCells.map(function (c) {
-                const l = c.charAt(0) === ':';
-                const r = c.charAt(c.length - 1) === ':';
-                if (l && r) return 'center';
-                if (r) return 'right';
-                if (l) return 'left';
-                return '';
-            });
-            const rows = lines.slice(2).map(splitTableRow);
-
-            let cols = Math.max(header.length, align.length);
-            rows.forEach(function (r) { cols = Math.max(cols, r.length); });
-            const pad = function (arr, fill) {
-                const out = arr.slice(0, cols);
-                while (out.length < cols) out.push(fill);
-                return out;
-            };
-            return {
-                header: pad(header, ''),
-                align: pad(align, ''),
-                rows: rows.map(function (r) { return pad(r, ''); }),
-                cols: cols
-            };
-        }
-
-        function tableAlignToSep(a) {
-            if (a === 'center') return ':---:';
-            if (a === 'right') return '---:';
-            if (a === 'left') return ':---';
-            return '---';
-        }
-
-        /** { header, align, rows } -> markdown. */
-        function formatTableMarkdown(model) {
-            if (!model) return '';
-            const line = function (cells) {
-                return '| ' + cells.map(function (c) { return String(c).replace(/\|/g, '\\|'); }).join(' | ') + ' |';
-            };
-            const out = [line(model.header), line(model.align.map(tableAlignToSep))];
-            model.rows.forEach(function (r) { out.push(line(r)); });
-            return out.join('\n');
-        }
-
-        /**
-         * The model as Markdown, with every row that did not change exactly as it was written
-         * in `prevRaw`, and the separator too. An edit to one cell changes that cell's row.
-         */
-        function formatTableKeeping(model, prevRaw) {
-            const prev = parseTableMarkdown(prevRaw);
-            if (!prev || !model) return formatTableMarkdown(model);
-            const rowsWere = String(prevRaw).split('\n').filter(function (l) { return l.trim().indexOf('|') === 0; });
-            const fresh = formatTableMarkdown(model).split('\n');
-            const eq = function (a, b) { return JSON.stringify(a) === JSON.stringify(b); };
-            // A changed row keeps each cell's own padding: only the cell that changed is rewritten.
-            const rowKeeping = function (line, was, now, built) {
-                if (was.length !== now.length) return built;
-                const parts = line.split(/(?<!\\)\|/);
-                const first = line.trim().indexOf('|') === 0 ? 1 : 0;
-                for (let c = 0; c < now.length; c++) {
-                    if (was[c] === now[c]) continue;
-                    // Past the row's last cell, or on what follows its closing "|": a new row.
-                    const closed = parts[parts.length - 1].trim() === '';
-                    if (first + c >= parts.length - (closed ? 1 : 0)) return built;
-                    const m = parts[first + c].match(/^(\s*)([\s\S]*?)(\s*)$/);
-                    // An empty cell has no padding of its own to keep, so it gets the usual.
-                    const empty = was[c] === '';
-                    parts[first + c] = (empty ? ' ' : m[1]) + String(now[c]).replace(/\|/g, '\\|') + (empty ? ' ' : m[3]);
-                }
-                return parts.join('|');
-            };
-            const out = [rowKeeping(rowsWere[0], prev.header, model.header, fresh[0]),
-                eq(model.align, prev.align) ? rowsWere[1] : fresh[1]];
-            if (model.rows.length === prev.rows.length) {
-                model.rows.forEach(function (row, i) { out.push(rowKeeping(rowsWere[i + 2], prev.rows[i], row, fresh[i + 2])); });
-                return out.join('\n');
-            }
-            // A row added or removed: match each with the next one like it.
-            let next = 0;
-            model.rows.forEach(function (row, i) {
-                let at = -1;
-                for (let j = next; j < prev.rows.length; j++) { if (eq(row, prev.rows[j])) { at = j; break; } }
-                if (at >= 0) { out.push(rowsWere[at + 2]); next = at + 1; }
-                else out.push(fresh[i + 2]);
-            });
-            return out.join('\n');
-        }
-
-        /**
-         * Table operations. rowIndex is -1 for the header row, 0..n-1 for body rows.
-         * Every one returns a NEW model so callers can compare or discard.
-         */
-        function tableOp(model, op, rowIndex, colIndex, value) {
-            if (!model) return null;
-            const m = {
-                header: model.header.slice(),
-                align: model.align.slice(),
-                rows: model.rows.map(function (r) { return r.slice(); }),
-                cols: model.cols
-            };
-            const blankRow = function () {
-                const r = [];
-                for (let i = 0; i < m.cols; i++) r.push('');
-                return r;
-            };
-
-            if (op === 'row_above' || op === 'row_below') {
-                // A markdown table has one header. "Above" on that row means the new
-                // blank row becomes the header and the old header becomes the first
-                // body row. "Below" on the header still inserts the first body row.
-                if (op === 'row_above' && rowIndex < 0) {
-                    m.rows.unshift(m.header);
-                    m.header = blankRow();
-                    return m;
-                }
-                let at = rowIndex < 0 ? 0 : (op === 'row_below' ? rowIndex + 1 : rowIndex);
-                if (at < 0) at = 0;
-                if (at > m.rows.length) at = m.rows.length;
-                m.rows.splice(at, 0, blankRow());
-                return m;
-            }
-            if (op === 'row_delete') {
-                if (rowIndex < 0) return m;          // never delete the header row
-                if (!m.rows.length) return m;
-                m.rows.splice(Math.min(rowIndex, m.rows.length - 1), 1);
-                return m;
-            }
-            if (op === 'col_left' || op === 'col_right') {
-                let at = op === 'col_right' ? colIndex + 1 : colIndex;
-                if (at < 0) at = 0;
-                if (at > m.cols) at = m.cols;
-                m.header.splice(at, 0, '');
-                m.align.splice(at, 0, '');
-                m.rows.forEach(function (r) { r.splice(at, 0, ''); });
-                m.cols += 1;
-                return m;
-            }
-            if (op === 'col_delete') {
-                if (m.cols <= 1) return m;           // a table needs at least one column
-                const at = Math.max(0, Math.min(colIndex, m.cols - 1));
-                m.header.splice(at, 1);
-                m.align.splice(at, 1);
-                m.rows.forEach(function (r) { r.splice(at, 1); });
-                m.cols -= 1;
-                return m;
-            }
-            if (op === 'align') {
-                const at = Math.max(0, Math.min(colIndex, m.cols - 1));
-                m.align[at] = value || '';
-                return m;
-            }
-            return m;
-        }
-
-        /** The <td>/<th> holding the caret, or null. */
-        function tableCellFromNode(node) {
-            try {
-                const el = node && node.nodeType === 1 ? node : (node ? node.parentElement : null);
-                return el && el.closest ? el.closest('td, th') : null;
-            } catch (e) { return null; }
-        }
-
-        /** Table block under the caret plus the current cell, or null. */
-        function getTableContext() {
-            if (state.mode === 'source') return null;
-            const sel = window.getSelection();
-            const node = sel && sel.anchorNode;
-            let block = node ? getAncestorBlock(node) : null;
-            if (!block && currentActiveBlock) block = currentActiveBlock;
-            if (!block) return null;
-
-            const model = parseTableMarkdown(block.getAttribute('data-raw') || '');
-            if (!model) return null;
-
-            let rowIndex = -1;   // -1 = header row
-            let colIndex = 0;
-            const cell = tableCellFromNode(node);
-            if (cell && block.contains(cell)) {
-                const rowEl = cell.parentElement;
-                colIndex = Array.prototype.indexOf.call(rowEl.children, cell);
-                if (cell.tagName.toLowerCase() !== 'th') {
-                    rowIndex = Array.prototype.indexOf.call(rowEl.parentElement.children, rowEl);
-                }
-            }
-            return { block: block, model: model, rowIndex: rowIndex, colIndex: colIndex };
-        }
-
-        function tableCellAt(block, rowIndex, colIndex) {
-            const table = block.querySelector('table');
-            if (!table) return null;
-            const clamp = function (list, i) {
-                if (!list.length) return null;
-                return list[Math.max(0, Math.min(i, list.length - 1))];
-            };
-            if (rowIndex < 0) {
-                return clamp(table.querySelectorAll('thead th'), colIndex);
-            }
-            const tr = clamp(table.querySelectorAll('tbody tr'), rowIndex);
-            if (!tr) return null;
-            return clamp(tr.querySelectorAll('td'), colIndex);
-        }
-
-        function putCaretInTableCell(block, rowIndex, colIndex) {
-            const cell = tableCellAt(block, rowIndex, colIndex);
-            if (!cell) return false;
-            try {
-                const range = document.createRange();
-                range.selectNodeContents(cell);
-                range.collapse(false);
-                const sel = window.getSelection();
-                sel.removeAllRanges();
-                sel.addRange(range);
-                return true;
-            } catch (e) { return false; }
-        }
-
-        /** Apply a table operation to the table under the caret. */
-        function applyTableOp(op, value) {
-            const ctx = getTableContext();
-            if (!ctx) return false;
-
-            HistoryManager.beginEdit();
-            const next = tableOp(ctx.model, op, ctx.rowIndex, ctx.colIndex, value);
-            // writeBlockRaw is the storage truth; no edit-flag needed for serialize
-            // (data-raw already matches). Flag only for contenteditable input paths.
-            writeBlockRaw(ctx.block, formatTableKeeping(next, ctx.block.getAttribute('data-raw')));
-
-            // Land the caret where the edit happened, so you can keep typing
-            let r = ctx.rowIndex;
-            let c = ctx.colIndex;
-            if (op === 'row_above') r = ctx.rowIndex;
-            if (op === 'row_below') r = ctx.rowIndex < 0 ? 0 : ctx.rowIndex + 1;
-            if (op === 'col_right') c = ctx.colIndex + 1;
-            if (op === 'col_delete') c = Math.max(0, ctx.colIndex - 1);
-
-            window.isProgrammaticFocus = true;
-            focusBlock(ctx.block);
-            const block = ctx.block;
-            setTimeout(function () { putCaretInTableCell(block, r, c); }, 0);
-
-            updateStats();
-            updateOutline();
-            HistoryManager.commitEdit();
-            return true;
-        }
-
-        /**
-         * Tab / Shift+Tab between cells, the way every table editor works. Tab in the
-         * last cell appends a row, so you can fill a table without touching the mouse.
-         */
-        function tableTabNavigate(back) {
-            const ctx = getTableContext();
-            if (!ctx) return false;
-            const cols = ctx.model.cols;
-            const lastRow = ctx.model.rows.length - 1;
-            let r = ctx.rowIndex;
-            let c = ctx.colIndex + (back ? -1 : 1);
-
-            if (c >= cols) { c = 0; r = r + 1; }
-            if (c < 0) { c = cols - 1; r = r - 1; }
-            if (r < -1) return false;                      // before the header: let Tab be Tab
-
-            if (r > lastRow) {
-                // Past the end: grow the table rather than losing the keystroke
-                HistoryManager.beginEdit();
-                const grown = tableOp(ctx.model, 'row_below', lastRow, 0, null);
-                writeBlockRaw(ctx.block, formatTableKeeping(grown, ctx.block.getAttribute('data-raw')));
-                updateStats();
-                HistoryManager.commitEdit();
-                r = lastRow + 1;
-                c = 0;
-            }
-            const block = ctx.block;
-            window.isProgrammaticFocus = true;
-            focusBlock(block);
-            setTimeout(function () { putCaretInTableCell(block, r, c); }, 0);
-            return true;
-        }
-
-        /**
-         * Enter in a cell: the same column of the next row, as in a spreadsheet. In the last
-         * row it adds a row first (Ed, 2026-12-09). A row is one line of the file, so Enter
-         * can never break a cell; Shift+Enter is the line break inside one.
-         */
-        function tableEnterNavigate() {
-            const ctx = getTableContext();
-            if (!ctx) return false;
-            const lastRow = ctx.model.rows.length - 1;
-            const r = ctx.rowIndex + 1;
-            const c = ctx.colIndex;
-            if (r > lastRow) {
-                HistoryManager.beginEdit();
-                const grown = tableOp(ctx.model, 'row_below', lastRow, 0, null);
-                writeBlockRaw(ctx.block, formatTableKeeping(grown, ctx.block.getAttribute('data-raw')));
-                updateStats();
-                HistoryManager.commitEdit();
-            }
-            const block = ctx.block;
-            window.isProgrammaticFocus = true;
-            focusBlock(block);
-            // At once, not on a timer: a letter typed straight after Enter went into the cell
-            // it was pressed in. Again after focus settles, only if the caret is not there.
-            putCaretInTableCell(block, r, c);
-            setTimeout(function () {
-                const want = tableCellAt(block, r, c), s = window.getSelection();
-                const at = s && s.anchorNode ? tableCellFromNode(s.anchorNode) : null;
-                if (want && at !== want) putCaretInTableCell(block, r, c);
-            }, 0);
-            return true;
-        }
 
         /**
          * Render a markdown table, INCLUDING its column alignment.
@@ -3113,27 +2686,11 @@
 
         function toggleTask(checkbox, event) {
             event.stopPropagation();
-            const block = checkbox.closest('.block');
-            if (block) {
-                let raw = block.getAttribute('data-raw') || '';
-                const p = parseListLine(raw);
-                if (p && p.kind === 'task') {
-                    p.checked = !!checkbox.checked;
-                    raw = formatListLine(p);
-                } else if (checkbox.checked) {
-                    raw = raw.replace(/\[ \]/, '[x]');
-                } else {
-                    raw = raw.replace(/\[[xX]\]/, '[ ]');
-                }
-                // The model too, and as its own undo step. Only the element had it, so in 2-Col
-                // or Pages of a long document the tick was lost when its page was left (0.33.6).
-                HistoryManager.beginEdit();
-                block.setAttribute('data-raw', raw);
-                setBlockListIndentAttr(block, raw);
-                DocumentModel.syncElToModel(block);
-                HistoryManager.commitEdit();
-                updateStats();
-            }
+            const i = DocumentModel.modelIndexOfEl(checkbox.closest('.block'));
+            const raw = documentLines()[i], item = parseListLine(raw);
+            if (!item || item.kind !== 'task') return;
+            item.checked = !!checkbox.checked;
+            applyEdit({ from: i, to: i, lines: [formatListLine(item)] });
         }
 
         // Rendered markup carries no inline handlers -- the page's Content-Security-Policy
@@ -3142,7 +2699,7 @@
         // Task checkbox: in the capture phase, so it runs before the editor's own click
         // listeners and toggleTask's stopPropagation keeps them out of it, as the inline
         // handler on the checkbox did. The browser has already flipped `checked` by now.
-        if (typeof editor !== 'undefined' && editor) {
+        if (editor) {
             editor.addEventListener('click', function (e) {
                 const t = e.target;
                 if (t && t.classList && t.classList.contains('task-checkbox')) toggleTask(t, e);
@@ -3163,27 +2720,23 @@
                 const r = document.createRange();
                 r.selectNodeContents(line);
                 r.collapse(false);
-                const s = window.getSelection();
-                s.removeAllRanges();
-                s.addRange(r);
+                selectRange(r);
                 focusEditorNoScroll();
                 updateActiveBlock();
-                rememberEditorCaret();
+                rememberSelection(true);
             }, true);
         }
         // Image load failure: error does not bubble, but it can be captured, and on the
         // document this covers every place a rendered block's <img> ends up.
         document.addEventListener('error', function (e) {
             const t = e.target;
-            if (t && t.tagName === 'IMG' && t.classList.contains('zen-img')
-                && typeof tzImageFallback === 'function') tzImageFallback(t);
+            if (t && t.tagName === 'IMG' && t.classList.contains('zen-img')) tzImageFallback(t);
             // A book that names a picture it does not contain shows nothing there, as
             // e-readers do, instead of the browser's broken-image icon (Dune's opening
             // spread). The fault is the book's and the reader cannot fix it. Your own
             // Markdown keeps the icon: there a broken link is yours to see and fix.
             // Hidden, not removed: the space stays, so the page map does not move.
-            if (t && t.tagName === 'IMG' && typeof DocumentModel !== 'undefined' && DocumentModel
-                && DocumentModel.kind === 'epub' && t.closest && t.closest('#editor')) {
+            if (t && t.tagName === 'IMG' && DocumentModel.kind === 'epub' && t.closest && t.closest('#editor')) {
                 t.classList.add('tz-img-broken');
             }
             if (t && t.tagName === 'IMG') tzDiagramLater(t);
@@ -3281,7 +2834,7 @@
             // document by 78 characters and two lines, duplicating a line, and left a
             // read-only file comparing as edited with a save prompt to match. Two lines too
             // late for a guard whose own comment says the model is the document, full stop.
-            if (typeof DocumentModel !== 'undefined' && DocumentModel.kind === 'epub') {
+            if (DocumentModel.kind === 'epub') {
                 return DocumentModel.toPlainText();
             }
 
@@ -3332,8 +2885,8 @@
                 try { window.tzLogException('getMarkdownContent', e2); } catch (eL) {}
                 // Under virt / page windowing the DOM is a projection — walking it
                 // is the old 1% save. Answer from the model, or fail.
-                const partial = (typeof DocumentModel !== 'undefined' && DocumentModel.virtEnabled)
-                    || (typeof pageWindowingActive === 'function' && pageWindowingActive());
+                const partial = DocumentModel.virtEnabled
+                    || pageWindowingActive();
                 if (partial) {
                     try { return DocumentModel.toMarkdown(); } catch (eM) {}
                     throw e2;

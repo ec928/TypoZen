@@ -249,18 +249,21 @@ async function main() {
         // sidebar changes it again, and focus and typewriter both move the view. Cheap,
         // because checkLayout is the same check already written.
         for (const [name, on, off] of [
-            ['wide margins', 'set_margin_wide', 'set_margin_narrow'],
-            ['regular margins', 'set_margin_regular', 'set_margin_narrow'],
+            ['wide margins', 'view_profile:{"margin":"wide"}', 'view_profile:{"margin":"narrow"}'],
+            ['regular margins', 'view_profile:{"margin":"regular"}', 'view_profile:{"margin":"narrow"}'],
             ['the sidebar open', 'toggle_sidebar', 'toggle_sidebar'],
             ['focus mode', 'toggle_focus', 'toggle_focus'],
             ['typewriter mode', 'toggle_typewriter', 'toggle_typewriter']
         ]) {
             await page.evaluate((c) => handleCommand(c), on);
+            // Margins hold the reader's place, as line spacing does: the last look is at 400 ms.
+            if (/margin/.test(name)) await new Promise(r => setTimeout(r, 900));
             await settled(page);
             try {
                 await checkLayout(page, name, 12);
             } finally {
                 await page.evaluate((c) => handleCommand(c), off);
+                if (/margin/.test(name)) await new Promise(r => setTimeout(r, 900));
                 await settled(page);
             }
         }

@@ -4,7 +4,6 @@ using System.Collections.Generic;
 using System.IO;
 using System.Text;
 using System.Text.RegularExpressions;
-using System.Web.Script.Serialization;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
@@ -67,7 +66,7 @@ namespace TypoZen
                 {
                     { "favourites", data.Favourites }, { "roles", data.Roles }, { "recent", data.Recent }
                 };
-                File.WriteAllText(path, QwenNarrator.FormatJson(new JavaScriptSerializer().Serialize(d)), Encoding.UTF8);
+                SafeFile.Write(path, QwenNarrator.FormatJson(Json.Text(d)), Encoding.UTF8);
             }
             catch { }
         }
@@ -101,13 +100,13 @@ namespace TypoZen
         }
 
         /// <summary>Every voice this narrator can read in, with its gender, role, favourite mark and sample.</summary>
-        public static List<VoiceEntry> Entries(string cacheDir, bool breeze)
+        public static List<VoiceEntry> Entries(string cacheDir, NarratorEngine narrator)
         {
             var data = Load(cacheDir);
             var list = new List<VoiceEntry>();
-            string ownDir = Path.Combine(breeze ? BreezeNarrator.RootDir(cacheDir) : QwenNarrator.RootDir(cacheDir), "voices");
-            string qwenDir = Path.Combine(QwenNarrator.RootDir(cacheDir), "voices");
-            foreach (var v in breeze ? BreezeNarrator.SavedVoices(cacheDir) : QwenNarrator.SavedVoices(cacheDir))
+            string ownDir = narrator.VoicesDir(cacheDir);
+            string qwenDir = QwenNarrator.Engine.VoicesDir(cacheDir);
+            foreach (var v in narrator.SavedVoices(cacheDir))
             {
                 string dir = Path.Combine(ownDir, v.Key);
                 if (!Directory.Exists(dir)) dir = Path.Combine(qwenDir, v.Key);
@@ -167,18 +166,11 @@ namespace TypoZen
         /// `choose` null: favourites and roles only, no "Use voice" (from Narrator Manager).
         /// `manage` null: no "Manage voices...".
         /// </summary>
-        public static void Show(Window owner, string cacheDir, bool breeze, string currentId,
+        public static void Show(Window owner, string cacheDir, NarratorEngine narrator, string currentId,
                                 Action<string, string> choose, Action manage)
         {
-            var all = VoiceList.Entries(cacheDir, breeze);
-            var w = new Window
-            {
-                Title = (breeze ? "Breeze" : "Qwen") + " voices", Width = 760, Height = 620, MinWidth = 560, MinHeight = 380,
-                ShowInTaskbar = false, ResizeMode = ResizeMode.CanResizeWithGrip,
-                WindowStartupLocation = owner != null ? WindowStartupLocation.CenterOwner : WindowStartupLocation.CenterScreen
-            };
-            try { w.Owner = owner; } catch { }
-            DialogTheme.Apply(w, owner);
+            var all = VoiceList.Entries(cacheDir, narrator);
+            var w = Dialogs.Make(owner, narrator.Name + " voices", 760, 620, 560, 380);
             var muted = w.TryFindResource("TzMuted") as Brush;
             var selected = w.TryFindResource("TzSelected") as Brush;
 
@@ -193,7 +185,7 @@ namespace TypoZen
             searchCell.Children.Add(hint);
             DockPanel.SetDock(searchCell, Dock.Right);
             top.Children.Add(searchCell);
-            top.Children.Add(new TextBlock { Text = (breeze ? "Breeze" : "Qwen") + " voices", FontSize = 16, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center });
+            top.Children.Add(new TextBlock { Text = narrator.Name + " voices", FontSize = 16, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center });
             DockPanel.SetDock(top, Dock.Top);
             root.Children.Add(top);
 
@@ -241,13 +233,7 @@ namespace TypoZen
             footer.Children.Add(right);
             var count = new TextBlock { Foreground = muted, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(12, 0, 0, 0) };
             footer.Children.Add(count);
-            var footerWrap = new Border
-            {
-                Child = footer,
-                BorderThickness = new Thickness(0, 1, 0, 0),
-                Margin = new Thickness(0, 10, 0, 0)
-            };
-            footerWrap.SetResourceReference(Border.BorderBrushProperty, "TzBorder");
+            var footerWrap = DialogTheme.MakeFooter(w, footer, new Thickness(0), new Thickness(0, 10, 0, 0));
             DockPanel.SetDock(footerWrap, Dock.Bottom);
             root.Children.Add(footerWrap);
 

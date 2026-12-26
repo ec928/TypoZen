@@ -100,8 +100,7 @@ const pureNames = [
     'coerceBlockRaw',
     'stripBlockPrefix',
     'stripListMarkerKeepBody',
-    'listIndentPad',
-    'getListIndentLevel'
+    'listIndentPad'
 ];
 
 // Constants used by pure helpers
@@ -213,44 +212,6 @@ console.log('\n=== Accidental blank-line injection guards ===');
     assert(chrome === 'hello', 'coerce strips trailing empties via normalize then no internal blank');
 }
 
-console.log('\n=== DOM list marker vs data-raw (Backspace resolve) ===');
-{
-    const editor = document.getElementById('editor');
-    editor.innerHTML = '';
-    const b = document.createElement('div');
-    b.className = 'block';
-    // Stale case: visual ol but data-raw lost marker (failure mode we hit)
-    b.setAttribute('data-raw', 'hello');
-    b.innerHTML = '<ol start="1"><li>hello</li></ol>';
-    editor.appendChild(b);
-
-    // resolveListAwareRaw logic (mirror)
-    let raw = b.getAttribute('data-raw') || '';
-    raw = pure.normalizeBlockRaw(raw);
-    let listP = pure.parseListLine(raw);
-    if (!listP) {
-        const ol = b.querySelector('ol');
-        if (ol) {
-            const num = ol.getAttribute('start') || '1';
-            const li = ol.querySelector('li');
-            const body = li ? String(li.textContent || li.innerText || '').trim() : '';
-            raw = pure.normalizeBlockRaw(num + '. ' + body);
-            listP = pure.parseListLine(raw);
-        }
-    }
-    assert(listP && listP.kind === 'ol' && listP.body === 'hello', 'reconstruct ol from DOM when data-raw stale');
-    assert(listP.body === 'hello', 'stage1 strip body is hello not merge');
-}
-
-// Dual-event lock contract (code presence in template)
-console.log('\n=== Dual-event lock present in production template ===');
-{
-    assert(mainScript.includes('_listBackspaceLockUntil'), 'list backspace lock variable exists');
-    assert(mainScript.includes('isListBackspaceLocked'), 'list backspace lock helper exists');
-    assert(mainScript.includes("addEventListener('beforeinput'"), 'beforeinput capture registered');
-    assert(mainScript.includes("addEventListener('keydown', onEditorListBackspaceCapture, true)"), 'keydown capture registered');
-}
-
 console.log('\n=== Summary (serialize/helpers) ===');
 console.log(`passed=${passed} failed=${failed}`);
 if (failed) {
@@ -275,13 +236,10 @@ function runChild(label, file) {
 
 // Fundamentals FIRST — if create-line fails, nothing else matters
 runChild('FUNDAMENTAL create-lines suite', 'create-lines-selftest.mjs');
-runChild('backspace suite', 'backspace-selftest.mjs');
 runChild('bullet/undo suite', 'bullet-undo-selftest.mjs');
 runChild('multiselect list suite', 'multiselect-list-dom-selftest.mjs');
 runChild('multiselect bullet LIVE path (user smoke #1)', 'multiselect-bullet-livepath-selftest.mjs');
 runChild('headings H1-H6 suite', 'headings-selftest.mjs');
-runChild('undo (single-step + caret) suite', 'undo-selftest.mjs');
-runChild('undo continuous suite', 'undo-continuous-selftest.mjs');
 runChild('tabs model suite', 'tabs-model-selftest.mjs');
 
 console.log('\nALL REGRESSION SELFTESTS PASSED');

@@ -74,7 +74,6 @@ namespace TypoZen
         /// </summary>
         internal static bool Available()
         {
-            if (Program.TabE2EActive()) return false;
             if (!Program.DebugLogEnabled && Program.ProfileDirOverride() == null) return true;
             return Environment.GetEnvironmentVariable("TYPOZEN_FAST_START") == "1";
         }
@@ -569,7 +568,7 @@ namespace TypoZen
         private void SetFastStart(bool on)
         {
             _fastStart = on;
-            try { var prefs = LoadHostPrefs(); prefs.FastStart = on; WriteHostPrefs(prefs); } catch { }
+            ChangePrefs(p => p.FastStart = on);
             FastStart.SyncSignInEntry(on);
         }
     }

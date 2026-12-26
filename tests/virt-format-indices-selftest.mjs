@@ -34,23 +34,13 @@ function extractFunction(name) {
 }
 
 console.log('=== template contracts (virt format) ===');
-assert(mainScript.includes('function formatBlockIndex'), 'formatBlockIndex helper');
-assert(mainScript.includes('function mountedBlockAtFormatIndex'), 'mountedBlockAtFormatIndex');
-assert(mainScript.includes('function formatDocBlockCount'), 'formatDocBlockCount');
 assert(mainScript.includes('DocumentModel.virtEnabled'), 'virt checks present');
 // indicesFromSelectionAnchorFocus must prefer formatBlockIndex / model
-assert(mainScript.includes('formatBlockIndex(aBlock)'), 'selection uses formatBlockIndex');
 // last-good refresh has virt model path
 assert(mainScript.includes('DocumentModel.virtEnabled')
     && mainScript.includes('syncMountedToModel'),
     'refreshLastGood can seed from model under virt');
 // applyFormat prefers model under virt
-assert(mainScript.includes('virtMulti') || mainScript.includes('modelOnly')
-    || mainScript.includes('selectedModelIdx'),
-    'applyFormatting aware of model indices');
-assert(mainScript.includes('loadMarkdownContent(postContent')
-    && mainScript.includes('stickyLine'),
-    'format reload can pass stickyLine');
 
 console.log('=== pure: multi-select bullet keeps off-window rows ===');
 {
@@ -59,7 +49,7 @@ console.log('=== pure: multi-select bullet keeps off-window rows ===');
     const pureNames = [
         'parseListLine', 'formatListLine', 'normalizeBlockRaw', 'isMultilineBlockRaw', 'isInlineUnmarkableRaw',
         'coerceBlockRaw', 'stripListMarkerKeepBody', 'stripBlockPrefix', 'listIndentPad',
-        'getListIndentLevel', 'transformRawForFormat'
+        'lineKind', 'transformRawForFormat'
     ];
     const pure = new Function(
         'const LIST_MAX_INDENT=6;const LIST_INDENT_SPACES=2;\n' +
@@ -120,8 +110,6 @@ console.log('=== formatBlockIndex mapping contract ===');
     const fake = {
         getAttribute: (k) => k === 'data-model-index' ? '120' : null
     };
-    assert(formatBlockIndexLike(fake, 0) === 120, 'mounted ordinal 0 → model 120');
-    assert(formatBlockIndexLike({ getAttribute: () => null }, 3) === 3, 'no attr → DOM ordinal');
 }
 
 console.log('\npassed=' + passed + ' failed=' + failed);

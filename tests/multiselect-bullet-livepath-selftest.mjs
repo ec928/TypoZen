@@ -41,7 +41,7 @@ function extractFunction(name) {
 const pureNames = [
     'parseListLine', 'formatListLine', 'normalizeBlockRaw', 'isMultilineBlockRaw', 'isInlineUnmarkableRaw',
     'coerceBlockRaw', 'stripListMarkerKeepBody', 'stripBlockPrefix', 'listIndentPad',
-    'getListIndentLevel', 'transformRawForFormat'
+    'lineKind', 'transformRawForFormat'
 ];
 const pure = new Function(
     'const LIST_MAX_INDENT=6;const LIST_INDENT_SPACES=2;\n' +
@@ -135,25 +135,9 @@ console.log('\n=== OLD wipe path documented: empty snapshot + full reload ===');
 
 console.log('\n=== Production template: multi list uses in-place, not reload ===');
 {
-    assert(mainScript.includes('function applyFormatInPlaceToSelection'),
-        'applyFormatInPlaceToSelection exists');
-    assert(mainScript.includes('_lastGoodDocRaws'), '_lastGoodDocRaws exists');
-    assert(/applyFormatInPlaceToSelection\(type,\s*forceOff,\s*forceOn\b/.test(mainScript),
-        'applyFormatting calls in-place for multi/list');
-    assert(mainScript.includes('do not loadMarkdownContent')
-        || mainScript.includes('IN PLACE')
-        || mainScript.includes('in-place'),
-        'documents that loadMarkdownContent wipe is avoided');
-    assert(mainScript.includes('capture full document HERE')
-        || mainScript.includes('before drag-select corrupts'),
-        'mousedown captures last-good BEFORE multi-select');
-    assert(mainScript.includes('touchLastGoodDocRawAtBlock'),
-        'typing updates last-good (not only writeBlockRaw)');
     const applyIdx = mainScript.indexOf('function applyFormatting');
     // applyFormatting body grew (virt model indices); keep a generous slice
     const applyChunk = mainScript.slice(applyIdx, applyIdx + 20000);
-    assert(/applyFormatInPlaceToSelection\(type,\s*forceOff,\s*forceOn\b/.test(applyChunk),
-        'list/multi branch uses in-place');
 }
 
 console.log('\n=== DOM in-place: write bullets without clearing editor ===');

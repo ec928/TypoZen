@@ -63,7 +63,7 @@ namespace TypoZen
 
         private bool RecoveryOn()
         {
-            return !_e2eMode && !_recoveryClosed && !SuppressDocumentTraces() && !Program.DocumentStateSuspect;
+            return !_recoveryClosed && !SuppressDocumentTraces() && !Program.DocumentStateSuspect;
         }
 
         private static bool CanHaveRecovery(DocTab tab)
@@ -80,8 +80,8 @@ namespace TypoZen
         private void NoteRecoveryMessage(string msg)
         {
             if (!RecoveryOn() || _tabOpInProgress) return;
-            if (_activeTabIndex < 0 || _activeTabIndex >= _tabs.Count) return;
-            var tab = _tabs[_activeTabIndex];
+            var tab = ActiveTab();
+            if (tab == null) return;
             if (tab == _awaitingPageTab) return;
             int colon = msg.IndexOf(':'), bar = msg.IndexOf('|'), gen;
             bool clean = msg.StartsWith("recovery_clean:", StringComparison.Ordinal);
@@ -168,7 +168,7 @@ namespace TypoZen
                     if (job == null) { DeleteRecoveryFile(dir, name); continue; }
                     try
                     {
-                        WriteStateFileAtomic(Path.Combine(dir, name), job.Head + job.Text);
+                        SafeFile.Write(Path.Combine(dir, name), job.Head + job.Text);
                         if (_recoveryStuck.Remove(name)) SaveRecoveryDiscards(dir);
                     }
                     catch (Exception ex)
@@ -203,7 +203,7 @@ namespace TypoZen
             try
             {
                 if (_recoveryStuck.Count == 0) File.Delete(list);
-                else File.WriteAllLines(list, new List<string>(_recoveryStuck).ToArray());
+                else SafeFile.Write(list, string.Join("\r\n", _recoveryStuck) + "\r\n");
             }
             catch { }
         }
@@ -246,7 +246,7 @@ namespace TypoZen
         /// </summary>
         private void EndRecoveryOnExit()
         {
-            if (_recoveryClosed || _e2eMode) return;
+            if (_recoveryClosed) return;
             bool keep = !_unsavedTextSettled && !SuppressDocumentTraces();
             _recoveryClosed = true;
             if (keep) RunRecoveryJobs(RecoveryDir());   // let what is queued reach the disk
@@ -328,7 +328,6 @@ namespace TypoZen
         /// </summary>
         private int RestoreRecoveredTabs(bool sessionRestored)
         {
-            if (_e2eMode) return 0;
             string dir = RecoveryDir();
             var back = new List<DocTab>();
             try

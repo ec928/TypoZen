@@ -49,8 +49,7 @@ const pureNames = [
     'stripListMarkerKeepBody',
     'stripBlockPrefix',
     'listIndentPad',
-    'getListIndentLevel',
-    'transformRawForFormat'
+    'lineKind', 'transformRawForFormat'
 ];
 
 const pureSrc =
@@ -561,13 +560,6 @@ console.log('\n=== Ordered multi-select renumber + undo ===');
 
 console.log('\n=== Template still owns list-history contracts ===');
 {
-    assert(mainScript.includes('recordEditPair'), 'recordEditPair in template');
-    assert(mainScript.includes('mutateDocumentMarkdown'), 'mutateDocumentMarkdown in template');
-    assert(mainScript.includes('applyListIndentToSelection'), 'applyListIndentToSelection in template');
-    assert(mainScript.includes('applyFormatInPlaceToSelection'), 'multi-select list uses in-place format');
-    assert(mainScript.includes('_lastGoodDocRaws'), 'last-good doc snapshot for multi-select');
-    assert(mainScript.includes('Never put an empty pre on the stack')
-        || mainScript.includes('empty pre was the "undo wiped'), 'empty-pre guard comment present');
 }
 
 console.log(`\n=== Summary (bullet/undo) ===`);

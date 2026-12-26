@@ -1,0 +1,397 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
+using System.Text;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Threading;
+
+namespace TypoZen
+{
+    /// <summary>
+    /// What TypoZen remembers of how it is set up. To add a setting, add a public field to one
+    /// of the three classes: reading, writing and the default come with it (SettingsFile).
+    ///
+    /// - TypePrefs: how one kind of document looks. In settings.json once for each kind.
+    /// - HostPrefs: the rest of settings.json. Changed only through ChangePrefs.
+    /// - WindowPrefs: the window and the Settings page's switches, in window_state.json. `_prefs`
+    ///   is the live copy; SaveWindowState writes it.
+    /// </summary>
+    public partial class TypoZenWindow
+    {
+        private sealed class TypePrefs
+        {
+            public int ThemeIndex;
+            public string ThemeName = "";
+            public string Margin = "narrow";    // or "regular", "wide"
+            public int LineSpacing = 1;         // steps 0-3, as LineSpacingPresets
+            public int ParaSpacing = 1;         // steps 0-3, as ParaSpacingPresets
+            public bool Justified;
+            public int FontSize = 2;            // 0=XS, 1=S, 2=Normal, 3=L, 4=XL
+            public bool WordWrap = true;
+            public int Columns;                 // books only; 0 = not chosen
+
+            /// <summary>A stale or damaged file must not name a step that does not exist.</summary>
+            public void Clean()
+            {
+                if (Margin != "regular" && Margin != "wide") Margin = "narrow";
+                LineSpacing = Math.Max(0, Math.Min(3, LineSpacing));
+                ParaSpacing = Math.Max(0, Math.Min(3, ParaSpacing));
+                FontSize = Math.Max(0, Math.Min(4, FontSize));
+            }
+        }
+
+        /// <summary>settings.json. Never holds document text: the tab session owns that.</summary>
+        private sealed class HostPrefs
+        {
+            private TypePrefs _documents, _code, _epub, _pdf;
+
+            public string Mode = "wysiwyg";
+            // A new install starts with the sidebar closed (2026-12-06): it opened on a blank
+            // Untitled page as a third of the window saying "No headings yet". Readers and
+            // word processors (Word's Navigation pane, Kindle, Edge, Apple Books) open theirs
+            // on request too.
+            public bool SidebarCollapsed = true;
+            public bool FocusMode = false;       // set through TakeFromPage
+            public bool TypewriterMode = false;
+            public string LastFilePath = "";
+            public string LastOpenDirectory = "";
+            /// <summary>Global Search-tab recent queries (most recent first).</summary>
+            public List<string> SearchHistory = new List<string>();
+            /// <summary>Last text left in the Search box (restored on Alt+S).</summary>
+            public string LastSearchQuery = "";
+            public bool FindMatchCase;
+            public bool FindWholeWord;
+            public string SidebarTab = "outline";   // or "search", "marks"
+            public string TtsVoiceId = "";
+            public double TtsSpeed = 1.0;
+            public bool EnableOnlineVoices;
+            /// <summary>File &gt; Read Aloud &gt; Stop at end of chapter.</summary>
+            public bool StopAtChapter;
+            /// <summary>Settings &gt; Fast Start (TypoZen_FastStart.cs).</summary>
+            public bool FastStart = true;
+            /// <summary>The folder the Library shows ("" = not chosen yet).</summary>
+            public string LibraryFolder = "";
+            /// <summary>The Library's own theme, by name ("" = the default, Gruvbox).</summary>
+            public string LibraryTheme = "";
+
+            /// <summary>What the page keeps and tells the app (save_prefs:). The app owns everything else.</summary>
+            private static readonly string[] FromPage = { "mode", "sidebarCollapsed", "focusMode", "typewriterMode",
+                "searchHistory", "lastSearchQuery", "findMatchCase", "findWholeWord", "sidebarTab" };
+
+            public HostPrefs(string json = null)
+            {
+                ResetLook();
+                var values = SettingsFile.Values(json);
+                SettingsFile.Read(this, values);
+                EachType((suffix, look) => { SettingsFile.Read(look, values, suffix); look.Clean(); });
+                Clean();
+            }
+
+            /// <summary>Every kind of document's look, as on a new install.</summary>
+            public void ResetLook()
+            {
+                _documents = new TypePrefs { ThemeName = "Gruvbox" };
+                _code = new TypePrefs { ThemeName = "Tokyo Night", LineSpacing = 0, ParaSpacing = 0, FontSize = 1, WordWrap = false };
+                // Justified, as printed books are (Ed, 2026-12-24); only a file with no saved choice.
+                _epub = new TypePrefs { ThemeName = "Rosé Pine Dawn", LineSpacing = 2, Margin = "regular", Justified = true, FontSize = 3, Columns = 2 };
+                _pdf = new TypePrefs { ThemeName = "Catppuccin Latte" };
+                LibraryTheme = "";
+            }
+
+            public TypePrefs For(DocType type)
+            {
+                return type == DocType.Code ? _code : type == DocType.EPub ? _epub : type == DocType.Pdf ? _pdf : _documents;
+            }
+
+            private void EachType(Action<string, TypePrefs> act)
+            {
+                act("", _documents); act("_code", _code); act("_epub", _epub); act("_pdf", _pdf);
+            }
+
+            public void TakeFromPage(string json)
+            {
+                string was = Mode;
+                SettingsFile.Read(this, SettingsFile.Values(json), "", FromPage);
+                if (Mode != "source" && Mode != "wysiwyg") Mode = was;
+                Clean();
+            }
+
+            /// <summary>Nothing that names a document (Privacy Mode, Clear Stored Data).</summary>
+            public void ForgetFiles() { LastFilePath = LastOpenDirectory = ""; }
+            public void ForgetSearches() { LastSearchQuery = ""; SearchHistory = new List<string>(); }
+
+            private void Clean()
+            {
+                if (SidebarTab != "search" && SidebarTab != "marks") SidebarTab = "outline";
+            }
+
+            public string ToJson()
+            {
+                var sb = new StringBuilder();
+                EachType((suffix, look) => SettingsFile.Write(sb, look, suffix));
+                SettingsFile.Write(sb, this);
+                return "{" + sb + "}";
+            }
+        }
+
+        private sealed class WindowPrefs
+        {
+            public string State = "Normal";
+            public double Width, Height, Left, Top;
+            public bool IsTwoCol;
+            public double W1, H1, L1, T1, W2, H2, L2, T2;   // the window's place in each layout
+            public double Zoom = 1.0;
+            public string Chrome = "always";                // "auto": hidden until the pointer nears the top
+            public bool StatusBar = true;
+            public bool Scrubber = true;
+            /// <summary>
+            /// Whether the left screen edge reveals the sidebar while it is closed. Off: the
+            /// reveal fires on any pointer travel into the leftmost strip, which for someone who
+            /// closed the sidebar on purpose reads as the panel opening by itself.
+            /// </summary>
+            public bool SidebarAutoHide;
+            public bool Autosave;
+            public bool PrivacyMode;
+            public int FontType;                            // 0=Theme, 1=Serif, 2=Sans, 3=Custom
+            public string FontFamily = "";
+            // Off costs nothing silently: closing asks about every unsaved tab, so work is
+            // offered back rather than kept in the cache behind the reader's back.
+            public bool SessionBodies;
+            public bool RecentFiles = true;
+            /// <summary>The dictionary to look words up in, by folder ("" = the built-in one). Read by the thread that loads it.</summary>
+            public volatile string Dictionary = "";
+            /// <summary>
+            /// Settings > PDF pages in theme colours. Off: PDF.js's theme colouring redraws
+            /// everything on the page in the theme's paper and ink, pictures included -- an orange
+            /// and navy figure came out beige and cream -- so a designed PDF is shown as its author
+            /// made it unless the reader asks. A text PDF reads better with it on.
+            /// </summary>
+            public bool PdfThemeColours;
+            public bool PdfOcr = true;
+            /// <summary>
+            /// Settings > Word documents in print layout. On (Ed, 2026-12-03): a Word document
+            /// shows its own pages the way Word lays it out (js/modules/11-print-layout.js). Off,
+            /// the Reader shows it as a book, in the reader's own type and theme.
+            /// </summary>
+            public bool WordPrintLayout = true;
+
+            public WindowPrefs(string json)
+            {
+                SettingsFile.Read(this, SettingsFile.Values(json));
+                FontType = Math.Max(0, Math.Min(3, FontType));
+                Zoom = ClampZoom(Zoom);
+            }
+
+            // Not a field, so not saved: Chrome is.
+            public bool ChromeAutoHide
+            {
+                get { return Chrome == "auto" || Chrome == "typing"; }
+                set { Chrome = value ? "auto" : "always"; }
+            }
+
+            public Rect? ColumnRect(bool two)
+            {
+                if (two) return W2 > 0 && H2 > 0 ? new Rect(L2, T2, W2, H2) : (Rect?)null;
+                return W1 > 0 && H1 > 0 ? new Rect(L1, T1, W1, H1) : (Rect?)null;
+            }
+
+            public void SetColumnRect(bool two, Rect r)
+            {
+                if (two) { L2 = r.Left; T2 = r.Top; W2 = r.Width; H2 = r.Height; }
+                else { L1 = r.Left; T1 = r.Top; W1 = r.Width; H1 = r.Height; }
+            }
+        }
+
+        // ---- The files ------------------------------------------------------------------
+
+        /// <summary>Loaded first of all in the constructor, so everything after can read it.</summary>
+        private WindowPrefs _prefs;
+
+        private static string ReadIfThere(string path)
+        {
+            try { return File.Exists(path) ? File.ReadAllText(path, Encoding.UTF8) : null; }
+            catch { return null; }
+        }
+
+        private HostPrefs LoadHostPrefs() { return new HostPrefs(ReadIfThere(PrefsPath())); }
+
+        /// <summary>The only way settings.json is written: read it, change it, write it whole.</summary>
+        private void ChangePrefs(Action<HostPrefs> change)
+        {
+            try
+            {
+                var p = LoadHostPrefs();
+                change(p);
+                SafeFile.Write(PrefsPath(), p.ToJson());
+            }
+            catch (Exception ex) { LogFault("settings", ex); }
+        }
+
+        /// <summary>The page's own settings (save_prefs:), or null: just the file on screen.</summary>
+        private void TakePagePrefs(string json)
+        {
+            ChangePrefs(p =>
+            {
+                if (json != null) p.TakeFromPage(json);
+                if (!string.IsNullOrEmpty(_currentFilePath)) p.LastFilePath = _currentFilePath;
+                // Last, so nothing merged above can bring one back.
+                if (SuppressDocumentTraces()) { p.ForgetFiles(); p.ForgetSearches(); }
+            });
+        }
+
+        private void SaveWindowState()
+        {
+            SavePdfZooms();
+            try
+            {
+                if (WindowStyle == WindowStyle.None) return; // Do not overwrite state with fullscreen dimensions
+
+                // Fold the live size into the slot for the column count currently showing,
+                // so quitting saves it as well as switching layouts does.
+                CaptureColumnRect();
+                bool max = WindowState == WindowState.Maximized;
+                _prefs.State = max ? "Maximized" : "Normal";
+                _prefs.Width = max ? RestoreBounds.Width : Width;
+                _prefs.Height = max ? RestoreBounds.Height : Height;
+                _prefs.Left = max ? RestoreBounds.Left : Left;
+                _prefs.Top = max ? RestoreBounds.Top : Top;
+
+                var sb = new StringBuilder();
+                SettingsFile.Write(sb, _prefs);
+                SafeFile.Write(WindowStatePath(), "{" + sb + "}");
+            }
+            catch (Exception ex) { LogFault("window state", ex); }
+        }
+
+        /// <summary>The window's saved size and place; a new install's when there is none that fits the screen.</summary>
+        private void RestoreWindowState()
+        {
+            if (_prefs.Width >= 300 && _prefs.Height >= 200)
+            {
+                Width = _prefs.Width;
+                Height = _prefs.Height;
+                double left = SystemParameters.VirtualScreenLeft - 100, top = SystemParameters.VirtualScreenTop - 100;
+                if (_prefs.Left >= left && _prefs.Left < left + SystemParameters.VirtualScreenWidth
+                    && _prefs.Top >= top && _prefs.Top < top + SystemParameters.VirtualScreenHeight)
+                {
+                    WindowStartupLocation = WindowStartupLocation.Manual;
+                    Left = _prefs.Left;
+                    Top = _prefs.Top;
+                }
+            }
+            else ApplyDefaultWindowBounds();
+            if (_prefs.State == "Maximized") WindowState = WindowState.Maximized;
+        }
+
+        private DispatcherTimer _windowStateSaveTimer;
+
+        /// <summary>
+        /// Zoom arrives one notch per wheel tick and used to run the whole write-flush-replace
+        /// sequence on the UI thread for each, ~3.7 ms. Coalesce them; closing saves anyway.
+        /// </summary>
+        private void SaveWindowStateDebounced()
+        {
+            if (_windowStateSaveTimer == null)
+            {
+                _windowStateSaveTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(400) };
+                _windowStateSaveTimer.Tick += (s, e) => { _windowStateSaveTimer.Stop(); SaveWindowState(); };
+            }
+            _windowStateSaveTimer.Stop();
+            _windowStateSaveTimer.Start();
+        }
+
+        // ---- The look of the document on screen --------------------------------------------
+
+        /// <summary>The look on screen, and the kind of document it belongs to.</summary>
+        private TypePrefs _look = new TypePrefs();
+        private DocType _lookType = DocType.Documents;
+
+        /// <summary>
+        /// One change to the look on screen (Text Size, Line Spacing, Margins, Justified, Word
+        /// Wrap): shown, and saved for this kind of document. Only what `change` sets is saved.
+        /// </summary>
+        private void ChangeLook(Action<TypePrefs> change)
+        {
+            change(_look);
+            _look.Clean();
+            SendLook(_currentThemeIndex);
+            ChangePrefs(p => { change(p.For(_lookType)); p.For(_lookType).Clean(); });
+        }
+
+        /// <summary>
+        /// Put a document type's saved look on the page: theme, margins, justification, line
+        /// and paragraph spacing, text size -- as ONE message, applied by the page in one step.
+        /// </summary>
+        /// <param name="contentFollows">
+        /// A new document is about to be loaded. The page then holds the look and applies it
+        /// in the same step that lays the new document out, so the first paint is already the
+        /// final one and the document is laid out once. Without it the page applies at once,
+        /// re-anchoring the reader a single time.
+        /// </param>
+        /// <param name="columns">For a book: its column layout, applied with the look (0 = leave).</param>
+        /// <remarks>
+        /// This used to send six separate commands after the document was already on screen
+        /// (a book only got them at load_done). Each re-broke every line and ran its own
+        /// seek-back chain, so switching to a book showed it first in the previous tab's
+        /// theme and font, then changed font, margins, spacing, background and size one at a
+        /// time: 4.6 s and six visible states, the book paginated about five times (measured
+        /// 2026-09-30). Word wrap is not in it: RefreshWordWrapMenuAvailability sends that,
+        /// because Pages and Reader force it on.
+        /// </remarks>
+        private void ApplyViewSettingsForType(DocType dt, bool contentFollows = false, int columns = 0,
+                                              double widen = 0, double heighten = 0)
+        {
+            // Every document type comes through here on the way to the screen -- books, PDFs
+            // and native tabs open by their own routes, and ApplyTabView alone missed them, so
+            // a PDF kept the book's status layout, which has no page count (Ed, 2026-10-01).
+            try { ApplyStatusLayout(dt); } catch { }
+            _lookType = dt;
+            _look = LoadHostPrefs().For(dt);
+
+            // The page's colours arrive with the rest. The window chrome follows when the page
+            // reports it has applied them (view_profile_applied), so the two change together.
+            int theme = ThemeIndexOf(_look);
+            if (theme >= 0) { _currentThemeIndex = theme; ShowThemeAsChosen(theme); }
+            SendLook(theme, contentFollows, columns, widen, heighten);
+            if (!contentFollows && theme >= 0 && !ReferenceEquals(_themesList[theme], _chromeTheme))
+                ApplyThemeChrome(_themesList[theme]);
+        }
+
+        private void SendLook(int theme, bool contentFollows = false, int columns = 0, double widen = 0, double heighten = 0)
+        {
+            Func<double, string> n = v => v.ToString("0.#####", CultureInfo.InvariantCulture);
+            SendMsg("cmd:view_profile:{\"theme\":" + theme +
+                ",\"margin\":\"" + _look.Margin + "\"" +
+                ",\"justify\":" + (_look.Justified ? "1" : "0") +
+                ",\"lh\":" + n(LineSpacingPresets[_look.LineSpacing]) +
+                ",\"para\":" + n(ParaSpacingPresets[_look.ParaSpacing]) +
+                ",\"code\":" + (_lookType == DocType.Code ? "1" : "0") +
+                ",\"fs\":" + _look.FontSize +
+                ",\"cols\":" + (columns == 1 || columns == 2 ? columns : 0) +
+                ",\"dw\":" + n(widen) + ",\"dh\":" + n(heighten) +
+                ",\"dpi\":" + n(WpfDpiScale()) +
+                ",\"load\":" + (contentFollows ? "1" : "0") + "}");
+            SetMenuChecked("mJustify", _look.Justified);
+            SetMenuChecked("mWordWrap", _look.WordWrap);
+        }
+
+        /// <summary>A document type's theme in the list now: by name, as places shift; -1 if none.</summary>
+        private int ThemeIndexOf(TypePrefs tp)
+        {
+            int at = string.IsNullOrEmpty(tp.ThemeName) ? -1 : _themesList.FindIndex(x => x.Name == tp.ThemeName);
+            return at >= 0 ? at : tp.ThemeIndex >= 0 && tp.ThemeIndex < _themesList.Count ? tp.ThemeIndex : -1;
+        }
+
+        /// <summary>Keep the theme just chosen, for the kind of document on screen.</summary>
+        private void SaveThemeChoice()
+        {
+            ChangePrefs(p =>
+            {
+                p.For(_lookType).ThemeIndex = _currentThemeIndex;
+                p.For(_lookType).ThemeName = _themesList[_currentThemeIndex].Name;
+            });
+        }
+    }
+}

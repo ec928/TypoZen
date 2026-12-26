@@ -52,7 +52,7 @@ assert(mainScript.includes('function markdownOffsetToBlock'), 'markdownOffsetToB
 assert(mainScript.includes('function revealModelMatch'), 'revealModelMatch');
 assert(mainScript.includes('function highlightModelMatchInMountedDom'), 'highlightModelMatchInMountedDom');
 assert(mainScript.includes('DocumentModel.virtEnabled'), 'checks virtEnabled for haystack');
-assert(mainScript.includes('refreshFindAfterVirtMount'), 'refresh after virt mount');
+assert(mainScript.includes('function repaintFindHighlights'), 'repainted after a mount');
 // Must search model when virt — not only buildWysiwygSearchIndex
 assert(mainScript.includes('virtEnabled') && mainScript.includes('toMarkdown'),
     'virt path uses model toMarkdown');

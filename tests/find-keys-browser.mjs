@@ -75,7 +75,8 @@ async function run(lay) {
     await kb.press('Escape');
     for (let n = 0; n < 3; n++) { await chord('Control', 'z'); await settled(page); }
     ok(await text() === orig, 'undo gives the document back');
-    ok(Math.abs(await top() - before) < 60, 'and stays there too (line ' + await top() + ')');
+    // The last undo is of the first replacement, which can be a page back.
+    ok(Math.abs(await top() - before) < 100, 'and stays there too (line ' + await top() + ')');
 
     // Escape leaves the hit selected.
     await chord('Control', 'f'); await sleep(200); await kb.press('Enter'); await sleep(400); await kb.press('Escape');

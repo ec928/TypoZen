@@ -155,7 +155,7 @@ try {
     // 2. Read Aloud: known lines exactly, then every real line for leftover markup.
     await page.evaluate(() => { handleCommand('view_set:mode:preview'); loadMarkdownContent('x'); });
     for (const [line, want] of SPEECH) {
-        const said = await page.evaluate((l) => chunkSpeechText({ md: true, text: l }), line);
+        const said = await page.evaluate((l) => new ReadingParagraph('markdown', 0, l).text, line);
         if (said !== want) fail('Read Aloud says', line, JSON.stringify(said) + ' instead of ' + JSON.stringify(want));
     }
     for (const f of files) {
@@ -166,7 +166,7 @@ try {
                 // Code is said as written, and a literal marker in a sentence is the author's.
                 if (!raw.trim() || raw.indexOf('\n') >= 0 || /`|\\/.test(raw)) continue;
                 n++;
-                const said = chunkSpeechText({ md: true, text: raw });
+                const said = new ReadingParagraph('markdown', 0, raw).text;
                 // An indented # is not a heading, so only a line's own marker counts.
                 if (/\*\*\S|\S\*\*/.test(said) || /\]\(|^\[![A-Za-z]+\]/.test(said) || /^(#{1,6}\s|>\s)/.test(raw) && /^(#{1,6}\s|>\s)/.test(said)) out.push([raw, said]);
             }

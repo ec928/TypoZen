@@ -13,12 +13,13 @@
  *   node tests/narration-tags-selftest.mjs
  */
 import fs from 'fs';
+import { readSpeechSource } from './engine-source.mjs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import './shared-rules.mjs';   // the page's shared rules (tzFence*, block markers) for the extracted functions
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-const src = fs.readFileSync(path.join(here, '..', 'js', 'modules', '09-speech.js'), 'utf8');
+const src = readSpeechSource();
 
 const start = src.indexOf('const NARRATION_PIECE_CAP');
 const at = src.indexOf('function narrationBatches');
@@ -295,7 +296,7 @@ console.log('--- the subject of an action beat speaks; a listener is never the p
 {
     api.setCast({ tom: 'v-tom', anna: 'v-anna' });
     const who = text => api.castPieces(text, api.narrationQuotes(text), 0).filter(p => p.role === 'dialogue').map(p => p.voice);
-    const whoAcross = paras => api.narrationBatches(paras.map(t => ({ innerText: t, getAttribute: () => null })), 0, 4)
+    const whoAcross = paras => api.narrationBatches(paras.map(t => ({ text: t })), 0, 4)
         .flat().filter(p => p.role === 'dialogue').map(p => p.voice);
     eq('a beat before the quote: its subject, not the nearer name', who('Tom turned to Anna. "We have to go."'), ['v-tom']);
     eq('the same the other way round', who('Anna glared at Tom. "Get out."'), ['v-anna']);
@@ -311,7 +312,7 @@ console.log('--- one notation: [tag] and [[tag]] work in the same places (with n
 {
     const told = (text, cast) => {
         api.setCast(cast);
-        const el = { innerText: text, getAttribute: () => null };
+        const el = { text: text };
         return api.narrationBatches([el], 0, 1)[0].map(p => [p.voice || 'narrator', p.text, cueOf(p, true, '').instruction]);
     };
     const places = [
@@ -397,7 +398,7 @@ api.setModel({
 }
 // Brackets in an ePub are the book's own words: nobody can write a tag into one.
 {
-    const el = t => ({ innerText: t, getAttribute: () => null });
+    const el = t => ({ text: t });
     api.setCast({ tom: 'v-tom' });
     const spoken = t => api.narrationBatches([el(t)], 0, 1)[0].map(p => p.text).join(' | ');
     eq('in an ePub a bracket against a quote is read, not taken as an instruction',
@@ -454,7 +455,7 @@ console.log('--- outside quotes, a bracket directs the narrator from where it st
 function read(text) {
     api.setCast({ anna: 'qwen-ryan' });
     api.setCastSay({ anna: 'Sad, low pitched, slow speech' });
-    const el = { innerText: text, getAttribute: function () { return null; } };
+    const el = { text: text };
     const batches = api.narrationBatches([el], 0, 1);
     return batches.length ? batches[0] : [];
 }
@@ -487,7 +488,7 @@ function read(text) {
 {
     api.setCast({});
     api.setCastSay({});
-    const el = { innerText: '[whispers softly] "Get out."', getAttribute: function () { return null; } };
+    const el = { text: '[whispers softly] "Get out."' };
     const pieces = api.narrationBatches([el], 0, 1)[0];
     eq('no cast at all still gives the narrator the bracket', pieces.map(p => p.instruction || ''),
         ['whispers softly']);
@@ -563,7 +564,7 @@ console.log('--- [[tag]] overrides every other instruction and is not spoken');
     {
         api.setCast({});
         api.setCastSay({});
-        const el = { innerText: '[[measured and quiet]] The door opened.', getAttribute: function () { return null; } };
+        const el = { text: '[[measured and quiet]] The door opened.' };
         const pieces = api.narrationBatches([el], 0, 1)[0];
         eq('a reading with no cast sends the double bracket', pieces.map(p => p.instruction || ''), ['measured and quiet']);
         eq('a reading with no cast does not speak it', pieces.map(p => p.text), ['The door opened.']);
@@ -620,7 +621,7 @@ console.log('--- [[tag]] overrides every other instruction and is not spoken');
             api.castPieces('[Read it angry] "You are late," Tom said quietly.', api.narrationQuotes('[Read it angry] "You are late," Tom said quietly.'), 0)
                 .filter(p => p.text.indexOf('late') >= 0).map(p => cueOf(p, true, '').instruction), ['Read it angry']);
         {
-            const el = { innerText: '[[measured]] The door opened. "You are late," Tom said quietly.', getAttribute: function () { return null; } };
+            const el = { text: '[[measured]] The door opened. "You are late," Tom said quietly.' };
             api.setCast({});
             const ps = api.narrationBatches([el], 0, 1)[0];
             eq('no voices: a double bracket in narration is that narration\'s',
@@ -762,7 +763,7 @@ console.log('--- a speech tag is added to the standing instruction');
     // Read from here inside a quotation, nobody voiced: the cue survives.
     {
         api.setCast({});
-        const el = { innerText: '"You are late," Tom said quietly.', getAttribute: function () { return null; } };
+        const el = { text: '"You are late," Tom said quietly.' };
         const fromWord = api.narrationBatches([el], 0, 1, false, 'You are late," Tom said quietly.')[0];
         eq('read from the first word inside a quotation keeps the cue',
             fromWord.map(p => cueInstruction(p, true, '').direction), ['quietly']);
@@ -776,7 +777,7 @@ console.log('--- a speech tag is added to the standing instruction');
 console.log('--- possessive modifier guard and vocative question-answer attribution');
 {
     api.setCast({ paul: 'v-paul', jessica: 'v-jessica' });
-    const whoAcross = paras => api.narrationBatches(paras.map(t => ({ innerText: t, getAttribute: () => null })), 0, 4)
+    const whoAcross = paras => api.narrationBatches(paras.map(t => ({ text: t })), 0, 4)
         .flat().filter(p => p.role === 'dialogue').map(p => p.voice);
 
     // 1. Standalone quotation: "Paul's mother" is not Paul, key stays empty (narrator voice)
@@ -841,7 +842,7 @@ console.log('--- AI Script Director / Gemini Smart Cast dialogue attribution');
     eq('ambiguous line with script mapping resolves to Jessica', p2.filter(p => p.role === 'dialogue').map(p => p.voice), ['noble-matriarch-f']);
 
     // 3. Paragraph-indexed script mapping, keyed by the block's data-model-index:
-    const blockEl = (text, idx) => ({ innerText: text, getAttribute: a => (a === 'data-model-index' && idx != null ? String(idx) : null) });
+    const blockEl = (text, idx) => ({ text: text, idx: idx == null ? null : idx, at: idx == null ? null : idx });
     const dialogueVoices = els => api.narrationBatches(els, 0, 4, false).flat().filter(p => p.role === 'dialogue').map(p => p.voice);
     api.setCastScript({
         '@0:what is this test?': 'paul'
@@ -910,9 +911,9 @@ console.log('--- AI Script Director / Gemini Smart Cast dialogue attribution');
     });
     api.setCastScript({});
     const backwardDialogue = api.narrationBatches([
-        { innerText: '“Here we are!”', getAttribute: () => null },
-        { innerText: 'The voice was Duke Leto’s.', getAttribute: () => null },
-        { innerText: '“I thought you might have lost yourself in this hideous place,” Duke Leto said.', getAttribute: () => null }
+        { text: '“Here we are!”' },
+        { text: 'The voice was Duke Leto’s.' },
+        { text: '“I thought you might have lost yourself in this hideous place,” Duke Leto said.' }
     ], 0, 4).flat().filter(p => p.role === 'dialogue').map(p => p.voice);
     eq('backward voice attribution binds quote to Duke Leto', backwardDialogue, ['ruler-commander-m', 'ruler-commander-m']);
 
@@ -932,11 +933,11 @@ console.log('--- AI Script Director / Gemini Smart Cast dialogue attribution');
         'baron harkonnen': 'baron'
     });
     const ch2Dialogue = api.narrationBatches([
-        { innerText: '“Hold your ground,” Paul Atreides said.', getAttribute: () => null },
-        { innerText: '“We shall see,” the Duke replied.', getAttribute: () => null },
-        { innerText: 'The Reverend Mother stepped forward. “Come here,” she said.', getAttribute: () => null },
-        { innerText: '“Crush them,” Baron Harkonnen growled.', getAttribute: () => null },
-        { innerText: '“Listen to me,” Muad’Dib said.', getAttribute: () => null }
+        { text: '“Hold your ground,” Paul Atreides said.' },
+        { text: '“We shall see,” the Duke replied.' },
+        { text: 'The Reverend Mother stepped forward. “Come here,” she said.' },
+        { text: '“Crush them,” Baron Harkonnen growled.' },
+        { text: '“Listen to me,” Muad’Dib said.' }
     ], 0, 6).flat().filter(p => p.role === 'dialogue').map(p => p.voice);
     eq('book-wide alias map resolves full names, titles, and honorifics in later chapters',
         ch2Dialogue,

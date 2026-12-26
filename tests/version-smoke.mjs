@@ -3,6 +3,7 @@
  * failure. Checks that have earned their place, all at once:
  *
  *   - the built exe says the version the source says
+ *   - one-path: no job done in a second place, no code copied (docs/for-agents.md, "Reuse first")
  *   - real-files-roundtrip: every line of every Markdown and text file in the development
  *     folder through the save logic
  *   - real-files-properties, quick: whole files, Read Aloud, nothing in a file can run
@@ -44,6 +45,7 @@ else console.log(`  OK   ${secs(Date.now() - started)}  exe is ${wanted}`);
 spawnSync('powershell', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', fileURLToPath(new URL('../tools/Unload-Waiting.ps1', import.meta.url))]);
 const open = spawnSync('tasklist', ['/FI', 'IMAGENAME eq TypoZen.exe', '/NH'], { encoding: 'utf8' }).stdout.indexOf('TypoZen.exe') >= 0;
 const jobs = [
+    ['one-path-selftest.mjs', {}],
     ['real-files-roundtrip-browser.mjs', {}],
     ['real-files-properties-browser.mjs', { PROPERTIES_QUICK: '1' }],
     ['key-smoke-browser.mjs', {}],
@@ -64,6 +66,17 @@ function endAppOf(checkPid) {
     } catch (e) {}
     try { fs.rmSync(dir, { recursive: true, force: true }); } catch (e) {}
     return ended;
+}
+
+// A check killed while its app was still starting never wrote that pid, and the app came up after
+// it: every app suite then refused to run (2026-12-25). So, after a try cut short: a TypoZen.exe
+// of this folder's, started with --debug since the try began. No one opens one that way.
+function endLateApps(since) {
+    const exe = path.join(repo, 'TypoZen.exe').replace(/'/g, "''");
+    spawnSync('powershell', ['-NoProfile', '-NonInteractive', '-Command', 'Start-Sleep -Milliseconds 1500; '
+        + "Get-CimInstance Win32_Process -Filter \"Name='TypoZen.exe'\" | Where-Object { $_.ExecutablePath -eq '" + exe
+        + "' -and $_.CommandLine -match ' --debug ' -and $_.CreationDate -ge [DateTimeOffset]::FromUnixTimeMilliseconds(" + since
+        + ").LocalDateTime } | ForEach-Object { taskkill /PID $_.ProcessId /T /F }"], { stdio: 'ignore' });
 }
 
 // One try: every check at once, killed at the deadline. A check killed there has no result.
@@ -95,7 +108,9 @@ async function attempt() {
         });
     })));
     clearTimeout(deadline);
-    return { results, took: Date.now() - t0, hit };
+    const took = Date.now() - t0;
+    if (hit) endLateApps(t0);
+    return { results, took, hit };
 }
 
 // The lines of a check's output that say why it failed. A check that fails by itself always has

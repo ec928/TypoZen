@@ -95,6 +95,10 @@ try {
     await app.eval(() => { const i = document.getElementById('findInput'); i.value = 'e'; i.dispatchEvent(new Event('input', { bubbles: true })); });
     await page.waitForFunction(() => findState.query === 'e' && findState.matches.length > 2, { timeout: 5000 });
     const i0 = await app.eval(() => findState.index);
+    // The first press shows the hit the typing found (0.33.6); the next one steps on.
+    await page.keyboard.press('F3');
+    await page.waitForFunction(() => !findState.unseen, { timeout: 3000 }).catch(() => { });
+    assert((await app.eval(() => findState.index)) === i0, 'the first F3 goes to the hit that was found');
     await page.keyboard.press('F3');
     await page.waitForFunction((i) => findState.index !== i, { timeout: 3000 }, i0).catch(() => { });
     assert((await app.eval(() => findState.index)) === i0 + 1, 'F3 steps to the next hit');

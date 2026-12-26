@@ -51,8 +51,8 @@ try {
         focusBlock(bullet, 1);
         await sleep(400);
 
-        const selected = (typeof getSelectedBlockIndices === 'function')
-            ? getSelectedBlockIndices() : [];
+        const at = currentSelection();
+        const selected = at ? [at.a.index] : [];
         editor.dispatchEvent(new KeyboardEvent('keydown',
             { key: 'Tab', bubbles: true, cancelable: true }));
         await sleep(900);

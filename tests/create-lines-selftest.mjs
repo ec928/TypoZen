@@ -37,7 +37,7 @@ function extractFunction(name) {
 const pureNames = [
     'parseListLine', 'formatListLine', 'normalizeBlockRaw', 'isMultilineBlockRaw',
     'coerceBlockRaw', 'stripListMarkerKeepBody', 'stripBlockPrefix', 'listIndentPad',
-    'getListIndentLevel', 'transformRawForFormat'
+    'lineKind', 'transformRawForFormat'
 ];
 const pure = new Function(
     'const LIST_MAX_INDENT=6;const LIST_INDENT_SPACES=2;\n' +
@@ -151,10 +151,6 @@ console.log('\n=== FUNDAMENTAL: coerce must not eat newlines into no-space glue 
 
 console.log('\n=== Template contracts for line creation ===');
 {
-    assert(mainScript.includes('handleEnterAtBlock'), 'handleEnterAtBlock present');
-    assert(mainScript.includes('onEditorEnterCapture') || mainScript.includes('Enter always creates'),
-        'editor-level Enter capture present');
-    assert(mainScript.includes('expandFragmentedBlock'), 'expandFragmentedBlock present');
     assert(mainScript.includes('collectVisualLineTexts'), 'collectVisualLineTexts present');
     assert(mainScript.includes('expandAllFragmentedBlocks'), 'expandAllFragmentedBlocks present');
 }

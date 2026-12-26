@@ -10,6 +10,7 @@
  * never played as silence. And it must read a very long sentence to its end.
  */
 import fs from 'fs';
+import { readSpeechSource } from './engine-source.mjs';
 import path from 'path';
 import vm from 'vm';
 import { fileURLToPath } from 'url';
@@ -84,7 +85,7 @@ const other = shader('exp', 'f32');
 assert(send({ code: other }).code === other, 'and so is every other shader');
 
 // A sentence too long for one go is cut into pieces, or Kokoro drops its end.
-const speech = fs.readFileSync(path.join(js, 'modules', '09-speech.js'), 'utf8').replace(/\r\n/g, '\n');
+const speech = readSpeechSource();
 const take = (name) => (speech.match(new RegExp('^function ' + name + '\\([\\s\\S]*?\\n}\\n', 'm')) || [''])[0];
 const groupsOf = vm.runInNewContext(take('splitLongSentence') + take('buildSentenceGroups') + ';buildSentenceGroups', { window: {} });
 const words = (x) => x.split(/\s+/).join(' ').trim();

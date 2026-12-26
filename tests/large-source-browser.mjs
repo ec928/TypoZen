@@ -100,7 +100,7 @@ try {
     // Bold and Heading 2 over hundreds of lines (as the Format menu sends them).
     for (const f of ['bold', 'h2']) {
         await selectBig();
-        await page.evaluate((type) => { freezeFormatSelection(); applyFormatting(type); }, f); await quiet(); await quiet();
+        await page.evaluate((type) => { applyFormatting(type); }, f); await quiet(); await quiet();
         const t = await doc();
         // A line made a heading loses its trailing spaces (they mean nothing at a heading's end).
         // A heading takes the place of a list marker, as a block format does.

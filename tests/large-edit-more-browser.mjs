@@ -85,6 +85,21 @@ try {
             ok(await undoAll(orig), layout + ': Undo gives the file back after ' + what + ' over hundreds of lines');
         }
 
+        // Undo of a small change: the page as it was, blank lines at the end included, and only
+        // the changed lines drawn again (a full reload took 250-400 ms; 2026-12-25).
+        await page.evaluate(t => { loadMarkdownContent(t + '\n\n\n'); HistoryManager.resetToCurrent(); }, TEXT); await quiet(); await quiet();
+        await clickIn('Line 3000 of');
+        const lines = () => page.evaluate(() => DocumentModel.blocks.map(b => b.raw).join('\n'));
+        const before = await lines();
+        await page.evaluate(() => { document.querySelector('#editor .block').__kept = true; });
+        await page.keyboard.down('Shift'); await page.keyboard.press('ArrowDown'); await page.keyboard.press('ArrowDown'); await page.keyboard.press('ArrowDown'); await page.keyboard.up('Shift');
+        await page.keyboard.press('Delete'); await quiet();
+        ok((await lines()) !== before, layout + ': premise: Delete took part of the selected lines');
+        await ctrl('KeyZ'); await quiet();
+        ok((await lines()) === before, layout + ': Undo puts every line back, the blank ones at the end too');
+        // (1-column draws its window again whenever lines come or go; that is a page or two.)
+        if (layout !== '1-column') ok(await page.evaluate(() => Array.from(document.querySelectorAll('#editor .block')).some(b => b.__kept)), layout + ': the lines that did not change were not drawn again');
+
         // Enter in the middle of a line, then Backspace.
         await load(); await clickIn('Line 3000 of'); for (let i = 0; i < 5; i++) await page.keyboard.press('ArrowRight');
         await page.keyboard.press('Enter'); await quiet();

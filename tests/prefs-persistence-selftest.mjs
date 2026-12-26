@@ -1,186 +1,80 @@
 /**
- * Self-test: preference persistence must survive a full localStorage.
+ * What the page remembers (js/modules/02f-preferences.js), saved and put back.
  *
- * Regression guarded: savePreferences used to call localStorage.setItem BEFORE
- * postMsg inside one shared try/catch. localStorage has a ~5 MB quota, so on a large
- * document setItem threw, the catch swallowed it, and the host never received
- * save_prefs again — theme, mode, margins and the unsaved-work scratchpad silently
- * stopped persisting, with no error anywhere.
+ * Guards: the app must be told even when the browser's own store is full or off (until it was,
+ * a large document silently stopped every setting being saved); no document text goes with it;
+ * and everything in the list comes back as it was -- the Marks tab used not to.
  *
- * node tests/prefs-persistence-selftest.mjs
+ *   node tests/prefs-persistence-selftest.mjs
  */
 import fs from 'fs';
 import path from 'path';
-import { fileURLToPath } from 'url';
-import './shared-rules.mjs';   // the page's shared rules (tzFence*, block markers) for the extracted functions
+import { appDir } from './engine-source.mjs';
 
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const html = fs.readFileSync(path.join(__dirname, '..', 'TypoZen_Template_Test.html'), 'utf8');
-const scripts = [...html.matchAll(/<script>([\s\S]*?)<\/script>/gi)].map(m => m[1]);
-const mainScript = scripts.sort((a, b) => b.length - a.length)[0];
-if (!mainScript || mainScript.length < 10000) {
-    console.error('FAIL: could not extract main editor script from template');
-    process.exit(1);
-}
-
-function extractFunction(name) {
-    const startRe = new RegExp(`function\\s+${name}\\s*\\(`);
-    const idx = mainScript.search(startRe);
-    if (idx < 0) throw new Error('missing function ' + name);
-    let i = mainScript.indexOf('{', idx);
-    let depth = 0;
-    for (; i < mainScript.length; i++) {
-        const c = mainScript[i];
-        if (c === '{') depth++;
-        else if (c === '}' && --depth === 0) return mainScript.slice(idx, i + 1);
-    }
-    throw new Error('unclosed function ' + name);
-}
-
-const src = extractFunction('savePreferences');
-
-/** Run the real savePreferences against stubbed globals. */
-function run(opts) {
-    const posted = [];
-    const stored = {};
-    const localStorage = {
-        setItem(k, v) {
-            if (opts.quotaBytes != null && v.length > opts.quotaBytes) {
-                const err = new Error('QuotaExceededError');
-                err.name = 'QuotaExceededError';
-                throw err;
-            }
-            stored[k] = v;
-        },
-        getItem(k) { return Object.prototype.hasOwnProperty.call(stored, k) ? stored[k] : null; }
-    };
-    const factory = new Function(
-        'isRestoring', 'scheduleSavePreferences', 'window', 'state', 'sidebar',
-        'getMarkdownContent', 'localStorage', 'postMsg', '_contentCache',
-        '_searchHistory', 'SEARCH_HISTORY_MAX', '_lastSearchQuery', 'document',
-        src + '\nreturn savePreferences;'
-    );
-    const savePreferences = factory(
-        false,
-        function () {},
-        { allThemes: [{ Name: 'Modern Dark' }] },
-        {
-            themeIndex: 0, themeName: 'Modern Dark', mode: 'wysiwyg', margin: 'regular',
-            lastFilePath: 'C:\\doc.md',
-            // Privacy switch (File > Settings). Off means no copy of the document goes into
-            // settings.json or localStorage. Tests opt in explicitly where they need it.
-            persistContent: opts.persistContent !== false
-        },
-        { classList: { contains: function () { return false; } } },
-        function () { return opts.content; },
-        localStorage,
-        function (m) { posted.push(m); },
-        // Cache of the last serialize. null forces savePreferences to serialize itself,
-        // which is the path we want under test; the cached path is covered separately.
-        opts.contentCache === undefined ? null : opts.contentCache,
-        [], // _searchHistory
-        8,  // SEARCH_HISTORY_MAX
-        '', // _lastSearchQuery
-        {
-            getElementById: function() { return null; },
-            querySelector: function() { return null; }
-        }   // document
-    );
-    savePreferences(true); // fromScheduler
-    return { posted, stored, localStorage };
-}
-
-let passed = 0;
 let failed = 0;
-function assert(cond, msg) {
-    if (cond) { passed++; console.log('  OK   ' + msg); }
-    else { failed++; console.error('  FAIL ' + msg); }
+const check = (ok, what, got) => {
+    console.log((ok ? '  OK   ' : '  FAIL ') + what + (ok || got === undefined ? '' : ' -- got ' + JSON.stringify(got)));
+    if (!ok) failed++;
+};
+
+const text = fs.readFileSync(path.join(appDir, 'js/modules/02f-preferences.js'), 'utf8');
+const from = text.indexOf('        const PAGE_PREFS = ['), to = text.indexOf('// --- Table Popover');
+if (from < 0 || to < 0) throw new Error('the list of page settings has moved');
+
+/** A page with just enough in it for the settings code. `store` is its localStorage. */
+function page(store) {
+    const posted = [];
+    const list = (on) => { const s = new Set(on); return { contains: c => s.has(c), toggle: (c, v) => (v ? s.add(c) : s.delete(c)) }; };
+    const boxes = { findMatchCase: { checked: false }, findWholeWord: { checked: false }, sidebarSearchInput: { value: '' } };
+    const w = {
+        state: { mode: 'wysiwyg', themeIndex: 0, themeName: '', margin: 'narrow' }, isRestoring: false, tab: 'outline',
+        sidebar: { classList: list([]) }, editor: { classList: list([]) }, sourceEditor: { value: '' },
+        _searchHistory: [], SEARCH_HISTORY_MAX: 8, _lastSearchQuery: '',
+        document: { getElementById: id => boxes[id] || null, querySelector: () => ({ getAttribute: () => w.tab }) },
+        localStorage: store, postMsg: m => posted.push(m),
+        setSearchHistory: v => { w._searchHistory = v; }, getMarkdownContent: () => 'PRIVATE TEXT',
+        setMargin: m => { w.state.margin = m || 'narrow'; }, applyTheme() {}, scheduleSavePreferences() {},
+        syncSearchOptionButtons() {}, setEditorEditable() {}, syncModeSurface() {}, postViewState() {}, currentViewState() {},
+        postViewFlags() {}, postSidebarState() {}, updateStatsNow() {}, updateOutline() {}, boxes
+    };
+    w.window = { allThemes: [{ Name: 'Dark' }, { Name: 'Gruvbox' }], switchTab: t => { w.tab = t; } };
+    const scope = new Proxy(w, { has: (o, k) => k in o, get: (o, k) => (k === Symbol.unscopables ? undefined : o[k]) });
+    const api = new Function('scope', 'with (scope) {\n' + text.slice(from, to) + '\nreturn { savePreferences, applySavedPrefs }; }')(scope);
+    return { ...w, w, posted, ...api, saved: () => JSON.parse((posted.find(m => m.startsWith('save_prefs:')) || 'save_prefs:null').slice(11)) };
+}
+const store = (limit = Infinity) => ({ kept: {}, setItem(k, v) { if (v.length > limit) throw new Error('QuotaExceededError'); this.kept[k] = v; } });
+
+const s = store(), a = page(s);
+Object.assign(a.w.state, { mode: 'source', focusMode: true, typewriterMode: true, themeIndex: 1, themeName: 'Gruvbox', margin: 'wide' });
+a.w.sidebar.classList.toggle('collapsed', true);
+a.w._searchHistory = ['one', 'two'];
+a.w._lastSearchQuery = 'two';
+a.boxes.findMatchCase.checked = a.boxes.findWholeWord.checked = true;
+a.w.tab = 'marks';
+a.savePreferences(true);
+const sent = a.saved(), kept = JSON.parse(s.kept.typozen_prefs);
+check(!!sent && sent.mode === 'source' && sent.sidebarTab === 'marks', 'the app is told', sent);
+check(!JSON.stringify([sent, kept]).includes('PRIVATE'), 'no document text goes with it, to the app or the browser store');
+check(kept.themeName === 'Gruvbox' && kept.margin === 'wide', 'the first paint\'s theme and margins are kept in the page', kept);
+check(sent && !('themeName' in sent) && !('margin' in sent), 'and not sent: the app owns the look');
+
+for (const [what, st] of [['full', store(10)], ['off', store(-1)]]) {
+    const p = page(st);
+    p.savePreferences(true);
+    check(!!p.saved(), 'the app is told with the browser store ' + what);
 }
 
-function prefsFrom(posted) {
-    const msg = posted.find(m => m.startsWith('save_prefs:'));
-    return msg ? JSON.parse(msg.substring('save_prefs:'.length)) : null;
-}
+const b = page(store());
+b.applySavedPrefs(kept);
+b.savePreferences(true);
+check(JSON.stringify(b.saved()) === JSON.stringify(sent), 'everything comes back as it was saved', b.saved());
+check(b.w.state.themeName === 'Gruvbox' && b.w.state.themeIndex === 1 && b.w.state.margin === 'wide', 'the look too');
 
-console.log('--- normal document ---');
-{
-    const small = '# Doc\n\nhello world';
-    const r = run({ content: small, quotaBytes: null });
-    const p = prefsFrom(r.posted);
-    assert(p !== null, 'host received save_prefs');
-    assert(p && p.lastContent === small, 'host prefs carry the document');
-    assert(p && p.themeName === 'Modern Dark', 'host prefs carry the theme');
-    assert(r.stored['typozen_prefs'] != null, 'localStorage backup written');
-    const backup = JSON.parse(r.stored['typozen_prefs']);
-    assert(backup.lastContent === small, 'localStorage backup carries the document');
-}
+const c = page(store());
+c.w.sidebar.classList.toggle('collapsed', true);
+c.applySavedPrefs({});
+check(c.w.sidebar.classList.contains('collapsed') && c.w.state.mode === 'wysiwyg' && c.w.tab === 'outline',
+    'nothing saved: the defaults, and a closed sidebar stays closed');
 
-console.log('--- document larger than the localStorage quota ---');
-{
-    const big = 'x'.repeat(6 * 1024 * 1024);
-    const r = run({ content: big, quotaBytes: 5 * 1024 * 1024 });
-    const p = prefsFrom(r.posted);
-    assert(p !== null, 'host STILL received save_prefs past the quota');
-    assert(p && p.lastContent === big, 'host prefs still carry the full document');
-    assert(p && p.margin === 'regular', 'host prefs still carry the settings');
-
-    const raw = r.stored['typozen_prefs'];
-    assert(raw != null, 'localStorage fell back to a lite backup');
-    if (raw) {
-        const backup = JSON.parse(raw);
-        assert(backup.lastContent === '', 'lite backup drops the document body');
-        assert(backup.themeName === 'Modern Dark', 'lite backup keeps the settings');
-    }
-}
-
-console.log('--- reuses the cached serialize when one is available ---');
-{
-    // updateStatsNow caches its serialize; savePreferences must reuse it rather than
-    // walking the whole document a second time 800ms later.
-    const r = run({ content: 'SHOULD NOT BE CALLED', contentCache: '# cached\n\nbody' });
-    const p = prefsFrom(r.posted);
-    assert(p && p.lastContent === '# cached\n\nbody', 'cached content used instead of re-serializing');
-}
-
-console.log('--- localStorage entirely unavailable ---');
-{
-    const r = run({ content: 'hello', quotaBytes: -1 }); // every setItem throws
-    const p = prefsFrom(r.posted);
-    assert(p !== null, 'host received save_prefs with localStorage dead');
-    assert(p && p.lastContent === 'hello', 'host prefs intact with localStorage dead');
-    assert(r.stored['typozen_prefs'] == null, 'no backup written, and no throw escaped');
-}
-
-console.log('--- content persistence switched off (the default) ---');
-{
-    // With File > Settings > "Remember unsaved documents" off, no copy of the document
-    // may reach settings.json or localStorage — while every other setting still must.
-    const secret = '# Private notes\n\nsomething personal';
-    const r = run({ content: secret, quotaBytes: null, persistContent: false });
-    const p = prefsFrom(r.posted);
-    assert(p !== null, 'host still receives save_prefs with persistence off');
-    assert(p && p.lastContent === '', 'no document text is sent to the host');
-    assert(p && p.themeName === 'Modern Dark', 'settings still persist with persistence off');
-    assert(p && p.margin === 'regular', 'margins still persist with persistence off');
-
-    const raw = r.stored['typozen_prefs'];
-    assert(raw != null, 'localStorage backup still written');
-    if (raw) {
-        const backup = JSON.parse(raw);
-        assert(backup.lastContent === '', 'no document text reaches localStorage either');
-        assert(JSON.stringify(backup).indexOf('something personal') < 0,
-            'no fragment of the document survives anywhere in the payload');
-    }
-
-    // The cached serialize must not sneak past the switch.
-    const r2 = run({ content: 'x', contentCache: secret, persistContent: false });
-    const p2 = prefsFrom(r2.posted);
-    assert(p2 && p2.lastContent === '', 'the serialize cache does not bypass the switch');
-}
-
-console.log('\npassed=' + passed + ' failed=' + failed);
-if (failed) {
-    console.error('\nPREFS PERSISTENCE SELFTEST FAILED');
-    process.exit(1);
-}
-console.log('\nPREFS PERSISTENCE SELFTEST PASSED');
+if (failed) { console.error('PREFS PERSISTENCE SELFTEST FAILED'); process.exit(1); }
+console.log('PREFS PERSISTENCE SELFTEST PASSED');

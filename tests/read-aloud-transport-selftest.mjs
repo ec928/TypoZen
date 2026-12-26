@@ -7,12 +7,13 @@
  *   node tests/read-aloud-transport-selftest.mjs
  */
 import fs from 'fs';
+import { readSpeechSource } from './engine-source.mjs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import './shared-rules.mjs';   // the page's shared rules (tzFence*, block markers) for the extracted functions
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-const src = fs.readFileSync(path.join(here, '..', 'js', 'modules', '09-speech.js'), 'utf8');
+const src = readSpeechSource();
 const begin = src.indexOf('// --- read-aloud transport');
 const end = src.indexOf('// --- end read-aloud transport ---');
 if (begin < 0 || end < begin) throw new Error('transport slice not found');
@@ -33,7 +34,7 @@ function piece(idx, id) { return { idx: idx, id: id, text: id }; }
 check(ttsParagraphKey(piece(4, 'a')) === ttsParagraphKey(piece(4, 'b')), 'same paragraph, one key');
 check(ttsParagraphKey(piece(4, 'a')) !== ttsParagraphKey(piece(5, 'c')), 'next paragraph, other key');
 check(ttsBlockOf({ at: 12 }) === 12, 'narration piece uses at');
-check(ttsBlockOf({ el: { getAttribute: function () { return '7'; } } }) === 7, 'element block index');
+check(ttsParagraphKey({ at: 3, line: 0 }) !== ttsParagraphKey({ at: 3, line: 1 }), 'each line of a selection is one, though one paragraph shows for all');
 check(ttsParagraphKey({ id: 'solo' }) !== ttsParagraphKey({ id: 'other' }), 'chunks with no block stay separate');
 
 // Next drops the rest of this paragraph and lands on the next one.

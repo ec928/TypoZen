@@ -2,11 +2,9 @@
  * Dirty tab vs a newer file on disk: Yes / No / Cancel / Autosave.
  *
  * The keep-editing and autosave-divert paths live behind a MessageBox. That dialog
- * pumps the UI thread, so DevTools cannot click it and the run hangs. TYPOZEN_TAB_E2E
- * skips the feature entirely so other in-process suites that rewrite the open file do
- * not silent-reload. Nothing could see this code until the host accepted an answer
- * from TYPOZEN_DISK_PROMPT=Yes|No|Cancel (and treated Save As as cancelled when
- * TYPOZEN_SAVE_AS_PATH is unset).
+ * pumps the UI thread, so DevTools cannot click it and the run hangs. Nothing could
+ * see this code until the host accepted an answer from TYPOZEN_DISK_PROMPT=Yes|No|Cancel
+ * (and treated Save As as cancelled when TYPOZEN_SAVE_AS_PATH is unset).
  *
  *   RUN_APP_E2E=1 node tests/disk-conflict-app.mjs
  */

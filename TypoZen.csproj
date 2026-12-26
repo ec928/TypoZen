@@ -99,6 +99,11 @@
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </None>
     <Compile Include="EpubReader.cs" />
+    <Compile Include="Json.cs" />
+    <Compile Include="SafeFile.cs" />
+    <Compile Include="SettingsFile.cs" />
+    <Compile Include="TypoZen_Prefs.cs" />
+    <Compile Include="TypoZen_Themes.cs" />
     <Compile Include="DocxReader.cs" />
     <Compile Include="LibraryCatalog.cs" />
     <Compile Include="TypoZen_Library.cs" />
@@ -107,10 +112,17 @@
     <Compile Include="TypoZen_ViewMenu.cs" />
     <Compile Include="TypoZen_PdfZoom.cs" />
     <Compile Include="TypoZen_StatusBar.cs" />
+    <Compile Include="TypoZen_Voices.cs" />
+    <Compile Include="TypoZen_ReadAloud.cs" />
+    <Compile Include="TypoZen_Documents.cs" />
+    <Compile Include="TypoZen_Surfaces.cs" />
+    <Compile Include="TypoZen_VoiceSampler.cs" />
     <Compile Include="TypoZen_Settings.cs" />
     <Compile Include="TypoZen_FastStart.cs" />
     <Compile Include="PdfPictures.cs" />
     <Compile Include="Extensions.cs" />
+    <Compile Include="ExtensionsDialog.cs" />
+    <Compile Include="Folders.cs" />
     <Compile Include="Lexicon.cs" />
     <Compile Include="QwenNarrator.cs" />
     <Compile Include="QwenInstaller.cs" />
@@ -118,8 +130,21 @@
     <Compile Include="BreezeNarrator.cs" />
     <Compile Include="NarrationMonitor.cs" />
     <Compile Include="DialogTheme.cs" />
+    <Compile Include="Dialogs.cs" />
+    <Compile Include="TypoZen_Clear.cs" />
+    <Compile Include="TypoZen_PdfExport.cs" />
+    <Compile Include="TypoZen_ThemeWindow.cs" />
     <Compile Include="ThemedPrompt.cs" />
     <Compile Include="NarratorDialog.cs" />
+    <Compile Include="SoundRecorder.cs" />
+    <Compile Include="WavFile.cs" />
+    <Compile Include="NarratorDialog_Reading.cs" />
+    <Compile Include="NarratorDialog_Trial.cs" />
+    <Compile Include="NarratorDialog_Library.cs" />
+    <Compile Include="NarratorDialog_Samples.cs" />
+    <Compile Include="NarratorDialog_Studio.cs" />
+    <Compile Include="NarratorDialog_Cast.cs" />
+    <Compile Include="NarratorDialog_SmartCast.cs" />
     <Compile Include="VoicePicker.cs" />
     <Compile Include="GeminiDirector.cs" />
     <Compile Include="SpellCheck.cs" />

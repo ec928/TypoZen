@@ -84,7 +84,7 @@ try {
                     if (t) { node = t; off = w.at === 'end' ? t.nodeValue.length : (typeof w.at === 'number' ? w.at : 0); }
                 }
                 rg.setStart(node, off); rg.collapse(true); s.removeAllRanges(); s.addRange(rg); editor.focus();
-                if (typeof rememberEditorCaret === 'function') rememberEditorCaret();
+                rememberSelection(true);
                 return '';
             }, where);
             if (placed) { ok(false, tag + ': ' + placed); continue; }

@@ -206,7 +206,6 @@ console.log('--- the DOM layer is wired ---');
 {
     assert(/function getTableContext/.test(mainScript), 'caret -> table context helper exists');
     assert(/function applyTableOp/.test(mainScript), 'operations are applied to the block');
-    assert(/function tableTabNavigate/.test(mainScript), 'Tab navigation exists');
     assert(/msg\.startsWith\("table:"\)/.test(mainScript), 'host table: messages are dispatched');
 }
 

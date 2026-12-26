@@ -8,13 +8,14 @@
 // Cast: Tom (box "gruff"), Anna ("bright"), Jill ("calm"); Mara has no voice. Narrator box "measured". Emotion cues on.
 // Each piece is [voice, told]; told is what the narrator process ends up with ("x | cue: y" when a cue is wrapped).
 import fs from 'fs';
+import { readSpeechSource } from './engine-source.mjs';
 import './shared-rules.mjs';   // the page's shared rules (tzFence*, block markers) for the extracted functions
-const src = fs.readFileSync(new URL('../js/modules/09-speech.js', import.meta.url), 'utf8');
+const src = readSpeechSource();
 const start = src.indexOf('const NARRATION_PIECE_CAP'), at = src.indexOf('function narrationBatches');
 let i = src.indexOf('{', at), d = 0, end = -1;
 for (; i < src.length; i++) { if (src[i] === '{') d++; else if (src[i] === '}' && --d === 0) { end = i; break; } }
 const box0 = { model: null };
-const api = new Function('document', 'window', 'box', ['let DocumentModel = box.model; let _narrCast = {}; let _narrCastSay = {}; const NARRATION_BATCH = 8; function narrLog() {}', src.slice(start, end + 1),
+const api = new Function('document', 'window', 'box', ['let DocumentModel = box.model; let _narrCast = {}; let _narrCastSay = {}; const _narrCastAliases = {}, _narrCastScript = {}, _narrCastCues = {}, _bookUnits = [], _chapterEntries = []; const NARRATION_BATCH = 8; function narrLog() {}', src.slice(start, end + 1),
   'return { narrationBatches, setCast: c => { _narrCast = c; }, setSay: c => { _narrCastSay = c; }, setModel: m => { DocumentModel = m; } };'].join('\n'))(
   { querySelectorAll() { return []; } }, { chrome: { webview: { postMessage() {} } } }, box0);
 const ci = src.indexOf('function cueInstruction');
@@ -26,7 +27,7 @@ api.setSay({ tom: 'gruff', anna: 'bright', jill: 'calm', elizabeth: 'clear' });
 api.setModel({ kind: 'markdown', blocks: [] });
 const NB = 'measured';
 function read(paras) {
-  const els = paras.map(t => ({ innerText: t, getAttribute() { return null; } }));
+  const els = paras.map(t => ({ text: t }));
   return api.narrationBatches(els, 0, 4).flat().map(p => {
     const c = cue(p, true, NB);
     let told = c.instruction || (p.role === 'dialogue' ? '' : NB);

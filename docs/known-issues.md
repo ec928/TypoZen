@@ -76,6 +76,44 @@ Books, PDFs and Reader are not checked.
 
 ## Fixed / mitigated (kept briefly so regressions are recognized)
 
+### Settings, stored data and TypoZen's windows: faults from copies — **fixed** (0.33.7)
+
+In 0.33.6 and earlier. Now `architecture.md`, "Settings: one list", "Writing files: one path" and "Windows: one builder".
+- **A book's cast over 2 MB opened empty**, and Save then wrote the empty one over it. A long book scripted with Smart Cast can reach that.
+- **Saving `notes.md` deleted `notes.md.bak` and `notes.md.old`** beside it, which may be the reader's own.
+- **Unsaved text kept for the next start** was written straight over the last copy, so a crash at that moment lost both.
+- **Clear Stored Data:** custom themes and added words came back with the next one saved. View settings also forgot the Library folder and
+  Fast Start.
+- **The sidebar's Marks tab** and the folder last used in Open were not remembered.
+- **Extensions:** pressing Install on a second download cancelled the first without saying so. It now asks to wait.
+- **Narrator Manager** said "Unsaved changes" before anything was changed, until a voice had been saved once. Stopping Script chapter
+  hid that there were changes to save.
+- **Messages** came up under the Settings window, in Windows' own look.
+
+### Opening, switching and closing tabs: faults from four ways of doing it — **fixed** (0.33.7)
+
+All in 0.33.6 and earlier, found by reading the four routines side by side. Now there is one: `architecture.md`, "Files and
+tabs: one path".
+- **Edits could be taken for saved.** Opening from Explorer a file that was already open, with changes, could mark them saved.
+- **A change on disk went unseen** when it left the file the same length, and saving wrote over it. The check now covers all the text.
+- **Save As over a file open in another tab** could leave the wrong tab in front, and typing went into it.
+- **Leaving the Library** with the editor unable to answer gave an empty window.
+- **A picture or HTML page came up over another tab** if the reader had switched while it was starting.
+- **A file asked for while tabs were switching** waited until the next file was opened.
+- Opening the document already on screen jumped to an old place. Switching tabs reordered Open Recent. New, after a
+  plain text file, could bring back that file's text. After a picture, a PDF could leave the sidebar button grey.
+- **ZenSeek opened at the wrong line** below a code block or a table.
+- **Return from Jump in scrolling Preview** went back to the last heading jumped to, not to where the reader had scrolled.
+
+### Read Aloud: faults from a way of its own for each voice — **fixed** (0.33.7)
+
+All in 0.33.6 and earlier. Now `architecture.md`, "Read Aloud: one path". Tests: `read-aloud-paths-browser`, `voice-choice-app`.
+- **With no cursor** in a Markdown file, the Windows and Kokoro voices read from the top of the file, not from what is on screen.
+- **A page in Pages that opens partway through a paragraph** was read from that paragraph's start, and the view turned back a page.
+- **When an online voice failed**, the offer of a Windows voice could never appear.
+- **On a PDF**, a voice just chosen was not used until the PDF was opened again, and the reading bar's buttons and the narrators did nothing.
+- **The Voice Sampler** offered Kokoro's voices with Kokoro not installed.
+
 ### After switching tabs, typing went to the wrong line — **fixed** (0.33.6)
 
 In 0.33.5 and earlier. A tab kept where it was being read, not where its caret was: back in it, the next letter went to
@@ -94,7 +132,7 @@ All in 0.33.5 and earlier, in long documents. Test: `keep-my-place-browser.mjs`.
   away in Pages, or nowhere in scrolling Preview. Leaving the Search sidebar, or showing Outline or Marks, moved the
   caret to the start of its line. All now go through `returnFocusToText`: the caret goes back to where it was.
 - **After a click in the outline, on a mark, or Return from Jump in Pages**, typing went nowhere or to the top of a
-  page out of sight. The caret now goes to the line jumped to (`caretToJumpTarget`), as in scrolling Preview.
+  page out of sight. The caret now goes to the line jumped to (`goToReadingBlock`), as in scrolling Preview.
 - **A click on a task box took the keyboard**, and what was typed next went nowhere.
 
 ### Links and pictures with brackets in the address, and Edit Link — **fixed** (0.33.6)
@@ -316,7 +354,7 @@ the processor's 99-100%. `kokoro-whisper-selftest` covers the rewrite.
 ### Kokoro dropped the end of a very long sentence — **fixed** (0.33.1)
 
 It speaks 25 seconds at a time and says nothing about the rest, from roughly 370 characters. A single
-sentence was never split; `splitLongSentence` (`09-speech.js`) now cuts it at a pause, 250 at most.
+sentence was never split; `splitLongSentence` (`09b-kokoro.js`) now cuts it at a pause, 250 at most.
 
 ### A PDF came back from a tab switch too large, "121% (fit)" — **fixed** (0.33.0)
 
@@ -933,7 +971,7 @@ two cases in `keyboard-editing-cases.mjs`.
 From 0.14.3, a file with fewer than ten non-ASCII bytes that were not UTF-8 -- "café", Word's
 curly apostrophes -- opened with U+FFFD in their place, and saving wrote that over the original.
 Damaged UTF-8 now needs real UTF-8 in the file; a file still read that way asks before the save
-that would write U+FFFD. Guarded by the encoding block of the `TYPOZEN_TAB_E2E` self-test.
+that would write U+FFFD. Guarded by `tests/save-format-app.mjs`.
 
 ### Pasting into a line — **fixed** (0.5.5)
 

@@ -185,7 +185,7 @@ try {
     ]) {
         await load(doc);
         await caretAt5();
-        await page.evaluate((c) => { freezeFormatSelection(); applyFormatting(c); }, cmd);
+        await page.evaluate((c) => { applyFormatting(c); }, cmd);
         await settled(page);
         same(cmd + ' leaves a collapsed caret', await isCaretCollapsed(), true);
         await page.keyboard.type('!');
@@ -202,7 +202,7 @@ try {
         const r = document.createRange(); r.setStart(t0, 0); r.setEnd(t1, t1.nodeValue.length);
         const s = getSelection(); s.removeAllRanges(); s.addRange(r);
     });
-    await page.evaluate(() => { freezeFormatSelection(); applyFormatting('h2'); });
+    await page.evaluate(() => { applyFormatting('h2'); });
     await settled(page);
     same('multi-block heading keeps the selection', await selEnds(), '0:0..1:11');
     await page.keyboard.press('ArrowRight');
@@ -222,7 +222,7 @@ try {
             const r = document.createRange(); r.setStart(t, 7); r.setEnd(t, 11);
             const s = getSelection(); s.removeAllRanges(); s.addRange(r);
         });
-        await page.evaluate((c) => { freezeFormatSelection(); applyFormatting(c); }, cmd);
+        await page.evaluate((c) => { applyFormatting(c); }, cmd);
         await settled(page);
         same('partial selection in "' + doc + '" + ' + cmd + ' keeps the same word selected', await selEnds(), '0:7..0:11');
         await page.keyboard.type('!');
@@ -241,9 +241,9 @@ try {
 
     await load('Chain test');
     await caretAt5();
-    await page.evaluate(() => { freezeFormatSelection(); applyFormatting('h2'); });
+    await page.evaluate(() => { applyFormatting('h2'); });
     await settled(page);
-    await page.evaluate(() => { freezeFormatSelection(); applyFormatting('callout:note'); });
+    await page.evaluate(() => { applyFormatting('callout:note'); });
     await settled(page);
     same('chained menu format sees updated block rather than stale freeze', await saved(), '> [!NOTE]\n> ## Chain test');
 
@@ -289,15 +289,15 @@ try {
     const focusAt = (bi, off) => page.evaluate((i, o) => {
         const el = document.querySelector('#editor .block[data-model-index="' + i + '"]');
         focusBlock(el, o);
-        snapshotFormatSelectionFromEditor();
+        
     }, bi, off);
     const selectPart = (bi, a, z) => page.evaluate((i, s0, s1) => {
         const el = document.querySelector('#editor .block[data-model-index="' + i + '"]');
         const t = document.createTreeWalker(el, NodeFilter.SHOW_TEXT).nextNode();
         const r = document.createRange(); r.setStart(t, s0); r.setEnd(t, s1);
         const s = getSelection(); s.removeAllRanges(); s.addRange(r);
-        snapshotFormatSelectionFromEditor();
-        cacheInlineSelection();
+        
+        
     }, bi, a, z);
     const selectBlocks = (bi0, bi1) => page.evaluate((i0, i1) => {
         const b0 = document.querySelector('#editor .block[data-model-index="' + i0 + '"]');
@@ -306,7 +306,7 @@ try {
         const t1 = document.createTreeWalker(b1, NodeFilter.SHOW_TEXT).nextNode();
         const r = document.createRange(); r.setStart(t0, 0); r.setEnd(t1, t1.nodeValue.length);
         const s = getSelection(); s.removeAllRanges(); s.addRange(r);
-        snapshotFormatSelectionFromEditor();
+        
     }, bi0, bi1);
     const checkCaret = (st, wantIdx, wantOff, label) => {
         same(label + ' collapsed at ' + wantIdx + ':' + wantOff,
@@ -325,7 +325,7 @@ try {
     ]) {
         await loadQuick(preDoc);
         await focusAt(1, 5);
-        await page.evaluate((c) => { freezeFormatSelection(); applyFormatting(c); }, cmd);
+        await page.evaluate((c) => { applyFormatting(c); }, cmd);
         await settleQuick();
         same(cmd + ' format doc matches', await saved(), wantPostDoc);
         await page.evaluate(() => HistoryManager.undo());
@@ -350,7 +350,7 @@ try {
     ]) {
         await loadQuick(DOC_U);
         await selectBlocks(0, 1);
-        await page.evaluate((c) => { freezeFormatSelection(); applyFormatting(c); }, cmd);
+        await page.evaluate((c) => { applyFormatting(c); }, cmd);
         await settleQuick();
         await page.evaluate(() => HistoryManager.undo());
         await settleQuick();
@@ -365,7 +365,7 @@ try {
     for (const [cmd, wantRedoIdx] of [['h2', 1], ['quote', 1], ['callout:note', 2]]) {
         await loadQuick(DOC_U);
         await selectPart(1, 7, 11);
-        await page.evaluate((c) => { freezeFormatSelection(); applyFormatting(c); }, cmd);
+        await page.evaluate((c) => { applyFormatting(c); }, cmd);
         await settleQuick();
         await page.evaluate(() => HistoryManager.undo());
         await settleQuick();
@@ -382,16 +382,16 @@ try {
 
     await loadQuick(DOC_U);
     await selectPart(1, 7, 11);
-    await page.evaluate(() => { freezeFormatSelection(); applyFormatting('bold'); });
+    await page.evaluate(() => { applyFormatting('bold'); });
     await settleQuick();
     await page.evaluate(() => HistoryManager.undo());
     await settleQuick();
     const boldU = await undoSnap();
-    same('inline bold Undo places collapsed caret at span end (11)', boldU.collapsed && boldU.blkIdx === '1' && boldU.off[0] === 11, true);
+    same('inline bold Undo puts the selection back (7..11)', !boldU.collapsed && boldU.blkIdx === '1' && boldU.off[0] === 7 && boldU.off[1] === 11, true);
     await page.evaluate(() => HistoryManager.redo());
     await settleQuick();
     const boldR = await undoSnap();
-    same('inline bold Redo places collapsed caret at span end (11)', boldR.collapsed && boldR.blkIdx === '1' && boldR.off[0] === 11, true);
+    same('inline bold Redo selects the bold word (7..11)', !boldR.collapsed && boldR.blkIdx === '1' && boldR.off[0] === 7 && boldR.off[1] === 11, true);
 
     await loadQuick(DOC_U, 'md', 'source');
     await page.evaluate(() => { sourceEditor.focus(); sourceEditor.setSelectionRange(16, 16); applyFormatting('h2'); });
@@ -464,7 +464,7 @@ try {
     for (const [cmd, wantRedoStart] of [['h2', 19], ['callout:note', 28]]) {
         await loadQuick(DOC_U, 'md', 'wysiwyg');
         await focusAt(1, 5);
-        await page.evaluate((c) => { freezeFormatSelection(); applyFormatting(c); }, cmd);
+        await page.evaluate((c) => { applyFormatting(c); }, cmd);
         await settleQuick();
         await page.evaluate(() => handleCommand('view_set:mode:source'));
         await settleQuick();
@@ -487,10 +487,10 @@ try {
         if (state.mode !== 'wysiwyg') handleCommand('view_set:mode:wysiwyg');
         const el = document.querySelector('#editor .block[data-model-index="1"]');
         focusBlock(el, 5);
-        snapshotFormatSelectionFromEditor();
+        
     });
     await new Promise(r => setTimeout(r, 85));
-    await page.evaluate(() => { freezeFormatSelection(); applyFormatting('callout:note'); });
+    await page.evaluate(() => { applyFormatting('callout:note'); });
     await settleQuick();
     await page.evaluate(() => handleCommand('view_set:mode:source'));
     await settleQuick();
@@ -506,7 +506,7 @@ try {
     await loadQuick(DOC_U, 'md', 'wysiwyg');
     await focusAt(1, 5);
     await page.evaluate(() => {
-        freezeFormatSelection();
+        
         applyFormatting('callout:note');
         handleCommand('view_set:mode:source');
         sourceEditor.setSelectionRange(28, 28);
@@ -537,13 +537,13 @@ try {
     await page.evaluate(() => HistoryManager.undo());
     await settleQuick();
     const srcBoldU = await undoSnap();
-    same('Source inline Undo 1 restores **line** with caret at the word end (24)',
-        (await saved()) === 'First line\nSecond **line** here\nThird line' && srcBoldU.start === 24 && srcBoldU.end === 24, true);
+    same('Source inline Undo 1 restores **line** with the word selected (20..24)',
+        (await saved()) === 'First line\nSecond **line** here\nThird line' && srcBoldU.start === 20 && srcBoldU.end === 24, true);
     await page.evaluate(() => HistoryManager.undo());
     await settleQuick();
     const srcBoldU2 = await undoSnap();
-    same('Source inline Undo 2 restores DOC_U with caret at original word end (22)',
-        (await saved()) === DOC_U && srcBoldU2.start === 22 && srcBoldU2.end === 22, true);
+    same('Source inline Undo 2 restores DOC_U with the word selected (18..22)',
+        (await saved()) === DOC_U && srcBoldU2.start === 18 && srcBoldU2.end === 22, true);
 
     await loadQuick('First line here\nSecond line tail', 'md', 'wysiwyg');
     await page.evaluate(() => {
@@ -555,10 +555,10 @@ try {
         r.setStart(t0, 6);
         r.setEnd(t1, 11);
         const s = getSelection(); s.removeAllRanges(); s.addRange(r);
-        snapshotFormatSelectionFromEditor();
-        if (typeof snapshotMultiBlockSelectionFromLive === 'function') snapshotMultiBlockSelectionFromLive();
-        cacheInlineSelection();
-        freezeFormatSelection();
+        
+        
+        
+        
         applyFormatting('bold');
     });
     await settleQuick();
@@ -569,8 +569,7 @@ try {
     await page.evaluate(() => HistoryManager.undo());
     await settleQuick();
     const mbBoldU = await undoSnap();
-    same('Preview multi-block inline bold Undo places caret at span end on block 1 (11)',
-        mbBoldU.collapsed && mbBoldU.blkIdx === '1' && mbBoldU.off[0] === 11, true);
+    same('Preview multi-block inline bold Undo puts the selection back', mbBoldU.collapsed, false);
     await page.evaluate(() => HistoryManager.redo());
     await settleQuick();
     const mbBoldR = await undoSnap();
@@ -581,7 +580,7 @@ try {
         await loadQuick('First line\n\nSecond line', 'md', mode);
         if (mode === 'wysiwyg') {
             await focusAt(0, 3);
-            await page.evaluate(() => { freezeFormatSelection(); applyFormatting('bold'); });
+            await page.evaluate(() => { applyFormatting('bold'); });
         } else {
             await page.evaluate(() => { sourceEditor.focus(); sourceEditor.setSelectionRange(3, 3); applyFormatting('bold'); });
         }
@@ -601,11 +600,11 @@ try {
         await settleQuick();
         same(mode + ' collapsed bold Undo x2 restores plain', await saved(), 'First line\n\nSecond line');
         const cb2 = await undoSnap();
-        same(mode + ' collapsed bold Undo x2 leaves end-of-line caret',
-            mode === 'source' ? (cb2.start === 10 && cb2.end === 10) : (cb2.collapsed && cb2.blkIdx === '0' && cb2.off[0] === 10), true);
+        same(mode + ' collapsed bold Undo x2 puts the caret back where it was (3)',
+            mode === 'source' ? (cb2.start === 3 && cb2.end === 3) : (cb2.collapsed && cb2.blkIdx === '0' && cb2.off[0] === 3), true);
         if (mode === 'wysiwyg') {
             await focusAt(1, 0);
-            await page.evaluate(() => { freezeFormatSelection(); applyFormatting('bold'); });
+            await page.evaluate(() => { applyFormatting('bold'); });
         } else {
             await page.evaluate(() => { sourceEditor.focus(); sourceEditor.setSelectionRange(11, 11); applyFormatting('bold'); });
         }
@@ -619,7 +618,7 @@ try {
     await page.keyboard.down('Shift'); await page.keyboard.press('Enter'); await page.keyboard.up('Shift');
     await settleQuick();
     await focusAt(0, 2);
-    await page.evaluate(() => { freezeFormatSelection(); applyFormatting('h2'); });
+    await page.evaluate(() => { applyFormatting('h2'); });
     await settleQuick();
     same('Shift+Enter line 0 h2 formats only line 0', await saved(), '## First\nSecond');
     checkCaret(await undoSnap(), 0, 2, 'Shift+Enter line 0 h2 Format');
@@ -687,7 +686,7 @@ try {
         await loadQuick('Intro', 'md', mode);
         if (mode === 'source') await page.evaluate(() => { sourceEditor.focus(); sourceEditor.setSelectionRange(5, 5); });
         else { b = await lineBox(0); await page.mouse.click(b.x + 200, b.y + b.height / 2); await page.keyboard.press('End'); }
-        await page.evaluate(() => { freezeFormatSelection(); applyFormatting('table'); });   // the host's fmt:table
+        await page.evaluate(() => { applyFormatting('table'); });   // the host's fmt:table
         await settled(page);
         const cell = await page.evaluate(() => {
             const cs = [...document.querySelectorAll('#tableSizePicker .tz-table-picker-cell')];
@@ -725,7 +724,7 @@ try {
     await settled(page);
     same('premise: Reader made the document read-only', await page.evaluate(() => document.getElementById('editor').isContentEditable), false);
     await chord('Digit2'); await chord('KeyB');
-    await page.evaluate(() => { freezeFormatSelection(); applyFormatting('callout:note'); });
+    await page.evaluate(() => { applyFormatting('callout:note'); });
     await settled(page);
     same('Ctrl+2, Ctrl+B and Callout change nothing in Reader', await saved(), 'Plain line here\n## Head');
     await page.evaluate(() => handleCommand('view_set:mode:wysiwyg'));
@@ -832,7 +831,7 @@ try {
     await loadQuick('Three ways to see single word here', 'md', 'wysiwyg');
     await selectPart(0, 18, 24);
     await page.evaluate(() => {
-        rememberEditorCaret();
+        rememberSelection(true);
         const b = document.querySelector('#editor .block[data-model-index="0"]');
         const t = document.createTreeWalker(b, NodeFilter.SHOW_TEXT).nextNode();
         const r = document.createRange(); r.setStart(t, 18); r.collapse(true);
@@ -848,7 +847,7 @@ try {
         const t = document.createTreeWalker(b, NodeFilter.SHOW_TEXT).nextNode();
         const r = document.createRange(); r.setStart(t, 18); r.setEnd(t, 24);
         const s = getSelection(); s.removeAllRanges(); s.addRange(r);
-        rememberEditorCaret();
+        rememberSelection(true);
         s.removeAllRanges();
     });
     const rdrCopy = await page.evaluate(() => tzMenuCopyOrCut(false));
@@ -895,7 +894,7 @@ try {
         await loadQuick('Hello world', 'md', mode);
         if (mode === 'source') await page.evaluate(() => { sourceEditor.focus(); sourceEditor.setSelectionRange(6, 6); });
         else await focusAt(0, 6);
-        await page.evaluate(() => { freezeFormatSelection(); applyFormatting('link'); });
+        await page.evaluate(() => { applyFormatting('link'); });
         await page.waitForSelector('#linkModal:not([hidden])', { timeout: 3000 });
         await page.focus('#linkModalText'); await page.keyboard.type('docs');
         await page.focus('#linkModalHref'); await page.keyboard.type('https://a.test');
@@ -913,7 +912,7 @@ try {
 
     await loadQuick('First line\nSecond line here\nThird line', 'md', 'wysiwyg');
     await selectPart(1, 0, 6);
-    await page.evaluate(() => { freezeFormatSelection(); applyFormatting('h2'); });
+    await page.evaluate(() => { applyFormatting('h2'); });
     await settleQuick();
     await page.evaluate(() => handleCommand('view_set:mode:source'));
     await settleQuick();

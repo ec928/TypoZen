@@ -161,7 +161,7 @@ try {
                     await cdp.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: pt.x, y: pt.y, button: 'left', clickCount: c });
                 }
                 await sleep(200);
-                await page.evaluate(() => { freezeFormatSelection(); applyFormatting('h3'); }); await settleOutline();
+                await page.evaluate(() => { applyFormatting('h3'); }); await settleOutline();
                 const md = await doc();
                 ok(md.indexOf('### ' + pt.raw) >= 0 && md.indexOf('### ' + pt.next) < 0 && md.indexOf('\n' + pt.next + '\n') >= 0, layout + ': triple-click a sentence, H3: that line is a heading, the next is not');
                 const got = await outline(), want = headingsOf(md);
@@ -186,7 +186,7 @@ try {
             if (!pt) { ok(false, layout + ', ' + name + ': "' + marker + '" not on screen'); continue; }
             await page.mouse.click(pt.x, pt.y); await quiet();
             await select(); await quiet();
-            await page.evaluate(() => { freezeFormatSelection(); applyFormatting('h3'); });
+            await page.evaluate(() => { applyFormatting('h3'); });
             await settleOutline();
             const md = await doc(), got = await outline(), want = headingsOf(md);
             const extra = got.filter(t => want.indexOf(t) < 0), missing = want.filter(t => got.indexOf(t) < 0);

@@ -69,7 +69,7 @@ try {
 
     console.log('\n=== Format > Normal Text on a numbered item ===');
     await startOf(ABC, 1);
-    await page.evaluate(() => { freezeFormatSelection(); applyFormatting('para'); });
+    await page.evaluate(() => { applyFormatting('para'); });
     await quiet();
     same('Normal Text: the ones below close the gap too', await md(), '1. a\nb\n2. c\n3. d');
     await key('KeyZ', true);

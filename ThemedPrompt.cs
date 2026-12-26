@@ -94,7 +94,10 @@ namespace TypoZen
         {
             try
             {
-                if (Application.Current != null) return Application.Current.MainWindow;
+                if (Application.Current == null) return null;
+                // Over the window the reader is in: Settings and its dialogs, not the page under them.
+                foreach (Window w in Application.Current.Windows) if (w.IsActive) return w;
+                return Application.Current.MainWindow;
             }
             catch { }
             return null;
@@ -153,59 +156,15 @@ namespace TypoZen
             bool destructive = forceDestructive
                 || Regex.IsMatch(blob, @"\b(delete|remove|clear all)\b", RegexOptions.IgnoreCase);
 
-            var win = new Window
-            {
-                Title = string.IsNullOrEmpty(caption) ? "TypoZen" : caption,
-                Width = 440,
-                SizeToContent = SizeToContent.Height,
-                ResizeMode = ResizeMode.NoResize,
-                ShowInTaskbar = false,
-                WindowStyle = WindowStyle.SingleBorderWindow,
-                FontFamily = new FontFamily("Segoe UI"),
-                FontSize = 13
-            };
-            try
-            {
-                if (owner != null && owner.IsLoaded)
-                {
-                    win.Owner = owner;
-                    win.WindowStartupLocation = WindowStartupLocation.CenterOwner;
-                }
-                else win.WindowStartupLocation = WindowStartupLocation.CenterScreen;
-            }
-            catch { win.WindowStartupLocation = WindowStartupLocation.CenterScreen; }
+            var win = Dialogs.Make(owner, string.IsNullOrEmpty(caption) ? "TypoZen" : caption, 440);
+            win.FontFamily = new FontFamily("Segoe UI");
+            win.FontSize = 13;
 
-            DialogTheme.Apply(win, owner);
-
-            var root = new Grid();
-            root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-            root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-
-            var body = new TextBlock
-            {
-                Text = text ?? "",
-                TextWrapping = TextWrapping.Wrap,
-                Margin = new Thickness(20, 18, 20, 8),
-                LineHeight = 20
-            };
-            var scroller = new ScrollViewer
-            {
-                Content = body,
-                MaxHeight = 360,
-                VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
-                HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled
-            };
-            Grid.SetRow(scroller, 0);
-            root.Children.Add(scroller);
-
-            var row = new StackPanel
-            {
-                Orientation = Orientation.Horizontal,
-                HorizontalAlignment = HorizontalAlignment.Right
-            };
-            var foot = DialogTheme.MakeFooter(win, row);
-            Grid.SetRow(foot, 1);
-            root.Children.Add(foot);
+            var body = Dialogs.Text(text ?? "");
+            body.Margin = new Thickness(20, 18, 20, 16);
+            body.LineHeight = 20;
+            var row = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right };
+            Dialogs.Fill(win, body, row);
 
             WinForms.DialogResult picked = fallback;
             bool first = true;
@@ -234,7 +193,6 @@ namespace TypoZen
                 row.Children.Add(btn);
             }
 
-            win.Content = root;
             try { win.ShowDialog(); }
             catch { return fallback; }
             return picked;

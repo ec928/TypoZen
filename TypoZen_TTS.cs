@@ -38,9 +38,10 @@ namespace TypoZen
         private static Windows.Media.SpeechSynthesis.SpeechSynthesizer _winrtSynth;
         private static System.Speech.Synthesis.SpeechSynthesizer _sapiSynth;
         private static System.Windows.Media.MediaPlayer _player;
-        public static Action OnPlaybackFinished;
-        /// <summary>Invoked on fatal synthesis/network error so host can prompt fallback rather than silent skipping.</summary>
-        public static Action<string> OnPlaybackError;
+        // What to do when the play underway ends, and when an online voice cannot be reached. Given
+        // with each play, so one play's ending can never be taken for another's: a sample that ended
+        // used to move the reading on, and the failure handler was wiped by the play it was set for.
+        private static Action _finished, _failed;
         /// <summary>One line per step, for debug.log. Never passed the text being read.</summary>
         public static Action<string> Log;
         /// <summary>Strictly opt-in: online natural voices (Edge Speech) enabled via File -> Settings -> Extensions.</summary>
@@ -193,7 +194,7 @@ namespace TypoZen
 
         private static void Finish()
         {
-            try { OnPlaybackFinished?.Invoke(); } catch { }
+            try { _finished?.Invoke(); } catch { }
         }
 
         /// <summary>
@@ -295,9 +296,11 @@ namespace TypoZen
             return "";
         }
 
-        public static async Task PlayAsync(string text, string voiceId, double speed)
+        public static async Task PlayAsync(string text, string voiceId, double speed, Action finished = null, Action failed = null)
         {
             Stop();
+            _finished = finished;
+            _failed = failed;
             _liveSapi = false;
             int gen = ++_generation;
             var sw = System.Diagnostics.Stopwatch.StartNew();
@@ -332,16 +335,8 @@ namespace TypoZen
                     if (!ok || !File.Exists(mp3))
                     {
                         Note("play #" + gen + " edge synthesis failed or returned no audio");
-                        if (OnPlaybackError != null)
-                        {
-                            var errHandler = OnPlaybackError;
-                            OnPlaybackError = null;
-                            try { errHandler("network_error"); } catch { }
-                        }
-                        else
-                        {
-                            Finish();
-                        }
+                        if (_failed != null) _failed();
+                        else Finish();
                         return;
                     }
 
@@ -502,7 +497,7 @@ namespace TypoZen
             string text = _liveText;
             string voice = _liveVoice;
             bool held = _held;
-            _ = PlayAsync(text, voice, speed);
+            _ = PlayAsync(text, voice, speed, _finished, _failed);
             if (held) Pause();
         }
 
@@ -532,11 +527,6 @@ namespace TypoZen
         }
 
         /// <summary>Drop the sound without reporting that the paragraph ended.</summary>
-        public static void Halt()
-        {
-            Stop();
-        }
-
         public static void Stop()
         {
             // Also retires a play still synthesising, so it cannot start after Stop.
@@ -544,7 +534,7 @@ namespace TypoZen
             // match _playerGen and is not reported as the paragraph ending.
             _held = false;
             _generation++;
-            OnPlaybackError = null;
+            _finished = _failed = null;
             SoundStopped();
             try { _edgeCts?.Cancel(); _edgeCts?.Dispose(); _edgeCts = null; } catch { }
             if (_sapiPrompt != null)

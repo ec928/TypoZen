@@ -90,7 +90,7 @@ try {
         speakSelection();
         await new Promise(r => setTimeout(r, 300));
         const first = posts.filter(p => p.startsWith('host_tts_play:')).map(p => JSON.parse(p.substring(14)).text);
-        const rest = (_ttsChunks || []).map(c => chunkSpeechText(c));
+        const rest = (_ttsChunks || []).map(c => c.text);
         try { handleCommand('tts_stop'); } catch (e) {}
         return first.concat(rest);
     });

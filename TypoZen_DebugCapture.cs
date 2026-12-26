@@ -78,9 +78,9 @@ namespace TypoZen
                         {
                             found = w.Title;
                             var press = b;
-                            Dispatcher.BeginInvoke(new Action(() => press.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent, press))), DispatcherPriority.Normal);
+                            Dispatcher.BeginInvoke(new Action(() => DebugPress(press)), DispatcherPriority.Normal);
                         }
-                try { _webView.CoreWebView2.ExecuteScriptAsync("window.__tzMenu = { prompt: " + new System.Web.Script.Serialization.JavaScriptSerializer().Serialize(found) + " };"); } catch { }
+                try { _webView.CoreWebView2.ExecuteScriptAsync("window.__tzMenu = { prompt: " + Json.Text(found) + " };"); } catch { }
                 return;
             }
             if (arg == "settings" || arg.StartsWith("settings_", StringComparison.Ordinal)) { DebugSettings(arg); return; }
@@ -193,7 +193,6 @@ namespace TypoZen
         {
             if (arg.StartsWith("recent_render:", StringComparison.Ordinal)) { DebugRenderRecentRows(arg.Substring("recent_render:".Length)); return; }
             string clicked = "";
-            var js = new System.Web.Script.Serialization.JavaScriptSerializer();
             if (arg.StartsWith("recent_x:", StringComparison.Ordinal))
             {
                 string want = arg.Substring("recent_x:".Length);
@@ -209,13 +208,13 @@ namespace TypoZen
                     break;
                 }
                 // The rebuild runs on the dispatcher after the click: list once it has.
-                Dispatcher.BeginInvoke(new Action(() => DebugRecentReport(clicked, js)), DispatcherPriority.Background);
+                Dispatcher.BeginInvoke(new Action(() => DebugRecentReport(clicked)), DispatcherPriority.Background);
                 return;
             }
-            DebugRecentReport(clicked, js);
+            DebugRecentReport(clicked);
         }
 
-        private void DebugRecentReport(string clicked, System.Web.Script.Serialization.JavaScriptSerializer js)
+        private void DebugRecentReport(string clicked)
         {
             var rows = new List<object>();
             foreach (object o in _mRecentMenu.Items)
@@ -232,7 +231,7 @@ namespace TypoZen
                     { "xFirst", x != null && star != null && System.Windows.Controls.Grid.GetColumn(VisualParentBorder(x)) > System.Windows.Controls.Grid.GetColumn(VisualParentBorder(star)) }
                 });
             }
-            string json = js.Serialize(new Dictionary<string, object> { { "clicked", clicked }, { "rows", rows } });
+            string json = Json.Text(new Dictionary<string, object> { { "clicked", clicked }, { "rows", rows } });
             try { _webView.CoreWebView2.ExecuteScriptAsync("window.__tzMenu = " + json + ";"); } catch { }
         }
 
@@ -292,7 +291,12 @@ namespace TypoZen
                     UpdateLayout();
                 }
                 else if (arg.StartsWith("bar_press:", StringComparison.Ordinal))
-                    clicked = DebugMenuPress((System.Windows.Controls.MenuItem)FindElement("menuView"), arg.Substring("bar_press:".Length));
+                {
+                    // Something in View, else anywhere on the bar.
+                    string name = arg.Substring("bar_press:".Length);
+                    clicked = DebugMenuPress((System.Windows.Controls.MenuItem)FindElement("menuView"), name);
+                    if (clicked == "missing") clicked = DebugMenuPress(bar, name);
+                }
                 else if (arg.StartsWith("bar_browse:", StringComparison.Ordinal))
                 {
                     var parts = arg.Substring("bar_browse:".Length).Split('|');
@@ -350,9 +354,9 @@ namespace TypoZen
                 status.Add(new Dictionary<string, object> { { "name", t.Name }, { "text", t.Text }, { "left", Math.Round(x, 1) }, { "right", Math.Round(x + t.ActualWidth, 1) }, { "whole", WholeWidth(t) } });
             }
             var voice = FindElement("lblVoice") as System.Windows.Controls.TextBlock;
-            string json = new System.Web.Script.Serialization.JavaScriptSerializer().Serialize(new Dictionary<string, object> {
+            string json = Json.Text(new Dictionary<string, object> {
                 { "clicked", clicked }, { "failed", failed }, { "rows", rows }, { "openMenu", openMenu },
-                { "zen", _chromeAutoHide }, { "chromeHidden", _chromeHidden }, { "voice", voice != null ? voice.Text : "" }, { "zoom", _lblZoom.Text }, { "settings", _settingsWindow != null },
+                { "zen", _prefs.ChromeAutoHide }, { "chromeHidden", _chromeHidden }, { "voice", voice != null ? voice.Text : "" }, { "zoom", _lblZoom.Text }, { "settings", _settingsWindow != null },
                 { "theme", _chromeTheme != null ? _chromeTheme.Name : "" }, { "status", status }, { "barWidth", strip.ActualWidth },
                 { "rowEnd", RowEnd(strip) }, { "sidebar", _sidebarOpen } });
             try { _webView.CoreWebView2.ExecuteScriptAsync("window.__tzMenu = " + json + ";"); } catch { }
@@ -368,6 +372,12 @@ namespace TypoZen
                 if (g.IsVisible) end = Math.Max(end, g.TranslatePoint(new Point(g.ActualWidth, 0), strip).X);
             }
             return end;
+        }
+
+        /// <summary>A real click: a Cancel button closes its window, which the Click event alone does not do.</summary>
+        private static void DebugPress(System.Windows.Controls.Button b)
+        {
+            typeof(System.Windows.Controls.Primitives.ButtonBase).GetMethod("OnClick", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic).Invoke(b, null);
         }
 
         private static string DebugMenuPress(System.Windows.Controls.ItemsControl menu, string name)
@@ -433,7 +443,7 @@ namespace TypoZen
                         if (System.Windows.Automation.AutomationProperties.GetName(b) != arg.Substring("settings_button:".Length)) continue;
                         clicked = "yes";
                         var press = b;      // its dialog stays open until closed, as above
-                        Dispatcher.BeginInvoke(new Action(() => press.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent, press))), DispatcherPriority.Normal);
+                        Dispatcher.BeginInvoke(new Action(() => DebugPress(press)), DispatcherPriority.Normal);
                     }
                 }
                 else if (arg == "settings_esc")
@@ -501,7 +511,7 @@ namespace TypoZen
                 foreach (var sv in DebugFind<System.Windows.Controls.ScrollViewer>(_settingsWindow)) hidden = Math.Max(hidden, sv.ScrollableHeight);
             var over = new List<string>();
             if (_settingsWindow != null) foreach (Window w in _settingsWindow.OwnedWindows) if (w.IsVisible) over.Add(w.Title);
-            string json = new System.Web.Script.Serialization.JavaScriptSerializer().Serialize(new Dictionary<string, object> {
+            string json = Json.Text(new Dictionary<string, object> {
                 { "clicked", clicked }, { "failed", failed }, { "over", over }, { "open", _settingsWindow != null && _settingsWindow.IsVisible }, { "rows", rows },
                 { "hidden", hidden }, { "folderOpens", _debugFolderOpens }, { "canMinimise", _settingsWindow != null && _settingsWindow.ResizeMode != ResizeMode.NoResize },
                 { "statusBar", ((UIElement)FindElement("statusBar")).IsVisible },

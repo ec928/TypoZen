@@ -165,11 +165,11 @@ that renderer. The GPU process stays because the editor view is still there.
 
 `PdfRendererRefreshOpens` is 5. Every host `OpenPdf` counts, including the
 same file opened again. Two things do not count: the PDF already on screen
-(the early return in `OpenPdf`), and a theme redraw (`tzPdfThemeChanged`
-reopens the URL inside the page and never calls `OpenPdf`).
+(the early return in `OpenInTab`), and a theme redraw (`tzPdfThemeChanged`
+reopens the URL inside the page and never calls `ShowPdf`).
 
 Leaving a PDF when the count is already 5 disposes the renderer
-(`LeavePdfSurface`, from `ShowEditorSurface` and `ShowNativeSurface`). Opening
+(`LeavePdfSurface`, from `ShowSurface`). Opening
 another PDF while the fifth is still showing disposes it at the start of that
 open, before the new open is counted. The count goes back to 0 inside
 `RetirePdfSurface`. Opens 1–5 of a cycle share one renderer and stay fast.

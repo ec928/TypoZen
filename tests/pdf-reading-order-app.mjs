@@ -50,7 +50,7 @@ try {
         const real = startReadingChunks;
         startReadingChunks = function (c) { chunks = c.map(x => x.text); };
         try { speakSelection(); } finally { startReadingChunks = real; }
-        const narr = narrationBatches(list, title, 3, true).flat().map(p => p.text);
+        const narr = narrationBatches(readingParagraphs(), title, 3, true).flat().map(p => p.text);
         return { chunks: chunks ? chunks.slice(0, 60) : null, narr: narr.slice(0, 60),
             footers: list.filter(b => b.dataset.pdfFooter === '1').map(b => b.textContent), pages: new Set(list.map(b => b.dataset.pdfPage)).size };
     });
@@ -82,7 +82,7 @@ try {
         const feet = list.filter(b => b.dataset.pdfFooter === '1').map(b => b.textContent);
         const chapters = list.filter(b => /^CHAPTER \d/.test(b.textContent));
         window.tzPdfGotoBlock(0);
-        const narr = narrationBatches(list, 0, 40, true).flat().map(p => p.text);
+        const narr = narrationBatches(readingParagraphs(), 0, 40, true).flat().map(p => p.text);
         return { pages, heads, feet, chaptersTagged: chapters.filter(b => b.dataset.pdfHeader || b.dataset.pdfFooter).length,
             chapters: chapters.length, narr };
     });

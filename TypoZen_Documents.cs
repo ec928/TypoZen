@@ -1,0 +1,700 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Text;
+using System.Threading.Tasks;
+using System.Windows;
+using System.Windows.Threading;
+using WinForms = System.Windows.Forms;
+
+namespace TypoZen
+{
+    /// <summary>
+    /// Opening files and moving between tabs, one way for every kind of file
+    /// (docs/architecture.md, "Files and tabs: one path"):
+    ///   LoadFileFromPath  a file is asked for, from anywhere: finds or makes its tab
+    ///   LeaveTab          the tab being left keeps its text and its place
+    ///   ShowTab           a tab comes on screen, whoever asked
+    /// What differs between kinds is ShowText, ShowBook, ShowPdf and ShowNative: putting that
+    /// kind on its page, and nothing else.
+    /// </summary>
+    public partial class TypoZenWindow
+    {
+        // ---- One at a time -------------------------------------------------------------
+
+        private int _tabOps;
+        /// <summary>
+        /// A tab is being opened, left, shown or closed. Each waits on the page in a nested
+        /// message loop, and a Ctrl+Tab queued behind it would otherwise run inside that wait:
+        /// a second switch in the middle of the first (2026-09-30: a book's tab twice over).
+        /// </summary>
+        private bool _tabOpInProgress { get { return _tabOps > 0; } }
+
+        private void BeginTabOp() { _tabOps++; }
+
+        private void EndTabOp()
+        {
+            if (--_tabOps == 0) DrainPendingOpen();
+        }
+
+        // Opens that arrive meanwhile (queue; never drop).
+        private readonly List<string> _pendingOpenPaths = new List<string>();
+
+        private void EnqueuePendingOpen(string path)
+        {
+            if (string.IsNullOrEmpty(path)) return;
+            if (!_pendingOpenPaths.Exists(p => string.Equals(p, path, StringComparison.OrdinalIgnoreCase)))
+                _pendingOpenPaths.Add(path);
+        }
+
+        private void DrainPendingOpen()
+        {
+            if (_pendingOpenPaths.Count == 0) return;
+            string next = _pendingOpenPaths[0];
+            _pendingOpenPaths.RemoveAt(0);
+            Dispatcher.BeginInvoke(new Action(() => LoadFileFromPath(next)), DispatcherPriority.Normal);
+        }
+
+        // ---- The tabs ------------------------------------------------------------------
+
+        private DocTab ActiveTab()
+        {
+            return _activeTabIndex >= 0 && _activeTabIndex < _tabs.Count ? _tabs[_activeTabIndex] : null;
+        }
+
+        private DocTab AddTab()
+        {
+            var tab = new DocTab { Id = _nextTabId++, Content = "" };
+            _tabs.Add(tab);
+            return tab;
+        }
+
+        private void EnsureAtLeastOneTab()
+        {
+            if (_tabs.Count == 0) AddTab();
+            if (ActiveTab() == null) _activeTabIndex = 0;
+        }
+
+        /// <summary>
+        /// The tab a file being opened goes into, made active: the tab already holding it
+        /// (existing &gt;= 0), else the active tab if it is an empty untitled one, else a
+        /// new tab appended to the strip.
+        /// </summary>
+        private DocTab ActivateTabForOpen(int existing)
+        {
+            if (existing >= 0) _activeTabIndex = existing;
+            else if (!IsReusableEmptyUntitled(ActiveTab()))
+            {
+                AddTab();
+                _activeTabIndex = _tabs.Count - 1;
+            }
+            return _tabs[_activeTabIndex];
+        }
+
+        /// <summary>Clean untitled buffer we can replace on Open (empty or default new_document text).</summary>
+        private static bool IsReusableEmptyUntitled(DocTab tab)
+        {
+            if (tab == null || !string.IsNullOrEmpty(tab.FilePath) || tab.IsDirty) return false;
+            string c = (tab.Content ?? "").Trim();
+            if (c.Length == 0) return true;
+            // TypoZen_Template new_document / empty scratchpad
+            if (c.IndexOf("Start typing here", StringComparison.OrdinalIgnoreCase) >= 0) return true;
+            if (c.IndexOf("Start typing...", StringComparison.OrdinalIgnoreCase) >= 0
+                && c.IndexOf("F1", StringComparison.OrdinalIgnoreCase) >= 0) return true;
+            if (c.StartsWith("# Untitled Document", StringComparison.OrdinalIgnoreCase)
+                && c.Length < 80) return true;
+            // First-run welcome document from the template. Generated, never authored by
+            // the user (editing it sets IsDirty, which already disqualifies reuse above),
+            // so opening a file on a fresh profile should not strand it in its own tab.
+            return c.StartsWith("# Welcome to TypoZen", StringComparison.OrdinalIgnoreCase);
+        }
+
+        private int IndexOfTabPath(string path)
+        {
+            if (string.IsNullOrEmpty(path)) return -1;
+            string full = FullPathOr(path);
+            return _tabs.FindIndex(t => !string.IsNullOrEmpty(t.FilePath)
+                && string.Equals(FullPathOr(t.FilePath), full, StringComparison.OrdinalIgnoreCase));
+        }
+
+        private static string FullPathOr(string path)
+        {
+            try { return Path.GetFullPath(path); } catch { return path; }
+        }
+
+        // ---- Leaving, switching, closing -----------------------------------------------
+
+        /// <summary>
+        /// The active tab keeps its text and its place, before another takes the screen. False:
+        /// its text could not be read, so it stays, and the reader has been told.
+        /// </summary>
+        private bool LeaveTab()
+        {
+            bool library = _librarySurfaceVisible;
+            if (library) UncoverActiveTab();
+            EnsureAtLeastOneTab();
+            if (!SyncActiveTabFromEditor(allowStaleIfClean: true, timeoutMs: 3000))
+            {
+                if (library) ShowActiveTabAgain();
+                NotifyEditorSyncFailedForTabOp();
+                return false;
+            }
+            Program.PerfMark("tab: left, its state pulled");
+            SnapshotActiveTabView();
+            return true;
+        }
+
+        private void SwitchToTab(int index)
+        {
+            if (_tabOpInProgress || index < 0 || index >= _tabs.Count) return;
+            if (index == _activeTabIndex)
+            {
+                if (_librarySurfaceVisible) { CloseLibrary(disposeWebView: false); return; }
+                RebuildTabStrip();
+            }
+            else
+            {
+                Program.PerfMark("tab switch: begin (pulling editor state)");
+                BeginTabOp();
+                try
+                {
+                    if (!LeaveTab()) return;
+                    _activeTabIndex = index;
+                    ShowTab(_tabs[index]);
+                }
+                finally { EndTabOp(); }
+                Program.PerfMark("tab switch: done  <<< new tab content on screen");
+            }
+            CheckEngineTabDisk(ActiveTab(), true);
+        }
+
+        private void NewTab()
+        {
+            if (_tabOpInProgress) return;
+            BeginTabOp();
+            try
+            {
+                if (!LeaveTab()) return;
+                AddTab();
+                _activeTabIndex = _tabs.Count - 1;
+                ShowTab(ActiveTab());
+            }
+            finally { EndTabOp(); }
+        }
+
+        private void CloseTabAt(int index)
+        {
+            if (_tabOpInProgress || index < 0 || index >= _tabs.Count) return;
+            bool active = index == _activeTabIndex;
+            // Closing the live tab: require a successful sync, or an explicit
+            // "close anyway" after the same Retry dialog used on app exit.
+            if (active && !EnsureActiveEditorSyncedForClose()) return;
+            var tab = _tabs[index];
+            if (!MayCloseTab(tab, active)) return;
+
+            BeginTabOp();
+            try
+            {
+                RemoveTab(tab);
+                if (!active)
+                {
+                    RebuildTabStrip();
+                    PersistTabSession();
+                }
+            }
+            finally { EndTabOp(); }
+            try { SyncDiskWatchers(); } catch { }
+        }
+
+        /// <summary>
+        /// Take a tab out of the strip. The tab on screen stays the active one; when that is the
+        /// one taken out, `next` comes up, or else its neighbour.
+        /// </summary>
+        private void RemoveTab(DocTab tab, DocTab next = null)
+        {
+            DocTab active = ActiveTab();
+            int at = _tabs.IndexOf(tab);
+            _tabs.Remove(tab);
+            if (tab != active) _activeTabIndex = _tabs.IndexOf(active);
+            else
+            {
+                _activeTabIndex = next != null ? _tabs.IndexOf(next) : Math.Min(at, _tabs.Count - 1);
+                EnsureAtLeastOneTab();
+                ShowTab(ActiveTab());
+            }
+        }
+
+        /// <summary>Asks about unsaved changes. True when the tab can go: saved, let go of, or nothing to save.</summary>
+        private bool MayCloseTab(DocTab tab, bool active)
+        {
+            bool pdf = IsPdfTab(tab) && tab.PdfEdited;
+            if (!pdf && IsReadOnlyTab(tab))
+            {
+                tab.IsDirty = false;
+                if (active) _isDirty = false;
+                return true;
+            }
+            if (!pdf && !tab.IsDirty) return true;
+            var choice = ThemedPrompt.ShowChoices(
+                pdf ? "Save your changes to " + Path.GetFileName(tab.FilePath) + "?\n\n" +
+                      "They are saved as a new PDF unless you choose the original."
+                    : "Save changes to " + TabDisplayName(tab) + "?",
+                "Unsaved Changes",
+                "Save", "Don't save", "Cancel",
+                WinForms.MessageBoxDefaultButton.Button1);
+            if (choice == WinForms.DialogResult.Cancel) return false;
+            if (choice != WinForms.DialogResult.Yes)
+            {
+                if (pdf) DiscardPdfEdits(tab);
+                return true;
+            }
+            if (pdf) return SavePdfTab(tab, false);
+            // Active tab must re-sync successfully before write (never save stale
+            // after a "close anyway" from a failed editor pull).
+            if (active && !SyncActiveTabFromEditor())
+            {
+                NotifyEditorSyncFailedForSave();
+                return false;
+            }
+            // Writes this tab's own buffer, so removing the tab cannot redirect the write
+            // elsewhere. Untitled tabs prompt for a path in place.
+            return SaveTabNow(tab, false);
+        }
+
+        // ---- Opening -------------------------------------------------------------------
+
+        /// <summary>
+        /// Open a file from any entry point (menu, Files list, Windows Explorer / CLI args).
+        /// Dirty leave is fail-closed. Unsaved edits are never replaced without asking.
+        /// </summary>
+        private void LoadFileFromPath(string path, bool forceEditorText = false)
+        {
+            if (string.IsNullOrWhiteSpace(path)) return;
+            path = path.Trim().Trim('"');
+            if (!File.Exists(path))
+            {
+                TellOpenFailed("File not found:\n" + path);
+                return;
+            }
+            path = FullPathOr(path);
+            if (_tabOpInProgress)
+            {
+                EnqueuePendingOpen(path);
+                return;
+            }
+            BeginTabOp();
+            try { OpenInTab(path, forceEditorText); }
+            catch (Exception ex) { TellOpenFailed("Could not open " + Path.GetFileName(path) + ":\n\n" + ex.Message); }
+            finally { EndTabOp(); }
+        }
+
+        private void TellOpenFailed(string what)
+        {
+            ThemedPrompt.Show(what, "Open", WinForms.MessageBoxButtons.OK, WinForms.MessageBoxIcon.Warning);
+        }
+
+        private void OpenInTab(string path, bool asText)
+        {
+            RememberOpenFolder(path);
+            int at = IndexOfTabPath(path);
+            DocTab open = at >= 0 ? _tabs[at] : null;
+            bool onScreen = open != null && at == _activeTabIndex && open != _awaitingPageTab;
+            if (onScreen && _librarySurfaceVisible)
+            {
+                CloseLibrary(disposeWebView: false);
+                return;
+            }
+            bool unsaved = open != null && !IsReadOnlyTab(open) && (open.IsDirty || (onScreen && _isDirty));
+
+            DocKind kind = ClassifyDocKind(path);
+            // A web page as its markup: asked for (Mode, Source), or open with unsaved edits,
+            // which the page drawn from the file would not have.
+            if (kind == DocKind.Native && (asText || unsaved)) kind = DocKind.Engine;
+
+            // What the file holds, before the tab on screen is given up for it.
+            string text = null, encoding = null, book = null;
+            if (kind == DocKind.Engine)
+            {
+                text = ReadTextFileDetect(path, out encoding);
+                if (!OpenDespiteNulls(path, text)) return;
+            }
+            else if (onScreen && open.Kind == kind)
+                return;                                 // it is what is being looked at
+            else if (kind == DocKind.Book && (book = ReadBook(path)) == null)
+                return;
+
+            if (at != _activeTabIndex)
+            {
+                if (!LeaveTab()) return;
+                at = IndexOfTabPath(path);              // it may have been opened meanwhile
+                open = at >= 0 ? _tabs[at] : null;
+            }
+
+            if (unsaved)
+            {
+                // Opened again, a file being edited means "show me it" (Ed, 2026-11-22: it asked
+                // on every Explorer double-click). Only a file changed by something else asks.
+                var choice = ContentFingerprint(text) == open.DiskFingerprint
+                    ? WinForms.DialogResult.No
+                    : ThemedPrompt.ShowChoices(
+                        "This file is already open with unsaved edits.\n\n" +
+                        "Reloading from disk will discard those unsaved edits.",
+                        "Unsaved changes",
+                        "Reload from disk", "Keep edits", "Cancel",
+                        WinForms.MessageBoxDefaultButton.Button2,
+                        destructive: true);
+                if (choice == WinForms.DialogResult.Cancel) return;
+                if (choice == WinForms.DialogResult.No)
+                {
+                    StampTabDisk(open, path, text);     // not asked about again until it changes once more
+                    text = null;
+                }
+            }
+
+            DocTab tab = ActivateTabForOpen(at);
+            if (kind != DocKind.Engine)
+            {
+                tab.FilePath = path;
+                tab.Kind = kind;
+                tab.NativeRole = kind == DocKind.Native ? ClassifyNativeRole(path) : NativeRole.None;
+            }
+            else if (text != null && (open == null || unsaved || open.Kind != kind
+                || ContentFingerprint(text) != open.DiskFingerprint))
+            {
+                if (onScreen) SnapshotActiveTabView();
+                tab.FilePath = path;
+                SetTabText(tab, text, encoding);
+                // Code, and a web page's markup, open in Source.
+                if (asText || PreferSourceModeForPath(path)) tab.ViewMode = "";
+                onScreen = false;                       // the page has the text from before
+            }
+            if (onScreen && kind == DocKind.Engine)
+            {
+                RebuildTabStrip();
+                try { BringToFrontForHandoff(); } catch { }
+            }
+            else ShowTab(tab, book);
+            Dispatcher.BeginInvoke(new Action(() =>
+            {
+                try { AddRecentFile(path); } catch { }
+                try { SyncDiskWatchers(); } catch { }
+            }), DispatcherPriority.Background);
+        }
+
+        /// <summary>Where Open starts next time.</summary>
+        private void RememberOpenFolder(string path)
+        {
+            try
+            {
+                _lastOpenDirectory = Path.GetDirectoryName(path);
+                if (LoadHostPrefs().LastOpenDirectory != _lastOpenDirectory && !SuppressDocumentTraces())
+                    ChangePrefs(p => p.LastOpenDirectory = _lastOpenDirectory);
+            }
+            catch { }
+        }
+
+        /// <summary>
+        /// NUL characters (U+0000) cut a document short: the page bridge
+        /// (PostWebMessageAsString) is a null-terminated string, so everything after the first
+        /// never reached the editor -- and the page then reported the shortened text as an
+        /// unsaved change, one Ctrl+S from truncating the file on disk (2026-10-04). Ask, then
+        /// load without them (SetTabText).
+        /// </summary>
+        private bool OpenDespiteNulls(string path, string text)
+        {
+            int nulls = CountNulChars(text);
+            return nulls == 0 || ThemedPrompt.Show(
+                "This file appears to be corrupted.\n\n" +
+                Path.GetFileName(path) + " contains " + nulls.ToString("N0") +
+                " null character" + (nulls == 1 ? "" : "s") +
+                ", which a text document should not have.\n\n" +
+                "Open it with the null characters removed? The file on disk is not " +
+                "changed unless you save.",
+                "Corrupted File",
+                WinForms.MessageBoxButtons.YesNo,
+                WinForms.MessageBoxIcon.Warning,
+                WinForms.MessageBoxDefaultButton.Button2) == WinForms.DialogResult.Yes;
+        }
+
+        // ---- A tab's text, from its file -------------------------------------------------
+
+        /// <summary>
+        /// The tab holds what its file says: text, encoding, line endings, clean, and the disk
+        /// stamp, which keeps the text as read, so the change watcher does not take the cleaned
+        /// text for an outside edit.
+        /// </summary>
+        private void SetTabText(DocTab tab, string text, string encodingName)
+        {
+            string clean = StripNulChars(text);
+            tab.LineEnding = DetectLineEnding(clean);
+            tab.TrailingNewlines = DetectTrailingNewlines(clean);
+            tab.Content = ToEditorText(clean).TrimEnd('\n');
+            tab.SourceEncoding = encodingName;
+            tab.IsDirty = false;
+            tab.Kind = DocKind.Engine;
+            tab.NativeRole = NativeRole.None;
+            StampTabDisk(tab, tab.FilePath, text);
+            if (tab.Id == _loadedEngineTabId) InvalidateEnginePageLoad();
+        }
+
+        /// <summary>The same, reading the file. Throws if it cannot be read; callers decide what that means.</summary>
+        private void LoadTabFromDisk(DocTab tab)
+        {
+            string encoding;
+            string text = ReadTextFileDetect(tab.FilePath, out encoding);
+            SetTabText(tab, text, encoding);
+        }
+
+        /// <summary>The file changed on disk: the tab takes it, on screen at the place being read.</summary>
+        private void ReloadEngineTabFromDisk(DocTab tab, string diskText, string encodingName)
+        {
+            if (tab == null || string.IsNullOrEmpty(tab.FilePath) || !File.Exists(tab.FilePath)) return;
+            try
+            {
+                bool active = tab == ActiveTab();
+                if (active) SnapshotActiveTabView();
+                if (diskText == null) LoadTabFromDisk(tab);
+                else SetTabText(tab, diskText, string.IsNullOrEmpty(encodingName) ? tab.SourceEncoding ?? "UTF-8" : encodingName);
+                if (active) ShowTab(tab); else RebuildTabStrip();
+            }
+            catch (Exception ex) { LogFault("reload from disk", ex); }
+        }
+
+        // ---- Showing a tab ---------------------------------------------------------------
+
+        /// <summary>
+        /// Put the active tab on screen. Every switch, open, close, reload and restored session
+        /// ends here. A book, a PDF and a web page carry no text (Content is empty), so nothing
+        /// that saves, compares or restores text finds any; they are read from the file again.
+        /// Runs to its end at once, except that the first PDF waits for the PDF page to load.
+        /// </summary>
+        /// <param name="book">A book's payload, when the caller has read it.</param>
+        private async void ShowTab(DocTab tab, string book = null)
+        {
+            if (tab == null) return;
+            if (tab == _awaitingPageTab) _awaitingPageTab = null;
+            BeginTabOp();
+            try
+            {
+                DocKind kind = IsBookPath(tab.FilePath) || IsPdfPath(tab.FilePath) ? ClassifyDocKind(tab.FilePath)
+                    : ShownNatively(tab) ? DocKind.Native : DocKind.Engine;
+                tab.Kind = kind;
+                tab.NativeRole = kind == DocKind.Native ? ClassifyNativeRole(tab.FilePath) : NativeRole.None;
+                if (kind != DocKind.Engine)
+                {
+                    tab.Content = "";
+                    tab.IsDirty = false;
+                    tab.SourceEncoding = kind == DocKind.Pdf ? "PDF" : kind == DocKind.Native ? NativeRoleLabel(tab.NativeRole)
+                        : IsDocxPath(tab.FilePath) ? "Docx" : "Epub";
+                }
+                _currentFilePath = tab.FilePath;
+                _isDirty = tab.IsDirty;
+
+                // The strip, menus and status bar follow at once: a big book takes a moment. For
+                // a PDF the page on screen stays until its own is up -- the editor in between
+                // would hide a PDF still showing, and end its renderer (LeavePdfSurface).
+                if (kind != DocKind.Pdf) ShowSurface(kind == DocKind.Native ? Surface.Native : Surface.Editor);
+                try { ApplyStatusLayout(StatusTypeOf(tab)); } catch { }
+                RefreshEditingAvailability();
+                RebuildTabStrip();
+                if (kind != DocKind.Engine) ClearStatusFigures();
+                UpdateStatusDisplay();
+
+                if (kind == DocKind.Engine) ShowText(tab);
+                else if (kind == DocKind.Native) ShowNative(tab);
+                else if (kind == DocKind.Pdf) await ShowPdf(tab);
+                else if ((book = book ?? ReadBook(tab.FilePath)) != null) ShowBook(tab, book);
+                else
+                {
+                    BumpDocGen();                   // not the last tab's text under this one's name
+                    SendMsg("new_document");
+                }
+                if (kind != DocKind.Native) SendBookmarksForCurrentDocument();
+            }
+            catch (Exception ex)
+            {
+                LogFault("show tab", ex);
+                TellOpenFailed("Could not show " + TabDisplayName(tab) + ":\n\n" + ex.Message);
+            }
+            finally { EndTabOp(); }
+            if (!_restoringTabs) SaveSessionSoon();
+        }
+
+        /// <summary>Off the open hot path: it added disk latency to every click.</summary>
+        private void SaveSessionSoon()
+        {
+            Dispatcher.BeginInvoke(new Action(() =>
+            {
+                try { TakePagePrefs(null); } catch { }
+                try { PersistTabSession(); } catch { }
+            }), DispatcherPriority.Background);
+        }
+
+        private void ShowText(DocTab tab)
+        {
+            MapFolderOf(tab.FilePath, _webView, "docfolder", ref _mappedDocFolder);   // images resolve per document
+            string content = tab.Content ?? "";
+            // Path-keyed store fills ResumeBlock before load so staged |at= can land first paint.
+            if (tab.ResumeBlock <= 0 && !string.IsNullOrEmpty(tab.FilePath))
+                tab.ResumeBlock = Math.Max(0, RememberedBookPosition(FullPathOr(tab.FilePath)));
+            // Skip full remount when the page already holds this tab's buffer (A→B→A).
+            // Mode first. Loading a new scratch into the previous tab's Pages layout
+            // is how an empty editor painted as a 1-glyph column (the gutter-width
+            // placeholder on .block::before).
+            bool onPage = EngineTabAlreadyOnPage(tab, content);
+            // The look travels with the load: the page applies it as it lays the new text
+            // out. When the text is already there, it applies at once instead.
+            ApplyTabView(tab, !onPage);
+            if (!onPage)
+            {
+                if (content.Length == 0 && string.IsNullOrEmpty(tab.FilePath) && !tab.IsDirty)
+                {
+                    // A new document on the page like any other load, so anything the page
+                    // still has to say about the last one is not taken as this tab's.
+                    BumpDocGen();
+                    SendMsg("new_document");
+                }
+                else
+                    LoadContentToEditor(content, tab.IsDirty, tab.FilePath, tab.ResumeBlock);
+                RememberEnginePageLoad(tab, content);
+            }
+            RequestTabResume(tab);
+            if (tab.Caret.Length > 0) SendMsg("caret_at:" + tab.Caret);
+        }
+
+        /// <summary>A book's payload, or null when it cannot be read, and the reader has been told.</summary>
+        private string ReadBook(string path)
+        {
+            Program.PerfMark("open book: begin");
+            bool docx = IsDocxPath(path);
+            string assets;
+            string payload = docx ? DocxReader.ReadToPayload(path, CacheDir(), out assets)
+                                  : EpubReader.ReadToPayload(path, CacheDir(), out assets);
+            Program.PerfMark("open book: payload read");
+            if (payload == null)
+            {
+                TellOpenFailed("That file could not be read as " + (docx ? "a Word document." : "an epub.") + "\n\n" + Path.GetFileName(path));
+                return null;
+            }
+            // assetsBase is baked into the payload -- and into the copy cached beside the
+            // extracted book -- as https://localbooks/... Rewrite that one prefix to the
+            // host for the mode we are in now, so a cached payload built in the other mode
+            // still resolves. Cheaper and safer than invalidating the cache.
+            return BookHostName() == "localbooks" ? payload
+                : payload.Replace("https://localbooks/", "https://" + BookHostName() + "/");
+        }
+
+        /// <summary>
+        /// A book: the page gets its own HTML, not text. The payload is staged to a file and
+        /// fetched, because a single omnibus runs to tens of megabytes of markup.
+        /// </summary>
+        private void ShowBook(DocTab tab, string payload)
+        {
+            bool docx = IsDocxPath(tab.FilePath);
+            string title = docx ? "" : PayloadTitle(payload);
+            if (title != tab.BookTitle)
+            {
+                tab.BookTitle = title;
+                RebuildTabStrip();
+            }
+            // With a Qwen voice reading, start the narrator while the book opens.
+            WakeNarrator(false);
+            string url = StageLoadPayload("book_" + Guid.NewGuid().ToString("N") + ".json", payload);
+            BumpDocGen();
+            // Where they stopped reading, or the cover. Not for the book a ZenSeek launch searches:
+            // the match and the remembered place fought over the view (page thrash 13↔141). Only
+            // for that one: the request outlives two loads, and sent every book to its cover.
+            string path = FullPathOr(tab.FilePath);
+            bool searched = _pendingLaunch != null && !string.IsNullOrEmpty(_pendingLaunch.Search)
+                && !string.IsNullOrEmpty(_pendingLaunch.FilePath)
+                && string.Equals(FullPathOr(_pendingLaunch.FilePath), path, StringComparison.OrdinalIgnoreCase);
+            int resumeAt = searched ? -1 : RememberedBookPosition(path);
+            // The ePub look and the tab's columns go with the book, so its first paint
+            // is its final one: laid out once, in its own theme, at the reader's place.
+            // Sending the columns separately remounted whatever was on the page first.
+            FillBookColumns(tab);
+            double dw, dh;
+            PredictColumnWindowChange(tab.Columns, out dw, out dh);
+            ApplyViewSettingsForType(DocType.EPub, true, tab.Columns, dw, dh);
+            SendMsg("fetch_and_load_book:" + url + (resumeAt > 0 ? "|at=" + resumeAt : ""));
+            Program.PerfMark("open book: sent to the page");
+        }
+
+        /// <summary>A PDF, on its own page, read by PDF.js (10-pdf.js).</summary>
+        private async Task ShowPdf(DocTab tab)
+        {
+            // Opens 1-5 share one renderer. Leaving the fifth destroys it (see
+            // LeavePdfSurface). Opening another while the fifth is still up destroys
+            // it here, before this open is counted, so the sixth open is the slow one
+            // and is open 1 of the next five. A theme redraw never reaches this method.
+            if (_pdfOpens >= PdfRendererRefreshOpens) RetirePdfSurface();
+            if (!await EnsurePdfSurfaceAsync())
+            {
+                ShowSurface(Surface.Editor);
+                TellOpenFailed("Could not open the PDF reader.");
+                return;
+            }
+            _pdfOpens++;
+            ShowSurface(Surface.Pdf);
+            RefreshEditingAvailability();
+            // After the PDF page is the one SendMsg reaches, so the generation
+            // and the file both land on that page.
+            BumpDocGen();
+            string path = FullPathOr(tab.FilePath);
+            int page = RememberedBookPosition(path);
+            // Coming back to a PDF with unsaved changes: open the copy that holds them.
+            string serve = tab.PdfEdited && !string.IsNullOrEmpty(tab.PdfStashPath) && File.Exists(tab.PdfStashPath)
+                ? tab.PdfStashPath : path;
+            _pdfStashStale = false;
+            // The PDF look (its theme) arrives with the PDF, as a book's does.
+            ApplyViewSettingsForType(DocType.Pdf, true);
+            // With the tab's own layout: ApplyTabView skips PDF tabs, so this is the only
+            // way a PDF tab's columns and Pages setting reach the viewer.
+            SendMsg("load_pdf:" + PdfUrlFor(serve) + (page > 1 ? "|page=" + page : "")
+                + (tab.Columns > 0 ? "|cols=" + tab.Columns : "")
+                + (!string.IsNullOrEmpty(tab.Scroll) ? "|scroll=" + tab.Scroll : "")
+                + "|zoom=" + RememberedPdfZoom(tab).ToString("0.####", System.Globalization.CultureInfo.InvariantCulture));
+            SendMsg("pdf_edit_mode:none");
+            SetAnnotateChecks("none");
+        }
+
+        /// <summary>An image, media file or web page, read-only on Chromium's own surface (docs/archive/native-reader-plan.md).</summary>
+        private void ShowNative(DocTab tab)
+        {
+            ApplyTabView(tab);          // its own look, the documents': it kept whichever the last tab had
+            NavigateNative(tab);
+            PaintNativeChrome(tab.NativeRole);
+            RefreshEditingAvailability();
+        }
+
+        /// <summary>
+        /// Show the active tab again after its staged payload went missing (load_failed).
+        /// True when a reload was started, so the caller can skip the error dialog.
+        ///
+        /// Never for a dirty tab: what was typed since is only in the page. A dirty tab keeps
+        /// the caller's inline path, and the dialog when even that will not fit.
+        /// </summary>
+        private bool TryRestageFailedTab()
+        {
+            var tab = ActiveTab();
+            if (tab == null || (tab.Kind != DocKind.Book && tab.Kind != DocKind.Engine)) return false;
+            if (string.IsNullOrEmpty(tab.FilePath) || !File.Exists(tab.FilePath)) return false;
+            if (tab.Kind == DocKind.Engine && (tab.IsDirty || _isDirty)) return false;
+            // One attempt per tab per failure. Cleared on any successful load.
+            if (_restagedBookTabId == tab.Id) return false;
+            _restagedBookTabId = tab.Id;
+            // Not inline: we are inside the WebView message callback, and this blocks on script
+            // round trips the WebView cannot answer until it returns.
+            Dispatcher.BeginInvoke(new Action(() =>
+            {
+                if (tab != ActiveTab()) return;
+                InvalidateEnginePageLoad();
+                ShowTab(tab);
+            }), DispatcherPriority.Normal);
+            return true;
+        }
+
+        /// <summary>Tab last re-staged, so one failure cannot loop.</summary>
+        private int _restagedBookTabId = -1;
+    }
+}

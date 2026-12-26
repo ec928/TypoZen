@@ -109,6 +109,25 @@ try {
     let disk = '';
     while (Date.now() - t0 < 8000 && refs(disk = fs.readFileSync(doc, 'utf8')).length < 2) await sleep(200);
     assert(refs(disk).length === 2 && disk.includes('Before the picture.') && disk.includes('After.'), 'the saved file carries both references and the text');
+
+    console.log('\n=== a picture taken out: its file goes to the Recycle Bin at the next save, others stay ===');
+    // Kept: one named by an <img>, one by an encoded link, and one outside this document's folder.
+    const own = path.dirname(f1), other = path.join(docDir, 'image-insert-other.png');
+    fs.writeFileSync(path.join(own, 'tag.png'), red); fs.writeFileSync(path.join(own, 'two words.png'), red); fs.writeFileSync(other, red);
+    const folder = path.basename(own);
+    await app.eval((gone, more) => {
+        handleCommand('view_set:mode:source');
+        sourceEditor.value = sourceEditor.value.replace(/!\[[^\]]*\]\([^)]*\)/g, m => decodeURIComponent(m).includes(gone) ? '' : m) + more;
+        sourceEditor.dispatchEvent(new Event('input', { bubbles: true }));
+    }, path.basename(f2), '\n<img src="' + folder + '/tag.png">\n\n![](' + encodeURI(folder + '/two words.png') + ')\n');
+    await sleep(500);
+    assert(fs.existsSync(f2), 'not before the save: undo can still bring it back');
+    await app.eval(() => postMsg('debug_save'));
+    t0 = Date.now();
+    while (Date.now() - t0 < 8000 && fs.existsSync(f2)) await sleep(200);
+    assert(!fs.existsSync(f2), 'the picture no longer mentioned is gone');
+    const lost = [f1, path.join(own, 'tag.png'), path.join(own, 'two words.png'), other].filter(f => !fs.existsSync(f)).map(f => path.basename(f));
+    assert(!lost.length, 'every other picture is still there' + (lost.length ? ', but not ' + lost : ''));
 } catch (e) {
     failed++; console.error('  FAIL ' + e.message.split('\n')[0]);
 } finally {

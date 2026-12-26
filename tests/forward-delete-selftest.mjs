@@ -41,7 +41,7 @@ function assert(cond, msg) {
 // The join rule, lifted from the Delete branch, exercised directly.
 const names = ['parseListLine', 'formatListLine', 'listIndentPad', 'isListLine',
     'stripListMarkerKeepBody', 'stripBlockPrefix', 'normalizeBlockRaw', 'coerceBlockRaw',
-    'getListIndentLevel', 'isMultilineBlockRaw'];
+    'isMultilineBlockRaw'];
 let src = 'const LIST_MAX_INDENT = 6; const LIST_INDENT_SPACES = 2;\n';
 for (const n of names) src += extractFunction(n) + '\n';
 src += 'return {' + names.join(',') + '};';
@@ -72,16 +72,6 @@ assert(joinForward('one', '1. two') === 'onetwo', 'numbered marker dropped when 
 assert(joinForward('one', '# two') === 'onetwo', 'heading marker dropped when joining onto text');
 assert(joinForward('- one', '- two') === '- onetwo', 'list line keeps ITS marker, absorbs the next body');
 
-console.log('--- the wiring exists ---');
-const blockSrc = mainScript;
-assert(/e\.key === 'Delete'/.test(blockSrc), 'a collapsed-caret Delete branch exists');
-assert(/function isCaretAtEndOfBlock/.test(blockSrc), 'end-of-block caret test exists');
-const endFn = extractFunction('isCaretAtEndOfBlock');
-assert(/setStart\(r\.endContainer, r\.endOffset\)/.test(endFn), 'it measures what follows the caret');
-assert(/isCaretAtEndOfBlock\(block\)/.test(blockSrc), 'Delete only merges at end of line');
-assert(/removeBlockEl\s*\(\s*next\s*\)|next\.remove\s*\(\s*\)/.test(blockSrc),
-    'the pulled-up block is removed');
-
 console.log('--- browser filler <br> must not become a blank line ---');
 {
     // Chrome drops a bogus <br> into a block whose text you just deleted. Counting it as
@@ -108,10 +98,6 @@ console.log('--- browser filler <br> must not become a blank line ---');
 console.log('--- copied text is one line per line ---');
 {
     // Blocks are div > p; the browser's text/plain gives paragraphs blank-line separation.
-    const sel = extractFunction('selectionToPlainText');
-    assert(/lines\.join\('\\n'\)/.test(sel), 'selected blocks are joined with single newlines');
-    assert(/replace\(\/\[\\r\\n\]\+\/g, ' '\)/.test(sel), 'newlines inside one block are flattened');
-    assert(/intersectsNode/.test(sel), 'only blocks touched by the selection are included');
     assert(/setData\('text\/plain'/.test(mainScript), 'the copy handler writes our own text/plain');
     assert(/setData\('text\/html'/.test(mainScript), 'rich paste is preserved too');
 }
@@ -122,8 +108,6 @@ assert(/repairFragments/.test(getMd), 'getMarkdownContent takes a repair flag');
 assert(/repairFragments !== false/.test(getMd), 'expansion is skipped when repair is off');
 const statsNow = extractFunction('updateStatsNow');
 assert(/getMarkdownContent\(false\)/.test(statsNow), 'the debounced stats pass is a pure read');
-const savePrefs = extractFunction('savePreferences');
-assert(/getMarkdownContent\(false\)/.test(savePrefs), 'the prefs autosave is a pure read');
 
 console.log('\npassed=' + passed + ' failed=' + failed);
 if (failed) {

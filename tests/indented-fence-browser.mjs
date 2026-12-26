@@ -63,13 +63,13 @@ try {
         handleCommand('view_set:mode:source'); loadMarkdownContent(m); await wait(150);
         const off = m.indexOf('int slot');
         sourceEditor.focus(); sourceEditor.setSelectionRange(off, off);
-        freezeFormatSelection(); applyFormatting('h2'); await wait(80);
+        applyFormatting('h2'); await wait(80);
         const src = sourceEditor.value.replace(/\n+$/, '');
         handleCommand('view_set:mode:wysiwyg'); loadMarkdownContent(m); await wait(150);
         const code = document.querySelector('#editor pre code');
         const t = code.firstChild; const r = document.createRange(); r.setStart(t, 4); r.collapse(true);
         const s = getSelection(); s.removeAllRanges(); s.addRange(r);
-        freezeFormatSelection(); applyFormatting('h2'); await wait(80);
+        applyFormatting('h2'); await wait(80);
         return { src, preview: getMarkdownContent(false).replace(/\n+$/, '') };
     }, md);
     same('Heading on a code line: Preview gives what Source gives', out.preview, out.src);

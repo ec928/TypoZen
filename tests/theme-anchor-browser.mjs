@@ -42,7 +42,7 @@ const FONT = "'Literata', 'Merriweather', serif";
 function anchorState(mi) {
     const ed = document.getElementById('editor');
     const host = ed.getBoundingClientRect();
-    const el = elementForModelIndex(mi);
+    const el = lineOnPage(mi);
     let visible = false;
     if (el) {
         for (const r of el.getClientRects()) {
@@ -100,7 +100,7 @@ function markFirstChar() {
     }
     window.__firstChar = hit;
     const mi = topLeftModelIndexTwoCol();
-    const bel = mi >= 0 ? elementForModelIndex(mi) : null;
+    const bel = mi >= 0 ? lineOnPage(mi) : null;
     return {
         page: PageMap.current(),
         text: hit ? hit.n.nodeValue.substr(hit.i, 40) : null,

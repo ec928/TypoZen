@@ -72,7 +72,7 @@ try {
             if (where.to > where.from) for (let i = where.from; i < where.to; i++) await page.keyboard.press('ArrowRight');
             if (where.to < 0) await page.keyboard.press('ArrowDown');
             await page.keyboard.up('Shift');
-            await page.evaluate((c) => { freezeFormatSelection(); applyFormatting(c); }, action);
+            await page.evaluate((c) => { applyFormatting(c); }, action);
             await settled(page);
             let note = '';
             if (action === 'link') {
@@ -136,7 +136,7 @@ try {
                 await el.click(); await page.keyboard.press('Home');
                 for (let i = 0; i < where.from; i++) await page.keyboard.press('ArrowRight');
             }
-            await page.evaluate(() => { freezeFormatSelection(); applyFormatting('link'); });
+            await page.evaluate(() => { applyFormatting('link'); });
             await settled(page);
             let note = '';
             const open = await page.evaluate(() => { const m = document.getElementById('linkModal'); return !!m && !m.hidden; });

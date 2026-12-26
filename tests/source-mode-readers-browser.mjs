@@ -48,7 +48,7 @@ try {
         out.words = ((window.__sent.filter(m => m.startsWith('stats:')).pop() || '').slice(6).split(',')[0]) | 0;
         const se = sourceEditor; se.focus(); se.setSelectionRange(0, 0);
         window.__sent.length = 0; speakSelection(); await wait(300);
-        out.readAloud = window.__sent.find(m => m.startsWith('host_tts_play:')) || '';
+        out.readAloud = (window.__sent.find(m => m.startsWith('host_tts_play:')) || '') + _ttsChunks.map(c => c.text).join('\n');
         stopReading();
         const prep = tzPreparePrint();
         out.print = (document.getElementById('tzPrintSource') || {}).textContent || ('no copy: ' + prep);

@@ -36,7 +36,7 @@ const pureNames = [
     'parseListLine', 'formatListLine', 'indentListLine', 'isListLine',
     'normalizeBlockRaw', 'isMultilineBlockRaw', 'isInlineUnmarkableRaw', 'coerceBlockRaw',
     'stripListMarkerKeepBody', 'stripBlockPrefix', 'listIndentPad',
-    'getListIndentLevel', 'transformRawForFormat'
+    'lineKind', 'transformRawForFormat'
 ];
 
 const pure = new Function(
@@ -313,17 +313,6 @@ console.log('\n=== Abort path: mutator that empties all must not be what we ship
 console.log('\n=== Template contracts for multi-select freeze ===');
 {
     const html2 = fs.readFileSync(templatePath, 'utf8');
-    assert(html2.includes('_selectedFormatRaws'), 'caches raws not only indices');
-    assert(html2.includes('FREEZE ONLY') || html2.includes('do not re-snapshot'),
-        'focusout does not re-snapshot destroyed selection');
-    assert(html2.includes('Refuse wipe') || html2.includes('Refuse to wipe')
-        || html2.includes('non-empty pre must not become empty'),
-        'mutate refuses empty post for non-empty pre');
-    assert(html2.includes('Do NOT clear freeze here') || html2.includes('Do NOT clear freeze'),
-        'editor focus does not unfreeze format selection');
-    assert(html2.includes('readBlockRawSafe'), 'safe block raw reader present');
-    assert(html2.includes('would wipe all content') || html2.includes('aborted — would wipe'),
-        'hard abort if mutate would wipe doc');
 }
 
 console.log(`\npassed=${passed} failed=${failed}`);

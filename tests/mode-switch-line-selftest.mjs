@@ -266,10 +266,6 @@ console.log('=== source viewport sticky (scroll without caret) ===');
         'hardLineFromPreviewViewport exists (Preview scroll sticky)');
     assert(mainScript.includes('rememberStickyFromPreviewScroll'),
         'Preview scroll updates sticky cache');
-    assert(mainScript.includes('snapshotMultiBlockSelectionFromLive'),
-        'multi-block Delete freezes model selection for Shift+scroll');
-    assert(mainScript.includes('applyModelMultiBlockDelete'),
-        'multi-block Delete mutates full DocumentModel not only mounted DOM');
     assert(mainScript.includes('anchorIndex'), 'virt mount accepts locked anchor');
 }
 

@@ -169,7 +169,11 @@ try {
         // one -- which is the opposite of the old bug, About opening on a surface you could
         // not see.
         ui('invoke', 'Help>About TypoZen');
-        await sleep(800);
+        // The press returns before the menu has acted.
+        const t0 = Date.now();
+        while (Date.now() - t0 < 5000 && !await app.eval(() => document.visibilityState === 'visible'
+            && getComputedStyle(document.getElementById('aboutModal')).display !== 'none')) await sleep(100);
+        info('About took ' + (Date.now() - t0) + ' ms');
         const chrome = await app.eval(() => ({
             about: document.getElementById('aboutModal')
                 ? getComputedStyle(document.getElementById('aboutModal')).display : 'none',
@@ -328,7 +332,7 @@ try {
 
         // The status bar has to come back too, not just the document.
         //
-        // ShowNativeSurface writes the native kind into lblChapter and blanks the word,
+        // ShowNative writes the native kind into lblChapter and blanks the word,
         // line and character counts -- none of them mean anything for a picture. Nothing
         // put them back, so returning from an image left the bar reading "Image 100%"
         // over your document with no word count. Found by this suite on the first run.

@@ -168,6 +168,7 @@ console.log('\n--- switchTab targets by data-tab ---');
     // this suite last time: the call was added and this file was not re-run.
     dom.window.wireSidebarSearch = function () {};
     dom.window.wireSearchResultKeys = function () {};
+    dom.window.updateSearchSidebar = dom.window.armSidebarSearchIdle = dom.window.scheduleSavePreferences = function () {};
 
     const src = mainScript.slice(mainScript.indexOf('window.switchTab = function(tab, noFocus)'));
     const end = src.indexOf('\n        };');

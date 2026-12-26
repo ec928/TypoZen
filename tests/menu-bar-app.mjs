@@ -160,7 +160,7 @@ try {
     await page.keyboard.down('Control'); await page.keyboard.press('KeyL'); await page.keyboard.up('Control');
     await until(async () => (await menu('state')).library, 8000);
     r = await browse('View');
-    assert(['Mode', 'Layout', 'Font', 'Text Size: Normal', 'Margins: Narrow'].every(n => row(r, n).enabled === false), 'what the Library ignores is greyed');
+    assert(['Mode', 'Layout', 'Font', 'Text Size: –', 'Margins: –'].every(n => row(r, n).enabled === false), 'what the Library ignores is greyed');
     await menu('bar_close');
     const lib = (await app.browser.pages()).find(p => /library\.html/.test(p.url()));
     await lib.keyboard.press('F12');
@@ -175,7 +175,7 @@ try {
     const pages = await app.browser.pages();
     await app.page.evaluate(() => postMsg('debug_menu:bar_browse:View'));
     r = await until(async () => { for (const p of pages) { const v = await p.evaluate(() => window.__tzMenu).catch(() => null); if (v) return v; } }, 5000) || { rows: [] };
-    assert(['Font', 'Text Size: Normal', 'Margins: Narrow', 'Justified'].every(n => row(r, n).enabled === false) && row(r, 'Zoom').enabled && /%/.test(row(r, 'Zoom').value),
+    assert(['Font', 'Text Size: –', 'Margins: –', 'Justified'].every(n => row(r, n).enabled === false) && row(r, 'Zoom').enabled && /%/.test(row(r, 'Zoom').value),
         'what a PDF ignores is greyed, not its zoom (' + row(r, 'Zoom').value + ')');
     const state = async () => {
         for (const p of pages) await p.evaluate(() => { window.__tzMenu = undefined; }).catch(() => { });

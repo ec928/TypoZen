@@ -181,7 +181,6 @@ var TZ_MD_LINK = new RegExp(TZ_MD_TEXT + TZ_MD_DEST, 'g');
             // Off until the host says otherwise: defaulting to true would write a copy of
             // the document to settings.json and localStorage during the startup window,
             // before the setting arrives.
-            persistContent: false,
             blocks: [],
 
             // --- View selectors (Phase 3) ---
@@ -345,7 +344,7 @@ var TZ_MD_LINK = new RegExp(TZ_MD_TEXT + TZ_MD_DEST, 'g');
             _applyingViewState = true;
             try {
                 const targetInternal = internalModeFromView(next.mode);
-                // Preview laid out again: the caret goes with it (04b-format.js).
+                // Preview laid out again: the caret goes with it (04e-view-caret.js).
                 const relaid = targetInternal !== 'source' && DocumentModel.kind !== 'epub'
                     && ((next.columns === 2) !== !!(editor && editor.classList.contains('two-col-layout'))
                         || (next.scroll === 'pagination') !== !!state.pageAdvance);
@@ -370,32 +369,12 @@ var TZ_MD_LINK = new RegExp(TZ_MD_TEXT + TZ_MD_DEST, 'g');
                     // Not in Source: going there from Pages also turns Pages off, and the switch
                     // above has put the view and the caret in place. Measuring here read line 1
                     // off the hidden Preview and sent both to the top (2026-12-23).
-                    if (state.mode !== 'source' && typeof DocumentModel !== 'undefined' && DocumentModel.kind !== 'epub') {
+                    if (state.mode !== 'source' && DocumentModel.kind !== 'epub') {
                         try {
-                            if (typeof isPaginatedLayout === 'function' && isPaginatedLayout()) {
-                                if (typeof topLeftModelIndexTwoCol === 'function') {
-                                    anchorBlockIndex = topLeftModelIndexTwoCol();
-                                }
-                                if (anchorBlockIndex < 0 && typeof _readingAnchor === 'number' && _readingAnchor >= 0) {
-                                    anchorBlockIndex = _readingAnchor;
-                                }
-                            } else if (typeof mainContainer !== 'undefined') {
-                                const cRect = mainContainer.getBoundingClientRect();
-                                let cy = cRect.top + Math.max(100, cRect.height * 0.25);
-                                let cx = cRect.left + (cRect.width / 2);
-                                let el = document.elementFromPoint(cx, cy);
-                                if (el) {
-                                    let block = el.closest('.block');
-                                    if (block && typeof DocumentModel.modelIndexOfEl === 'function') {
-                                        anchorBlockIndex = DocumentModel.modelIndexOfEl(block);
-                                    }
-                                }
-                                if (anchorBlockIndex < 0 && typeof modelIndexAtViewportCenter === 'function') {
-                                    anchorBlockIndex = modelIndexAtViewportCenter();
-                                }
-                            }
-                            
-                            if (anchorBlockIndex >= 0 && typeof modelBlockStartLine === 'function') {
+                            anchorBlockIndex = currentReadingBlock();
+                            if (anchorBlockIndex < 0) anchorBlockIndex = _readingAnchor;
+
+                            if (anchorBlockIndex >= 0) {
                                 anchorLineNumber = modelBlockStartLine(anchorBlockIndex);
                             }
                         } catch(e) {}
@@ -405,9 +384,9 @@ var TZ_MD_LINK = new RegExp(TZ_MD_TEXT + TZ_MD_DEST, 'g');
                     syncPaginationClass();
                     
                     if (anchorBlockIndex >= 0) {
-                        if (wantAdvance && typeof goToPageHoldingBlock === 'function') {
+                        if (wantAdvance) {
                             goToPageHoldingBlock(anchorBlockIndex);
-                        } else if (!wantAdvance && typeof restoreStickyDocumentLine === 'function') {
+                        } else if (!wantAdvance) {
                             requestAnimationFrame(function() { restoreStickyDocumentLine(anchorLineNumber, true, 0); });
                         }
                     }
@@ -421,10 +400,8 @@ var TZ_MD_LINK = new RegExp(TZ_MD_TEXT + TZ_MD_DEST, 'g');
                 // target mode, which left contenteditable=false after book→Preview if
                 // leaveBook had set editable against the old reader mode.
                 try {
-                    if (typeof setEditorEditable === 'function') {
-                        if (state.mode === 'wysiwyg') setEditorEditable(true);
-                        else setEditorEditable(false);
-                    }
+                    if (state.mode === 'wysiwyg') setEditorEditable(true);
+                    else setEditorEditable(false);
                 } catch (eEd) {}
             } finally {
                 _applyingViewState = false;
@@ -584,7 +561,7 @@ var TZ_MD_LINK = new RegExp(TZ_MD_TEXT + TZ_MD_DEST, 'g');
             }
             // Mode and page layout change which keys search mode takes. The notice
             // is refreshed here because a column or mode switch does not always re-run find.
-            try { if (typeof syncSearchModeNotice === 'function') syncSearchModeNotice(); } catch (eN) {}
+            try { syncSearchModeNotice(); } catch (eN) {}
         }
 
         function setMargin(marginType) {
@@ -623,7 +600,7 @@ var TZ_MD_LINK = new RegExp(TZ_MD_TEXT + TZ_MD_DEST, 'g');
         function resizeSourceEditor() {
             if (!sourceEditor || sourceEditor.style.display === 'none') return;
             applyEditorChromeForMode();
-            const container = (typeof mainContainer !== 'undefined' && mainContainer)
+            const container = mainContainer
                 ? mainContainer
                 : document.getElementById('main-container');
             let viewH = 0;

@@ -188,7 +188,7 @@ namespace TypoZen
                     {
                         string html = ReadEntry(zip, Join(opfDir, href)) ?? ReadEntry(zip, href);
                         if (html == null) continue;
-                        docs.Add("{\"href\":" + JsonStr(href) + ",\"html\":" + JsonStr(html) + "}");
+                        docs.Add("{\"href\":" + Json.Quote(href) + ",\"html\":" + Json.Quote(html) + "}");
                     }
                     if (docs.Count == 0) return null;
 
@@ -203,28 +203,18 @@ namespace TypoZen
                         if (!kv.Value.EndsWith(".css", StringComparison.OrdinalIgnoreCase)) continue;
                         string text = ReadEntry(zip, Join(opfDir, kv.Value)) ?? ReadEntry(zip, kv.Value);
                         if (text == null) continue;
-                        css.Add(JsonStr(text));
-                        cssDirs.Add(JsonStr(DirOf(kv.Value.Replace('\\', '/'))));
+                        css.Add(Json.Quote(text));
+                        cssDirs.Add(Json.Quote(DirOf(kv.Value.Replace('\\', '/'))));
                     }
 
                     var toc = ReadToc(zip, opfXml, opfDir, manifest);
                     var landmarks = ReadLandmarks(zip, opfXml, opfDir);
 
-                    var sb = new StringBuilder();
-                    sb.Append("{").Append(PayloadFormat).Append(",\"title\":").Append(JsonStr(MetaOf(opfXml, "title")));
-                    sb.Append(",\"landmarks\":[").Append(string.Join(",", landmarks)).Append("]");
-                    sb.Append(",\"author\":").Append(JsonStr(MetaOf(opfXml, "creator")));
-                    sb.Append(",\"assetsBase\":").Append(JsonStr(
-                        // Books have their own virtual host, mapped to whichever root
-                        // CacheRoot chose. Addressing them under localapp baked the
-                        // application folder into every image URL, which cannot work
-                        // once a private session extracts somewhere else.
-                        "https://localbooks/" + key + "/" + opfDir));
-                    sb.Append(",\"css\":[").Append(string.Join(",", css)).Append("]");
-                    sb.Append(",\"cssDirs\":[").Append(string.Join(",", cssDirs)).Append("]");
-                    sb.Append(",\"toc\":[").Append(string.Join(",", toc)).Append("]");
-                    sb.Append(",\"docs\":[").Append(string.Join(",", docs)).Append("]}");
-                    string payload = sb.ToString();
+                    // Books have their own virtual host, mapped to whichever root CacheRoot chose.
+                    // Addressing them under localapp baked the application folder into every image
+                    // URL, which cannot work once a private session extracts somewhere else.
+                    string payload = Payload(PayloadFormat, MetaOf(opfXml, "title"), MetaOf(opfXml, "creator"),
+                        key + "/" + opfDir, css, cssDirs, toc, landmarks, docs, "");
                     // Cache beside the assets so the next open of this book is a file read.
                     // Best effort: a failure here costs the next open its rebuild, nothing more.
                     try { File.WriteAllText(payloadPath, payload, new UTF8Encoding(false)); } catch { }
@@ -235,6 +225,20 @@ namespace TypoZen
             {
                 return null;
             }
+        }
+
+        /// <summary>What the page reads (loadBookPayload, 06-render-epub.js), for a book or a Word document.</summary>
+        internal static string Payload(string format, string title, string author, string folder, List<string> css,
+            List<string> cssDirs, List<string> toc, List<string> landmarks, List<string> docs, string more)
+        {
+            var sb = new StringBuilder("{").Append(format);
+            sb.Append(",\"title\":").Append(Json.Quote(title)).Append(",\"author\":").Append(Json.Quote(author));
+            sb.Append(",\"assetsBase\":").Append(Json.Quote("https://localbooks/" + folder)).Append(more);
+            var lists = new Dictionary<string, List<string>> {
+                { "landmarks", landmarks }, { "css", css }, { "cssDirs", cssDirs }, { "toc", toc }, { "docs", docs } };
+            foreach (var list in lists)
+                sb.Append(",\"").Append(list.Key).Append("\":[").Append(string.Join(",", list.Value)).Append("]");
+            return sb.Append("}").ToString();
         }
 
         // --- container / OPF ------------------------------------------------------------
@@ -378,7 +382,7 @@ namespace TypoZen
                 string type = Attr(m.Value, "type");
                 string href = Attr(m.Value, "href");
                 if (type != null && href != null)
-                    outp.Add("{\"type\":" + JsonStr(type.ToLowerInvariant()) + ",\"href\":" + JsonStr(RelativeToOpf(opfDir, opfDir, href)) + "}");
+                    outp.Add("{\"type\":" + Json.Quote(type.ToLowerInvariant()) + ",\"href\":" + Json.Quote(RelativeToOpf(opfDir, opfDir, href)) + "}");
             }
             foreach (Match m in Regex.Matches(opfXml, "<item\\b[^>]*>", RegexOptions.IgnoreCase))
             {
@@ -395,7 +399,7 @@ namespace TypoZen
                     string type = Attr(a.Value, "epub:type");
                     string href = Attr(a.Value, "href");
                     if (type != null && href != null)
-                        outp.Add("{\"type\":" + JsonStr(type.ToLowerInvariant()) + ",\"href\":" + JsonStr(RelativeToOpf(navDir, opfDir, href)) + "}");
+                        outp.Add("{\"type\":" + Json.Quote(type.ToLowerInvariant()) + ",\"href\":" + Json.Quote(RelativeToOpf(navDir, opfDir, href)) + "}");
                 }
                 break;
             }
@@ -404,7 +408,7 @@ namespace TypoZen
 
         private static string TocJson(string title, int level, string href)
         {
-            return "{\"title\":" + JsonStr(title) + ",\"level\":" + level + ",\"href\":" + JsonStr(href) + "}";
+            return "{\"title\":" + Json.Quote(title) + ",\"level\":" + level + ",\"href\":" + Json.Quote(href) + "}";
         }
 
         /// <summary>
@@ -546,7 +550,7 @@ namespace TypoZen
         }
 
         /// <summary>Keep the cache from growing without limit; books are large.</summary>
-        private static void PruneOldBooks(string root, int keep = 8)
+        internal static void PruneOldBooks(string root, int keep = 8)
         {
             try
             {
@@ -651,31 +655,5 @@ namespace TypoZen
             return string.Join("/", parts);
         }
 
-        private static string JsonStr(string s)
-        {
-            if (s == null) return "\"\"";
-            var sb = new StringBuilder(s.Length + 16);
-            sb.Append('"');
-            foreach (char c in s)
-            {
-                switch (c)
-                {
-                    case '"': sb.Append("\\\""); break;
-                    case '\\': sb.Append("\\\\"); break;
-                    case '\n': sb.Append("\\n"); break;
-                    case '\r': sb.Append("\\r"); break;
-                    case '\t': sb.Append("\\t"); break;
-                    default:
-                        if (c < 0x20 || c == '\u2028' || c == '\u2029')
-                        {
-                            sb.Append("\\u").Append(((int)c).ToString("x4"));
-                        }
-                        else sb.Append(c);
-                        break;
-                }
-            }
-            sb.Append('"');
-            return sb.ToString();
-        }
     }
 }

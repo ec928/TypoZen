@@ -45,7 +45,7 @@ namespace TypoZen
         /// with it when the template is prepared for navigation, so a bump here reaches
         /// the file properties and the UI together. Nothing else may hold a copy.
         /// </remarks>
-        internal const string AppVersion = "0.33.6";
+        internal const string AppVersion = "0.33.7";
 
         /// <summary>
         /// Where "Report a problem or suggest a feature" in About goes.
@@ -194,8 +194,7 @@ namespace TypoZen
         internal static bool DebugLogEnabled;
 
         /// <summary>
-        /// True while the in-process tab harness is running. Suppresses fault MessageBoxes
-        /// that would hang the Python driver.
+        /// Set by debug_throw_ui (--debug): a test cannot answer the fault message.
         /// </summary>
         internal static bool SuppressFaultUi;
 
@@ -219,17 +218,6 @@ namespace TypoZen
         internal static volatile bool DocumentStateSuspect;
 
         private static bool _unhandledUiShown;
-
-        /// <summary>
-        /// In-process tab E2E. Requires --debug (or TYPOZEN_DEBUG), same as the disk-prompt
-        /// stubs: an environment variable left in a shell must not skip session restore,
-        /// run the harness, and quit a shipped build.
-        /// </summary>
-        internal static bool TabE2EActive()
-        {
-            return DebugLogEnabled
-                && !string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("TYPOZEN_TAB_E2E"));
-        }
 
         /// <summary>
         /// Always-on fault log in the profile (not beside the exe). Unhandled exceptions
@@ -402,11 +390,8 @@ namespace TypoZen
         /// <summary>
         /// Profile folder for a normal run, matching CacheDir().
         ///
-        /// TYPOZEN_PROFILE_DIR moves the whole profile somewhere else. Deliberately
-        /// separate from TYPOZEN_TAB_E2E: that one also disables session restore and the
-        /// single-instance server, which is right for the tab-content harness and wrong
-        /// for the *-app suites, several of which exist precisely to test that a session
-        /// comes back. This changes where the profile lives and nothing else.
+        /// TYPOZEN_PROFILE_DIR moves the whole profile somewhere else, and changes nothing
+        /// but where the profile lives.
         /// TYPOZEN_DISK_PROMPT / TYPOZEN_SAVE_AS_PATH stub disk-conflict dialogs for
         /// disk-conflict-app.mjs; they do not move the profile.
         /// </summary>
@@ -529,111 +514,105 @@ namespace TypoZen
 
             string initialFile = launch.FilePath;
 
-            // Automated tests may run multiple processes against throwaway profiles.
-            bool e2e = TabE2EActive();
-            if (!e2e && FastStart.IsUnload(args)) { FastStart.UnloadWaiting(); return; }
-            FastStart.AtSignIn = !e2e && (FastStart.IsSignIn(args) || (args.Length == 0 && FastStart.StartedByWindows()));
-            bool waiting = !e2e && (FastStart.IsWait(args) || FastStart.AtSignIn);
+            if (FastStart.IsUnload(args)) { FastStart.UnloadWaiting(); return; }
+            FastStart.AtSignIn = FastStart.IsSignIn(args) || (args.Length == 0 && FastStart.StartedByWindows());
+            bool waiting = FastStart.IsWait(args) || FastStart.AtSignIn;
             if (waiting && (!FastStart.Available()
                 || (FastStart.AtSignIn && !FastStart.WaitForQuiet(SingleInstanceMutexName, Path.Combine(DefaultCacheDir(), "settings.json")))))
                 return;
-            if (!e2e)
+            bool createdNew;
+            Mutex mutex = null;
+            try
             {
-                bool createdNew;
-                Mutex mutex = null;
-                try
-                {
-                    var mutexSecurity = new System.Security.AccessControl.MutexSecurity();
-                    mutexSecurity.AddAccessRule(new System.Security.AccessControl.MutexAccessRule(
-                        System.Security.Principal.WindowsIdentity.GetCurrent().User,
-                        System.Security.AccessControl.MutexRights.FullControl,
-                        System.Security.AccessControl.AccessControlType.Allow));
-                    mutex = new Mutex(true, SingleInstanceMutexName, out createdNew, mutexSecurity);
-                }
-                catch
-                {
-                    // Prefer a second window over dropping an Explorer "Open with".
-                    // ACL constructor throw is rare after the SID-scoped name; the more
-                    // common two-instance path is the pipe-not-ready fallback below.
-                    createdNew = true;
-                    mutex = null;
-                }
-
-                if (!createdNew && waiting)
-                {
-                    // The TypoZen that left us is still on its way out. If it is another one, a
-                    // window is open, and that one leaves its own copy when it closes.
-                    try { createdNew = mutex.WaitOne(10000); }
-                    catch (AbandonedMutexException) { createdNew = true; }
-                    if (!createdNew) return;
-                }
-                if (!createdNew)
-                {
-                    // Another TypoZen is running — open the file there as a tab and exit.
-                    try { if (mutex != null) mutex.Dispose(); } catch { }
-                    if (HandOff(launch))
-                        return;
-                    // Pipe not ready yet (race on cold start): few quick retries only.
-                    for (int i = 0; i < 8; i++)
-                    {
-                        Thread.Sleep(50);
-                        if (HandOff(launch))
-                            return;
-                    }
-                    // No pipe, but the mutex is held: the other TypoZen is closing (it stops
-                    // its pipe first) or still starting (its pipe not up yet). For up to 5 s,
-                    // become the one instance as soon as it has gone, or hand off as soon as
-                    // its pipe answers -- rather than open a second window beside it.
-                    try
-                    {
-                        var wait = new Mutex(false, SingleInstanceMutexName);
-                        var until = DateTime.UtcNow.AddSeconds(5);
-                        bool got = false;
-                        while (!got && DateTime.UtcNow < until)
-                        {
-                            try { got = wait.WaitOne(100); }
-                            catch (AbandonedMutexException) { got = true; }   // it exited holding it
-                            if (!got && HandOff(launch)) { wait.Dispose(); return; }
-                        }
-                        if (got) { mutex = wait; createdNew = true; }
-                        else wait.Dispose();
-                    }
-                    catch { }
-                    // Still held after that: start a second window rather than drop the file
-                    // open. It installs the open pipe so further Explorer opens can attach.
-                }
-                if (createdNew)
-                {
-                    try
-                    {
-                        if (waiting) FastStart.NoteWaiting();
-                        RunApp(launch, true, waiting);
-                    }
-                    finally
-                    {
-                        if (mutex != null)
-                        {
-                            try { mutex.ReleaseMutex(); } catch { }
-                            try { mutex.Dispose(); } catch { }
-                        }
-                    }
-                    return;
-                }
+                var mutexSecurity = new System.Security.AccessControl.MutexSecurity();
+                mutexSecurity.AddAccessRule(new System.Security.AccessControl.MutexAccessRule(
+                    System.Security.Principal.WindowsIdentity.GetCurrent().User,
+                    System.Security.AccessControl.MutexRights.FullControl,
+                    System.Security.AccessControl.AccessControlType.Allow));
+                mutex = new Mutex(true, SingleInstanceMutexName, out createdNew, mutexSecurity);
+            }
+            catch
+            {
+                // Prefer a second window over dropping an Explorer "Open with".
+                // ACL constructor throw is rare after the SID-scoped name; the more
+                // common two-instance path is the pipe-not-ready fallback below.
+                createdNew = true;
+                mutex = null;
             }
 
-            RunApp(launch, !e2e, false);
+            if (!createdNew && waiting)
+            {
+                // The TypoZen that left us is still on its way out. If it is another one, a
+                // window is open, and that one leaves its own copy when it closes.
+                try { createdNew = mutex.WaitOne(10000); }
+                catch (AbandonedMutexException) { createdNew = true; }
+                if (!createdNew) return;
+            }
+            if (!createdNew)
+            {
+                // Another TypoZen is running — open the file there as a tab and exit.
+                try { if (mutex != null) mutex.Dispose(); } catch { }
+                if (HandOff(launch))
+                    return;
+                // Pipe not ready yet (race on cold start): few quick retries only.
+                for (int i = 0; i < 8; i++)
+                {
+                    Thread.Sleep(50);
+                    if (HandOff(launch))
+                        return;
+                }
+                // No pipe, but the mutex is held: the other TypoZen is closing (it stops
+                // its pipe first) or still starting (its pipe not up yet). For up to 5 s,
+                // become the one instance as soon as it has gone, or hand off as soon as
+                // its pipe answers -- rather than open a second window beside it.
+                try
+                {
+                    var wait = new Mutex(false, SingleInstanceMutexName);
+                    var until = DateTime.UtcNow.AddSeconds(5);
+                    bool got = false;
+                    while (!got && DateTime.UtcNow < until)
+                    {
+                        try { got = wait.WaitOne(100); }
+                        catch (AbandonedMutexException) { got = true; }   // it exited holding it
+                        if (!got && HandOff(launch)) { wait.Dispose(); return; }
+                    }
+                    if (got) { mutex = wait; createdNew = true; }
+                    else wait.Dispose();
+                }
+                catch { }
+                // Still held after that: start a second window rather than drop the file
+                // open. It installs the open pipe so further Explorer opens can attach.
+            }
+            if (createdNew)
+            {
+                try
+                {
+                    if (waiting) FastStart.NoteWaiting();
+                    RunApp(launch, waiting);
+                }
+                finally
+                {
+                    if (mutex != null)
+                    {
+                        try { mutex.ReleaseMutex(); } catch { }
+                        try { mutex.Dispose(); } catch { }
+                    }
+                }
+                return;
+            }
+            RunApp(launch, false);
         }
 
         /// <summary>
         /// Apart from Main, so a launch that only hands a file over never loads WPF.
         /// </summary>
         [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
-        private static void RunApp(LaunchRequest launch, bool openServer, bool waiting)
+        private static void RunApp(LaunchRequest launch, bool waiting)
         {
             var app = CreateWpfApp();
             app.SessionEnding += (s, e) => FastStart.SessionEnding = true;
             var win = new TypoZenWindow(waiting ? new LaunchRequest() : launch, waiting);
-            if (openServer) win.StartSingleInstanceOpenServer();
+            win.StartSingleInstanceOpenServer();
             app.Run(win);
         }
 
@@ -747,7 +726,6 @@ namespace TypoZen
         /// Retiring the name instead of re-pointing it sidesteps the whole question: a
         /// host that has never been mapped before resolves correctly first time.
         /// </summary>
-        private string _nativeNavigatedPath;
         private bool _nativeSurfaceVisible;
         private System.Drawing.Color _currentThemeBg = System.Drawing.Color.FromArgb(30, 30, 30);
         private string _currentFilePath = null;
@@ -770,7 +748,6 @@ namespace TypoZen
             Book = 1,    // .epub — engine HTML, Reader locked
             Native = 2,  // image / media / HTML page — Chromium surface, Reader chrome
             Pdf = 3,     // .pdf — PDF.js in the editor page (10-pdf.js), read-only like a book
-            Library = 4  // the book library (TypoZen_Library.cs) — its own page, no file
         }
 
         private enum NativeRole
@@ -863,7 +840,6 @@ namespace TypoZen
             {
                 get
                 {
-                    if (Kind == DocKind.Library) return "Library";
                     string name = string.IsNullOrEmpty(FilePath) ? "Untitled.md" : Path.GetFileName(FilePath);
                     if (Kind == DocKind.Book && !string.IsNullOrWhiteSpace(BookTitle)) name = BookTitle;
                     return (IsDirty || PdfEdited) ? name + " *" : name;
@@ -875,7 +851,6 @@ namespace TypoZen
         private int _activeTabIndex = -1;
         private int _nextTabId = 1;
         private StackPanel _tabStrip;
-        private bool _tabOpInProgress = false;
         private bool _restoringTabs = false; // block PersistTabSession while restoring
         private bool _diskCheckBusy;
         private DateTime _ignoreDiskWatchUntil = DateTime.MinValue;
@@ -900,8 +875,6 @@ namespace TypoZen
         // chose, and the recent list is a record of what you opened. Defaulting bodies to
         // OFF costs nothing silently — closing already prompts to save every dirty tab,
         // so work is offered back to you rather than stashed in the cache behind your back.
-        private bool _sessionRestoreContent;
-        private bool _recentFilesEnabled = true;
         /// <summary>User chose "Don't show again" on the non-UTF-8 open warning.</summary>
         private MenuItem _mRecentMenu;
 
@@ -936,7 +909,6 @@ namespace TypoZen
         private const double ZoomMin = 0.5;
         private const double ZoomMax = 3.0;
         private const double ZoomStep = 0.1;
-        private double _zoomFactor = 1.0;
         private bool _zoomApplying; // suppress ZoomFactorChanged while we set ZoomFactor
         // Phase 3A view selectors
         private Border _grpMode;
@@ -968,18 +940,11 @@ namespace TypoZen
 
         private string _editorMode = "wysiwyg"; // "wysiwyg", "reader", "source"
         private bool _isPageAdvanceMode;
-        private bool _isTwoColumnMode = false;
-        private Rect? _col1Rect = null;
-        private Rect? _col2Rect = null;
         private SolidColorBrush _modeGhostBorder = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#667788"));
         private SolidColorBrush _modeGhostFg = new SolidColorBrush(Colors.White);
         private SolidColorBrush _modeSourceBorder = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#A855F7"));
         private SolidColorBrush _modeSourceBg = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#33A855F7"));
-        private ComboBox _cmbThemes;
         private int _currentThemeIndex = 0;
-        // See ApplyViewSettingsForType: the selector is moved without it meaning a choice,
-        // and the chrome waits for the page when a document is about to arrive with the look.
-        private bool _themeComboSilent = false;
 
         /// <summary>
         /// Which document the page is currently showing, as a number that changes on every
@@ -997,7 +962,7 @@ namespace TypoZen
         /// <remarks>
         /// Also forgets which engine tab's text the page holds. Every route that puts a
         /// document on the page passes through here, so this is the one place that record
-        /// cannot be left naming the text that has just been replaced. OpenBook and OpenPdf
+        /// cannot be left naming the text that has just been replaced. ShowBook and ShowPdf
         /// bumped the generation but never cleared it: open a book from a Markdown tab, switch
         /// back, and the host skipped the reload as "already on the page" -- the tab showed
         /// nothing while the page's model still held the book, and reported the book's HTML
@@ -1008,8 +973,8 @@ namespace TypoZen
         {
             _docGen++;
             // Something is being loaded for the active tab, so from here the page speaks for it.
-            if (_awaitingPageTab != null && _activeTabIndex >= 0 && _activeTabIndex < _tabs.Count
-                && _tabs[_activeTabIndex] == _awaitingPageTab) _awaitingPageTab = null;
+            if (_awaitingPageTab != null && ActiveTab() != null
+                && ActiveTab() == _awaitingPageTab) _awaitingPageTab = null;
             InvalidateEnginePageLoad();
             try { SendMsg("doc_gen:" + _docGen); } catch { }
         }
@@ -1074,121 +1039,11 @@ namespace TypoZen
             }
         }
 
-        // Automated-test mode (TYPOZEN_TAB_E2E=<output dir>, and --debug) runs against a
-        // throwaway profile. It used to share the real one, so a previous session's
-        // localStorage seeded the first tab (breaking the tab-count assertions) and the
-        // harness wrote its scratch documents over the user's own unsaved work in
-        // settings.json. Ungated, the env var skipped restore and quit a shipped launch.
-        private readonly bool _e2eMode;
-        private readonly string _e2eDir;
         private bool _sessionPersistFailNotified;
         private bool _autosaveFailNotified;
 
-        /// <summary>
-        /// Profile folder: WebView2 user data, settings.json, window_state.json, and the
-        /// bookmark / book-position / tab-session stores.
-        ///
-        /// TYPOZEN_PROFILE_DIR (see Program.ProfileDirOverride) points this at a throwaway
-        /// directory. The *-app suites set it per run, because without it every one of them
-        /// read and wrote the reader's own profile: bookmark assertions depended on which
-        /// suite had run before, and a test run left its fixtures in the reader's real
-        /// bookmarks.txt and book_positions.txt.
-        /// </summary>
-        // Themes are SHIPPED read-only and SAVED per-user, so the two are different files.
-        //
-        // Save as New used to write back over the copy beside the executable, which requires the
-        // install directory to be writable - true for a portable unzip, false the moment the app
-        // lives anywhere protected, and false outright inside an MSIX package. It also meant a
-        // user's own palettes were destroyed by the next update overwriting that file.
-        //
-        // Reading prefers the user copy and falls back to the shipped one, so an existing
-        // customised file beside the exe keeps working and is adopted the first time anything is
-        // saved. No migration step: the fallback IS the migration.
-        private string ThemesReadPath()
-        {
-            try
-            {
-                string mine = Path.Combine(CacheDir(), "TypoZen_Themes.json");
-                if (File.Exists(mine)) return mine;
-            }
-            catch { }
-            return Path.Combine(_appDir, "TypoZen_Themes.json");
-        }
-
-        /// <summary>
-        /// The theme list as the app should see it. A user copy holds the built-in themes as
-        /// they were when it was first saved, so a colour added to the shipped file later --
-        /// Hi2, the highlighter -- would never reach anyone who has saved a custom theme.
-        /// Missing Hi2 is filled from the shipped theme of the same name, in memory only;
-        /// the user's file is not rewritten.
-        /// </summary>
-        private string ReadThemesJson()
-        {
-            string path = ThemesReadPath();
-            if (!File.Exists(path)) return null;
-            string json = File.ReadAllText(path, Encoding.UTF8);
-            try
-            {
-                string shipped = Path.Combine(_appDir, "TypoZen_Themes.json");
-                if (!File.Exists(shipped) || string.Equals(Path.GetFullPath(path),
-                        Path.GetFullPath(shipped), StringComparison.OrdinalIgnoreCase))
-                    return json;
-                var mine = ParseThemeObjects(json);
-                if (!mine.Exists(t => string.IsNullOrEmpty(t.Hi2))) return json;
-                var ship = ParseThemeObjects(File.ReadAllText(shipped, Encoding.UTF8));
-                bool changed = false;
-                foreach (var t in mine)
-                {
-                    if (!string.IsNullOrEmpty(t.Hi2)) continue;
-                    var s = ship.Find(x => string.Equals(x.Name, t.Name, StringComparison.OrdinalIgnoreCase));
-                    if (s != null && !string.IsNullOrEmpty(s.Hi2)) { t.Hi2 = s.Hi2; changed = true; }
-                }
-                return changed ? SerializeThemesJson(mine) : json;
-            }
-            catch { return json; }
-        }
-
-        /// <summary>The same fields PopulateThemeDropdown reads, and the same skip rule.</summary>
-        private static List<ThemeInfo> ParseThemeObjects(string json)
-        {
-            var list = new List<ThemeInfo>();
-            foreach (Match om in Regex.Matches(json ?? "", @"\{[^{}]+\}"))
-            {
-                string obj = om.Value;
-                var nameM = Regex.Match(obj, @"\""Name\""\s*:\s*\""([^\""]+)\""");
-                var fnM = Regex.Match(obj, @"\""FN\""\s*:\s*\""([^\""]+)\""");
-                var fsM = Regex.Match(obj, @"\""FS\""\s*:\s*(\d+)");
-                var bgM = Regex.Match(obj, @"\""Bg\""\s*:\s*\""([^\""]+)\""");
-                var txM = Regex.Match(obj, @"\""Tx\""\s*:\s*\""([^\""]+)\""");
-                var hiM = Regex.Match(obj, @"\""Hi\""\s*:\s*\""([^\""]+)\""");
-                var hi2M = Regex.Match(obj, @"\""Hi2\""\s*:\s*\""([^\""]+)\""");
-                if (!nameM.Success || !bgM.Success || !txM.Success || !hiM.Success) continue;
-                int fs = 14;
-                if (fsM.Success) int.TryParse(fsM.Groups[1].Value, out fs);
-                list.Add(new ThemeInfo
-                {
-                    Name = nameM.Groups[1].Value,
-                    FN = fnM.Success ? fnM.Groups[1].Value : "'Segoe UI', sans-serif",
-                    FS = fs,
-                    Bg = bgM.Groups[1].Value,
-                    Tx = txM.Groups[1].Value,
-                    Hi = hiM.Groups[1].Value,
-                    Hi2 = hi2M.Success ? hi2M.Groups[1].Value : null,
-                    Custom = Regex.IsMatch(obj, @"\""Custom\""\s*:\s*true", RegexOptions.IgnoreCase)
-                });
-            }
-            return list;
-        }
-
-        private string ThemesWritePath()
-        {
-            string dir = CacheDir();
-            Directory.CreateDirectory(dir);
-            return Path.Combine(dir, "TypoZen_Themes.json");
-        }
         private string CacheDir()
         {
-            if (_e2eMode) return Path.Combine(_e2eDir, "profile");
             string over = Program.ProfileDirOverride();
             if (over != null) return over;
             return Path.Combine(
@@ -1274,7 +1129,6 @@ namespace TypoZen
             }
             catch { }
         }
-
 
         /// <summary>Drop anything staged while Privacy Mode was on. Keeps the folder.</summary>
         private void EmptyPrivateLoadDir()
@@ -1430,10 +1284,7 @@ namespace TypoZen
         public TypoZenWindow(LaunchRequest launch = null, bool waiting = false)
         {
             _waiting = waiting;
-            string e2e = Environment.GetEnvironmentVariable("TYPOZEN_TAB_E2E");
-            _e2eMode = Program.TabE2EActive();
-            _e2eDir = _e2eMode ? e2e.Trim() : null;
-            if (_e2eMode) Program.SuppressFaultUi = true;
+            _prefs = new WindowPrefs(ReadIfThere(WindowStatePath()));
 
             // Before the XAML, not after the window loads. See _envTask.
             _envTask = StartWebView2Environment();
@@ -1484,8 +1335,7 @@ namespace TypoZen
                 InitializeWebViewAsync();
                 Task.Run(() =>
                 {
-                    try { BreezeNarrator.Engine.PruneCache(CacheDir()); } catch { }
-                    try { QwenNarrator.Engine.PruneCache(CacheDir()); } catch { }
+                    foreach (var n in NarratorEngine.All) try { n.PruneCache(CacheDir()); } catch { }
                 });
             };
             this.Activated += Window_Activated;
@@ -1499,7 +1349,6 @@ namespace TypoZen
         /// </summary>
         public void StartSingleInstanceOpenServer()
         {
-            if (_e2eMode) return;
             if (_openPipeThread != null) return;
             _openPipeCts = new CancellationTokenSource();
             var ct = _openPipeCts.Token;
@@ -1837,8 +1686,7 @@ namespace TypoZen
             BindClick("mMarksPane", (s, e) => SendMsg("cmd:show_marks"));
             BindClick("mReturnJump", (s, e) => SendMsg("cmd:return_jump"));
             ((MenuItem)FindElement("menuEdit")).SubmenuOpened += (s, e) => RefreshReturnItem();
-            BindClick("btnReadAloud", (s, e) => SendMsg("cmd:read_aloud_doc"));
-            BindClick("mReadAloud", (s, e) => SendMsg("cmd:read_aloud_doc"));
+            HookReadAloudMenu();
             ((MenuItem)FindElement("menuFile")).SubmenuOpened += (s, e) => RefreshReadAloudItems();
             ShowReadAloudState(false);
 
@@ -1854,66 +1702,52 @@ namespace TypoZen
             BindClick("mFullscreen", (s, e) => ToggleFullscreen());
 
             // Chrome visibility, word wrap, status bar, print
-            BindClick("mChromeAutoHide", (s, e) => SetChromeAutoHide(!_chromeAutoHide));
+            BindClick("mChromeAutoHide", (s, e) => SetChromeAutoHide(!_prefs.ChromeAutoHide));
             BindClick("mResetView", (s, e) => ResetViewSettings());
             BindClick("mFontTheme",  (s, e) => SetFontType(0));
             BindClick("mFontSerif",  (s, e) => SetFontType(1));
             BindClick("mFontSans",   (s, e) => SetFontType(2));
             BindClick("mFontCustom", (s, e) => 
             {
-                string seed = _customFontFamily;
+                string seed = _prefs.FontFamily;
                 if (string.IsNullOrWhiteSpace(seed))
                 {
-                    if (_fontType == 0 && _currentThemeIndex >= 0 && _currentThemeIndex < _themesList.Count)
+                    if (_prefs.FontType == 0 && _currentThemeIndex >= 0 && _currentThemeIndex < _themesList.Count)
                         seed = _themesList[_currentThemeIndex].FN;
-                    else if (_fontType == 1) seed = "Georgia, serif";
-                    else if (_fontType == 2) seed = "'Segoe UI', sans-serif";
+                    else if (_prefs.FontType == 1) seed = "Georgia, serif";
+                    else if (_prefs.FontType == 2) seed = "'Segoe UI', sans-serif";
                 }
 
-                var dlg = new CustomFontWindow(seed, FontPresets, this.Background, this.Foreground, this);
-                if (dlg.ShowDialog() == true)
+                string font = ThemeWindow.PickFont(this, seed, FontPresets);
+                if (font != null)
                 {
-                    _customFontFamily = dlg.SelectedFontFamily;
+                    _prefs.FontFamily = font;
                     SetFontType(3);
                 }
                 else
                 {
                     for (int i = 0; i < FontTypeItems.Length; i++)
-                        SetMenuChecked(FontTypeItems[i], i == _fontType);
+                        SetMenuChecked(FontTypeItems[i], i == _prefs.FontType);
                 }
             });
 
-            BindClick("mJustify",     (s, e) => SetJustified(!_justified));
-            var mSpeed = FindElement("mConfigureSpeed") as MenuItem; if (mSpeed != null) mSpeed.Header = "_Voice Sampler..."; BindClick("mConfigureSpeed", (s, e) => ShowConfigureVoiceDialog());
-            // Speed's one home: built from the setting each time Read Aloud opens, so its tick and
-            // its header always show the speed in use (the reading bar steps the same list).
-            var readAloudMenu = FindElement("mReadAloudMenu") as MenuItem;
-            if (readAloudMenu != null) readAloudMenu.SubmenuOpened += (s, e) => { if (e.OriginalSource == readAloudMenu) RebuildSpeedMenu(); };
-            RebuildSpeedMenu();
-            BindClick("mStopAtChapter", (s, e) => SetStopAtChapter(!_stopAtChapter));
+            BindClick("mJustify",     (s, e) => ChangeLook(l => l.Justified = !_look.Justified));
             var initialPrefs = LoadHostPrefs();
             _stopAtChapter = initialPrefs.StopAtChapter;
             _fastStart = initialPrefs.FastStart;
             SetMenuChecked("mStopAtChapter", _stopAtChapter);
             _enableOnlineVoices = initialPrefs.EnableOnlineVoices;
             TypoZen_TTS.EnableOnlineVoices = OnlineVoicesUsable;
-            PopulateWindowsVoicesMenu();
-            PopulateOnlineVoicesMenu();
-            var qwenMenu = FindElement("mQwenVoice") as MenuItem;
-            if (qwenMenu != null) qwenMenu.SubmenuOpened += (s, e) => { if (e.OriginalSource == qwenMenu) RebuildQwenVoiceMenu(); };
-            var breezeMenu = FindElement("mBreezeVoice") as MenuItem;
-            if (breezeMenu != null) breezeMenu.SubmenuOpened += (s, e) => { if (e.OriginalSource == breezeMenu) RebuildBreezeVoiceMenu(); };
-            BindClick("mNarrMonitor", (s, e) => SetNarrationMonitor(!NarrationMonitor.IsOpen));
-            BindClick("mNarratorSettings", (s, e) => OpenNarratorManager(_kokoroVoiceId == BreezeNarrator.VoiceId, false));
+            BuildVoiceMenus();
 
-            BindClick("mPrivacyMode", (s, e) => SetPrivacyMode(!_privacyMode));
+            BindClick("mPrivacyMode", (s, e) => SetPrivacyMode(!_prefs.PrivacyMode));
             BindClick("mWordWrap", (s, e) =>
             {
                 // Disabled in the menu when wrap has no effect (Pages / Reader / epub).
                 if (!IsWordWrapApplicable()) return;
-                SetWordWrap(!_wordWrap);
+                SetWordWrap(!_look.WordWrap);
             });
-            BindClick("mRecentEnabled", (s, e) => SetRecentFilesEnabled(!_recentFilesEnabled));
+            BindClick("mRecentEnabled", (s, e) => SetRecentFilesEnabled(!_prefs.RecentFiles));
 
             // Status-bar chapter → jump to chapter start in the page.
             try
@@ -2056,21 +1890,6 @@ namespace TypoZen
             if (viewMenu != null)
                 viewMenu.SubmenuOpened += (s, e) => RefreshViewLayoutMenu();
 
-            _cmbThemes = (ComboBox)FindElement("cmbThemes");
-            if (_cmbThemes != null)
-            {
-                _cmbThemes.SelectionChanged += (s, e) =>
-                {
-                    // ApplyViewSettingsForType moves the selector to show the theme it has
-                    // just put in the view profile; that is not the reader choosing one.
-                    if (_themeComboSilent) return;
-                    if (_cmbThemes.SelectedIndex >= 0)
-                    {
-                        ApplyTheme(_cmbThemes.SelectedIndex);
-                    }
-                };
-            }
-
             // Keyboard accelerators (WPF chrome). WebView-focused chords use
             // ComponentDispatcher filter — see InstallEditorKeyFilter.
             ApplyRestoredViewSettings(false);   // menus exist now; page settings wait for ready
@@ -2095,8 +1914,7 @@ namespace TypoZen
                 Program.PerfMark("close: state saved, stage pruned");
                 // The narrator holds several gigabytes of VRAM while it is up. It was started
                 // for this window's reading and must not outlive it.
-                try { QwenNarrator.Stop(); } catch { }
-                try { BreezeNarrator.Stop(); } catch { }
+                foreach (var n in NarratorEngine.All) try { n.Stop(); } catch { }
                 // The last passage read aloud is an audio file in %TEMP%; it goes with us.
                 try { TypoZen_TTS.DeleteAudioFiles(); } catch { }
                 Program.PerfMark("close: narrators stopped");
@@ -2134,24 +1952,10 @@ namespace TypoZen
 
             try
             {
-                int savedThemeIdx = 0;
-                string savedThemeName = null;
-                string prefsPath = PrefsPath();
-                if (File.Exists(prefsPath))
-                {
-                    string prefsText = File.ReadAllText(prefsPath, Encoding.UTF8);
-                    var match = Regex.Match(prefsText, @"\""themeIndex\""\s*:\s*(\d+)");
-                    if (match.Success) int.TryParse(match.Groups[1].Value, out savedThemeIdx);
-                    var nameMatch = Regex.Match(prefsText, @"\""themeName\""\s*:\s*\""([^\""]*)\""");
-                    if (nameMatch.Success) savedThemeName = nameMatch.Groups[1].Value;
-                }
-                string json = ReadThemesJson();
-                if (json != null)
-                {
-                    PopulateThemeDropdown(json, savedThemeIdx, savedThemeName);
-                }
+                var documents = LoadHostPrefs().For(DocType.Documents);
+                ShowThemes(ReadThemes(), documents.ThemeIndex, documents.ThemeName);
             }
-            catch {}
+            catch (Exception ex) { LogFault("themes", ex); }
             Program.PerfMark("   xaml: themes populated");
         }
 
@@ -2479,8 +2283,8 @@ namespace TypoZen
             {
                 var scroller = FindElement("tabScroller") as ScrollViewer;
                 if (scroller == null || _chromeHidden) return;
-                if (_activeTabIndex < 0 || _activeTabIndex >= _tabs.Count || _activeTabIndex >= _tabChips.Count) return;
-                object tab = _tabs[_activeTabIndex];
+                if (ActiveTab() == null || _activeTabIndex >= _tabChips.Count) return;
+                object tab = ActiveTab();
                 if (tab == _tabShown && _tabs.Count == _tabShownCount && _tabTitleWidthBuilt == _tabShownWidth) return;
                 // ‹ › may have just appeared and taken some of the strip's room.
                 scroller.UpdateLayout();
@@ -2607,84 +2411,6 @@ namespace TypoZen
         }
 
         /// <summary>
-        /// Start the narrator if it is not up, then let the page get on with it: the page
-        /// gathers the blocks, asks the sidecar for audio and plays it through the same
-        /// queue everything else reads through. Asked for by the page (host_qwen_narrate)
-        /// whenever Read Aloud, Read or Read from here is used with the Qwen voice chosen.
-        /// </summary>
-        private async void StartQwenNarration()
-        {
-            // Only the latest request narrates. Read Aloud, Stop and Read Aloud again while the
-            // narrator loads used to start both readings once it was up; Stop (host_tts_stop)
-            // and every newer request now cancel one still waiting.
-            int request = ++_narrateRequest;
-            try
-            {
-                var engine = ChosenNarrator() ?? QwenNarrator.Engine;
-                bool up = await engine.EnsureRunning(CacheDir(), _appDir, NarratorStatus, CancellationToken.None);
-                if (request != _narrateRequest) return;
-                if (!up)
-                {
-                    // The bar stays, saying why, with Retry and Close: a failure that just
-                    // vanished read as nothing having happened.
-                    NarratorFailed();
-                    string why = _narrLastSay ?? "";
-                    GC.KeepAlive(Dispatcher.BeginInvoke((Action)(() => SendMsg("cmd:narrate_failed:" + why))));
-                    return;
-                }
-                // The other narrator chosen while this one loaded: read with that one instead.
-                if (ChosenNarrator() != null && ChosenNarrator() != engine) { StartQwenNarration(); return; }
-                if (ChosenNarrator() == null) return;           // a non-narrator voice chosen meanwhile
-                SendNarratorSettings();
-                SendMsg("cmd:narrate:" + engine.BaseUrl);
-            }
-            catch (Exception ex) { LogFault("start narration", ex); }
-        }
-
-        private int _narrateRequest;
-        private DateTime _narrStartT0 = DateTime.MinValue;
-        private string _narrLastSay = "";
-
-        /// <summary>
-        /// Read Aloud > Narration Monitor on or off: the window, the menu tick, the page's reports,
-        /// and the saved choice, so it is open again at the next launch.
-        /// </summary>
-        private void SetNarrationMonitor(bool on)
-        {
-            try
-            {
-                if (on)
-                    NarrationMonitor.Open(this, () =>
-                    {
-                        // Closed with its own X: the same as unticking the menu.
-                        SetMenuChecked("mNarrMonitor", false);
-                        try { SendMsg("cmd:narr_monitor:off"); } catch { }
-                        SaveMonitorChoice(false);
-                        PushReadBar();
-                    },
-                    // Each engine's narration.log, where NarratorEngine writes it.
-                    engine => Path.Combine(engine == "breeze" ? BreezeNarrator.RootDir(CacheDir()) : QwenNarrator.RootDir(CacheDir()),
-                                           "narration.log"));
-                else NarrationMonitor.Close();
-                SetMenuChecked("mNarrMonitor", on);
-                SendMsg("cmd:narr_monitor:" + (on ? "on" : "off"));
-                SaveMonitorChoice(on);
-                PushReadBar();
-            }
-            catch (Exception ex) { LogFault("narration monitor", ex); }
-        }
-
-        /// <summary>Help > Narration: the page's panel, showing what the installed narrators do.</summary>
-        private void ShowNarrationHelp()
-        {
-            string cache = CacheDir();
-            var have = new List<string>();
-            if (QwenNarrator.Installed(cache, _appDir)) have.Add("qwen");
-            if (BreezeNarrator.Installed(cache, _appDir)) have.Add("breeze");
-            ShowHelpPanel("cmd:help_narration:" + string.Join(",", have.ToArray()));
-        }
-
-        /// <summary>
         /// Help > User Guide: the README that ships beside the exe, opened in a tab. A copy in the data
         /// folder is what opens, so an edit or a save can never touch the installed file (read-only
         /// anyway in the Store package). The copy is brought up to date whenever it differs from the
@@ -2726,174 +2452,9 @@ namespace TypoZen
                 string lastDir = _lastOpenDirectory;
                 LoadFileFromPath(guide);
                 _lastOpenDirectory = lastDir;
-                try
-                {
-                    var prefs = LoadHostPrefs();
-                    if (prefs != null && lastDir != null) { prefs.LastOpenDirectory = lastDir; WriteHostPrefs(prefs); }
-                }
-                catch { }
+                if (lastDir != null && !SuppressDocumentTraces()) ChangePrefs(p => p.LastOpenDirectory = lastDir);
             }
             catch (Exception ex) { LogFault("user guide", ex); }
-        }
-
-        private bool _monitorRestored;
-
-        private void SaveMonitorChoice(bool on)
-        {
-            try
-            {
-                var s = QwenNarrator.LoadSettings(CacheDir());
-                if (s.Monitor == on) return;
-                s.Monitor = on;
-                QwenNarrator.SaveSettings(CacheDir(), s);
-            }
-            catch { }
-        }
-
-        /// <summary>
-        /// A character as the open book's cast names them, for the monitor: the name Find characters
-        /// found ("the Baron"), without its line count; else the key, capitalised.
-        /// </summary>
-        private string CastSpeakerName(string key)
-        {
-            if (string.IsNullOrEmpty(key)) return "A character";
-            try
-            {
-                string name;
-                if (QwenNarrator.LoadCast(CacheDir(), _currentFilePath).Names.TryGetValue(key, out name) && !string.IsNullOrWhiteSpace(name))
-                {
-                    int cut = name.IndexOf("  (");
-                    return (cut > 0 ? name.Substring(0, cut) : name).Trim();
-                }
-            }
-            catch { }
-            return System.Globalization.CultureInfo.CurrentCulture.TextInfo.ToTitleCase(key);
-        }
-
-        /// <summary>A voice id as the reader knows it, for the monitor: that narrator's own list.</summary>
-        private string NarratorVoiceName(string engine, string id)
-        {
-            try
-            {
-                foreach (var v in engine == "Breeze" ? BreezeNarrator.SavedVoices(CacheDir()) : QwenNarrator.SavedVoices(CacheDir()))
-                    if (v.Key == id) return v.Value;
-            }
-            catch { }
-            return string.IsNullOrEmpty(id) ? "the narrator's voice" : id;
-        }
-
-        /// <summary>
-        /// The narrator the chosen reading voice belongs to -- Qwen or Breeze -- or null for a
-        /// Kokoro or Windows voice. Both answer the same requests; this decides which is asked.
-        /// </summary>
-        private NarratorEngine ChosenNarrator()
-        {
-            if (_kokoroVoiceId == QwenNarrator.VoiceId) return QwenNarrator.Engine;
-            if (_kokoroVoiceId == BreezeNarrator.VoiceId) return BreezeNarrator.Engine;
-            return null;
-        }
-
-        /// <summary>
-        /// The narrator's voice and style, the reading speed and the open book's cast, to the
-        /// page, which puts them on every request. Before each narration, and whenever Narrator
-        /// settings or the speed are saved.
-        /// </summary>
-        private void SendNarratorSettings()
-        {
-            try
-            {
-                string json = ChosenNarrator() == BreezeNarrator.Engine
-                    ? BreezeNarrator.PageSettingsJson(CacheDir(), _currentFilePath, _ttsSpeed, SuppressDocumentTraces())
-                    : QwenNarrator.PageSettingsJson(CacheDir(), _currentFilePath, _ttsSpeed, SuppressDocumentTraces());
-                SendMsg("cmd:narrator_settings:" + json);
-                SendMsg("cmd:narr_monitor:" + (NarrationMonitor.IsOpen ? "on" : "off"));
-                SendMsg("cmd:stop_at_chapter:" + (_stopAtChapter ? "on" : "off"));
-            }
-            catch (Exception ex) { LogFault("narrator settings", ex); }
-        }
-
-        /// <summary>
-        /// File &gt; Read Aloud &gt; Stop at end of chapter. Remembered with the voice and the speed.
-        /// The page applies it to the reading underway and to the next one.
-        /// </summary>
-        private bool _stopAtChapter;
-
-        private void SetStopAtChapter(bool on)
-        {
-            _stopAtChapter = on;
-            SetMenuChecked("mStopAtChapter", on);
-            try
-            {
-                var prefs = LoadHostPrefs();
-                prefs.StopAtChapter = on;
-                WriteHostPrefs(prefs);
-            }
-            catch (Exception ex) { LogFault("stop at chapter", ex); }
-            try { SendMsg("cmd:stop_at_chapter:" + (on ? "on" : "off")); } catch { }
-            PushReadBar();
-        }
-
-        /// <summary>
-        /// The narrator's start-up, told to the page and the status bar. Called from the start-up's
-        /// background thread, so posted to the UI thread: SendMsg touches the WebView, which
-        /// throws off it -- and the try/catch here swallowed that, so every message after the
-        /// first ("Starting the narrator..."), the clock and the failure included, silently
-        /// never arrived (found 2026-09-24).
-        /// </summary>
-        private void NarratorStatus(string m)
-        {
-            try
-            {
-                Dispatcher.BeginInvoke((Action)(() =>
-                {
-                    try { SendMsg("cmd:narrator_status:" + (m ?? "")); } catch (Exception ex) { LogFault("narrator status", ex); }
-                    // The same, as figures for the reading bar's caption: which narrator, how long
-                    // so far, how long it usually takes. A failure's words are kept for its caption.
-                    try
-                    {
-                        if (string.IsNullOrEmpty(m)) _narrStartT0 = DateTime.MinValue;
-                        else if (m.StartsWith("Starting") || m.StartsWith("Restarting"))
-                        {
-                            if (_narrStartT0 == DateTime.MinValue) _narrStartT0 = DateTime.Now;
-                            bool breeze = (ChosenNarrator() ?? QwenNarrator.Engine) == BreezeNarrator.Engine;
-                            SendMsg("cmd:narrator_starting:{\"engine\":\"" + (breeze ? "Breeze" : "Qwen") + "\",\"waited\":"
-                                + (int)(DateTime.Now - _narrStartT0).TotalSeconds + ",\"usual\":" + (breeze ? 40 : 25) + "}");
-                        }
-                        else _narrLastSay = m;
-                    }
-                    catch (Exception ex) { LogFault("narrator starting", ex); }
-                    // Only the narrator's start-up reports through here; the page reports the rest.
-                    if (!string.IsNullOrEmpty(m)) _narrationPhase = "starting";
-                    else if (_narrationPhase == "starting") _narrationPhase = "";
-                    UpdateVoiceStatus();
-                }));
-            }
-            catch { }
-        }
-
-        /// <summary>
-        /// Warm-up: with a Qwen voice reading and a book open, start the narrator now and have
-        /// the page render the passage on screen, so Read Aloud there starts at once instead of
-        /// after a model load and a first render. Runs when a book opens, when TypoZen restores
-        /// a Qwen voice at launch, and when a Qwen voice is chosen. Markdown documents and other
-        /// voices start nothing. Said in the status bar only: a book opening should not pop up
-        /// a message. The narrator still stops itself after 15 idle minutes.
-        /// </summary>
-        private async void WarmNarrator()
-        {
-            try
-            {
-                string book = _currentFilePath;
-                var engine = ChosenNarrator();
-                if (engine == null || !IsBookPath(book)) return;
-                if (!engine.Installed(CacheDir(), _appDir)) return;
-                bool up = await engine.EnsureRunning(CacheDir(), _appDir, WarmStatus, CancellationToken.None);
-                if (!up) { NarratorFailed(); return; }
-                if (_currentFilePath != book || ChosenNarrator() != engine) return;
-                SendNarratorSettings();
-                SendMsg("cmd:narrate_warm:" + engine.BaseUrl);
-            }
-            catch (Exception ex) { LogFault("warm narrator", ex); }
         }
 
         private static bool IsDocxPath(string path)
@@ -2906,298 +2467,6 @@ namespace TypoZen
             return !string.IsNullOrEmpty(path)
                 && (path.EndsWith(".epub", StringComparison.OrdinalIgnoreCase)
                     || path.EndsWith(".docx", StringComparison.OrdinalIgnoreCase));
-        }
-
-        /// <summary>
-        /// The narrator did not start: the status bar says so, rather than "starting" left behind.
-        /// Queued behind the start-up's own status updates, so it is the last word.
-        /// </summary>
-        private void NarratorFailed()
-        {
-            try { Dispatcher.BeginInvoke((Action)(() => { _narrationPhase = "failed"; UpdateVoiceStatus(); })); }
-            catch { }
-        }
-
-        /// <summary>The narrator's start-up during a warm-up: the status bar, not the page.</summary>
-        private void WarmStatus(string m)
-        {
-            try
-            {
-                Dispatcher.BeginInvoke((Action)(() =>
-                {
-                    if (!string.IsNullOrEmpty(m)) _narrationPhase = "starting";
-                    else if (_narrationPhase == "starting") _narrationPhase = "";
-                    UpdateVoiceStatus();
-                }));
-            }
-            catch { }
-        }
-
-        /// <summary>
-        /// A Qwen narrator voice chosen from Read Aloud: it becomes the reading voice and the
-        /// narrator's voice at once, and the page is told straight away -- a narration already
-        /// playing restarts at its paragraph in the new voice. The narrator starts now, in the
-        /// background, so its model load is paid while the reader finds their place; with a
-        /// book open, the passage on screen is rendered too (WarmNarrator).
-        /// </summary>
-        private async void ChooseQwenVoice(string voiceId, string name)
-        {
-            try { VoiceList.Used(CacheDir(), voiceId); } catch (Exception ex) { LogFault("recent voices", ex); }
-            try
-            {
-                var s = QwenNarrator.LoadSettings(CacheDir());
-                s.Voice = voiceId;
-                QwenNarrator.SaveSettings(CacheDir(), s);
-            }
-            catch (Exception ex) { LogFault("narrator voice", ex); }
-            SetKokoroVoice(QwenNarrator.VoiceId, name);
-            SendNarratorSettings();
-            RebuildQwenVoiceMenu();
-            try
-            {
-                bool up = await QwenNarrator.EnsureRunning(CacheDir(), _appDir, NarratorStatus, CancellationToken.None);
-                if (!up) NarratorFailed();
-                else if (IsBookPath(_currentFilePath)) WarmNarrator();
-            }
-            catch (Exception ex) { LogFault("start narrator", ex); }
-        }
-
-        /// <summary>
-        /// Read Aloud > Qwen Narrator: every saved narrator voice, with the one reading ticked
-        /// and named in the header. Built from disk each time it opens, so a voice kept in
-        /// Narrator Manager is there at once, and the label can never show a voice that is not
-        /// the one in use.
-        /// </summary>
-        private void RebuildQwenVoiceMenu()
-        {
-            var menu = FindElement("mQwenVoice") as MenuItem;
-            if (menu == null) return;
-            try
-            {
-                string cache = CacheDir();
-                string current = QwenNarrator.CurrentVoice(cache);
-                bool qwenReading = _kokoroVoiceId == QwenNarrator.VoiceId;
-                string currentName = QwenNarrator.DefaultVoiceName;
-                foreach (var v in QwenNarrator.SavedVoices(cache)) if (v.Key == current) currentName = v.Value;
-                FillNarratorVoiceMenu(menu, false, current, qwenReading, ChooseQwenVoice);
-                // Only the narrator that is reading names its voice: two names read as two readers.
-                menu.Header = qwenReading ? "_Qwen Narrator: " + currentName.Replace("_", "__") : "_Qwen Narrator";
-            }
-            catch (Exception ex) { LogFault("qwen voice menu", ex); }
-            UpdateVoiceStatus();
-        }
-
-        /// <summary>
-        /// A Breeze narrator voice chosen from Read Aloud: as ChooseQwenVoice. Starting Breeze
-        /// takes the Qwen narrator off the graphics card (NarratorEngine).
-        /// </summary>
-        private async void ChooseBreezeVoice(string voiceId, string name)
-        {
-            try { VoiceList.Used(CacheDir(), voiceId); } catch (Exception ex) { LogFault("recent voices", ex); }
-            try { BreezeNarrator.SetVoice(CacheDir(), voiceId); }
-            catch (Exception ex) { LogFault("breeze voice", ex); }
-            SetKokoroVoice(BreezeNarrator.VoiceId, name);
-            SendNarratorSettings();
-            RebuildBreezeVoiceMenu();
-            try
-            {
-                bool up = await BreezeNarrator.EnsureRunning(CacheDir(), _appDir, NarratorStatus, CancellationToken.None);
-                if (!up) NarratorFailed();
-                else if (IsBookPath(_currentFilePath)) WarmNarrator();
-            }
-            catch (Exception ex) { LogFault("start breeze narrator", ex); }
-        }
-
-        /// <summary>
-        /// A narrator's voice submenu, kept short however many voices there are: the voice in use,
-        /// the favourites (starred), the last few chosen, grouped by gender, then "All voices..."
-        /// for the rest, in the picker (VoicePicker). Breeze can make dozens; the menu listed them
-        /// all (Ed, 2026-10-18).
-        /// </summary>
-        private void FillNarratorVoiceMenu(MenuItem menu, bool breeze, string current, bool reading, Action<string, string> choose)
-        {
-            string cache = CacheDir();
-            var entries = VoiceList.Entries(cache, breeze);
-            var byId = new Dictionary<string, VoiceEntry>();
-            foreach (var e in entries) byId[e.Id] = e;
-            menu.Items.Clear();
-            var shown = new HashSet<string>();
-            Action<VoiceEntry> add = e =>
-            {
-                if (e == null || !shown.Add(e.Id)) return;
-                var mi = new MenuItem
-                {
-                    Header = (e.Favourite ? "\u2605 " : "") + e.Name.Replace("_", "__"),
-                    IsCheckable = true, IsChecked = reading && e.Id == current
-                };
-                string id = e.Id, name = e.Name;
-                mi.Click += (s, a) => choose(id, name);
-                menu.Items.Add(mi);
-            };
-            // Which voices: the favourites, the last few chosen that are not favourites, and the
-            // voice in use if it is neither.
-            var picked = new List<VoiceEntry>();
-            foreach (var e in entries) if (e.Favourite) picked.Add(e);
-            var recentOnes = new List<VoiceEntry>();
-            foreach (string id in VoiceList.Recent(cache))
-            {
-                if (recentOnes.Count >= VoiceList.RecentKept) break;
-                VoiceEntry e;
-                if (byId.TryGetValue(id, out e) && !e.Favourite) recentOnes.Add(e);
-            }
-            VoiceEntry cur;
-            bool curListed = byId.TryGetValue(current ?? "", out cur) && (cur.Favourite || recentOnes.Contains(cur));
-            // Grouped by gender, a divider between groups, so a favourite is found by eye (Ed,
-            // 2026-10-18): female, male, then neutral or not known. In each, the voice in use if
-            // it is not otherwise listed, the favourites, then the recent ones.
-            bool first = true;
-            foreach (string g in new[] { "female", "male", "" })
-            {
-                Func<VoiceEntry, bool> inGroup = e => g.Length > 0 ? e.Gender == g : (e.Gender != "female" && e.Gender != "male");
-                var group = new List<VoiceEntry>();
-                if (cur != null && !curListed && inGroup(cur)) group.Add(cur);
-                foreach (var e in picked) if (inGroup(e)) group.Add(e);
-                foreach (var e in recentOnes) if (inGroup(e)) group.Add(e);
-                if (group.Count == 0) continue;
-                if (!first) menu.Items.Add(new Separator());
-                first = false;
-                foreach (var e in group) add(e);
-            }
-            menu.Items.Add(new Separator());
-            var allVoices = new MenuItem { Header = "_All voices (" + entries.Count + ")..." };
-            allVoices.Click += (s, a) => ShowVoicePicker(breeze);
-            menu.Items.Add(allVoices);
-        }
-
-        /// <summary>
-        /// Narrator Manager, on the narrator given (`breeze`), and on its Manage voices tab when
-        /// `openVoices` -- as All voices' "Manage voices..." asks.
-        /// </summary>
-        private void OpenNarratorManager(bool breezeSide, bool openVoices)
-        {
-            try
-            {
-                NarratorDialog.Show(this, CacheDir(), _appDir, _currentFilePath, SendMsg,
-                                    () => { SendNarratorSettings(); RebuildQwenVoiceMenu(); RebuildBreezeVoiceMenu(); },
-                                    breezeSide,
-                                    breeze =>
-                                    {
-                                        // The narrator chosen at the top of Narrator Manager becomes the reading voice.
-                                        string cache = CacheDir();
-                                        string id = breeze ? BreezeNarrator.CurrentVoice(cache) : QwenNarrator.CurrentVoice(cache), name = id;
-                                        foreach (var v in breeze ? BreezeNarrator.SavedVoices(cache) : QwenNarrator.SavedVoices(cache)) if (v.Key == id) name = v.Value;
-                                        SetKokoroVoice(breeze ? BreezeNarrator.VoiceId : QwenNarrator.VoiceId, name);
-                                    },
-                                    // Chosen when a recording starts, so Privacy Mode turning on
-                                    // while the window is open still keeps the take out of the cache.
-                                    () => Path.Combine(SuppressDocumentTraces() ? PrivateLoadDir() : CacheDir(), "recordings"),
-                                    openVoices);
-            }
-            catch (Exception ex) { LogFault("narrator settings", ex); }
-        }
-
-        /// <summary>All voices: the picker, searchable; choosing there is choosing in the menu.</summary>
-        private void ShowVoicePicker(bool breeze)
-        {
-            try
-            {
-                string cache = CacheDir();
-                string current = breeze ? BreezeNarrator.CurrentVoice(cache) : QwenNarrator.CurrentVoice(cache);
-                VoicePicker.Show(this, cache, breeze, current,
-                    (id, name) => { if (breeze) ChooseBreezeVoice(id, name); else ChooseQwenVoice(id, name); },
-                    () => OpenNarratorManager(breeze, true));
-            }
-            catch (Exception ex) { LogFault("voice picker", ex); }
-        }
-
-        /// <summary>Read Aloud > Breeze Narrator: as RebuildQwenVoiceMenu, with Breeze's voices.</summary>
-        private void RebuildBreezeVoiceMenu()
-        {
-            var menu = FindElement("mBreezeVoice") as MenuItem;
-            if (menu == null) return;
-            try
-            {
-                string cache = CacheDir();
-                string current = BreezeNarrator.CurrentVoice(cache);
-                bool reading = _kokoroVoiceId == BreezeNarrator.VoiceId;
-                string currentName = BreezeNarrator.DefaultVoiceName;
-                foreach (var v in BreezeNarrator.SavedVoices(cache)) if (v.Key == current) currentName = v.Value;
-                FillNarratorVoiceMenu(menu, true, current, reading, ChooseBreezeVoice);
-                menu.Header = reading ? "_Breeze Narrator: " + currentName.Replace("_", "__") : "_Breeze Narrator";
-            }
-            catch (Exception ex) { LogFault("breeze voice menu", ex); }
-            UpdateVoiceStatus();
-        }
-
-        /// <summary>
-        /// Builds the voice list from ExtensionCatalog.Voices and keeps the tick on the
-        /// chosen one. Built rather than written out, because the same list also decides
-        /// what the installer downloads -- when it was four hardcoded copies, the menu
-        /// offered fourteen of the twenty-eight voices that were being downloaded.
-        /// </summary>
-        private void RebuildKokoroVoiceMenu()
-        {
-            var menu = FindElement("mKokoroMenu") as MenuItem;
-            if (menu == null) return;
-            menu.Items.Clear();
-            string lastGroup = null;
-            foreach (string row in ExtensionCatalog.Voices)
-            {
-                string id = ExtensionCatalog.VoiceId(row);
-                string group = ExtensionCatalog.VoiceGroup(row);
-                if (lastGroup != null && group != lastGroup) menu.Items.Add(new Separator());
-                lastGroup = group;
-                var mi = new MenuItem
-                {
-                    Header = ExtensionCatalog.VoiceName(row) + " - " + group + " (" + ExtensionCatalog.VoiceGrade(row) + ")",
-                    IsCheckable = true,
-                    IsChecked = id == _kokoroVoiceId,
-                    Tag = id
-                };
-                string voiceId = id, friendly = ExtensionCatalog.VoiceName(row);
-                mi.Click += (s2, e2) => {
-                    SetKokoroVoice(voiceId, friendly);
-                    SendMsg("cmd:kokoro_sample:" + voiceId + ":Hi, I am " + friendly);
-                };
-                menu.Items.Add(mi);
-            }
-        }
-
-        /// <summary>The voice the page is using, so the menu can show it.</summary>
-        private string _kokoroVoiceId = "";
-
-        private void SetKokoroVoice(string voiceId, string friendlyName = "")
-        {
-            _kokoroVoiceId = voiceId ?? "";
-            TickKokoroVoice();
-            // One voice speaks, so the other menu has to let go of its tick. Picking a
-            // Windows voice already came through here and cleared the Kokoro one; going
-            // the other way left both menus claiming to be in use.
-            UpdateWindowsVoicesCheckmark();
-            SendMsg("cmd:kokoro_voice:" + voiceId + ":" + friendlyName);
-        }
-
-        /// <summary>Whether this is one of Kokoro's voices rather than a Windows one.</summary>
-        private static bool IsKokoroVoiceId(string id)
-        {
-            if (string.IsNullOrEmpty(id)) return false;
-            foreach (string row in ExtensionCatalog.Voices)
-                if (ExtensionCatalog.VoiceId(row) == id) return true;
-            return false;
-        }
-
-        /// <summary>Moves the tick without telling the page -- for what the page told us.</summary>
-        private void TickKokoroVoice()
-        {
-            RebuildQwenVoiceMenu();
-            RebuildBreezeVoiceMenu();
-            var menu = FindElement("mKokoroMenu") as MenuItem;
-            if (menu == null) return;
-            foreach (var o in menu.Items)
-            {
-                var mi = o as MenuItem;
-                if (mi != null) mi.IsChecked = (string)mi.Tag == _kokoroVoiceId;
-            }
         }
 
         private void BindClick(string name, RoutedEventHandler handler)
@@ -3631,7 +2900,7 @@ namespace TypoZen
             {
                 e.Cancel = false;
                 try { SaveWindowState(); } catch { }
-                try { PersistSessionMeta(); } catch { }
+                try { TakePagePrefs(null); } catch { }
                 try { PersistTabSession(); } catch { }
                 return;
             }
@@ -3686,8 +2955,7 @@ namespace TypoZen
                 for (int i = 0; i < pending.Count; i++)
                 {
                     var tab = pending[i];
-                    bool isActive = (_activeTabIndex >= 0 && _tabs.Count > _activeTabIndex
-                        && _tabs[_activeTabIndex] == tab);
+                    bool isActive = tab == ActiveTab();
 
                     var res = ThemedPrompt.ShowChoices(
                         "Save changes to " + TabDisplayName(tab) + "?",
@@ -3738,7 +3006,7 @@ namespace TypoZen
                 _isDirty = false;
                 _unsavedTextSettled = true;   // the only way out that has asked about all of it
                 SaveWindowState();
-                PersistSessionMeta();
+                TakePagePrefs(null);
                 PersistTabSession();
                 Program.PerfMark("close: Closing handler done, session saved");
             }
@@ -3757,7 +3025,6 @@ namespace TypoZen
             }
             catch { }
             if (ActiveTabLooksClean()) return true;
-            if (_e2eMode) return true;
             NotifyEditorSyncFailedForTabOp();
             return false;
         }
@@ -3820,7 +3087,7 @@ namespace TypoZen
             if (string.IsNullOrEmpty(ext)) return NativeRole.None;
             ext = ext.ToLowerInvariant();
             // A PDF is not native any more: it opens in the editor page through PDF.js
-            // (DocKind.Pdf, OpenPdf). NativeRole.Pdf remains only for printing the original.
+            // (DocKind.Pdf, ShowPdf). NativeRole.Pdf remains only for printing the original.
             if (ext == ".png" || ext == ".jpg" || ext == ".jpeg" || ext == ".gif"
                 || ext == ".webp" || ext == ".bmp" || ext == ".ico" || ext == ".svg"
                 || ext == ".avif" || ext == ".jfif")
@@ -3892,7 +3159,7 @@ namespace TypoZen
                 string head = payload.Length > 8192 ? payload.Substring(0, 8192) : payload;
                 var m = Regex.Match(head, "\"title\":\"((?:\\\\.|[^\"\\\\])*)\"");
                 if (!m.Success) return "";
-                string t = Regex.Unescape(m.Groups[1].Value);
+                string t = Json.Unescape(m.Groups[1].Value);
                 t = Regex.Replace(t, @"\s+", " ").Trim();
                 return t.Length > 120 ? t.Substring(0, 120) : t;
             }
@@ -3903,7 +3170,6 @@ namespace TypoZen
         private static string TabDisplayName(DocTab tab)
         {
             if (tab == null) return "Untitled.md";
-            if (tab.Kind == DocKind.Library) return "Library";
             return string.IsNullOrEmpty(tab.FilePath) ? "Untitled.md" : Path.GetFileName(tab.FilePath);
         }
 
@@ -3943,7 +3209,6 @@ namespace TypoZen
         private const double LossRatioTrigger = 0.30;   // must lose this share of the file
         private const int LossMinDocChars = 200;        // ...of a document at least this big
         private const int LossMinLostChars = 200;       // ...and this much in absolute terms
-        private int _lossPromptCount;                   // times the guard fired (E2E probe)
 
         /// <summary>
         /// Would writing <paramref name="newText"/> over <paramref name="oldText"/> drop a
@@ -4013,13 +3278,8 @@ namespace TypoZen
             string summary;
             if (!WouldLoseContent(oldText, newText, out summary)) return true;
 
-            // Detection happens before the headless bail-out, so the E2E can prove the
-            // guard is actually reached on the real save path rather than just unit-testing
-            // the predicate and assuming it is wired up.
-            _lossPromptCount++;
-            if (_e2eMode) return true;              // never block a headless run on a dialog
-
-            var res = ThemedPrompt.Show(
+            WinForms.DialogResult res;
+            if (!TryDiskPromptStub(out res)) res = ThemedPrompt.Show(
                 summary + "\nSave anyway?",
                 "Large amount of content would be lost",
                 WinForms.MessageBoxButtons.YesNo,
@@ -4039,7 +3299,6 @@ namespace TypoZen
             int lost = 0;
             foreach (char c in newText) if (c == '�') lost++;
             if (lost == 0) return true;
-            if (_e2eMode) return true;             // never block a headless run on a dialog
             var res = ThemedPrompt.Show(
                 (lost == 1 ? "1 character" : lost + " characters") + " in this file could not be read as text and show as �. " +
                 "Saving writes � in their place, and the original bytes are lost." +
@@ -4101,7 +3360,6 @@ namespace TypoZen
             WinForms.DialogResult res;
             if (!TryDiskPromptStub(out res))
             {
-                if (_e2eMode) return true;
                 string name = TabDisplayName(tab);
                 res = canKeep
                     ? ThemedPrompt.ShowChoices(
@@ -4219,18 +3477,7 @@ namespace TypoZen
                     return false;
                 }
                 // Clean duplicate tab: drop it so this tab becomes the sole owner.
-                int removeAt = otherIdx;
-                if (removeAt < _activeTabIndex) _activeTabIndex--;
-                else if (removeAt == _activeTabIndex)
-                {
-                    // Should not happen (active is usually the saver); keep saver active.
-                }
-                _tabs.RemoveAt(removeAt);
-                if (_activeTabIndex >= _tabs.Count)
-                    _activeTabIndex = _tabs.Count - 1;
-                // Re-find saver index after removal
-                int self = _tabs.IndexOf(tab);
-                if (self >= 0) _activeTabIndex = self;
+                RemoveTab(other, tab);
             }
 
             // A read-only file stays read-only. The atomic write used to swap it aside and
@@ -4238,13 +3485,12 @@ namespace TypoZen
             // left the old copy beside it as name.old (2026-11-22).
             if (IsReadOnlyFile(path))
             {
-                if (!_e2eMode)
-                    ThemedPrompt.Show(
-                        this,
-                        Path.GetFileName(path) + " is read-only." +
-                        Environment.NewLine + Environment.NewLine +
-                        "Use Save As to save your changes under another name.",
-                        "Read-only file", MessageBoxButton.OK, MessageBoxImage.Information);
+                ThemedPrompt.Show(
+                    this,
+                    Path.GetFileName(path) + " is read-only." +
+                    Environment.NewLine + Environment.NewLine +
+                    "Use Save As to save your changes under another name.",
+                    "Read-only file", MessageBoxButton.OK, MessageBoxImage.Information);
                 return false;
             }
 
@@ -4254,28 +3500,21 @@ namespace TypoZen
             // existing document is a deliberate replacement — comparing two unrelated
             // files would fire every time, and Windows already asked about overwriting.
             bool overwritingOwnFile = !forceSaveAs &&
-                string.Equals(path, tab.FilePath, StringComparison.OrdinalIgnoreCase);
+                string.Equals(path, FullPathOr(tab.FilePath), StringComparison.OrdinalIgnoreCase);
             if (overwritingOwnFile)
             {
                 string ignored, ignoredEnc;
                 if (EngineDiskTextChanged(tab, path, out ignored, out ignoredEnc))
                 {
                     WinForms.DialogResult overwrite;
-                    if (TryDiskPromptStub(out overwrite))
-                    {
-                        if (overwrite != WinForms.DialogResult.Yes) return false;
-                    }
-                    else if (!_e2eMode)
-                    {
-                        overwrite = ThemedPrompt.Show(
-                            "This file has changed on disk since it was opened or last saved.\n\n" +
-                            "Save anyway and overwrite those changes?",
-                            "File changed on disk",
-                            WinForms.MessageBoxButtons.YesNo,
-                            WinForms.MessageBoxIcon.Warning,
-                            WinForms.MessageBoxDefaultButton.Button2);
-                        if (overwrite != WinForms.DialogResult.Yes) return false;
-                    }
+                    if (!TryDiskPromptStub(out overwrite)) overwrite = ThemedPrompt.Show(
+                        "This file has changed on disk since it was opened or last saved.\n\n" +
+                        "Save anyway and overwrite those changes?",
+                        "File changed on disk",
+                        WinForms.MessageBoxButtons.YesNo,
+                        WinForms.MessageBoxIcon.Warning,
+                        WinForms.MessageBoxDefaultButton.Button2);
+                    if (overwrite != WinForms.DialogResult.Yes) return false;
                 }
             }
             if (overwritingOwnFile && !ConfirmOverwriteLoss(tab, path, outText)) return false;
@@ -4300,8 +3539,8 @@ namespace TypoZen
             {
                 _ignoreDiskWatchUntil = DateTime.UtcNow.AddSeconds(2);
                 byte[] asRead = keepFormat ? EncodeAsRead(tab.SourceEncoding, outText) : null;
-                if (asRead != null) WriteStateFileAtomic(path, asRead);
-                else WriteStateFileAtomic(path, outText);
+                if (asRead != null) SafeFile.Write(path, asRead);
+                else SafeFile.Write(path, outText);
             }
             catch (Exception ex)
             {
@@ -4314,7 +3553,7 @@ namespace TypoZen
                     foreach (var kv in imgRewrites) { try { File.Delete(Path.Combine(dir, kv.Value.Replace('/', '\\'))); } catch { } }
                 }
                 catch { }
-                WinForms.MessageBox.Show("Error saving file: " + ex.Message, "Error",
+                ThemedPrompt.Show("Error saving file: " + ex.Message, "Error",
                     WinForms.MessageBoxButtons.OK, WinForms.MessageBoxIcon.Error);
                 return false;
             }
@@ -4331,7 +3570,7 @@ namespace TypoZen
             // HTML or code: TypoZen put no pictures there, so they are not its to remove.
             if (!IsCodePath(path)) PruneOrphanedAssets(path, tab.Content);
 
-            bool isActive = (_activeTabIndex >= 0 && _activeTabIndex < _tabs.Count && _tabs[_activeTabIndex] == tab);
+            bool isActive = (ActiveTab() != null && ActiveTab() == tab);
             // The page's own copy of the text still has the pending links; rewrite them
             // before save_success records it as clean, or the next save writes them back.
             // An inactive tab reloads from tab.Content, which is already rewritten.
@@ -4343,7 +3582,7 @@ namespace TypoZen
                 SendMsg("save_success");
                 UpdateStatusDisplay();
             }
-            PersistSessionMeta();
+            TakePagePrefs(null);
             AddRecentFile(path);
             PersistTabSession();
             RebuildTabStrip();
@@ -4361,28 +3600,13 @@ namespace TypoZen
                     // The shared one-pass unescape. This had its own copy, which read \b and
                     // \f as the letters b and f, so a document holding either character came
                     // back changed from every host pull.
-                    return JsonUnescape(encoded.Substring(1, encoded.Length - 2));
+                    return Json.Unescape(encoded.Substring(1, encoded.Length - 2));
                 }
             }
             catch { }
             return encoded;
         }
 
-        /// <summary>
-        /// Write a file without a torn-write window: full contents go to path.tmp in the
-        /// same folder, flushed to disk, then swapped in as path.
-        ///
-        /// Used for:
-        ///   • settings.json / session meta (prefs + scratchpad)
-        ///   • the user's document on Save (so a crash mid-write cannot truncate the .md)
-        ///
-        /// Sequence:
-        ///   1. Write + flush the complete temp file
-        ///   2. Prefer File.Replace(tmp → path) so the original is never absent
-        ///   3. If Replace fails (some network / OneDrive edge cases): delete original,
-        ///      then rename temp → path (what you described as the simple mental model)
-        ///
-        /// Also creates the parent directory when missing.
         // ---- Reading position per book ------------------------------------------------
         //
         // A book is not a document you edit, it is one you are part way through. The tab
@@ -4435,7 +3659,7 @@ namespace TypoZen
                 var sb = new StringBuilder();
                 foreach (string key in _bookPositionsOrder.Newest(_bookPositions.Keys, MaxRememberedBooks))
                     sb.AppendLine(_bookPositions[key] + "\t" + key);
-                WriteStateFileAtomic(BookPositionsPath(), sb.ToString());
+                SafeFile.Write(BookPositionsPath(), sb.ToString());
             }
             catch { }
         }
@@ -4527,7 +3751,6 @@ namespace TypoZen
         // What the user picked, and what _dictionary / _thesaurus currently hold. They differ
         // for the moment between a switch and the load it starts; a lookup in that moment
         // waits for the load instead of answering from the old dictionary.
-        private volatile string _dictionaryChoice = "";
         private string _loadedChoice;                    // guarded by _lexiconLock
 
         private string DictionariesDir() { return Path.Combine(CacheDir(), "dictionaries"); }
@@ -4538,9 +3761,6 @@ namespace TypoZen
         /// </summary>
         private void StartLexiconLoad()
         {
-            // Read ahead of RestoreWindowState, which runs later in construction: loading
-            // the built-in dictionary first and then switching would index twice.
-            _dictionaryChoice = SavedDictionaryChoice();
             Task.Run(() => LoadLexicons());
         }
 
@@ -4550,34 +3770,17 @@ namespace TypoZen
         {
             lock (_lexiconLock)
             {
-                string want = _dictionaryChoice ?? "";
+                string want = _prefs.Dictionary ?? "";
                 if (_loadedChoice == want) return;
                 string dir = want.Length == 0 ? null : Path.Combine(DictionariesDir(), want);
-                if (dir != null && Directory.Exists(dir))
-                {
-                    // All of that dictionary, synonyms included: a folder without a
-                    // thesaurus has no synonyms, rather than borrowing the built-in ones.
-                    _dictionary = OpenLexiconIn(dir, "dictionary");
-                    _thesaurus = OpenLexiconIn(dir, "thesaurus");
-                }
-                else
-                {
-                    // Chosen folder gone (deleted, renamed): the built-in one answers.
-                    _dictionary = LoadLexicon("dictionary");
-                    _thesaurus = LoadLexicon("thesaurus");
-                }
+                // All of the chosen dictionary, synonyms included: a folder without a thesaurus
+                // has no synonyms, rather than borrowing the built-in ones. Its folder gone
+                // (deleted, renamed): the built-in one answers.
+                string[] from = dir != null && Directory.Exists(dir) ? new[] { dir } : new[] { CacheDir(), _appDir };
+                _dictionary = LoadLexicon(from, "dictionary");
+                _thesaurus = LoadLexicon(from, "thesaurus");
                 _loadedChoice = want;
             }
-        }
-
-        private static Lexicon OpenLexiconIn(string dir, string stem)
-        {
-            foreach (string name in new[] { stem + ".tsv", stem + ".json" })
-            {
-                Lexicon lex = Lexicon.Open(Path.Combine(dir, name));
-                if (lex != null) return lex;
-            }
-            return null;
         }
 
         /// <summary>(id, menu label) for every dictionary present; the built-in one first.</summary>
@@ -4612,7 +3815,7 @@ namespace TypoZen
             {
                 string root = DictionariesDir();
                 Directory.CreateDirectory(root);
-                Process.Start("explorer.exe", "\"" + root + "\"");
+                Folders.Show(root);
             }
             catch (Exception ex) { LogFault("open dictionaries folder", ex); }
         }
@@ -4627,7 +3830,7 @@ namespace TypoZen
             {
                 ExtensionsDialog.Show(DialogOwner(), CacheDir(), RefreshExtensionState, id =>
                 {
-                    if (id == ExtensionCatalog.KokoroId) SetKokoroVoice(ExtensionCatalog.DefaultVoice, "Heart");
+                    if (id == ExtensionCatalog.KokoroId) ChooseVoice(ExtensionCatalog.DefaultVoice, "Heart");
                 },
                 // Not offered: no row in Extensions at all (null hides it).
                 EdgeSpeechClient.Offered ? (Func<bool>)(() => OnlineVoicesUsable) : null,
@@ -4645,47 +3848,32 @@ namespace TypoZen
             try
             {
                 string cache = CacheDir();
-                bool kokoro = ExtensionCatalog.KokoroInstalled(cache);
-
-                var menu = FindElement("mKokoroMenu") as MenuItem;
-                if (menu != null) menu.Visibility = kokoro ? Visibility.Visible : Visibility.Collapsed;
-
-                bool qwen = QwenNarrator.Installed(cache, _appDir);
-                var narrate = FindElement("mQwenVoice") as MenuItem;
-                if (narrate != null) narrate.Visibility = qwen ? Visibility.Visible : Visibility.Collapsed;
-                bool breeze = BreezeNarrator.Installed(cache, _appDir);
-                var breezeNarrate = FindElement("mBreezeVoice") as MenuItem;
-                if (breezeNarrate != null) breezeNarrate.Visibility = breeze ? Visibility.Visible : Visibility.Collapsed;
-                var narratorSettings = FindElement("mNarratorSettings") as MenuItem;
-                if (narratorSettings != null) narratorSettings.Visibility = qwen || breeze ? Visibility.Visible : Visibility.Collapsed;
-                foreach (string helpName in new[] { "mHelpNarration", "sepNarrTools" })
+                Action<string, bool> show = (name, on) => ((FrameworkElement)FindElement(name)).Visibility = on ? Visibility.Visible : Visibility.Collapsed;
+                bool kokoro = ExtensionCatalog.KokoroInstalled(cache), narrators = false;
+                show("mKokoroMenu", kokoro);
+                foreach (var n in NarratorEngine.All)
                 {
-                    var helpItem = FindElement(helpName) as Control;
-                    if (helpItem != null) helpItem.Visibility = qwen || breeze ? Visibility.Visible : Visibility.Collapsed;
+                    bool have = n.Installed(cache, _appDir);
+                    narrators |= have;
+                    NarratorMenu(n).Visibility = have ? Visibility.Visible : Visibility.Collapsed;
                 }
+                foreach (string name in new[] { "mNarratorSettings", "mHelpNarration", "sepNarrTools" }) show(name, narrators);
                 // Open again if it was open when TypoZen last closed.
-                if ((qwen || breeze) && !NarrationMonitor.IsOpen && !_monitorRestored)
+                if (narrators && !NarrationMonitor.IsOpen && !_monitorRestored)
                 {
                     _monitorRestored = true;
                     try { if (QwenNarrator.LoadSettings(cache).Monitor) SetNarrationMonitor(true); } catch { }
                 }
-                if (kokoro) RebuildKokoroVoiceMenu();
-                TickKokoroVoice();
-
+                BuildVoiceMenus();
                 // A voice that is no longer installed would leave the page trying to speak
                 // with an engine that is gone, so hand it back to the Windows voices. Only
                 // the chosen voice's own engine counts: Kokoro missing must not take a
                 // narrator away, nor the other way round.
-                bool chosenQwen = _kokoroVoiceId == QwenNarrator.VoiceId;
-                bool chosenBreeze = _kokoroVoiceId == BreezeNarrator.VoiceId;
-                if ((!kokoro && !chosenQwen && !chosenBreeze) || (!qwen && chosenQwen) || (!breeze && chosenBreeze))
-                    SetKokoroVoice("windows_voice", "Windows voice");
-
-                PopulateWindowsVoicesMenu();
-                PopulateOnlineVoicesMenu();
+                var chosen = ChosenNarrator();
+                if (chosen != null ? !chosen.Installed(cache, _appDir) : !kokoro) ChooseVoice(_ttsVoiceId, "Windows voice");
                 // A dictionary that has just been removed is still the saved choice.
-                if (!string.IsNullOrEmpty(_dictionaryChoice)
-                    && !Directory.Exists(Path.Combine(DictionariesDir(), _dictionaryChoice)))
+                if (!string.IsNullOrEmpty(_prefs.Dictionary)
+                    && !Directory.Exists(Path.Combine(DictionariesDir(), _prefs.Dictionary)))
                 {
                     SetDictionaryChoice("");
                 }
@@ -4715,33 +3903,15 @@ namespace TypoZen
 
         private void SetDictionaryChoice(string id)
         {
-            _dictionaryChoice = id ?? "";
+            _prefs.Dictionary = id ?? "";
             Task.Run(() => LoadLexicons());
             if (!_applyingRestoredSettings) SaveWindowState();
         }
 
-        /// <summary>The saved choice, read straight from the settings file.</summary>
-        private string SavedDictionaryChoice()
+        /// <summary>Read "&lt;stem&gt;.tsv" or "&lt;stem&gt;.json" from the first folder that has it.</summary>
+        private static Lexicon LoadLexicon(string[] dirs, string stem)
         {
-            try
-            {
-                string path = WindowStatePath();
-                if (!File.Exists(path)) return "";
-                return ParseDictionaryChoice(File.ReadAllText(path, Encoding.UTF8));
-            }
-            catch { return ""; }
-        }
-
-        private static string ParseDictionaryChoice(string json)
-        {
-            var m = Regex.Match(json ?? "", @"""dictionary""\s*:\s*""((?:[^""\\]|\\.)*)""");
-            return m.Success ? Regex.Unescape(m.Groups[1].Value) : "";
-        }
-
-        /// <summary>Read "&lt;stem&gt;.tsv" or "&lt;stem&gt;.json" from the cache or the app folder.</summary>
-        private Lexicon LoadLexicon(string stem)
-        {
-            foreach (string dir in new[] { CacheDir(), _appDir })
+            foreach (string dir in dirs)
             {
                 foreach (string name in new[] { stem + ".tsv", stem + ".json" })
                 {
@@ -4974,7 +4144,7 @@ namespace TypoZen
                 var sb = new StringBuilder();
                 foreach (string key in _bookmarksOrder.Newest(_bookmarks.Keys, MaxBookmarkDocs))
                     sb.AppendLine(key + "\t" + _bookmarks[key]);
-                WriteStateFileAtomic(BookmarksPath(), sb.ToString());
+                SafeFile.Write(BookmarksPath(), sb.ToString());
             }
             catch { }
         }
@@ -5039,103 +4209,6 @@ namespace TypoZen
             if (_bookPositions.TryGetValue(bookPath, out had) && had == block) return;
             _bookPositions[bookPath] = block;
             SaveBookPositions(bookPath);
-        }
-
-        /// </summary>
-        private static void WriteStateFileAtomic(string path, string contents)
-        {
-            WriteStateFileAtomic(path, new UTF8Encoding(false).GetBytes(contents ?? ""));
-        }
-
-        private static void WriteStateFileAtomic(string path, byte[] contents)
-        {
-            string dir = Path.GetDirectoryName(path);
-            if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
-
-            string tmp = path + ".tmp";
-            using (var fs = new FileStream(tmp, FileMode.Create, FileAccess.Write, FileShare.None))
-            {
-                fs.Write(contents, 0, contents.Length);
-                fs.Flush(true); // through to disk before the swap
-            }
-
-            if (!File.Exists(path))
-            {
-                File.Move(tmp, path);
-                return;
-            }
-
-            // Prefer Replace with a backup so the original is never deleted without a copy.
-            string backup = path + ".bak";
-            try
-            {
-                try { if (File.Exists(backup)) File.Delete(backup); } catch { }
-                File.Replace(tmp, path, backup);
-                try { if (File.Exists(backup)) File.Delete(backup); } catch { }
-                return;
-            }
-            catch
-            {
-                // OneDrive / locked files: move original aside, then promote temp.
-                // Never File.Delete(path) while tmp is the only good copy.
-                string old = path + ".old";
-                try { if (File.Exists(old)) File.Delete(old); } catch { }
-                try
-                {
-                    File.Move(path, old);
-                    try
-                    {
-                        File.Move(tmp, path);
-                        try { File.Delete(old); } catch { }
-                        return;
-                    }
-                    catch
-                    {
-                        // Restore original if promote failed.
-                        try
-                        {
-                            if (!File.Exists(path) && File.Exists(old))
-                                File.Move(old, path);
-                        }
-                        catch { }
-                        throw;
-                    }
-                }
-                catch
-                {
-                    // Last resort: leave tmp beside the original for recovery.
-                    throw;
-                }
-            }
-        }
-
-        /// <summary>Remember last file path (and clear dirty scratch when a real file is open).</summary>
-        private void PersistSessionMeta()
-        {
-            try
-            {
-                // Re-merge through host prefs so we never leave a raw page blob on disk.
-                MergeAndWriteHostPrefs(null);
-            }
-            catch { }
-        }
-
-        /// <summary>
-        /// Fill a tab from its file on disk: text, encoding, line endings, clean state and
-        /// the disk stamp. Throws if the file cannot be read; callers decide what that means.
-        /// </summary>
-        private void LoadTabFromDisk(DocTab tab)
-        {
-            string enc;
-            string content = ReadTextFileDetect(tab.FilePath, out enc);
-            tab.LineEnding = DetectLineEnding(content);
-            tab.TrailingNewlines = DetectTrailingNewlines(content);
-            // No prompt here (session restore, background loads): the file was already opened
-            // once through LoadFileFromPath, which asked. NULs still cannot reach the page.
-            tab.Content = ToEditorText(StripNulChars(content)).TrimEnd('\n');
-            tab.SourceEncoding = enc;
-            tab.IsDirty = false;
-            StampTabDisk(tab, tab.FilePath, content);
         }
 
         /// <summary>Number of NUL (U+0000) characters in <paramref name="s"/>.</summary>
@@ -5305,17 +4378,6 @@ namespace TypoZen
         }
 
         /// <summary>
-        /// In-process TYPOZEN_TAB_E2E rewrites the open file as part of other suites.
-        /// Skip disk checks there unless a suite opted in with TYPOZEN_DISK_PROMPT.
-        /// </summary>
-        private bool DiskChecksEnabled()
-        {
-            if (!_e2eMode) return true;
-            WinForms.DialogResult unused;
-            return TryDiskPromptStub(out unused);
-        }
-
-        /// <summary>
         /// TYPOZEN_SAVE_AS_PATH supplies a Save As target. When the disk prompt is stubbed
         /// and this is unset, Save As is treated as cancelled so the suite cannot hang on
         /// SaveFileDialog. Returns true if the dialog should not be shown (empty path = cancel).
@@ -5350,7 +4412,7 @@ namespace TypoZen
         /// </summary>
         private void CheckAllEngineTabsDisk()
         {
-            if (!DiskChecksEnabled() || _diskCheckBusy) return;
+            if (_diskCheckBusy) return;
             for (int i = 0; i < _tabs.Count; i++)
             {
                 var tab = _tabs[i];
@@ -5362,7 +4424,7 @@ namespace TypoZen
 
         private void CheckEngineTabDisk(DocTab tab, bool canPrompt)
         {
-            if (!DiskChecksEnabled() || tab == null) return;
+            if (tab == null) return;
             if (_tabOpInProgress || _diskCheckBusy) return;
             if (!IsEngineDiskTab(tab)) return;
             if (DateTime.UtcNow < _ignoreDiskWatchUntil) return;
@@ -5376,8 +4438,8 @@ namespace TypoZen
                 return;
             }
 
-            bool active = (_activeTabIndex >= 0 && _activeTabIndex < _tabs.Count
-                && _tabs[_activeTabIndex] == tab);
+            bool active = (ActiveTab() != null
+                && ActiveTab() == tab);
             bool looksClean = !tab.IsDirty && !(active && _isDirty);
 
             // Host dirty flags lag the page (stats 150 ms; typing ping is best-effort).
@@ -5413,7 +4475,6 @@ namespace TypoZen
             WinForms.DialogResult choice;
             if (!TryDiskPromptStub(out choice))
             {
-                if (_e2eMode) return;
                 choice = ThemedPrompt.ShowChoices(
                     "This file has changed on disk:\n\n" +
                     Path.GetFileName(tab.FilePath) + "\n\n" +
@@ -5441,40 +4502,9 @@ namespace TypoZen
             }
         }
 
-        private void ReloadEngineTabFromDisk(DocTab tab, string diskText, string encodingName)
-        {
-            if (tab == null || string.IsNullOrEmpty(tab.FilePath) || !File.Exists(tab.FilePath))
-                return;
-            try
-            {
-                if (diskText == null)
-                    diskText = ReadTextFileDetect(tab.FilePath, out encodingName);
-                else if (string.IsNullOrEmpty(encodingName))
-                    encodingName = tab.SourceEncoding ?? "UTF-8";
-                tab.LineEnding = DetectLineEnding(diskText);
-                tab.TrailingNewlines = DetectTrailingNewlines(diskText);
-                tab.Content = ToEditorText(StripNulChars(diskText ?? "")).TrimEnd('\n');
-                tab.SourceEncoding = encodingName;
-                tab.IsDirty = false;
-                tab.Kind = DocKind.Engine;
-                tab.NativeRole = NativeRole.None;
-                StampTabDisk(tab, tab.FilePath, diskText);
-                bool active = (_activeTabIndex >= 0 && _activeTabIndex < _tabs.Count
-                    && _tabs[_activeTabIndex] == tab);
-                if (active)
-                {
-                    _isDirty = false;
-                    ApplyTabToEditor(tab);
-                }
-                else
-                    RebuildTabStrip();
-            }
-            catch { }
-        }
-
         private void QueueDiskPathCheck(string path)
         {
-            if (!DiskChecksEnabled() || string.IsNullOrEmpty(path)) return;
+            if (string.IsNullOrEmpty(path)) return;
             if (DateTime.UtcNow < _ignoreDiskWatchUntil) return;
             try { path = Path.GetFullPath(path); } catch { return; }
             _pendingDiskChecks.Add(path);
@@ -5617,7 +4647,7 @@ namespace TypoZen
                 string bodyDir = TabSessionBodiesDir();
                 string sessionPath = TabSessionPath();
 
-                bool restoreContent = _sessionRestoreContent;
+                bool restoreContent = _prefs.SessionBodies;
                 int n = Math.Min(_tabs.Count, MaxSessionTabs);
                 int active = _activeTabIndex;
                 if (active < 0) active = 0;
@@ -5682,7 +4712,7 @@ namespace TypoZen
 
                             if (!restoreContent)
                             {
-                                WriteStateFileAtomic(sessionPath, indexText);
+                                SafeFile.Write(sessionPath, indexText);
                                 if (Directory.Exists(bodyDir))
                                 {
                                     try
@@ -5700,29 +4730,10 @@ namespace TypoZen
 
                             foreach (var w in writes)
                             {
-                                string bodyPath = Path.Combine(bodyDir, w.BodyName);
-                                string tmpBody = bodyPath + ".new";
-                                File.WriteAllText(tmpBody, w.Content, new UTF8Encoding(false));
-                                try
-                                {
-                                    if (File.Exists(bodyPath))
-                                    {
-                                        try { File.Replace(tmpBody, bodyPath, null); }
-                                        catch
-                                        {
-                                            try { File.Delete(bodyPath); } catch { }
-                                            File.Move(tmpBody, bodyPath);
-                                        }
-                                    }
-                                    else File.Move(tmpBody, bodyPath);
-                                }
-                                catch
-                                {
-                                    try { if (File.Exists(tmpBody)) File.Move(tmpBody, bodyPath); } catch { }
-                                }
+                                SafeFile.Write(Path.Combine(bodyDir, w.BodyName), w.Content);
                             }
 
-                            WriteStateFileAtomic(sessionPath, indexText);
+                            SafeFile.Write(sessionPath, indexText);
                             
                             Dispatcher.BeginInvoke(new Action(() => { _sessionPersistFailNotified = false; }));
 
@@ -5731,11 +4742,6 @@ namespace TypoZen
                                 foreach (string f in Directory.GetFiles(bodyDir))
                                 {
                                     string name = Path.GetFileName(f);
-                                    if (name != null && name.EndsWith(".new", StringComparison.OrdinalIgnoreCase))
-                                    {
-                                        try { File.Delete(f); } catch { }
-                                        continue;
-                                    }
                                     if (name != null && !keepBodies.Contains(name))
                                     {
                                         try { File.Delete(f); } catch { }
@@ -5768,28 +4774,15 @@ namespace TypoZen
             }
         }
 
-        private void LogFault(string where, Exception ex)
-        {
-            try
-            {
-                Directory.CreateDirectory(CacheDir());
-                Program.AppendBoundedLog(Path.Combine(CacheDir(), "debug.log"),
-                    string.Format("[{0:yyyy-MM-dd HH:mm:ss.fff}] FAULT {1}: {2}{3}",
-                        DateTime.Now, where,
-                        ex != null ? ex.ToString() : "",
-                        Environment.NewLine));
-            }
-            catch { }
-        }
+        private void LogFault(string where, Exception ex) { Program.LogFault(where, ex); }
 
         private void NotifyPersistFailedOnce(string title, string body, ref bool onceFlag)
         {
-            if (_e2eMode) return;
             if (onceFlag) return;
             onceFlag = true;
             try
             {
-                WinForms.MessageBox.Show(body, title,
+                ThemedPrompt.Show(body, title,
                     WinForms.MessageBoxButtons.OK, WinForms.MessageBoxIcon.Warning);
             }
             catch { }
@@ -6006,7 +4999,7 @@ namespace TypoZen
                 if (active < 0) active = 0;
                 if (active >= _tabs.Count) active = _tabs.Count - 1;
                 _activeTabIndex = active;
-                // Do not ApplyTabToEditor here. This runs inside WebMessageReceived
+                // Do not ShowTab here. This runs inside WebMessageReceived
                 // ("ready"), and posting load_content from that handler can leave the
                 // page on its onload Welcome while the strip already names the file.
                 // The ready handler applies the tab on a fresh dispatcher turn.
@@ -6050,46 +5043,6 @@ namespace TypoZen
             return Path.Combine(CacheDir(), "recent_files.json");
         }
 
-        /// <summary>
-        /// Undo JSON string escaping in ONE pass. Chained String.Replace calls cannot do
-        /// this: unescaping \\ first turns "C:\\tests" into "C:\tests", and the next call
-        /// -- looking for a literal backslash-t -- then eats the real folder name and
-        /// leaves a TAB character. That is why the recent list held unopenable duplicates
-        /// of every path under a folder starting with t, n, r or b.
-        /// </summary>
-        private static string JsonUnescape(string s)
-        {
-            if (string.IsNullOrEmpty(s) || s.IndexOf('\\') < 0) return s;
-            var sb = new StringBuilder(s.Length);
-            for (int i = 0; i < s.Length; i++)
-            {
-                char c = s[i];
-                if (c != '\\' || i + 1 >= s.Length) { sb.Append(c); continue; }
-                char n = s[++i];
-                switch (n)
-                {
-                    case 'n': sb.Append('\n'); break;
-                    case 'r': sb.Append('\r'); break;
-                    case 't': sb.Append('\t'); break;
-                    case 'b': sb.Append('\b'); break;
-                    case 'f': sb.Append('\f'); break;
-                    case '/': sb.Append('/'); break;
-                    case '"': sb.Append('"'); break;
-                    case '\\': sb.Append('\\'); break;
-                    case 'u':
-                        int cp;
-                        if (i + 4 < s.Length && int.TryParse(s.Substring(i + 1, 4),
-                                System.Globalization.NumberStyles.HexNumber,
-                                System.Globalization.CultureInfo.InvariantCulture, out cp))
-                        { sb.Append((char)cp); i += 4; }
-                        else sb.Append(n);
-                        break;
-                    default: sb.Append(n); break;
-                }
-            }
-            return sb.ToString();
-        }
-
         private string FavouriteFilesPath()
         {
             return Path.Combine(CacheDir(), "favourite_files.json");
@@ -6112,7 +5065,7 @@ namespace TypoZen
                 // Simple ["path1","path2"] parser — no nested objects
                 foreach (Match m in Regex.Matches(json, @"\""((?:\\.|[^\""])*)\"""))
                 {
-                    string p = JsonUnescape(m.Groups[1].Value);
+                    string p = Json.Unescape(m.Groups[1].Value);
                     if (string.IsNullOrWhiteSpace(p)) continue;
                     try { p = Path.GetFullPath(p); } catch { }
                     if (!ContainsPath(into, p)) into.Add(p);
@@ -6152,7 +5105,7 @@ namespace TypoZen
                     sb.Append('"').Append(p).Append('"');
                 }
                 sb.Append(']');
-                WriteStateFileAtomic(path, sb.ToString());
+                SafeFile.Write(path, sb.ToString());
             }
             catch { }
         }
@@ -6260,24 +5213,12 @@ namespace TypoZen
         /// </summary>
         private void SetSessionRestoreContent(bool on)
         {
-            _sessionRestoreContent = on;
-            // The page keeps its own copy in localStorage, which the host never touches.
-            SendMsg(on ? "cmd:persist_content_on" : "cmd:persist_content_off");
+            _prefs.SessionBodies = on;
             if (!on)
             {
                 // Take effect now rather than at next save — turning it off should mean
                 // the text is gone, not gone eventually.
-                try
-                {
-                    string bodyDir = TabSessionBodiesDir();
-                    if (Directory.Exists(bodyDir))
-                    {
-                        foreach (string f in Directory.GetFiles(bodyDir))
-                            try { File.Delete(f); } catch { }
-                        try { Directory.Delete(bodyDir); } catch { }
-                    }
-                }
-                catch { }
+                ExtensionInstaller.Purge(TabSessionBodiesDir(), true);
             }
             SaveWindowState();
         }
@@ -6285,7 +5226,7 @@ namespace TypoZen
         /// <summary>Record which files were opened, or don't. Off wipes the list too.</summary>
         private void SetRecentFilesEnabled(bool on)
         {
-            _recentFilesEnabled = on;
+            _prefs.RecentFiles = on;
             SetMenuChecked("mRecentEnabled", on);
             if (!on)
             {
@@ -6294,582 +5235,6 @@ namespace TypoZen
                 RebuildRecentFilesMenu();
             }
             SaveWindowState();
-        }
-
-        /// <summary>
-        /// Delete everything TypoZen has stored about your documents. Your documents
-        /// themselves are never touched — only the cache folder.
-        /// </summary>
-        /// <summary>
-        /// Extracted books currently on disk: how many folders and how many bytes.
-        /// Reported to the reader before asking whether to delete them, because "some
-        /// cached data" and "6.8 MB, which is the full text of your last eight books"
-        /// are not the same offer.
-        /// </summary>
-        private void BookCacheStats(out int books, out long bytes)
-        {
-            books = 0; bytes = 0;
-            try
-            {
-                string root = EpubReader.CacheRoot(CacheDir());
-                if (!Directory.Exists(root)) return;
-                foreach (var d in new DirectoryInfo(root).GetDirectories())
-                {
-                    books++;
-                    foreach (var f in d.GetFiles("*", SearchOption.AllDirectories))
-                    {
-                        try { bytes += f.Length; } catch { }
-                    }
-                }
-            }
-            catch { }
-        }
-
-        /// <summary>Cache folder names of the books open right now. Never delete these.</summary>
-        private HashSet<string> OpenBookCacheKeys()
-        {
-            var keys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            foreach (var t in _tabs)
-            {
-                if (t.Kind != DocKind.Book || string.IsNullOrEmpty(t.FilePath)) continue;
-                try { keys.Add(EpubReader.CacheKeyFor(t.FilePath)); } catch { }
-            }
-            return keys;
-        }
-
-        /// <summary>
-        /// Delete extracted book folders, skipping any book that is open. Returns the
-        /// number removed; skipped is set to how many were left because they are in use.
-        /// </summary>
-        private int ClearExtractedBooks(out int skipped)
-        {
-            int removed = 0; skipped = 0;
-            var open = OpenBookCacheKeys();
-            try
-            {
-                string root = EpubReader.CacheRoot(CacheDir());
-                if (!Directory.Exists(root)) return 0;
-                foreach (var d in new DirectoryInfo(root).GetDirectories())
-                {
-                    if (open.Contains(d.Name)) { skipped++; continue; }
-                    try { d.Delete(true); removed++; } catch { }
-                }
-            }
-            catch { }
-            return removed;
-        }
-
-        /// <summary>
-        /// What the reader chose to remove. Everything defaults OFF except the incidental
-        /// state; anything they made by hand -- bookmarks, added words, custom themes --
-        /// starts unticked, because a "clear" that silently takes those away is the same
-        /// mistake as deleting a book someone is reading.
-        /// </summary>
-        private sealed class ClearChoices
-        {
-            public bool SessionText, OpenTabs, RecentFiles, RecentSearches, PastedImages, OcrText;
-            public bool WebStorage, ReadingPositions, ExtractedBooks, Bookmarks;
-            public bool AddedWords, CustomThemes, Narration, DiagnosticLogs, ViewSettings, Library;
-        }
-
-        /// <summary>
-        /// The Qwen narrator's traces of what was read: rendered audio (the lasting cache and
-        /// this session's private one), its logs, and each book's cast, which is keyed by the
-        /// book's path. Voices are not in it -- they are things the reader made, and are
-        /// deleted one by one in Narrator Manager.
-        /// </summary>
-        private List<string> NarrationTraceFiles(out List<string> dirs)
-        {
-            string root = QwenNarrator.RootDir(CacheDir()), breeze = BreezeNarrator.RootDir(CacheDir());
-            dirs = new List<string> {
-                QwenNarrator.CacheDir(CacheDir()), Path.Combine(root, "cast"), BreezeNarrator.CacheDir(CacheDir()),
-                // Microphone and PC-audio takes for a voice clone. Not a voice, and not the
-                // rendered narration beside it. Voices stay in the extension's voices folder.
-                Path.Combine(CacheDir(), "recordings")
-            };
-            if (!string.IsNullOrEmpty(QwenNarrator.PrivateCacheDir)) dirs.Add(QwenNarrator.PrivateCacheDir);
-            if (!string.IsNullOrEmpty(BreezeNarrator.PrivateCacheDir)) dirs.Add(BreezeNarrator.PrivateCacheDir);
-            var files = new List<string>();
-            foreach (string dir in new[] { root, breeze })
-                foreach (string f in new[] { "narration.log", "narration.log.1", "install.log" })
-                    files.Add(Path.Combine(dir, f));
-            return files;
-        }
-
-        /// <summary>debug.log, its previous file, and perf.log.</summary>
-        private List<string> DiagnosticLogFiles()
-        {
-            var files = new List<string>();
-            foreach (string f in new[] { "debug.log", "debug.log.1", "perf.log" })
-                files.Add(Path.Combine(CacheDir(), f));
-            return files;
-        }
-
-        /// <summary>
-        /// How many words are in the personal spelling dictionary -- the ones added with
-        /// "Add to dictionary" on a red-underlined word. Counted, not measured: the file
-        /// always carries a "#LID 1033" header, so an empty one still has a size.
-        /// </summary>
-        private string UserWordCountLabel()
-        {
-            try
-            {
-                string path = Path.Combine(CacheDir(), "typozen_user.lex");
-                if (!File.Exists(path)) return "none added";
-                int n = 0;
-                foreach (string line in File.ReadAllLines(path, Encoding.UTF8))
-                {
-                    string w = line.Trim().TrimStart('﻿');
-                    if (w.Length > 0 && !w.StartsWith("#", StringComparison.Ordinal)) n++;
-                }
-                if (n == 0) return "none added";
-                return n + (n == 1 ? " word" : " words");
-            }
-            catch { return "none added"; }
-        }
-
-        private static string HumanSize(long bytes)
-        {
-            if (bytes <= 0) return "empty";
-            if (bytes >= 1024L * 1024L) return (bytes / 1048576.0).ToString("0.#") + " MB";
-            if (bytes >= 1024L) return (bytes / 1024L) + " KB";
-            return bytes + " bytes";
-        }
-
-        private long SizeOfFile(string path)
-        {
-            try { return File.Exists(path) ? new FileInfo(path).Length : 0; } catch { return 0; }
-        }
-
-        private long SizeOfDir(string path)
-        {
-            try
-            {
-                if (!Directory.Exists(path)) return 0;
-                long n = 0;
-                foreach (var f in new DirectoryInfo(path).GetFiles("*", SearchOption.AllDirectories))
-                {
-                    try { n += f.Length; } catch { }
-                }
-                return n;
-            }
-            catch { return 0; }
-        }
-
-        private int CountLines(string path)
-        {
-            try { return File.Exists(path) ? File.ReadAllLines(path).Length : 0; } catch { return 0; }
-        }
-
-        /// <summary>
-        /// Ask what to remove. Returns null if the reader cancelled.
-        ///
-        /// A list of checkboxes rather than a chain of Yes/No boxes: these are independent
-        /// choices, and asking them one at a time made the reader answer a question they
-        /// could not see the whole of. Each line carries what it will actually cost --
-        /// "6.8 MB, the text of 2 books" is a different offer from "some cached data".
-        /// </summary>
-        private ClearChoices AskWhatToClear()
-        {
-            string cache = CacheDir();
-            int bookCount; long bookBytes;
-            BookCacheStats(out bookCount, out bookBytes);
-
-            var win = new Window
-            {
-                Title = "Clear Stored Data",
-                SizeToContent = SizeToContent.Height,
-                Width = 520,
-                WindowStartupLocation = WindowStartupLocation.CenterOwner,
-                ResizeMode = ResizeMode.NoResize,
-                ShowInTaskbar = false,
-                Background = this.Background,
-                Foreground = this.Foreground
-            };
-            try { win.Owner = DialogOwner(); } catch { }
-            DialogTheme.Apply(win, this);
-
-            var shell = new Grid();
-            shell.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-            shell.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-
-            var root = new StackPanel { Margin = new Thickness(18, 16, 18, 8) };
-            root.Children.Add(new TextBlock
-            {
-                Text = "Choose what to remove. Your documents, .epub and .docx files are never touched.",
-                TextWrapping = TextWrapping.Wrap,
-                Margin = new Thickness(0, 0, 0, 12)
-            });
-
-            // Each box as it was ticked the last time Clear was pressed (Ed, 2026-10-10); the
-            // defaults below only until then.
-            Dictionary<string, bool> last = LoadClearChoices();
-            var boxes = new List<CheckBox>();
-            var keyOf = new Dictionary<CheckBox, string>();
-            Func<string, string, string, bool, CheckBox> add = (key, label, detail, on) =>
-            {
-                bool was;
-                var cb = new CheckBox
-                {
-                    IsChecked = last.TryGetValue(key, out was) ? was : on,
-                    Margin = new Thickness(0, 5, 0, 0),
-                    Foreground = win.Foreground,
-                    Content = new TextBlock
-                    {
-                        Text = label + (string.IsNullOrEmpty(detail) ? "" : "   -- " + detail),
-                        TextWrapping = TextWrapping.Wrap
-                    }
-                };
-                root.Children.Add(cb);
-                boxes.Add(cb);
-                keyOf[cb] = key;
-                return cb;
-            };
-
-            var cbSession  = add("session", "Unsaved text kept for session restore and after a crash",
-                                 HumanSize(SizeOfDir(TabSessionBodiesDir()) + SizeOfDir(RecoveryDir())), true);
-            var cbTabs     = add("tabs", "The list of open tabs", null, true);
-            var cbRecent   = add("recent", "Recent files and favourites", CountLines(RecentFilesPath()) + CountLines(FavouriteFilesPath()) > 0 ? "" : "empty", true);
-            var cbSearch   = add("search", "Recent search queries", null, true);
-            var cbImages   = add("images", "Pasted images held in the cache", HumanSize(SizeOfDir(Path.Combine(cache, "assets"))), true);
-            // The words read from scanned PDF pages: document text, so it is offered here.
-            var cbOcr      = add("ocr", "Text read from scanned PDF pages", HumanSize(SizeOfDir(Path.Combine(cache, "ocr"))), true);
-            var cbWeb      = add("web", "Saved web storage and browsing history", "cleared on next launch", true);
-            var cbPos      = add("positions", "Reading positions, and zoom set on PDFs", CountLines(BookPositionsPath()) + " remembered", true);
-            var cbBooks    = add("books", "Extracted book data",
-                                 bookCount > 0 ? bookCount + (bookCount == 1 ? " book, " : " books, ") + HumanSize(bookBytes)
-                                               : "none unpacked", false);
-            // Unticked like the extracted books: nothing is lost, but the next visit to the
-            // Library reads every book again. What was read is in "Reading positions".
-            long libBytes = SizeOfFile(LibraryCatalog.CatalogPath(cache)) + SizeOfDir(LibraryCatalog.CoverDir(cache));
-            var cbLibrary  = add("library", "Library list and covers",
-                                 libBytes > 0 ? HumanSize(libBytes) + ", made again when you open the Library" : "empty", false);
-            var cbMarks    = add("bookmarks", "Bookmarks", CountLines(BookmarksPath()) + " document(s) with marks", false);
-            var cbWords    = add("words", "Words you added to the dictionary", UserWordCountLabel(), false);
-            var cbThemes   = add("themes", "Custom themes", HumanSize(SizeOfFile(Path.Combine(cache, "TypoZen_Themes.json"))), false);
-            var cbView     = add("view", "View settings", "font size, line spacing, margins, layout", true);
-            long logBytes = 0;
-            foreach (string f in DiagnosticLogFiles()) logBytes += SizeOfFile(f);
-            var cbLogs     = add("logs", "Diagnostic logs", HumanSize(logBytes) + ", may name files you opened", true);
-            // Only offered once the narrator has been installed; there is nothing to clear before.
-            CheckBox cbNarr = null;
-            if (Directory.Exists(QwenNarrator.RootDir(cache)) || Directory.Exists(BreezeNarrator.RootDir(cache))
-                || Directory.Exists(Path.Combine(cache, "recordings")))
-            {
-                List<string> narrDirs;
-                long narrBytes = 0;
-                foreach (string f in NarrationTraceFiles(out narrDirs)) narrBytes += SizeOfFile(f);
-                foreach (string d in narrDirs) narrBytes += SizeOfDir(d);
-                cbNarr = add("narration", "Narration: audio, logs, book casts and voice recordings",
-                             HumanSize(narrBytes) + "; voices are kept", false);
-            }
-
-            root.Children.Add(new TextBlock
-            {
-                Text = "Bookmarks, added words and custom themes are things you made, so they "
-                     + "start unticked; so does narration, which takes minutes to render again and "
-                     + "holds the casts you chose. Voice recordings are in that box; the voices themselves are not. "
-                     + "After that, each box is as you left it the last time you cleared. "
-                     + "A book that is open stays unpacked. "
-                     + "Extensions you installed -- the Kokoro voices, the Wiktionary dictionary, Whisper -- are removed in File > Settings > Extensions, "
-                     + "which shows what each one is using.",
-                TextWrapping = TextWrapping.Wrap,
-                Opacity = 0.75,
-                Margin = new Thickness(0, 14, 0, 0)
-            });
-
-            // "Select none", not "Clear all": beside a Clear button that deletes, "Clear all"
-            // reads as "delete everything".
-            var bottom = new DockPanel { LastChildFill = false };
-            var all = new Button { Content = "Select all", MinWidth = 86, Height = 30 };
-            var none = new Button { Content = "Select none", MinWidth = 92, Height = 30, Margin = new Thickness(8, 0, 0, 0) };
-            all.Click += (s2, e2) => { foreach (var b in boxes) b.IsChecked = true; };
-            none.Click += (s2, e2) => { foreach (var b in boxes) b.IsChecked = false; };
-            DockPanel.SetDock(all, Dock.Left); DockPanel.SetDock(none, Dock.Left);
-            bottom.Children.Add(all); bottom.Children.Add(none);
-            var row = new StackPanel { Orientation = Orientation.Horizontal };
-            DockPanel.SetDock(row, Dock.Right);
-            var cancel = new Button { Content = "Cancel", MinWidth = 88, Height = 30, Margin = new Thickness(0, 0, 8, 0), IsCancel = true };
-            var ok = new Button { Content = "Clear", MinWidth = 88, Height = 30, IsDefault = true };
-            DialogTheme.SetPrimary(win, ok);
-            row.Children.Add(cancel); row.Children.Add(ok);
-            bottom.Children.Add(row);
-
-            Grid.SetRow(root, 0);
-            shell.Children.Add(root);
-            var foot = DialogTheme.MakeFooter(win, bottom);
-            Grid.SetRow(foot, 1);
-            shell.Children.Add(foot);
-            win.Content = shell;
-
-            bool accepted = false;
-            ok.Click += (s2, e2) => { accepted = true; win.DialogResult = true; };
-            try { win.ShowDialog(); } catch { return null; }
-            if (!accepted) return null;
-            // Kept only when Clear is pressed. A box not offered this time (narration before it
-            // is installed) keeps what it had.
-            foreach (var b in boxes) last[keyOf[b]] = b.IsChecked == true;
-            SaveClearChoices(last);
-
-            return new ClearChoices
-            {
-                SessionText      = cbSession.IsChecked == true,
-                OpenTabs         = cbTabs.IsChecked == true,
-                RecentFiles      = cbRecent.IsChecked == true,
-                RecentSearches   = cbSearch.IsChecked == true,
-                PastedImages     = cbImages.IsChecked == true,
-                OcrText          = cbOcr.IsChecked == true,
-                WebStorage       = cbWeb.IsChecked == true,
-                ReadingPositions = cbPos.IsChecked == true,
-                ExtractedBooks   = cbBooks.IsChecked == true,
-                Library          = cbLibrary.IsChecked == true,
-                Bookmarks        = cbMarks.IsChecked == true,
-                AddedWords       = cbWords.IsChecked == true,
-                CustomThemes     = cbThemes.IsChecked == true,
-                ViewSettings     = cbView.IsChecked == true,
-                DiagnosticLogs   = cbLogs.IsChecked == true,
-                Narration        = cbNarr != null && cbNarr.IsChecked == true
-            };
-        }
-
-        /// <summary>Which Clear Stored Data boxes were ticked last time: "key=1" lines.</summary>
-        private string ClearChoicesPath() { return Path.Combine(CacheDir(), "clear-choices.txt"); }
-
-        private Dictionary<string, bool> LoadClearChoices()
-        {
-            var d = new Dictionary<string, bool>();
-            try
-            {
-                if (File.Exists(ClearChoicesPath()))
-                    foreach (string line in File.ReadAllLines(ClearChoicesPath()))
-                    {
-                        int eq = line.IndexOf('=');
-                        if (eq > 0) d[line.Substring(0, eq).Trim()] = line.Substring(eq + 1).Trim() == "1";
-                    }
-            }
-            catch { }
-            return d;
-        }
-
-        private void SaveClearChoices(Dictionary<string, bool> d)
-        {
-            try
-            {
-                var lines = new List<string>();
-                foreach (var kv in d) lines.Add(kv.Key + "=" + (kv.Value ? "1" : "0"));
-                File.WriteAllLines(ClearChoicesPath(), lines.ToArray());
-            }
-            catch { }
-        }
-
-        private void ClearStoredData()
-        {
-            var want = AskWhatToClear();
-            if (want == null) return;               // cancelled: nothing has been touched
-
-            string cache = CacheDir();
-            var done = new List<string>();
-
-            if (want.SessionText)
-            {
-                try
-                {
-                    string bodyDir = TabSessionBodiesDir();
-                    if (Directory.Exists(bodyDir))
-                    {
-                        foreach (string f in Directory.GetFiles(bodyDir)) try { File.Delete(f); } catch { }
-                        try { Directory.Delete(bodyDir); } catch { }
-                    }
-                    PurgeRecovery();
-                    // Images pasted into unsaved documents belong with their unsaved text.
-                    ExtensionInstaller.Purge(PendingImagesDir(false), true);
-                }
-                catch { }
-                done.Add("unsaved session text");
-            }
-
-            if (want.OpenTabs)
-            {
-                try { File.Delete(TabSessionPath()); } catch { }
-                done.Add("open tabs");
-            }
-
-            if (want.RecentFiles)
-            {
-                try { File.Delete(RecentFilesPath()); } catch { }
-                try { File.Delete(FavouriteFilesPath()); } catch { }
-                _recentFiles.Clear();
-                _favouriteFiles.Clear();
-                RebuildRecentFilesMenu();
-                // The last file and the Open dialog's folder name files too. They were cleared
-                // only with recent searches, so Recent files alone left them (2026-10-10).
-                try
-                {
-                    var prefs = LoadHostPrefs();
-                    prefs.LastFilePath = "";
-                    prefs.LastContent = "";
-                    prefs.LastOpenDirectory = "";
-                    WriteHostPrefs(prefs);
-                }
-                catch { }
-                _lastOpenDirectory = null;
-                done.Add("recent files");
-            }
-
-            if (want.PastedImages)
-            {
-                try
-                {
-                    string assets = Path.Combine(cache, "assets");
-                    if (Directory.Exists(assets))
-                        foreach (string f in Directory.GetFiles(assets)) try { File.Delete(f); } catch { }
-                }
-                catch { }
-                done.Add("pasted images");
-            }
-
-            if (want.OcrText)
-            {
-                try { string ocr = Path.Combine(cache, "ocr"); if (Directory.Exists(ocr)) Directory.Delete(ocr, true); } catch { }
-                try { string ocrP = Path.Combine(PrivateLoadDir(), "ocr"); if (Directory.Exists(ocrP)) Directory.Delete(ocrP, true); } catch { }
-                _pdfContentHashes.Clear();
-                done.Add("text read from scanned pages");
-            }
-
-            // Reading positions and bookmarks live in their own files and were never
-            // cleared, while the dialog said only the cache folder was affected. Both are
-            // in that folder, so a reader who asked for a clean slate did not get one.
-            if (want.ReadingPositions)
-            {
-                try { File.Delete(BookPositionsPath()); } catch { }
-                try { File.Delete(LibraryProgressPath()); } catch { }
-                ForgetPdfZooms();
-                _bookPositions = null;              // drop the in-memory copy, or it is rewritten
-                _libraryProgress = null;
-                foreach (var t in _tabs) t.ResumeBlock = 0;
-                if (_libraryPageReady) PushLibraryProgress();
-                done.Add("reading positions");
-            }
-
-            if (want.Library)
-            {
-                ClearLibraryData();
-                done.Add("the Library list and covers");
-            }
-
-            if (want.Bookmarks)
-            {
-                try { File.Delete(BookmarksPath()); } catch { }
-                _bookmarks = null;
-                done.Add("bookmarks");
-            }
-
-            if (want.AddedWords)
-            {
-                try { File.Delete(Path.Combine(cache, "typozen_user.lex")); } catch { }
-                done.Add("added words");
-            }
-
-            if (want.CustomThemes)
-            {
-                try { File.Delete(Path.Combine(cache, "TypoZen_Themes.json")); } catch { }
-                done.Add("custom themes");
-            }
-
-            if (want.ViewSettings)
-            {
-                try
-                {
-                    try { File.Delete(WindowStatePath()); } catch { }
-                    ApplyDefaultWindowBounds();
-                    ApplyColumnWindowGeometry(_viewColumns);
-                    
-                    var prefs = LoadHostPrefs();
-                    var fresh = new HostPrefs();
-                    fresh.LastFilePath = prefs.LastFilePath;
-                    fresh.LastContent = prefs.LastContent;
-                    fresh.LastOpenDirectory = prefs.LastOpenDirectory;
-                    fresh.SearchHistory = prefs.SearchHistory;
-                    fresh.LastSearchQuery = prefs.LastSearchQuery;
-                    fresh.FindMatchCase = prefs.FindMatchCase;
-                    fresh.FindWholeWord = prefs.FindWholeWord;
-                    fresh.TtsVoiceId = prefs.TtsVoiceId;
-                    fresh.TtsSpeed = prefs.TtsSpeed;
-                    WriteHostPrefs(fresh);
-                    
-                    if (_currentFilePath != null) ApplyViewSettingsForType(GetDocType(_currentFilePath));
-                }
-                catch { }
-                done.Add("view settings");
-            }
-
-            if (want.RecentSearches)
-            {
-                try
-                {
-                    var prefs = LoadHostPrefs();
-                    prefs.SearchHistory = new List<string>();
-                    prefs.LastSearchQuery = "";
-                    prefs.FindMatchCase = false;
-                    prefs.FindWholeWord = false;
-                    WriteHostPrefs(prefs);
-                }
-                catch { }
-                done.Add("recent searches");
-            }
-
-            if (want.WebStorage)
-            {
-                // The WebView2 profile holds localStorage in a LevelDB, which keeps
-                // superseded values on disk until it feels like compacting, and is locked
-                // while the browser runs. Flag it and delete the store at next launch.
-                try { File.WriteAllText(Path.Combine(cache, "purge_webstorage.flag"), "1"); } catch { }
-                try { SendMsg("cmd:clear_local_storage"); } catch { }
-                done.Add("web storage and browsing history (next launch)");
-            }
-
-            if (want.DiagnosticLogs)
-            {
-                foreach (string f in DiagnosticLogFiles()) try { File.Delete(f); } catch { }
-                done.Add("diagnostic logs");
-            }
-
-            if (want.Narration)
-            {
-                // The narrator writes into these folders and its log; it is stopped first so
-                // nothing is half-written while they go, and the page stops reading and
-                // rendering ahead. It starts again on the next Read Aloud.
-                try { SendMsg("cmd:narration_stop"); } catch { }
-                try { QwenNarrator.Stop(); } catch { }
-                try { BreezeNarrator.Stop(); } catch { }
-                List<string> narrDirs;
-                foreach (string f in NarrationTraceFiles(out narrDirs)) try { File.Delete(f); } catch { }
-                // Folders are emptied but kept: two are mapped as virtual hosts for the page.
-                foreach (string d in narrDirs) ExtensionInstaller.Purge(d, false);
-                QwenNarrator.ForgetSessionCasts();
-                done.Add("narration audio, logs, casts and voice recordings");
-            }
-
-            string booksLine = "";
-            if (want.ExtractedBooks)
-            {
-                int skipped;
-                int removed = ClearExtractedBooks(out skipped);
-                done.Add(removed + (removed == 1 ? " extracted book" : " extracted books"));
-                if (skipped > 0)
-                {
-                    booksLine = "\n" + skipped
-                        + (skipped == 1
-                            ? " book is open and was left unpacked; close it and clear again."
-                            : " books are open and were left unpacked; close them and clear again.");
-                }
-            }
-
-            WinForms.MessageBox.Show(
-                (done.Count == 0 ? "Nothing was selected, so nothing was removed."
-                                 : "Removed: " + string.Join(", ", done.ToArray()) + ".")
-                + booksLine,
-                "Clear Stored Data", WinForms.MessageBoxButtons.OK, WinForms.MessageBoxIcon.Information);
         }
 
         /// <summary>
@@ -6924,7 +5289,7 @@ namespace TypoZen
         private void AddRecentFile(string path)
         {
             if (SuppressDocumentTraces()) return;
-            if (!_recentFilesEnabled) return;
+            if (!_prefs.RecentFiles) return;
             if (string.IsNullOrWhiteSpace(path)) return;
             try { path = Path.GetFullPath(path); } catch { return; }
             for (int i = _recentFiles.Count - 1; i >= 0; i--)
@@ -7135,7 +5500,7 @@ namespace TypoZen
                 if (!File.Exists(openPath))
                 {
                     bool kept = ContainsPath(_favouriteFiles, openPath);
-                    WinForms.MessageBox.Show(
+                    ThemedPrompt.Show(
                         kept ? "This file is not available right now:\n" + openPath +
                                "\n\nIt stays in your favourites, in case its drive is unplugged. Click its \u00D7 to remove it."
                              : "This file no longer exists:\n" + openPath,
@@ -7152,70 +5517,6 @@ namespace TypoZen
                 LoadFileFromPath(openPath);
             };
             return item;
-        }
-
-        private void SaveWindowState()
-        {
-            SavePdfZooms();
-            try
-            {
-                if (this.WindowStyle == WindowStyle.None) return; // Do not overwrite state with fullscreen dimensions
-
-                // Fold the live size into the slot for the column count currently showing,
-                // so quitting saves it as well as switching layouts does.
-                CaptureColumnRect();
-
-                string cacheDir = CacheDir();
-                if (!Directory.Exists(cacheDir)) Directory.CreateDirectory(cacheDir);
-                string path = Path.Combine(cacheDir, "window_state.json");
-                
-                string stateStr = "Normal";
-                double w = this.Width;
-                double h = this.Height;
-                double l = this.Left;
-                double t = this.Top;
-
-                if (this.WindowState == WindowState.Maximized)
-                {
-                    stateStr = "Maximized";
-                    w = this.RestoreBounds.Width;
-                    h = this.RestoreBounds.Height;
-                    l = this.RestoreBounds.Left;
-                    t = this.RestoreBounds.Top;
-                }
-
-                string json = string.Format(System.Globalization.CultureInfo.InvariantCulture,
-                    "{{\"state\":\"{0}\",\"width\":{1},\"height\":{2},\"left\":{3},\"top\":{4},\"zoom\":{5}," +
-                    "\"chrome\":\"{6}\",\"wordWrap\":{7},\"statusBar\":{8}," +
-                    "\"scrubber\":{21},\"lineSpacing\":{22},\"paraSpacing\":{23}," +
-                    "\"justified\":{24},\"sidebarAutoHide\":{25},\"autosave\":{26},\"privacyMode\":{27}," +
-                    "\"blockHover\":{28},\"fontType\":{29},\"fontFamily\":\"{30}\",\"fontSize\":{31}," +
-                    "\"sessionBodies\":{9},\"recentFiles\":{10},\"encodingWarn\":{11}," +
-                    "\"isTwoCol\":{12},\"w2\":{13},\"h2\":{14},\"l2\":{15},\"t2\":{16}," +
-                    "\"w1\":{17},\"h1\":{18},\"l1\":{19},\"t1\":{20},\"dictionary\":\"{32}\",\"pdfThemeColours\":{33},\"pdfOcr\":{34},\"wordPrintLayout\":{35}}}",
-                    stateStr, w, h, l, t, _zoomFactor,
-                    _chromeAutoHide ? "auto" : "always", _wordWrap ? "true" : "false", _statusBarVisible ? "true" : "false",
-                    _sessionRestoreContent ? "true" : "false", _recentFilesEnabled ? "true" : "false",
-                    // encodingWarn is written for compatibility only; the dialog it
-                    // governed is gone. The slot stays so the numbered placeholders
-                    // below keep their meaning -- reclaim it when this format string
-                    // is next rewritten.
-                    "true",
-                    _isTwoColumnMode ? "true" : "false",
-                    _col2Rect.HasValue ? _col2Rect.Value.Width : 0, _col2Rect.HasValue ? _col2Rect.Value.Height : 0, _col2Rect.HasValue ? _col2Rect.Value.Left : 0, _col2Rect.HasValue ? _col2Rect.Value.Top : 0,
-                    _col1Rect.HasValue ? _col1Rect.Value.Width : 0, _col1Rect.HasValue ? _col1Rect.Value.Height : 0, _col1Rect.HasValue ? _col1Rect.Value.Left : 0, _col1Rect.HasValue ? _col1Rect.Value.Top : 0,
-                    _scrubberVisible ? "true" : "false", _lineSpacing, _paraSpacing,
-                    _justified ? "true" : "false", _sidebarAutoHide ? "true" : "false",
-                    _autosave ? "true" : "false", _privacyMode ? "true" : "false",
-                    _blockHover, _fontType, _customFontFamily.Replace("\"", "\\\""), _fontSize,
-                    (_dictionaryChoice ?? "").Replace("\\", "\\\\").Replace("\"", "\\\""),
-                    _pdfThemeColours ? "true" : "false",
-                    _pdfOcr ? "true" : "false",
-                    _docxPrintLayout ? "true" : "false");
-
-                WriteStateFileAtomic(path, json);
-            }
-            catch {}
         }
 
         private void ApplyDefaultWindowBounds()
@@ -7235,159 +5536,15 @@ namespace TypoZen
             double t = SystemParameters.WorkArea.Top + (waHeight - h) / 2;
             double l = SystemParameters.WorkArea.Left + (waWidth - w2) / 2;
 
-            this.Width = _isTwoColumnMode ? w2 : w1;
+            this.Width = _prefs.IsTwoCol ? w2 : w1;
             this.Height = h;
             this.Top = t;
             this.Left = l;
             this.WindowStartupLocation = WindowStartupLocation.Manual;
 
-            _col1Rect = new Rect(l, t, w1, h);
-            _col2Rect = new Rect(l, t, w2, h);
+            _prefs.SetColumnRect(false, new Rect(l, t, w1, h));
+            _prefs.SetColumnRect(true, new Rect(l, t, w2, h));
             _columnAnchor = null;
-        }
-
-        private void RestoreWindowState()
-        {
-            try
-            {
-                string path = WindowStatePath();
-                if (!File.Exists(path)) { ApplyDefaultWindowBounds(); return; }
-
-                string json = File.ReadAllText(path, Encoding.UTF8);
-                var mState = Regex.Match(json, @"\""state\""\s*:\s*\""([^\""]+)\""");
-                var mW = Regex.Match(json, @"\""width\""\s*:\s*([\d\.]+)");
-                var mH = Regex.Match(json, @"\""height\""\s*:\s*([\d\.]+)");
-                var mL = Regex.Match(json, @"\""left\""\s*:\s*([\d\.\-]+)");
-                var mT = Regex.Match(json, @"\""top\""\s*:\s*([\d\.\-]+)");
-                var mZ = Regex.Match(json, @"\""zoom\""\s*:\s*([\d\.]+)");
-                
-                var mIsTwo = Regex.Match(json, @"\""isTwoCol\""\s*:\s*(true|false)");
-                if (mIsTwo.Success) _isTwoColumnMode = (mIsTwo.Groups[1].Value == "true");
-
-                var mw2 = Regex.Match(json, @"\""w2\""\s*:\s*([\d\.\-]+)");
-                var mh2 = Regex.Match(json, @"\""h2\""\s*:\s*([\d\.\-]+)");
-                var ml2 = Regex.Match(json, @"\""l2\""\s*:\s*([\d\.\-]+)");
-                var mt2 = Regex.Match(json, @"\""t2\""\s*:\s*([\d\.\-]+)");
-                if (mw2.Success && mh2.Success && ml2.Success && mt2.Success) {
-                    double w2, h2, l2, t2;
-                    if (double.TryParse(mw2.Groups[1].Value, System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, out w2) && w2 > 0) {
-                        double.TryParse(mh2.Groups[1].Value, System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, out h2);
-                        double.TryParse(ml2.Groups[1].Value, System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, out l2);
-                        double.TryParse(mt2.Groups[1].Value, System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, out t2);
-                        _col2Rect = new Rect(l2, t2, w2, h2);
-                    }
-                }
-
-                var mw1 = Regex.Match(json, @"\""w1\""\s*:\s*([\d\.\-]+)");
-                var mh1 = Regex.Match(json, @"\""h1\""\s*:\s*([\d\.\-]+)");
-                var ml1 = Regex.Match(json, @"\""l1\""\s*:\s*([\d\.\-]+)");
-                var mt1 = Regex.Match(json, @"\""t1\""\s*:\s*([\d\.\-]+)");
-                if (mw1.Success && mh1.Success && ml1.Success && mt1.Success) {
-                    double w1, h1, l1, t1;
-                    if (double.TryParse(mw1.Groups[1].Value, System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, out w1) && w1 > 0) {
-                        double.TryParse(mh1.Groups[1].Value, System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, out h1);
-                        double.TryParse(ml1.Groups[1].Value, System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, out l1);
-                        double.TryParse(mt1.Groups[1].Value, System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, out t1);
-                        _col1Rect = new Rect(l1, t1, w1, h1);
-                    }
-                }
-
-                if (mW.Success && mH.Success)
-                {
-                    double w, h;
-                    if (double.TryParse(mW.Groups[1].Value, System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, out w) &&
-                        double.TryParse(mH.Groups[1].Value, System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, out h))
-                    {
-                        if (w >= 300 && h >= 200)
-                        {
-                            this.Width = w;
-                            this.Height = h;
-                        }
-                    }
-                }
-
-                if (mL.Success && mT.Success)
-                {
-                    double l, t;
-                    if (double.TryParse(mL.Groups[1].Value, System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, out l) &&
-                        double.TryParse(mT.Groups[1].Value, System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, out t))
-                    {
-                        if (l >= SystemParameters.VirtualScreenLeft - 100 &&
-                            t >= SystemParameters.VirtualScreenTop - 100 &&
-                            l < SystemParameters.VirtualScreenLeft + SystemParameters.VirtualScreenWidth - 100 &&
-                            t < SystemParameters.VirtualScreenTop + SystemParameters.VirtualScreenHeight - 100)
-                        {
-                            this.WindowStartupLocation = WindowStartupLocation.Manual;
-                            this.Left = l;
-                            this.Top = t;
-                        }
-                    }
-                }
-
-                if (mState.Success && mState.Groups[1].Value == "Maximized")
-                {
-                    this.WindowState = WindowState.Maximized;
-                }
-
-                if (mZ.Success)
-                {
-                    double z;
-                    if (double.TryParse(mZ.Groups[1].Value, System.Globalization.NumberStyles.Any,
-                        System.Globalization.CultureInfo.InvariantCulture, out z))
-                    {
-                        _zoomFactor = ClampZoom(z);
-                    }
-                }
-
-                // Deliberately outside the zoom block: these used to be nested inside it,
-                // so a state file without a zoom entry silently dropped every view setting.
-                var mChrome = Regex.Match(json, @"\""chrome\""\s*:\s*\""(\w+)\""");
-                if (mChrome.Success)
-                {
-                    string cm = mChrome.Groups[1].Value;
-                    _chromeAutoHide = (cm == "auto" || cm == "typing");
-                }
-                var mWrap = Regex.Match(json, @"\""wordWrap\""\s*:\s*(true|false)");
-                if (mWrap.Success) _wordWrap = mWrap.Groups[1].Value == "true";
-                var mSb = Regex.Match(json, @"\""statusBar\""\s*:\s*(true|false)");
-                if (mSb.Success) _statusBarVisible = mSb.Groups[1].Value == "true";
-                var mPdfTc = Regex.Match(json, @"\""pdfThemeColours\""\s*:\s*(true|false)");
-                if (mPdfTc.Success) _pdfThemeColours = mPdfTc.Groups[1].Value == "true";
-                var mPdfOcr = Regex.Match(json, @"\""pdfOcr\""\s*:\s*(true|false)");
-                if (mPdfOcr.Success) _pdfOcr = mPdfOcr.Groups[1].Value == "true";
-                var mDocxPl = Regex.Match(json, @"\""wordPrintLayout\""\s*:\s*(true|false)");
-                if (mDocxPl.Success) _docxPrintLayout = mDocxPl.Groups[1].Value == "true";
-                var mScrub = Regex.Match(json, @"\""scrubber\""\s*:\s*(true|false)");
-                if (mScrub.Success) _scrubberVisible = mScrub.Groups[1].Value == "true";
-                var mLine = Regex.Match(json, @"\""lineSpacing\""\s*:\s*(\d+)");
-                if (mLine.Success) _lineSpacing = Clamp4(int.Parse(mLine.Groups[1].Value));
-                var mPara = Regex.Match(json, @"\""paraSpacing\""\s*:\s*(\d+)");
-                if (mPara.Success) _paraSpacing = Clamp4(int.Parse(mPara.Groups[1].Value));
-                var mHover = Regex.Match(json, @"\""blockHover\""\s*:\s*(\d+)");
-                if (mHover.Success) _blockHover = ClampBlockHover(int.Parse(mHover.Groups[1].Value));
-                var mFT = Regex.Match(json, @"\""fontType\""\s*:\s*(\d+)");
-                if (mFT.Success) _fontType = Math.Max(0, Math.Min(3, int.Parse(mFT.Groups[1].Value)));
-                var mFF = Regex.Match(json, @"\""fontFamily\""\s*:\s*\""([^\""]*)\""");
-                if (mFF.Success) _customFontFamily = mFF.Groups[1].Value;
-                var mFS = Regex.Match(json, @"\""fontSize\""\s*:\s*(\d+)");
-                if (mFS.Success) _fontSize = Math.Max(0, Math.Min(4, int.Parse(mFS.Groups[1].Value)));
-                var mJust = Regex.Match(json, @"\""justified\""\s*:\s*(true|false)");
-                if (mJust.Success) _justified = mJust.Groups[1].Value == "true";
-                var mSideAuto = Regex.Match(json, @"\""sidebarAutoHide\""\s*:\s*(true|false)");
-                var mAuto = Regex.Match(json, @"\""autosave\""\s*:\s*(true|false)");
-                if (mAuto.Success) _autosave = mAuto.Groups[1].Value == "true";
-                var mPriv = Regex.Match(json, @"\""privacyMode\""\s*:\s*(true|false)");
-                if (mPriv.Success) _privacyMode = mPriv.Groups[1].Value == "true";
-                if (mSideAuto.Success) _sidebarAutoHide = mSideAuto.Groups[1].Value == "true";
-                var mBodies = Regex.Match(json, @"\""sessionBodies\""\s*:\s*(true|false)");
-                if (mBodies.Success) _sessionRestoreContent = mBodies.Groups[1].Value == "true";
-                var mRecent = Regex.Match(json, @"\""recentFiles\""\s*:\s*(true|false)");
-                if (mRecent.Success) _recentFilesEnabled = mRecent.Groups[1].Value == "true";
-                // Already read by StartLexiconLoad, which runs first; kept in step here
-                // so the two readings cannot disagree.
-                _dictionaryChoice = ParseDictionaryChoice(json);
-            }
-            catch {}
         }
 
         private static double ClampZoom(double z)
@@ -7414,7 +5571,7 @@ namespace TypoZen
             // A PDF zooms itself (10-pdf.js), redrawing its pages sharp; scaling the whole
             // WebView would magnify the drawn pages and the sidebar with them.
             if (ActiveIsPdf()) { SendMsg("pdf_zoom:" + (delta > 0 ? "in" : "out")); return; }
-            double current = _zoomFactor;
+            double current = _prefs.Zoom;
             try
             {
                 if (_nativeSurfaceVisible && _nativeWebView != null
@@ -7436,7 +5593,7 @@ namespace TypoZen
 
         private bool ActiveIsPdf()
         {
-            return _activeTabIndex >= 0 && _activeTabIndex < _tabs.Count && IsPdfTab(_tabs[_activeTabIndex]);
+            return ActiveTab() != null && IsPdfTab(ActiveTab());
         }
 
         /// <summary>The PDF's own scale as the page last reported it (pdf_zoom:), for the status bar.</summary>
@@ -7446,7 +5603,7 @@ namespace TypoZen
 
         private void SetZoom(double factor)
         {
-            _zoomFactor = ClampZoom(factor);
+            _prefs.Zoom = ClampZoom(factor);
             _zoomApplying = true;
             try
             {
@@ -7459,37 +5616,6 @@ namespace TypoZen
             SaveWindowStateDebounced();
         }
 
-        private DispatcherTimer _windowStateSaveTimer;
-
-        /// <summary>
-        /// Fold a burst of window-state writes into one, a beat after the last change.
-        /// </summary>
-        /// <remarks>
-        /// The state file is small but the write is not free: it is a create-temp,
-        /// write, File.Replace sequence on the UI thread, measured at ~3.7 ms. Zoom
-        /// arrives one wheel notch at a time and every notch used to pay it, so a single
-        /// Ctrl+wheel gesture across twenty notches spent ~75 ms writing twenty copies of
-        /// a file that only the last one describes. Nothing waits for the close -- the
-        /// point of writing zoom eagerly -- it just stops writing once per notch. Closing
-        /// calls SaveWindowState directly, so a pending coalesce cannot be lost.
-        /// </remarks>
-        private void SaveWindowStateDebounced()
-        {
-            if (_windowStateSaveTimer == null)
-            {
-                _windowStateSaveTimer = new DispatcherTimer
-                {
-                    Interval = TimeSpan.FromMilliseconds(400)
-                };
-                _windowStateSaveTimer.Tick += (s, e) =>
-                {
-                    _windowStateSaveTimer.Stop();
-                    try { SaveWindowState(); } catch { }
-                };
-            }
-            _windowStateSaveTimer.Stop();
-            _windowStateSaveTimer.Start();
-        }
 
         /// <summary>
         /// Wire one segment of a segmented control. The click only reports what was
@@ -7510,17 +5636,13 @@ namespace TypoZen
                 }
                 // Intentional layout change for the active tab. Session restore is the
                 // other writer of tab.Columns.
-                if (_activeTabIndex >= 0 && _activeTabIndex < _tabs.Count
+                if (ActiveTab() != null
                     && !_viewColumnsLocked)
                 {
-                    var tab = _tabs[_activeTabIndex];
+                    var tab = ActiveTab();
                     tab.Columns = columns;
                     if (IsBookTab(tab))
-                    {
-                        var prefs = LoadHostPrefs();
-                        prefs.PrefsEPub.Columns = columns;
-                        WriteHostPrefs(prefs);
-                    }
+                        ChangePrefs(p => p.For(DocType.EPub).Columns = columns);
                 }
                 SendMsg("cmd:view_set:columns:" + columns);
                 try { if (_webView != null) _webView.Focus(); } catch { }
@@ -7540,9 +5662,9 @@ namespace TypoZen
                     return;
                 }
                 // A PDF tab remembers its own scroll, as every tab does its columns.
-                if (_activeTabIndex >= 0 && _activeTabIndex < _tabs.Count
-                    && IsPdfTab(_tabs[_activeTabIndex]) && !_viewScrollLocked)
-                    _tabs[_activeTabIndex].Scroll = scroll;
+                if (ActiveTab() != null
+                    && IsPdfTab(ActiveTab()) && !_viewScrollLocked)
+                    ActiveTab().Scroll = scroll;
                 SendMsg("cmd:view_set:scroll:" + scroll);
                 try { if (_webView != null) _webView.Focus(); } catch { }
             };
@@ -7563,20 +5685,20 @@ namespace TypoZen
                 // change, which closes the PDF -- it vanished behind an empty "Unsaved"
                 // document until the file was opened again (Ed, 2026-09-30). The segments are
                 // locked for a PDF too (RenderViewSelectors); this is the guard behind that.
-                if (selector == "mode" && _activeTabIndex >= 0 && _activeTabIndex < _tabs.Count
-                    && _tabs[_activeTabIndex] != null && IsPdfTab(_tabs[_activeTabIndex]))
+                if (selector == "mode" && ActiveTab() != null
+                    && ActiveTab() != null && IsPdfTab(ActiveTab()))
                     return;
                 // Intentional view change for THIS tab (same bag as columns).
                 if (selector == "mode"
-                    && _activeTabIndex >= 0 && _activeTabIndex < _tabs.Count
-                    && _tabs[_activeTabIndex] != null
-                    && !IsBookTab(_tabs[_activeTabIndex])
-                    && !IsPdfTab(_tabs[_activeTabIndex])
-                    && !IsNativeTab(_tabs[_activeTabIndex]))
+                    && ActiveTab() != null
+                    && ActiveTab() != null
+                    && !IsBookTab(ActiveTab())
+                    && !IsPdfTab(ActiveTab())
+                    && !IsNativeTab(ActiveTab()))
                 {
                     string m = NormalizeTabViewMode(value);
                     if (!string.IsNullOrEmpty(m))
-                        _tabs[_activeTabIndex].ViewMode = m;
+                        ActiveTab().ViewMode = m;
                 }
                 SendMsg("cmd:view_set:" + selector + ":" + value);
                 try { if (_webView != null) _webView.Focus(); } catch { }
@@ -7594,8 +5716,8 @@ namespace TypoZen
         {
             try
             {
-                if (_activeTabIndex < 0 || _activeTabIndex >= _tabs.Count) return false;
-                var tab = _tabs[_activeTabIndex];
+                var tab = ActiveTab();
+                if (tab == null) return false;
                 if (tab == null || string.IsNullOrEmpty(tab.FilePath)) return false;
                 if (!IsHtmlPath(tab.FilePath)) return false;
 
@@ -7639,7 +5761,9 @@ namespace TypoZen
                         else if (res == WinForms.DialogResult.No) DiscardTabEdits(tab);
                         else return true;
                     }
-                    OpenNative(tab.FilePath, forceLoad: true);
+                    tab.Kind = DocKind.Native;
+                    tab.NativeRole = NativeRole.Page;
+                    ShowTab(tab);
                     return true;
                 }
             }
@@ -7699,8 +5823,8 @@ namespace TypoZen
             // it has either. That leaves the column count as the only view choice on the
             // toolbar, which is the only one a book actually offers.
             bool isBook = IsEpubPath(_currentFilePath);
-            bool isNative = _activeTabIndex >= 0 && _activeTabIndex < _tabs.Count
-                ? ShownNatively(_tabs[_activeTabIndex]) : IsNativePath(_currentFilePath);
+            bool isNative = ActiveTab() != null
+                ? ShownNatively(ActiveTab()) : IsNativePath(_currentFilePath);
             bool isNativeHtml = isNative && IsHtmlPath(_currentFilePath);
             bool isEngineHtml = !isNative && !isBook && IsHtmlPath(_currentFilePath);
             bool readOnlyDoc = isBook || isNative;
@@ -7708,7 +5832,7 @@ namespace TypoZen
             // isNative test above no longer catches it and Source/Preview stayed live on a
             // PDF -- pressing either closed it. Locked like a book's.
             bool isPdf = IsPdfPath(_currentFilePath)
-                || (_activeTabIndex >= 0 && _activeTabIndex < _tabs.Count && IsPdfTab(_tabs[_activeTabIndex]));
+                || (ActiveTab() != null && IsPdfTab(ActiveTab()));
             // HTML: Source always available; Preview always locked; Reader for render.
             // PDF/image/media: Source+Preview locked.
             bool lockSource = (readOnlyDoc && !isNativeHtml && !isEngineHtml) || isPdf;
@@ -7740,7 +5864,7 @@ namespace TypoZen
             // this change, or any route that does not pass through those buttons, can
             // still arrive in the wrong place. The correction settles immediately because
             // the next view_state has mode == reader and this stops firing.
-            // Native tabs do not use the engine mode machine — chrome only (see ShowNativeSurface).
+            // Native tabs do not use the engine mode machine — chrome only (see PaintNativeChrome).
             if (isBook && !string.Equals(mode, "reader", StringComparison.OrdinalIgnoreCase))
                 SendMsg("cmd:view_set:mode:reader");
         }
@@ -7763,9 +5887,9 @@ namespace TypoZen
             if (this.WindowState != WindowState.Normal) return; // maximized/fullscreen: leave alone
 
             CaptureColumnRect();
-            _isTwoColumnMode = (toColumns == 2);
+            _prefs.IsTwoCol = (toColumns == 2);
 
-            Rect? next = _isTwoColumnMode ? _col2Rect : _col1Rect;
+            Rect? next = _prefs.ColumnRect(_prefs.IsTwoCol);
             if (!next.HasValue || next.Value.Width <= 0) return;   // nothing saved yet: keep the current size
 
             // The corner to keep. If the last switch had to pull the window in to fit the
@@ -7821,7 +5945,7 @@ namespace TypoZen
         {
             if (this.WindowState != WindowState.Normal) return;
             var r = new Rect(this.Left, this.Top, this.Width, this.Height);
-            if (_isTwoColumnMode) _col2Rect = r; else _col1Rect = r;
+            _prefs.SetColumnRect(_prefs.IsTwoCol, r);
         }
 
         private void SetToolbarActive(Button b, bool active)
@@ -7937,20 +6061,12 @@ namespace TypoZen
             }
         }
 
-        private WebView2 ActiveSurfaceView()
-        {
-            if (_pdfSurfaceVisible && _pdfWebView != null) return _pdfWebView;
-            if (_librarySurfaceVisible && _libraryWebView != null) return _libraryWebView;
-            if (_nativeSurfaceVisible && _nativeWebView != null) return _nativeWebView;
-            return _webView;
-        }
-
         private void ApplyZoomToWebView()
         {
             var active = ActiveSurfaceView();
             // A PDF scales itself (ZoomBy). The documents' zoom on top magnified its sidebar and
             // made the percentage in the status bar wrong.
-            double factor = active != null && active == _pdfWebView ? 1.0 : _zoomFactor;
+            double factor = active != null && active == _pdfWebView ? 1.0 : _prefs.Zoom;
             try
             {
                 // The Library is laid out at its own size; the document's zoom is not its.
@@ -7969,7 +6085,7 @@ namespace TypoZen
             if (_lblZoom == null)
                 _lblZoom = FindElement("lblZoom") as TextBlock;
             if (_lblZoom == null) return;
-            int pct = (int)Math.Round(_zoomFactor * 100.0);
+            int pct = (int)Math.Round(_prefs.Zoom * 100.0);
             // Always marshal to WPF dispatcher (filter can run on WinForms pump path)
             if (!Dispatcher.CheckAccess())
             {
@@ -7997,7 +6113,7 @@ namespace TypoZen
                 // This is wired to BOTH WebViews but always read _webView, so Ctrl+wheel
                 // over a PDF, an image or an HTML page zoomed the native surface, raised
                 // the event, and then compared the EDITOR's unchanged factor against
-                // _zoomFactor, found no difference, and returned. The content grew and the
+                // _prefs.Zoom, found no difference, and returned. The content grew and the
                 // status bar went on claiming whatever it last said -- "the status bar
                 // zoom value lies", reported against 160% on a page several times that.
                 //
@@ -8020,8 +6136,8 @@ namespace TypoZen
                     _zoomApplying = true;
                     try { active.ZoomFactor = z; } catch { } finally { _zoomApplying = false; }
                 }
-                if (Math.Abs(z - _zoomFactor) < 0.001) return;
-                _zoomFactor = z;
+                if (Math.Abs(z - _prefs.Zoom) < 0.001) return;
+                _prefs.Zoom = z;
                 UpdateZoomLabel();
                 // Native Ctrl+wheel: one event per notch, so this is the burst that
                 // SaveWindowStateDebounced exists for.
@@ -8102,9 +6218,7 @@ namespace TypoZen
                 string ebDefault = Path.Combine(userDataDir, "EBWebView", "Default");
                 string wasm = Path.Combine(ebDefault, "Code Cache", "wasm");
                 if (!Directory.Exists(wasm)) return;
-                long bytes = 0;
-                foreach (FileInfo f in new DirectoryInfo(wasm).GetFiles("*", SearchOption.AllDirectories)) bytes += f.Length;
-                if (bytes < 20L * 1024 * 1024) return;
+                if (Folders.Size(wasm) < 20L * 1024 * 1024) return;
                 string aside = Path.Combine(ebDefault, "Code Cache.retired-wasm-" + DateTime.UtcNow.Ticks);
                 Directory.Move(wasm, aside);
                 System.Threading.Tasks.Task.Run(() => { try { Directory.Delete(aside, true); } catch { } });
@@ -8171,10 +6285,10 @@ namespace TypoZen
             string extraArgs =
                 "--host-resolver-rules=\"MAP localapp 127.0.0.1, MAP docfolder 127.0.0.1, MAP localbooks 127.0.0.1, MAP localbooksp 127.0.0.1, MAP localview 127.0.0.1, MAP localload 127.0.0.1, MAP localloadp 127.0.0.1, MAP localpdf 127.0.0.1"
                 + ", MAP " + ExtensionCatalog.HostName + " 127.0.0.1"
-                + ", MAP " + QwenNarrator.HostName + " 127.0.0.1"
-                + ", MAP " + QwenNarrator.PrivateHostName + " 127.0.0.1"
-                + ", MAP " + BreezeNarrator.HostName + " 127.0.0.1"
-                + ", MAP " + BreezeNarrator.PrivateHostName + " 127.0.0.1\""
+                + ", MAP " + QwenNarrator.Engine.HostName + " 127.0.0.1"
+                + ", MAP " + QwenNarrator.Engine.PrivateHostName + " 127.0.0.1"
+                + ", MAP " + BreezeNarrator.Engine.HostName + " 127.0.0.1"
+                + ", MAP " + BreezeNarrator.Engine.PrivateHostName + " 127.0.0.1\""
                 + " --disable-background-networking"
                 // Not --disable-component-update: that also stops Chromium reading the hyphenation
                 // dictionary already in the profile (SeedHyphenation). Updates are looked for at a
@@ -8296,31 +6410,7 @@ namespace TypoZen
                     Directory.CreateDirectory(ext);
                     _webView.CoreWebView2.SetVirtualHostNameToFolderMapping(
                         ExtensionCatalog.HostName, ext, CoreWebView2HostResourceAccessKind.Allow);
-                    // Rendered narration, served the same way. Mapped at init like every other
-                    // host: one added after the page has navigated never reaches it.
-                    string narration = QwenNarrator.CacheDir(CacheDir());
-                    Directory.CreateDirectory(narration);
-                    _webView.CoreWebView2.SetVirtualHostNameToFolderMapping(
-                        QwenNarrator.HostName, narration, CoreWebView2HostResourceAccessKind.Allow);
-                    // And what is rendered in Privacy Mode, from inside the private load folder
-                    // so it shares that folder's lifetime: deleted at exit, swept after a crash.
-                    // Mapped now whether or not Privacy Mode is on, for the same reason.
-                    QwenNarrator.PrivateCacheDir = Path.Combine(PrivateLoadDir(), "narration");
-                    Directory.CreateDirectory(QwenNarrator.PrivateCacheDir);
-                    _webView.CoreWebView2.SetVirtualHostNameToFolderMapping(
-                        QwenNarrator.PrivateHostName, QwenNarrator.PrivateCacheDir,
-                        CoreWebView2HostResourceAccessKind.Allow);
-                    // The Breeze narrator's audio, the same two ways. Mapped whether or not it is
-                    // installed: an extension installed later is served without a restart.
-                    string breezeAudio = BreezeNarrator.CacheDir(CacheDir());
-                    Directory.CreateDirectory(breezeAudio);
-                    _webView.CoreWebView2.SetVirtualHostNameToFolderMapping(
-                        BreezeNarrator.HostName, breezeAudio, CoreWebView2HostResourceAccessKind.Allow);
-                    BreezeNarrator.PrivateCacheDir = Path.Combine(PrivateLoadDir(), "narration-breeze");
-                    Directory.CreateDirectory(BreezeNarrator.PrivateCacheDir);
-                    _webView.CoreWebView2.SetVirtualHostNameToFolderMapping(
-                        BreezeNarrator.PrivateHostName, BreezeNarrator.PrivateCacheDir,
-                        CoreWebView2HostResourceAccessKind.Allow);
+                    MapNarratorHosts(_webView.CoreWebView2);
                 }
                 catch (Exception ex) { LogFault("map extensions host", ex); }
                 MapBookHosts();
@@ -8332,11 +6422,11 @@ namespace TypoZen
                 // anything -- the one case a sweep exists for.
                 try { EpubReader.SweepAbandonedPrivateSessions(); } catch { }
                 MapLoadHosts();
-                MapDocumentFolder(_currentFilePath);
+                MapFolderOf(_currentFilePath, _webView, "docfolder", ref _mappedDocFolder);
                 AttachEditorNavigationGuards(_webView.CoreWebView2);
                 _webView.CoreWebView2.WebMessageReceived += CoreWebView2_WebMessageReceived;
 
-                // PDF bytes for PDF.js, streamed from disk on request (see OpenPdf).
+                // PDF bytes for PDF.js, streamed from disk on request (see ShowPdf).
                 try
                 {
                     var pdfCore = _webView.CoreWebView2;
@@ -8574,8 +6664,7 @@ namespace TypoZen
             }
             // --debug only. fault-autosave-app throws on the dispatcher so the
             // unhandled-exception handler actually runs, then checks autosave / persist
-            // / File>Save. A MessageBox would hang the suite; SuppressFaultUi is the
-            // same switch the tab harness uses.
+            // / File>Save. A MessageBox would hang the suite; SuppressFaultUi stops that.
             else if (msg == "debug_throw_ui")
             {
                 if (!Program.DebugLogEnabled) return;
@@ -8624,259 +6713,17 @@ namespace TypoZen
                 return;
             }
 
-            if (msg == "host_tts_get_voices")
-            {
-                var voices = TypoZen_TTS.GetVoices();
-                var json = new System.Web.Script.Serialization.JavaScriptSerializer().Serialize(voices);
-                SendMsg("eval:populateWinRTVoices('" + json.Replace("'", "\\'").Replace("\n", "") + "')");
-                return;
-            }
-            else if (msg == "host_word_voice?")
-            {
-                // Tests (--debug only): which voice would Look up's speaker use, and what it is.
-                if (!Program.DebugLogEnabled) return;
-                bool k;
-                string id = PickWordVoice(out k);
-                string culture = "", gender = "";
-                if (k)
-                {
-                    foreach (string row in ExtensionCatalog.Voices)
-                        if (ExtensionCatalog.VoiceId(row) == id)
-                        {
-                            string g = ExtensionCatalog.VoiceGroup(row);
-                            culture = g.StartsWith("British", StringComparison.Ordinal) ? "en-GB" : "en-US";
-                            gender = g.EndsWith("female") ? "Female" : "Male";
-                        }
-                }
-                else
-                {
-                    foreach (var v in TypoZen_TTS.GetVoices())
-                        if (v.Id == id) { culture = v.Culture; gender = v.Gender; }
-                }
-                SendMsg("cmd:word_voice:" + id + "|" + culture + "|" + gender + "|" + (k ? "kokoro" : "windows"));
-                return;
-            }
-            else if (msg.StartsWith("host_word_play:", StringComparison.Ordinal))
-            {
-                // Look up's speaker with the Qwen narrator chosen: the word in the closest quick
-                // voice, not the narrator (seconds to start, for one word). Ed, 2026-09-26.
-                string wjson = msg.Substring("host_word_play:".Length);
-                string word = "";
-                try
-                {
-                    var wd = new System.Web.Script.Serialization.JavaScriptSerializer().Deserialize<Dictionary<string, object>>(wjson);
-                    word = wd.ContainsKey("text") ? Convert.ToString(wd["text"]) : "";
-                }
-                catch { }
-                if (string.IsNullOrWhiteSpace(word)) return;
-                bool kokoro;
-                string voice = PickWordVoice(out kokoro);
-                if (kokoro)
-                {
-                    SendMsg("cmd:speak_word_kokoro:" + voice + "|" + word);
-                    return;
-                }
-                // Not the reading's state: a word is not a reading, and its end must not stop one.
-                TypoZen_TTS.OnPlaybackFinished = null;
-                _ = TypoZen_TTS.PlayAsync(word, voice, _ttsSpeed);
-                return;
-            }
-            else if (msg.StartsWith("host_tts_play:", StringComparison.Ordinal))
-            {
-                string json = msg.Substring("host_tts_play:".Length);
-                var dict = new System.Web.Script.Serialization.JavaScriptSerializer().Deserialize<Dictionary<string, object>>(json);
-                string text = dict.ContainsKey("text") ? dict["text"]?.ToString() : "";
-                
-                ShowReadAloudState(true);
-
-                TypoZen_TTS.OnPlaybackFinished = () => {
-                    Dispatcher.BeginInvoke(new Action(() => {
-                        // The page decides when the reading is over. Clearing the toolbar
-                        // here flashed Read aloud between paragraphs, and would hide the
-                        // transport group for one chunk. host_tts_stop does that, once.
-                        SendMsg("tts_finished");
-                    }));
-                };
-                TypoZen_TTS.OnPlaybackError = err => {
-                    Dispatcher.BeginInvoke(new Action(() => {
-                        HandleSpeechNetworkError(text);
-                    }));
-                };
-                // Each step of a play -- synthesised, opened, ended, or why it failed -- in
-                // debug.log, so a play that goes silent says where. Never the text itself.
-                if (TypoZen_TTS.Log == null)
-                {
-                    string logDir = CacheDir();
-                    TypoZen_TTS.Log = line =>
-                    {
-                        try
-                        {
-                            Program.AppendBoundedLog(Path.Combine(logDir, "debug.log"),
-                                string.Format("[{0:HH:mm:ss.fff}] {1}\n", DateTime.Now, line));
-                        }
-                        catch { }
-                    };
-                }
-
-                _ = TypoZen_TTS.PlayAsync(text, _ttsVoiceId, _ttsSpeed);
-                return;
-            }
-            else if (msg == "host_tts_pause")
-            {
-                TypoZen_TTS.Pause();
-                return;
-            }
-            else if (msg == "host_tts_resume")
-            {
-                TypoZen_TTS.Resume();
-                return;
-            }
-            else if (msg.StartsWith("host_read_bar:", StringComparison.Ordinal))
-            {
-                HandleReadBar(msg.Substring("host_read_bar:".Length));
-                return;
-            }
-            else if (msg.StartsWith("format_menu:", StringComparison.Ordinal))
+            if (HandleReadAloudMessage(msg)) return;
+            if (msg.StartsWith("format_menu:", StringComparison.Ordinal))
             {
                 string st = msg.Substring("format_menu:".Length);
                 Dispatcher.BeginInvoke(new Action(() => ShowFormatMenuAtCursor(st)));
-                return;
-            }
-            else if (msg == "host_tts_halt")
-            {
-                // Previous / Next paragraph: drop the sound without ending the reading.
-                TypoZen_TTS.Halt();
-                return;
-            }
-            else if (msg.StartsWith("host_tts_transport:", StringComparison.Ordinal))
-            {
-                ShowReadAloudTransport(msg.Substring("host_tts_transport:".Length));
-                return;
-            }
-            else if (msg == "host_tts_start")
-            {
-                ShowReadAloudTransport("playing");
-                return;
-            }
-            else if (msg.StartsWith("host_kokoro_voice_restored:", StringComparison.Ordinal))
-            {
-                var wasNarrator = ChosenNarrator();
-                _kokoroVoiceId = msg.Substring(27);
-                TickKokoroVoice();
-                UpdateWindowsVoicesCheckmark();
-                // A narrator voice restored at launch, or switched to: warm up if a book is open.
-                if (ChosenNarrator() != null && ChosenNarrator() != wasNarrator) WarmNarrator();
-                // A Kokoro voice runs on the graphics card too: a narrator there, running or
-                // still loading, steps off it, as the narrators do for each other. Both at once
-                // overfill a 12 GB card, and Windows then stalls -- keyboard included -- until
-                // TypoZen closes (2026-10-17). Off the UI thread: a stop waits up to 3 s.
-                if (IsKokoroVoiceId(_kokoroVoiceId))
-                {
-                    _narrateRequest++;
-                    System.Threading.Tasks.Task.Run(() =>
-                    {
-                        try { QwenNarrator.Engine.StopAny("a Kokoro voice was chosen"); } catch { }
-                        try { BreezeNarrator.Engine.StopAny("a Kokoro voice was chosen"); } catch { }
-                    });
-                }
-                return;
-            }
-            else if (msg.StartsWith("host_narrator_cast:", StringComparison.Ordinal))
-            {
-                // The page's answer to Narrator Manager' "Find characters".
-                var cb = NarratorDialog.CastScanArrived;
-                if (cb != null) cb(msg.Substring(19));
-                return;
-            }
-            else if (msg.StartsWith("host_narrator_gemini_payload:", StringComparison.Ordinal))
-            {
-                // The page's dialogue excerpts for Gemini Script Director.
-                var cb = NarratorDialog.GeminiPayloadArrived;
-                if (cb != null) cb(msg.Substring(29));
-                return;
-            }
-            else if (msg.StartsWith("host_narrator_chapter_info:", StringComparison.Ordinal))
-            {
-                // The page's current chapter block range and dialogue count for Narrator Manager.
-                var cb = NarratorDialog.ChapterInfoArrived;
-                if (cb != null) cb(msg.Substring(27));
-                return;
-            }
-            else if (msg.StartsWith("host_narrator_gemini_auto:", StringComparison.Ordinal))
-            {
-                // Background chapter scripting when AutoSmartCast is enabled.
-                if (SuppressDocumentTraces()) { SendMsg("cmd:narrator_script_done"); return; }
-                string book = _currentFilePath;
-                string cache = CacheDir();
-                string payload = msg.Substring(26);
-                GeminiDirector.ScriptChapterInBackground(cache, book, payload, mergedJson =>
-                {
-                    try
-                    {
-                        Dispatcher.BeginInvoke((Action)(() =>
-                        {
-                            if (_currentFilePath == book && !SuppressDocumentTraces())
-                                SendMsg("cmd:narrator_script_merge:" + mergedJson);
-                        }));
-                    }
-                    catch { }
-                }, () =>
-                {
-                    // Every way out, so the read bar does not keep saying "Scripting..." after
-                    // a failure, a missing key, or a chapter with nothing to script.
-                    try { Dispatcher.BeginInvoke((Action)(() => SendMsg("cmd:narrator_script_done"))); }
-                    catch { }
-                });
-                return;
-            }
-            else if (msg.StartsWith("host_narrator_trial:", StringComparison.Ordinal))
-            {
-                // Narrator Manager' Try it: the pieces and what the narrator was told, or the end.
-                var cb = NarratorDialog.TrialArrived;
-                if (cb != null) cb(msg.Substring(20));
-                return;
-            }
-            else if (msg.StartsWith("host_narration_phase:", StringComparison.Ordinal))
-            {
-                // The page's side of the narrator's state: preparing, reading, or "" when done.
-                _narrationPhase = msg.Substring(21);
-                UpdateVoiceStatus();
-                return;
-            }
-            else if (msg.StartsWith("host_narr_monitor:", StringComparison.Ordinal))
-            {
-                // A piece starting to play, for Read Aloud > Narration Monitor.
-                NarrationMonitor.Piece(msg.Substring(18), NarratorVoiceName, CastSpeakerName);
-                return;
-            }
-            else if (msg == "host_qwen_narrate")
-            {
-                // Read Aloud, Read or Read from here with the Qwen voice chosen: make sure
-                // the narrator is up, then the page narrates what it asked for. The reading
-                // bar is up from now, through the narrator's load, not from the first sound.
-                ShowReadAloudTransport("playing");
-                StartQwenNarration();
                 return;
             }
             else if (msg == "cmd:kokoro_ready")
             {
                 // The engine finished loading its model. Nothing to do -- the menu already
                 // reflects what is installed, not what has been loaded.
-                return;
-            }
-            else if (msg == "host_tts_stop:restart")
-            {
-                // Stopped to start again at once: what was waiting or sounding stops, the
-                // reading bar stays.
-                _narrateRequest++;
-                TypoZen_TTS.Stop();
-                return;
-            }
-            else if (msg == "host_tts_stop")
-            {
-                _narrateRequest++;                              // a narrate still waiting is cancelled
-                ShowReadAloudTransport("idle");
-                TypoZen_TTS.Stop();
                 return;
             }
 
@@ -8907,7 +6754,7 @@ namespace TypoZen
             {
                 // The first annotation or form entry since opening or saving (10-pdf.js).
                 if (_tabOpInProgress || msg.Substring(13) != "1" || !ActiveIsPdf()) return;
-                var edited = _tabs[_activeTabIndex];
+                var edited = ActiveTab();
                 _pdfStashStale = true;
                 if (!edited.PdfEdited)
                 {
@@ -9008,15 +6855,7 @@ namespace TypoZen
                 {
                     string full = ResolveLinkPath(Uri.UnescapeDataString(msg.Substring("reveal_doc:".Length)));
                     if (full == null) return;
-                    if (File.Exists(full))
-                    {
-                        Process.Start(new ProcessStartInfo
-                        {
-                            FileName = "explorer.exe",
-                            Arguments = "/select,\"" + full + "\"",
-                            UseShellExecute = true
-                        });
-                    }
+                    if (File.Exists(full)) Folders.Show(full);
                     else NotifyLink("Link target not found:\n\n" + full);
                 }
                 catch (Exception ex) { System.Diagnostics.Debug.WriteLine("reveal_doc: " + ex.Message); }
@@ -9105,37 +6944,13 @@ namespace TypoZen
             if (msg.StartsWith("ready", StringComparison.Ordinal))
             {
                 Program.PerfMark("page reported ready (template JS initialised)");
-                string prefsPath = PrefsPath();
-                string prefsJson = null;
-                string lastFilePath = null;
-                if (File.Exists(prefsPath))
-                {
-                    try
-                    {
-                        prefsJson = File.ReadAllText(prefsPath, Encoding.UTF8);
-                        var pathMatch = Regex.Match(prefsJson, @"\""lastFilePath\""\s*:\s*\""((?:\\.|[^\""])*)\""");
-                        if (pathMatch.Success)
-                        {
-                            // JsonUnescape, like every other reader here. This was the one
-                            // site still undoing the escaping with two chained Replace
-                            // calls. That form was *correct*, but only by accident: it
-                            // handles \\ and \" and nothing else, and the reason nothing
-                            // else turns up is that Windows rejects every other character
-                            // JsonEscape emits an escape for -- tab, newline, and the
-                            // control range -- in a path. So the field's own validity was
-                            // load-bearing. Routed through the shared helper instead, both
-                            // so the assumption stops being load-bearing and so there is
-                            // one unescaper to be right rather than two.
-                            lastFilePath = JsonUnescape(pathMatch.Groups[1].Value);
-                        }
-                    }
-                    catch {}
-                }
+                var prefs = LoadHostPrefs();
+                bool savedBefore = File.Exists(PrefsPath());
+                string lastFilePath = prefs.LastFilePath;
 
-                string json = ReadThemesJson();
-                if (json != null)
+                if (_themesList.Count > 0)
                 {
-                    SendMsg("init_themes:" + json);
+                    SendMsg("init_themes:" + ThemesJson());
 
                     // Tell the page WHICH theme, rather than letting it guess.
                     //
@@ -9148,174 +6963,130 @@ namespace TypoZen
                     // theme 0 over the real one, so the loss stuck.
                     try
                     {
-                        var prefs = LoadHostPrefs();
-                        if (prefs != null)
-                        {
-                            _enableOnlineVoices = prefs.EnableOnlineVoices;
-                            TypoZen_TTS.EnableOnlineVoices = OnlineVoicesUsable;
-                            var tp = GetCurrentTypePrefs(prefs);
-                            if (ThemeIndexOf(tp) >= 0) SendMsg("set_theme:" + ThemeIndexOf(tp));
-                            if (!string.IsNullOrEmpty(prefs.TtsVoiceId)) 
-                            {
-                                // Validate that the saved voice still exists (it may have been
-                                // an online duplicate that was filtered out).
-                                var availableVoices = TypoZen_TTS.GetVoices();
-                                if (availableVoices.Exists(v => v.Id == prefs.TtsVoiceId))
-                                {
-                                    _ttsVoiceId = prefs.TtsVoiceId;
-                                }
-                                else
-                                {
-                                    // Saved voice no longer available — pick the best fallback:
-                                    // prefer a local natural voice, then classic, then whatever is first.
-                                    var fallback = availableVoices.Find(v => v.Kind == "local")
-                                                ?? availableVoices.Find(v => v.Kind == "")
-                                                ?? (availableVoices.Count > 0 ? availableVoices[0] : null);
-                                    _ttsVoiceId = fallback != null ? fallback.Id : "";
-                                    prefs.TtsVoiceId = _ttsVoiceId;
-                                    WriteHostPrefs(prefs);
-                                }
-                                UpdateWindowsVoicesCheckmark();
-                            }
-                            if (prefs.TtsSpeed > 0) _ttsSpeed = prefs.TtsSpeed;
-                            _stopAtChapter = prefs.StopAtChapter;
-                            SetMenuChecked("mStopAtChapter", _stopAtChapter);
-                            SendMsg("cmd:stop_at_chapter:" + (_stopAtChapter ? "on" : "off"));
-                        }
+                        _enableOnlineVoices = prefs.EnableOnlineVoices;
+                        TypoZen_TTS.EnableOnlineVoices = OnlineVoicesUsable;
+                        var tp = prefs.For(GetDocType(_currentFilePath));
+                        if (ThemeIndexOf(tp) >= 0) SendMsg("set_theme:" + ThemeIndexOf(tp));
+                        RestoreWindowsVoice(prefs.TtsVoiceId);
+                        if (prefs.TtsSpeed > 0) _ttsSpeed = prefs.TtsSpeed;
+                        _stopAtChapter = prefs.StopAtChapter;
+                        SetMenuChecked("mStopAtChapter", _stopAtChapter);
+                        SendMsg("cmd:stop_at_chapter:" + (_stopAtChapter ? "on" : "off"));
                     }
                     catch { }
                 }
 
-                ApplyRestoredViewSettings(true);   // page is ready: word wrap can apply too
+                ApplyRestoredViewSettings(true);   // the page is ready
 
                 // Document tabs: start with one buffer
                 EnsureAtLeastOneTab();
                 RebuildTabStrip();
 
-                // Automated tab content E2E (env TYPOZEN_TAB_E2E = output dir) skips session restore
-                if (_e2eMode)
+                // Multi-tab session first (Notepad-style). CLI file still opens/focuses after.
+                bool restoredSession = false;
+                bool queuedFileOpen = false;
+                _restoringTabs = true;
+                try
                 {
-                    if (!string.IsNullOrEmpty(prefsJson))
-                        SendMsg("restore_prefs:" + StripLastContentFromPrefs(prefsJson));
-                    ScheduleTabContentE2E();
-                    _editorReady = true;
-                }
-                else
-                {
-                    // Multi-tab session first (Notepad-style). CLI file still opens/focuses after.
-                    bool restoredSession = false;
-                    bool queuedFileOpen = false;
-                    _restoringTabs = true;
-                    try
+                    SendMsg("restore_prefs:" + prefs.ToJson());
+
+                    Program.PerfMark("session restore: begin");
+                    restoredSession = TryRestoreTabSession();
+                    if (RestoreRecoveredTabs(restoredSession) > 0) restoredSession = true;
+                    if (restoredSession && ActiveTab() != null)
+                        _awaitingPageTab = ActiveTab();
+                    Program.PerfMark("session restore: done (" + _tabs.Count + " tabs)");
+
+                    if (!restoredSession)
                     {
-                        if (!string.IsNullOrEmpty(prefsJson))
-                            SendMsg("restore_prefs:" + StripLastContentFromPrefs(prefsJson));
-                        else
-                            // A new install has no prefs yet: its sidebar starts closed
-                            // (HostPrefs.SidebarCollapsed). The rest are the page's defaults.
-                            SendMsg("restore_prefs:{\"sidebarCollapsed\":true}");
-
-                        Program.PerfMark("session restore: begin");
-                        restoredSession = TryRestoreTabSession();
-                        if (RestoreRecoveredTabs(restoredSession) > 0) restoredSession = true;
-                        if (restoredSession && _activeTabIndex >= 0 && _activeTabIndex < _tabs.Count)
-                            _awaitingPageTab = _tabs[_activeTabIndex];
-                        Program.PerfMark("session restore: done (" + _tabs.Count + " tabs)");
-
-                        if (!restoredSession)
+                        // Legacy single-file / scratchpad path
+                        if (!string.IsNullOrEmpty(_initialFileToOpen) && File.Exists(_initialFileToOpen))
                         {
-                            // Legacy single-file / scratchpad path
-                            if (!string.IsNullOrEmpty(_initialFileToOpen) && File.Exists(_initialFileToOpen))
+                            // fall through after block
+                        }
+                        else if (!string.IsNullOrEmpty(lastFilePath) && File.Exists(lastFilePath))
+                        {
+                            // Deferred for the same reason as the requested-file load below:
+                            // LoadFileFromPath issues a blocking script call, which cannot
+                            // complete while this WebView2 message handler is still running.
+                            string lastToOpen = lastFilePath;
+                            Dispatcher.BeginInvoke(new Action(() =>
                             {
-                                // fall through after block
-                            }
-                            else if (!string.IsNullOrEmpty(lastFilePath) && File.Exists(lastFilePath))
+                                Program.PerfMark("last file: load begin");
+                                LoadFileFromPath(lastToOpen);
+                                Program.PerfMark("last file: load done");
+                            }), DispatcherPriority.Background);
+                            restoredSession = true; // skip scratchpad
+                            queuedFileOpen = true;
+                        }
+                        else if (savedBefore)
+                        {
+                            if (ActiveTab() != null)
                             {
-                                // Deferred for the same reason as the requested-file load below:
-                                // LoadFileFromPath issues a blocking script call, which cannot
-                                // complete while this WebView2 message handler is still running.
-                                string lastToOpen = lastFilePath;
-                                Dispatcher.BeginInvoke(new Action(() =>
-                                {
-                                    Program.PerfMark("last file: load begin");
-                                    LoadFileFromPath(lastToOpen);
-                                    Program.PerfMark("last file: load done");
-                                }), DispatcherPriority.Background);
-                                restoredSession = true; // skip scratchpad
-                                queuedFileOpen = true;
+                                ActiveTab().FilePath = null;
+                                ActiveTab().IsDirty = false;
                             }
-                            else if (!string.IsNullOrEmpty(prefsJson))
-                            {
-                                // Full prefs including lastContent scratchpad
-                                SendMsg("restore_prefs:" + prefsJson);
-                                if (_activeTabIndex >= 0 && _activeTabIndex < _tabs.Count)
-                                {
-                                    _tabs[_activeTabIndex].FilePath = null;
-                                    _tabs[_activeTabIndex].IsDirty = false;
-                                }
-                                RebuildTabStrip();
-                                restoredSession = true;
-                            }
+                            RebuildTabStrip();
+                            restoredSession = true;
                         }
                     }
-                    finally { _restoringTabs = false; }
-
-                    // CLI path: open/focus even when a session was restored
-                    if (!string.IsNullOrEmpty(_initialFileToOpen) && File.Exists(_initialFileToOpen))
-                    {
-                        string fileToOpen = _initialFileToOpen;
-                        LaunchRequest cliLaunch = _pendingLaunch;
-                        _initialFileToOpen = null;
-                        queuedFileOpen = true;
-                        // Deferred out of this WebView2 message handler on purpose.
-                        // LoadFileFromPath pulls editor state with a blocking script call, and
-                        // that result cannot be delivered while we are still inside the handler
-                        // that WebView2 is dispatching - it stalls for the full timeout instead
-                        // (two 3s waits, ~6s of dead time on every cold open from Explorer).
-                        Dispatcher.BeginInvoke(new Action(() =>
-                        {
-                            Program.PerfMark("requested file: load begin");
-                            if (cliLaunch != null && cliLaunch.HasOpenHints)
-                            {
-                                cliLaunch.FilePath = fileToOpen;
-                                OpenWithLaunchRequest(cliLaunch);
-                            }
-                            else
-                                LoadFileFromPath(fileToOpen);
-                            // It did not open (cancelled, unreadable): show the restored tab instead.
-                            if (!_tabOpInProgress && _awaitingPageTab != null && _activeTabIndex >= 0
-                                && _activeTabIndex < _tabs.Count && _tabs[_activeTabIndex] == _awaitingPageTab)
-                                ApplyTabToEditor(_awaitingPageTab);
-                            Program.PerfMark("requested file: load done  <<< user sees their document");
-                        }), DispatcherPriority.Background);
-                    }
-                    else if (!restoredSession)
-                    {
-                        RebuildTabStrip();
-                    }
-
-                    // Session tabs (and the empty untitled) must be applied on a fresh
-                    // dispatcher turn. load_content posted from inside this ready handler
-                    // is how the page can keep showing Welcome while the chip already
-                    // names the restored file; switching away and back then "fixes" it
-                    // because that ApplyTabToEditor is not inside WebMessageReceived.
-                    if (!queuedFileOpen)
-                    {
-                        RebuildTabStrip();
-                        int applyIdx = _activeTabIndex;
-                        Dispatcher.BeginInvoke(new Action(() =>
-                        {
-                            if (applyIdx < 0 || applyIdx >= _tabs.Count) return;
-                            ApplyTabToEditor(_tabs[applyIdx]);
-                        }), DispatcherPriority.Normal);
-                    }
-
-                    _editorReady = true;
-                    ShowRecoveryNotice();
-                    FlushPendingHandoffPaths();
-                    bool fastStart = _fastStart;
-                    Task.Run(() => FastStart.SyncSignInEntry(fastStart));
                 }
+                finally { _restoringTabs = false; }
+
+                // CLI path: open/focus even when a session was restored
+                if (!string.IsNullOrEmpty(_initialFileToOpen) && File.Exists(_initialFileToOpen))
+                {
+                    string fileToOpen = _initialFileToOpen;
+                    LaunchRequest cliLaunch = _pendingLaunch;
+                    _initialFileToOpen = null;
+                    queuedFileOpen = true;
+                    // Deferred out of this WebView2 message handler on purpose.
+                    // LoadFileFromPath pulls editor state with a blocking script call, and
+                    // that result cannot be delivered while we are still inside the handler
+                    // that WebView2 is dispatching - it stalls for the full timeout instead
+                    // (two 3s waits, ~6s of dead time on every cold open from Explorer).
+                    Dispatcher.BeginInvoke(new Action(() =>
+                    {
+                        Program.PerfMark("requested file: load begin");
+                        if (cliLaunch != null && cliLaunch.HasOpenHints)
+                        {
+                            cliLaunch.FilePath = fileToOpen;
+                            OpenWithLaunchRequest(cliLaunch);
+                        }
+                        else
+                            LoadFileFromPath(fileToOpen);
+                        // It did not open (cancelled, unreadable): show the restored tab instead.
+                        if (!_tabOpInProgress && _awaitingPageTab != null && ActiveTab() != null && ActiveTab() == _awaitingPageTab)
+                            ShowTab(_awaitingPageTab);
+                        Program.PerfMark("requested file: load done  <<< user sees their document");
+                    }), DispatcherPriority.Background);
+                }
+                else if (!restoredSession)
+                {
+                    RebuildTabStrip();
+                }
+
+                // Session tabs (and the empty untitled) must be applied on a fresh
+                // dispatcher turn. load_content posted from inside this ready handler
+                // is how the page can keep showing Welcome while the chip already
+                // names the restored file; switching away and back then "fixes" it
+                // because that ShowTab is not inside WebMessageReceived.
+                if (!queuedFileOpen)
+                {
+                    RebuildTabStrip();
+                    int applyIdx = _activeTabIndex;
+                    Dispatcher.BeginInvoke(new Action(() =>
+                    {
+                        if (applyIdx < 0 || applyIdx >= _tabs.Count) return;
+                        ShowTab(_tabs[applyIdx]);
+                    }), DispatcherPriority.Normal);
+                }
+
+                _editorReady = true;
+                ShowRecoveryNotice();
+                FlushPendingHandoffPaths();
+                bool fastStart = _fastStart;
+                Task.Run(() => FastStart.SyncSignInEntry(fastStart));
             }
             // Ctrl+W / Ctrl+Tab from the page. Deferred like open_file_path and the save
             // shortcut: a switch or close makes a blocking script call (the position snapshot,
@@ -9349,14 +7120,7 @@ namespace TypoZen
             }
             else if (msg.StartsWith("save_prefs:", StringComparison.Ordinal))
             {
-                try
-                {
-                    // Host owns settings.json: merge allowlisted page fields only.
-                    // Never write-through the raw page blob (could wipe host fields or
-                    // stash multi‑MB lastContent).
-                    MergeAndWriteHostPrefs(msg.Substring(11));
-                }
-                catch {}
+                TakePagePrefs(msg.Substring(11));
             }
             else if (msg.StartsWith("stats:", StringComparison.Ordinal))
             {
@@ -9392,10 +7156,10 @@ namespace TypoZen
                     // opened marked the Markdown tab it replaced as unsaved.
                     // Nor before a restored tab has been put on the page at all.
                     if (!_tabOpInProgress
-                        && _activeTabIndex >= 0 && _activeTabIndex < _tabs.Count
-                        && _tabs[_activeTabIndex] != _awaitingPageTab)
+                        && ActiveTab() != null
+                        && ActiveTab() != _awaitingPageTab)
                     {
-                        var statsTab = _tabs[_activeTabIndex];
+                        var statsTab = ActiveTab();
                         // Books and native tabs are never dirty.
                         if (IsReadOnlyTab(statsTab)) dirty = false;
                         bool wasDirty = statsTab.IsDirty;
@@ -9419,10 +7183,10 @@ namespace TypoZen
                         // so count them: a file ending in a blank line said one line short.
                         int pageTotal;
                         if (!pdfStats && int.TryParse(total, out pageTotal) && !_tabOpInProgress
-                            && _activeTabIndex >= 0 && _activeTabIndex < _tabs.Count
-                            && !IsReadOnlyTab(_tabs[_activeTabIndex]))
+                            && ActiveTab() != null
+                            && !IsReadOnlyTab(ActiveTab()))
                         {
-                            string trail = (_tabs[_activeTabIndex].TrailingNewlines ?? "").Replace("\r\n", "\n").Replace('\r', '\n');
+                            string trail = (ActiveTab().TrailingNewlines ?? "").Replace("\r\n", "\n").Replace('\r', '\n');
                             if (trail.Length > 1) total = (pageTotal + trail.Length - 1).ToString();
                         }
                         _lblLineCount.Text = pdfStats ? ("Page " + caret + " of " + total) : ("Ln " + caret + "/" + total);
@@ -9519,7 +7283,7 @@ namespace TypoZen
                 }
                 catch (Exception ex)
                 {
-                    WinForms.MessageBox.Show("Could not save the image: " + ex.Message, "Paste image",
+                    ThemedPrompt.Show("Could not save the image: " + ex.Message, "Paste image",
                         WinForms.MessageBoxButtons.OK, WinForms.MessageBoxIcon.Error);
                 }
             }
@@ -9574,8 +7338,8 @@ namespace TypoZen
                     // "reopen this file where I left it"; the tab answers "come back to
                     // this tab where I left it", which is a different question when the
                     // same file is open twice and the only one an untitled buffer can ask.
-                    if (_activeTabIndex >= 0 && _activeTabIndex < _tabs.Count)
-                        _tabs[_activeTabIndex].ResumeBlock = block;
+                    if (ActiveTab() != null)
+                        ActiveTab().ResumeBlock = block;
 
                     string p = _currentFilePath;
                     if (!string.IsNullOrEmpty(p))
@@ -9789,13 +7553,13 @@ namespace TypoZen
                 // Nor while a tab operation is in flight: the page is mid-swap, so this
                 // describes whatever it currently holds rather than the tab this index names.
                 if (_tabOpInProgress) { OnUserTyping(); return; }
-                bool activeIsBook = _activeTabIndex >= 0 && _activeTabIndex < _tabs.Count
-                    && IsBookPath(_tabs[_activeTabIndex].FilePath);
+                bool activeIsBook = ActiveTab() != null
+                    && IsBookPath(ActiveTab().FilePath);
                 if (!activeIsBook)
                 {
                     _isDirty = true;
-                    if (_activeTabIndex >= 0 && _activeTabIndex < _tabs.Count)
-                        _tabs[_activeTabIndex].IsDirty = true;
+                    if (ActiveTab() != null)
+                        ActiveTab().IsDirty = true;
                 }
                 OnUserTyping();
             }
@@ -9838,7 +7602,7 @@ namespace TypoZen
             {
                 // A book's payload is a staged file, and staged files go away.
                 //
-                // OpenBook writes book_<guid>.json into LoadStageDir() and sends the page a
+                // ShowBook writes book_<guid>.json into LoadStageDir() and sends the page a
                 // https://localload/ URL for it. That directory is disposable by design:
                 // StageLoadPayload prunes it at five minutes, Clear Stored Data empties it,
                 // and turning Privacy Mode OFF deletes the whole private root the payload
@@ -9855,22 +7619,19 @@ namespace TypoZen
                 // Once. A book that genuinely cannot be read would otherwise re-open itself
                 // forever, and the second failure is the one worth showing.
                 if (TryRestageFailedTab()) return;
-                if (!_e2eMode)
-                {
-                    WinForms.MessageBox.Show(
-                        "Could not load the document into the editor.\n\n"
-                        + (msg.Length > 12 ? msg.Substring(12) : "Unknown error")
-                        + "\n\nThe tab still holds the file text; try switching away and back.",
-                        "Load failed",
-                        WinForms.MessageBoxButtons.OK,
-                        WinForms.MessageBoxIcon.Warning);
-                }
+                ThemedPrompt.Show(
+                    "Could not load the document into the editor.\n\n"
+                    + (msg.Length > 12 ? msg.Substring(12) : "Unknown error")
+                    + "\n\nThe tab still holds the file text; try switching away and back.",
+                    "Load failed",
+                    WinForms.MessageBoxButtons.OK,
+                    WinForms.MessageBoxIcon.Warning);
                 // Best-effort: push host buffer again as plain inline content.
                 try
                 {
-                    if (_activeTabIndex >= 0 && _activeTabIndex < _tabs.Count)
+                    if (ActiveTab() != null)
                     {
-                        string c = _tabs[_activeTabIndex].Content ?? "";
+                        string c = ActiveTab().Content ?? "";
                         // 2 x 96 KB. A 205,842-character document is 9,234 over it, so this
                         // declined and said nothing while the dialog above promised "the tab
                         // still holds the file text" -- which was then simply not delivered.
@@ -9928,13 +7689,6 @@ namespace TypoZen
             }
         }
 
-        private static string StripLastContentFromPrefs(string prefsJson)
-        {
-            if (string.IsNullOrEmpty(prefsJson)) return prefsJson;
-            // Prevent scratchpad from overwriting a real file load
-            return Regex.Replace(prefsJson, @"\""lastContent\""\s*:\s*\""(?:\\.|[^\""])*\""\s*,?", "");
-        }
-
         /// <summary>
         /// Host-owned settings.json fields. Page may update allowlisted view prefs only;
         /// document text is never stored here (tab session owns that).
@@ -9974,376 +7728,6 @@ namespace TypoZen
             return DocType.Documents;
         }
 
-        private class TypePrefs
-        {
-            public int ThemeIndex = 0;
-            public string ThemeName = "";
-            public string Margin = "narrow";
-            public int LineSpacing = 1;
-            public int ParaSpacing = 1;
-            public bool Justified = false;
-            public int FontSize = 2;
-            public bool WordWrap = true;
-            public int Columns = 0;
-        }
-
-        private sealed class HostPrefs
-        {
-            public TypePrefs PrefsDocuments = new TypePrefs();
-            public TypePrefs PrefsCode = new TypePrefs();
-            public TypePrefs PrefsEPub = new TypePrefs();
-            public TypePrefs PrefsPdf = new TypePrefs();
-            
-            public HostPrefs() {
-                PrefsCode.ThemeName = "Tokyo Night";
-                PrefsCode.LineSpacing = 0;
-                PrefsCode.ParaSpacing = 0;
-                PrefsCode.Margin = "narrow";
-                PrefsCode.Justified = false;
-                PrefsCode.FontSize = 1;
-                PrefsCode.WordWrap = false;
-
-                PrefsDocuments.ThemeName = "Gruvbox";
-                PrefsDocuments.LineSpacing = 1;
-                PrefsDocuments.ParaSpacing = 1;
-                PrefsDocuments.Margin = "narrow";
-                PrefsDocuments.Justified = false;
-                PrefsDocuments.FontSize = 2;
-                PrefsDocuments.WordWrap = true;
-
-                PrefsEPub.ThemeName = "Rosé Pine Dawn";
-                PrefsEPub.LineSpacing = 2;
-                PrefsEPub.ParaSpacing = 1;
-                PrefsEPub.Margin = "regular";
-                PrefsEPub.Justified = true;     // as printed books are (Ed, 2026-12-24); only a file with no saved choice
-                PrefsEPub.FontSize = 3;
-                PrefsEPub.Columns = 2;
-
-                PrefsPdf.ThemeName = "Catppuccin Latte";
-            }
-
-            public string Mode = "wysiwyg";
-            // A new install starts with the sidebar closed (2026-12-06): it opened on a blank
-            // Untitled page as a third of the window saying "No headings yet". Readers and
-            // word processors (Word's Navigation pane, Kindle, Edge, Apple Books) open theirs
-            // on request too. Every saved prefs file carries the key, so this changes no one's
-            // existing choice.
-            public bool SidebarCollapsed = true;
-            public bool FocusMode;
-            public bool TypewriterMode;
-            public string LastFilePath = "";
-            public string LastContent = ""; // always written empty
-            public string LastOpenDirectory = "";
-            /// <summary>Global Search-tab recent queries (most recent first, max 8).</summary>
-            public List<string> SearchHistory = new List<string>();
-            /// <summary>Last text left in the Search box (restored on Alt+S).</summary>
-            public string LastSearchQuery = "";
-            public bool FindMatchCase;
-            public bool FindWholeWord;
-            /// <summary>"outline" or "search".</summary>
-            public string SidebarTab = "outline";
-            public string TtsVoiceId = "";
-            public double TtsSpeed = 1.0;
-            public bool EnableOnlineVoices;
-            /// <summary>File &gt; Read Aloud &gt; Stop at end of chapter.</summary>
-            public bool StopAtChapter;
-            /// <summary>Settings &gt; Fast Start (TypoZen_FastStart.cs).</summary>
-            public bool FastStart = true;
-            /// <summary>The folder the Library shows ("" = not chosen yet).</summary>
-            public string LibraryFolder = "";
-            /// <summary>The Library's own theme, by name ("" = the default, Gruvbox).</summary>
-            public string LibraryTheme = "";
-        }
-
-        private static string JsonEscape(string s)
-        {
-            if (string.IsNullOrEmpty(s)) return "";
-            var sb = new StringBuilder(s.Length + 8);
-            for (int i = 0; i < s.Length; i++)
-            {
-                char c = s[i];
-                switch (c)
-                {
-                    case '\\': sb.Append("\\\\"); break;
-                    case '"': sb.Append("\\\""); break;
-                    case '\n': sb.Append("\\n"); break;
-                    case '\r': sb.Append("\\r"); break;
-                    case '\t': sb.Append("\\t"); break;
-                    default:
-                        if (c < 0x20)
-                            sb.AppendFormat(System.Globalization.CultureInfo.InvariantCulture, "\\u{0:x4}", (int)c);
-                        else sb.Append(c);
-                        break;
-                }
-            }
-            return sb.ToString();
-        }
-
-        // JsonUnescape already defined earlier for recent-files / path parsing.
-
-        private static string ExtractJsonString(string json, string key)
-        {
-            if (string.IsNullOrEmpty(json)) return null;
-            var m = Regex.Match(json, "\"" + Regex.Escape(key) + "\"\\s*:\\s*\"((?:\\\\.|[^\"])*)\"");
-            if (!m.Success) return null;
-            return JsonUnescape(m.Groups[1].Value);
-        }
-
-        private static bool? ExtractJsonBool(string json, string key)
-        {
-            if (string.IsNullOrEmpty(json)) return null;
-            var m = Regex.Match(json, "\"" + Regex.Escape(key) + "\"\\s*:\\s*(true|false)");
-            if (!m.Success) return null;
-            return m.Groups[1].Value == "true";
-        }
-
-        private static int? ExtractJsonInt(string json, string key)
-        {
-            if (string.IsNullOrEmpty(json)) return null;
-            var m = Regex.Match(json, "\"" + Regex.Escape(key) + "\"\\s*:\\s*(-?\\d+)");
-            if (!m.Success) return null;
-            int v;
-            if (!int.TryParse(m.Groups[1].Value, out v)) return null;
-            return v;
-        }
-
-        /// <summary>
-        /// Parse a JSON string array value for one key. Used for searchHistory.
-        /// Returns an empty list when the key is present as [] or missing entries.
-        /// Returns null when the key is absent so callers can leave the field alone.
-        /// </summary>
-        private static System.Collections.Generic.List<string> ExtractJsonStringArray(string json, string key)
-        {
-            if (string.IsNullOrEmpty(json) || string.IsNullOrEmpty(key)) return null;
-            var head = Regex.Match(json, "\"" + Regex.Escape(key) + "\"\\s*:\\s*\\[");
-            if (!head.Success) return null;
-            int i = head.Index + head.Length;
-            var list = new System.Collections.Generic.List<string>();
-            while (i < json.Length)
-            {
-                while (i < json.Length && char.IsWhiteSpace(json[i])) i++;
-                if (i >= json.Length) break;
-                if (json[i] == ']') break;
-                if (json[i] == ',') { i++; continue; }
-                if (json[i] != '"') break;
-                i++; // opening quote
-                var sb = new StringBuilder();
-                while (i < json.Length)
-                {
-                    char c = json[i++];
-                    if (c == '\\' && i < json.Length)
-                    {
-                        char n = json[i++];
-                        switch (n)
-                        {
-                            case '"': sb.Append('"'); break;
-                            case '\\': sb.Append('\\'); break;
-                            case '/': sb.Append('/'); break;
-                            case 'b': sb.Append('\b'); break;
-                            case 'f': sb.Append('\f'); break;
-                            case 'n': sb.Append('\n'); break;
-                            case 'r': sb.Append('\r'); break;
-                            case 't': sb.Append('\t'); break;
-                            case 'u':
-                                if (i + 3 < json.Length)
-                                {
-                                    int code;
-                                    if (int.TryParse(json.Substring(i, 4),
-                                        System.Globalization.NumberStyles.HexNumber,
-                                        System.Globalization.CultureInfo.InvariantCulture, out code))
-                                        sb.Append((char)code);
-                                    i += 4;
-                                }
-                                break;
-                            default: sb.Append(n); break;
-                        }
-                    }
-                    else if (c == '"') break;
-                    else sb.Append(c);
-                }
-                string s = sb.ToString().Trim();
-                if (s.Length > 0 && list.Count < 8 && !list.Contains(s))
-                    list.Add(s);
-            }
-            return list;
-        }
-
-        private static string FormatJsonStringArray(System.Collections.Generic.List<string> items)
-        {
-            if (items == null || items.Count == 0) return "[]";
-            var sb = new StringBuilder();
-            sb.Append('[');
-            int n = 0;
-            for (int i = 0; i < items.Count && n < 8; i++)
-            {
-                string s = items[i];
-                if (string.IsNullOrEmpty(s)) continue;
-                if (n > 0) sb.Append(',');
-                sb.Append('"').Append(JsonEscape(s)).Append('"');
-                n++;
-            }
-            sb.Append(']');
-            return sb.ToString();
-        }
-
-        private void LoadTypePrefs(string json, string suffix, TypePrefs tp)
-        {
-            int? ti = ExtractJsonInt(json, "themeIndex" + suffix); if (ti.HasValue) tp.ThemeIndex = ti.Value;
-            string s = ExtractJsonString(json, "themeName" + suffix); if (s != null) tp.ThemeName = s;
-            s = ExtractJsonString(json, "margin" + suffix); if (s != null) tp.Margin = s;
-            int? ls = ExtractJsonInt(json, "lineSpacing" + suffix); if (ls.HasValue) tp.LineSpacing = ls.Value;
-            int? ps = ExtractJsonInt(json, "paraSpacing" + suffix); if (ps.HasValue) tp.ParaSpacing = ps.Value;
-            bool? b = ExtractJsonBool(json, "justified" + suffix); if (b.HasValue) tp.Justified = b.Value;
-            int? fs = ExtractJsonInt(json, "fontSize" + suffix); if (fs.HasValue) tp.FontSize = fs.Value;
-            int? cl = ExtractJsonInt(json, "columns" + suffix); if (cl.HasValue) tp.Columns = cl.Value;
-            bool? ww = ExtractJsonBool(json, "wordWrap" + suffix); if (ww.HasValue) tp.WordWrap = ww.Value;
-        }
-
-        private HostPrefs LoadHostPrefs()
-        {
-            var p = new HostPrefs();
-            try
-            {
-                string path = PrefsPath();
-                if (!File.Exists(path)) return p;
-                string json = File.ReadAllText(path, Encoding.UTF8);
-                
-                LoadTypePrefs(json, "", p.PrefsDocuments);
-                LoadTypePrefs(json, "_code", p.PrefsCode);
-                LoadTypePrefs(json, "_epub", p.PrefsEPub);
-                LoadTypePrefs(json, "_pdf", p.PrefsPdf);
-
-                string s;
-                s = ExtractJsonString(json, "mode"); if (s != null) p.Mode = s;
-                s = ExtractJsonString(json, "lastFilePath"); if (s != null) p.LastFilePath = s;
-                // lastContent deliberately not loaded into host prefs for rewrite (always blank out)
-                bool? b;
-                b = ExtractJsonBool(json, "sidebarCollapsed"); if (b.HasValue) p.SidebarCollapsed = b.Value;
-                b = ExtractJsonBool(json, "focusMode"); if (b.HasValue) p.FocusMode = b.Value;
-                b = ExtractJsonBool(json, "typewriterMode"); if (b.HasValue) p.TypewriterMode = b.Value;
-                var hist = ExtractJsonStringArray(json, "searchHistory");
-                if (hist != null) p.SearchHistory = hist;
-                s = ExtractJsonString(json, "lastSearchQuery"); if (s != null) p.LastSearchQuery = s;
-                s = ExtractJsonString(json, "sidebarTab");
-                if (s == "outline" || s == "search") p.SidebarTab = s;
-                b = ExtractJsonBool(json, "findMatchCase"); if (b.HasValue) p.FindMatchCase = b.Value;
-                b = ExtractJsonBool(json, "findWholeWord"); if (b.HasValue) p.FindWholeWord = b.Value;
-                s = ExtractJsonString(json, "ttsVoiceId"); if (s != null) { p.TtsVoiceId = s; }
-                s = ExtractJsonString(json, "ttsSpeed"); if (s != null && double.TryParse(s, System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, out double speed)) { p.TtsSpeed = speed; }
-                b = ExtractJsonBool(json, "enableOnlineVoices"); if (b.HasValue) p.EnableOnlineVoices = b.Value;
-                b = ExtractJsonBool(json, "stopAtChapter"); if (b.HasValue) p.StopAtChapter = b.Value;
-                b = ExtractJsonBool(json, "fastStart"); if (b.HasValue) p.FastStart = b.Value;
-                s = ExtractJsonString(json, "libraryFolder"); if (s != null) p.LibraryFolder = s;
-                s = ExtractJsonString(json, "libraryTheme"); if (s != null) p.LibraryTheme = s;
-            }
-            catch { }
-            return p;
-        }
-
-        private void WriteHostPrefs(HostPrefs p)
-        {
-            if (p == null) p = new HostPrefs();
-            string tab = (p.SidebarTab == "search") ? "search" : "outline";
-            
-            Func<TypePrefs, string, string> formatTp = (tp, suffix) => 
-                "\"themeIndex" + suffix + "\":" + tp.ThemeIndex + ","
-                + "\"themeName" + suffix + "\":\"" + JsonEscape(tp.ThemeName ?? "") + "\","
-                + "\"margin" + suffix + "\":\"" + JsonEscape(string.IsNullOrEmpty(tp.Margin) ? "narrow" : tp.Margin) + "\","
-                + "\"lineSpacing" + suffix + "\":" + tp.LineSpacing + ","
-                + "\"paraSpacing" + suffix + "\":" + tp.ParaSpacing + ","
-                + "\"justified" + suffix + "\":" + (tp.Justified ? "true" : "false") + ","
-                + "\"fontSize" + suffix + "\":" + tp.FontSize + ","
-                + "\"columns" + suffix + "\":" + tp.Columns + ","
-                + "\"wordWrap" + suffix + "\":" + (tp.WordWrap ? "true" : "false") + ",";
-
-            // Never persist document body in settings.json (tab session owns unsaved text).
-            string json = "{"
-                + formatTp(p.PrefsDocuments, "")
-                + formatTp(p.PrefsCode, "_code")
-                + formatTp(p.PrefsEPub, "_epub")
-                + formatTp(p.PrefsPdf, "_pdf")
-                + "\"mode\":\"" + JsonEscape(string.IsNullOrEmpty(p.Mode) ? "wysiwyg" : p.Mode) + "\","
-                + "\"sidebarCollapsed\":" + (p.SidebarCollapsed ? "true" : "false") + ","
-                + "\"focusMode\":" + (p.FocusMode ? "true" : "false") + ","
-                + "\"typewriterMode\":" + (p.TypewriterMode ? "true" : "false") + ","
-                + "\"lastFilePath\":\"" + JsonEscape(p.LastFilePath ?? "") + "\","
-                + "\"searchHistory\":" + FormatJsonStringArray(p.SearchHistory) + ","
-                + "\"lastSearchQuery\":\"" + JsonEscape(p.LastSearchQuery ?? "") + "\","
-                + "\"findMatchCase\":" + (p.FindMatchCase ? "true" : "false") + ","
-                + "\"findWholeWord\":" + (p.FindWholeWord ? "true" : "false") + ","
-                + "\"sidebarTab\":\"" + tab + "\","
-                + "\"ttsVoiceId\":\"" + JsonEscape(p.TtsVoiceId ?? "") + "\","
-                + "\"ttsSpeed\":\"" + p.TtsSpeed.ToString(System.Globalization.CultureInfo.InvariantCulture) + "\","
-                + "\"enableOnlineVoices\":" + (p.EnableOnlineVoices ? "true" : "false") + ","
-                + "\"stopAtChapter\":" + (p.StopAtChapter ? "true" : "false") + ","
-                + "\"fastStart\":" + (p.FastStart ? "true" : "false") + ","
-                + "\"libraryFolder\":\"" + JsonEscape(p.LibraryFolder ?? "") + "\","
-                + "\"libraryTheme\":\"" + JsonEscape(p.LibraryTheme ?? "") + "\","
-                + "\"lastContent\":\"\""
-                + "}";
-            string prefsPath = PrefsPath();
-            string dir = Path.GetDirectoryName(prefsPath);
-            if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
-            WriteStateFileAtomic(prefsPath, json);
-        }
-
-        /// <summary>
-        /// Merge allowlisted fields from a page prefs payload into host settings and write.
-        /// pageJson may be null (host-only update, e.g. lastFilePath).
-        /// </summary>
-        private void MergeAndWriteHostPrefs(string pageJson)
-        {
-            var prefs = LoadHostPrefs();
-
-            // Privacy mode keeps the view settings and drops everything that names a
-            // document. Written as a wipe of the merged result rather than as conditions on
-            // each assignment below, so a field added later is suppressed by default instead
-            // of leaking until someone remembers this exists.
-            bool priv = SuppressDocumentTraces();
-
-            if (!string.IsNullOrEmpty(pageJson))
-            {
-                string s = ExtractJsonString(pageJson, "mode");
-                if (s == "source" || s == "wysiwyg") prefs.Mode = s;
-
-                // Not the theme or "margin": the host owns them and saves them when chosen
-                // (SaveThemeChoice, SetMarginChoice). A save_prefs sent just before a tab switch
-                // arrives after it, and filed the old tab's margins under the new tab's document
-                // type; one from the PDF page is not taken at all, so a theme chosen on a PDF was
-                // lost at the next tab switch (from 2026-11-18 to Ed's report, 2026-12-23).
-
-                bool? b;
-                b = ExtractJsonBool(pageJson, "sidebarCollapsed"); if (b.HasValue) prefs.SidebarCollapsed = b.Value;
-                b = ExtractJsonBool(pageJson, "focusMode"); if (b.HasValue) prefs.FocusMode = b.Value;
-                b = ExtractJsonBool(pageJson, "typewriterMode"); if (b.HasValue) prefs.TypewriterMode = b.Value;
-                var hist = ExtractJsonStringArray(pageJson, "searchHistory");
-                if (hist != null && !priv) prefs.SearchHistory = hist;
-                s = ExtractJsonString(pageJson, "lastSearchQuery");
-                if (s != null && !priv) prefs.LastSearchQuery = s;
-                s = ExtractJsonString(pageJson, "sidebarTab");
-                if (s == "outline" || s == "search" || s == "marks") prefs.SidebarTab = s;
-                b = ExtractJsonBool(pageJson, "findMatchCase"); if (b.HasValue) prefs.FindMatchCase = b.Value;
-                b = ExtractJsonBool(pageJson, "findWholeWord"); if (b.HasValue) prefs.FindWholeWord = b.Value;
-                // lastContent from page is ignored (document text does not belong in settings).
-            }
-
-            // Host authority for the path.
-            if (!string.IsNullOrEmpty(_currentFilePath) && !priv)
-                prefs.LastFilePath = _currentFilePath;
-            // Belt and braces: in privacy mode the fields that name a document are cleared
-            // on the way out, so a value merged in from an older file cannot survive.
-            if (priv)
-            {
-                prefs.LastFilePath = "";
-                prefs.LastContent = "";
-                prefs.LastOpenDirectory = "";
-                prefs.LastSearchQuery = "";
-                prefs.SearchHistory = new List<string>();
-            }
-            prefs.LastContent = "";
-            WriteHostPrefs(prefs);
-        }
-
         /// <summary>
         /// Show the status-bar encoding chip, or hide it. Pass the encoding the file was
         /// read as when it is not plain UTF-8; pass null when there is nothing to say.
@@ -10367,209 +7751,10 @@ namespace TypoZen
             _lblEncoding.Visibility = Visibility.Visible;
         }
 
-
         private void SetMenuChecked(string name, bool isChecked)
         {
             var mi = FindElement(name) as MenuItem;
             if (mi != null) mi.IsChecked = isChecked;
-        }
-
-
-        private void PopulateThemeDropdown(string json, int startIdx = 0, string preferredName = null)
-        {
-            _themesList.Clear();
-            // Must be cleared with the rest. ApplyTheme ticks _themeMenuItems[idx], so this
-            // list is only meaningful while it is index-parallel to _themesList. Saving a
-            // custom theme re-reads the JSON and rebuilds everything else, so leaving this
-            // one to grow left every tick landing on a stale MenuItem from the previous
-            // build -- the checkmark stayed on whatever was selected before, and clicking a
-            // custom theme appeared to do nothing because the item WPF had just ticked was
-            // cleared again by the mismatched loop.
-            _themeMenuItems.Clear();
-            if (_cmbThemes != null) _cmbThemes.Items.Clear();
-
-            var menu = (MenuItem)FindElement("mThemesMenu");
-            if (menu != null) menu.Items.Clear();
-
-            try
-            {
-                var objects = Regex.Matches(json, @"\{[^{}]+\}");
-                int idx = 0;
-                
-                var colDark = new StackPanel { Margin = new Thickness(0, 0, 16, 0) };
-                var colLight = new StackPanel { Margin = new Thickness(0, 0, 16, 0) };
-                var colMono = new StackPanel { Margin = new Thickness(0, 0, 0, 0) };
-                
-                var darkHeader = new TextBlock { Text = "Dark Themes", FontWeight = FontWeights.SemiBold, Opacity = 0.5, Margin = new Thickness(12, 4, 8, 8), FontSize = 11 };
-                var lightHeader = new TextBlock { Text = "Light Themes", FontWeight = FontWeights.SemiBold, Opacity = 0.5, Margin = new Thickness(12, 4, 8, 8), FontSize = 11 };
-                var monoHeader = new TextBlock { Text = "Mono Themes", FontWeight = FontWeights.SemiBold, Opacity = 0.5, Margin = new Thickness(12, 4, 8, 8), FontSize = 11 };
-                
-                colDark.Children.Add(darkHeader);
-                colLight.Children.Add(lightHeader);
-                colMono.Children.Add(monoHeader);
-
-                int customCount = 0;
-                var customItems = new List<MenuItem>();
-                var darkItems = new List<MenuItem>();
-                var lightItems = new List<MenuItem>();
-                var monoItems = new List<MenuItem>();
-
-                foreach (Match om in objects)
-                {
-                    string obj = om.Value;
-                    var nameM = Regex.Match(obj, @"\""Name\""\s*:\s*\""([^\""]+)\""");
-                    var fnM = Regex.Match(obj, @"\""FN\""\s*:\s*\""([^\""]+)\""");
-                    var fsM = Regex.Match(obj, @"\""FS\""\s*:\s*(\d+)");
-                    var bgM = Regex.Match(obj, @"\""Bg\""\s*:\s*\""([^\""]+)\""");
-                    var txM = Regex.Match(obj, @"\""Tx\""\s*:\s*\""([^\""]+)\""");
-                    var hiM = Regex.Match(obj, @"\""Hi\""\s*:\s*\""([^\""]+)\""");
-                    var hi2M = Regex.Match(obj, @"\""Hi2\""\s*:\s*\""([^\""]+)\""");
-                    if (!nameM.Success || !bgM.Success || !txM.Success || !hiM.Success) continue;
-
-                    string themeName = nameM.Groups[1].Value;
-                    string fn = fnM.Success ? fnM.Groups[1].Value : "'Segoe UI', sans-serif";
-                    int fs = 14;
-                    if (fsM.Success) int.TryParse(fsM.Groups[1].Value, out fs);
-                    string bg = bgM.Groups[1].Value;
-                    string tx = txM.Groups[1].Value;
-                    string hi = hiM.Groups[1].Value;
-                    bool custom = Regex.IsMatch(obj, @"\""Custom\""\s*:\s*true", RegexOptions.IgnoreCase);
-                    string hi2 = hi2M.Success ? hi2M.Groups[1].Value : null;
-                    _themesList.Add(new ThemeInfo { Name = themeName, FN = fn, FS = fs, Bg = bg, Tx = tx, Hi = hi, Hi2 = hi2, Custom = custom });
-
-                    int currentIdx = idx;
-                    if (_cmbThemes != null) _cmbThemes.Items.Add(themeName);
-
-                    if (menu != null)
-                    {
-                        var mi = new MenuItem { Header = themeName, IsCheckable = true };
-                        _themeMenuItems.Add(mi);
-                        mi.Click += (s, ev) => {
-                            _themePickByUser = true;
-                            try
-                            {
-                                if (_cmbThemes != null) _cmbThemes.SelectedIndex = currentIdx;
-                                else ApplyTheme(currentIdx);
-                            }
-                            finally { _themePickByUser = false; }
-                            CloseMenuTree(menu);
-                            CloseThemeChipMenu();
-                        };
-
-                        if (custom)
-                        {
-                            customItems.Add(mi);
-                            customCount++;
-                        }
-                        else if (fn.IndexOf("mono", StringComparison.OrdinalIgnoreCase) >= 0)
-                        {
-                            monoItems.Add(mi);
-                        }
-                        else
-                        {
-                            bool isLight = false;
-                            try
-                            {
-                                var c = (Color)ColorConverter.ConvertFromString(bg);
-                                double brightness = 0.299 * c.R + 0.587 * c.G + 0.114 * c.B;
-                                isLight = brightness > 128;
-                            }
-                            catch { }
-
-                            if (isLight) lightItems.Add(mi);
-                            else darkItems.Add(mi);
-                        }
-                    }
-                    idx++;
-                }
-
-                if (menu != null)
-                {
-                    darkItems.Sort((a, b) => string.Compare(a.Header.ToString(), b.Header.ToString(), StringComparison.OrdinalIgnoreCase));
-                    lightItems.Sort((a, b) => string.Compare(a.Header.ToString(), b.Header.ToString(), StringComparison.OrdinalIgnoreCase));
-                    monoItems.Sort((a, b) => string.Compare(a.Header.ToString(), b.Header.ToString(), StringComparison.OrdinalIgnoreCase));
-                    customItems.Sort((a, b) => string.Compare(a.Header.ToString(), b.Header.ToString(), StringComparison.OrdinalIgnoreCase));
-
-                    foreach (var m in darkItems) colDark.Children.Add(m);
-                    foreach (var m in lightItems) colLight.Children.Add(m);
-                    foreach (var m in monoItems) colMono.Children.Add(m);
-
-                    if (customCount > 0)
-                    {
-                        colMono.Children.Add(new Border { Height = 1, Background = Brushes.Gray, Opacity = 0.3, Margin = new Thickness(12, 6, 12, 6) });
-                        colMono.Children.Add(new TextBlock { Text = "Custom Themes", FontWeight = FontWeights.SemiBold, Opacity = 0.5, Margin = new Thickness(12, 4, 8, 4), FontSize = 11 });
-                        foreach (var cmi in customItems)
-                            colMono.Children.Add(cmi);
-                    }
-
-                    var customize = new TextBlock 
-                    { 
-                        Text = "Customise Theme...", 
-                        FontWeight = FontWeights.SemiBold, 
-                        TextAlignment = TextAlignment.Center,
-                        Padding = new Thickness(0, 8, 0, 8),
-                        Background = Brushes.Transparent,
-                        Cursor = Cursors.Hand
-                    };
-                    customize.MouseEnter += (s, ev) => customize.Background = new SolidColorBrush(Color.FromArgb(20, 128, 128, 128));
-                    customize.MouseLeave += (s, ev) => customize.Background = Brushes.Transparent;
-                    customize.MouseDown += (s, ev) => { 
-                        CloseMenuTree(menu);
-                        CloseThemeChipMenu();
-                        OpenThemeCustomize();
-                    };
-
-                    var grid = new Grid();
-                    grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-                    grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-
-                    grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-                    grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-                    grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-
-                    Grid.SetColumn(colDark, 0); Grid.SetRow(colDark, 0);
-                    Grid.SetColumn(colLight, 1); Grid.SetRow(colLight, 0);
-                    Grid.SetColumn(colMono, 2); Grid.SetRow(colMono, 0);
-
-                    grid.Children.Add(colDark);
-                    grid.Children.Add(colLight);
-                    grid.Children.Add(colMono);
-                    
-                    var bottomPanel = new StackPanel { Margin = new Thickness(0, 6, 0, 0) };
-                    bottomPanel.Children.Add(new Border { Height = 1, Background = Brushes.Gray, Opacity = 0.3, Margin = new Thickness(12, 0, 12, 6) });
-                    bottomPanel.Children.Add(customize);
-
-                    Grid.SetRow(bottomPanel, 1);
-                    Grid.SetColumn(bottomPanel, 0);
-                    Grid.SetColumnSpan(bottomPanel, 3);
-                    grid.Children.Add(bottomPanel);
-                    
-                    var containerMi = new MenuItem { Header = grid, StaysOpenOnClick = true };
-                    
-                    var template = new ControlTemplate(typeof(MenuItem));
-                    var presenter = new FrameworkElementFactory(typeof(ContentPresenter));
-                    presenter.SetBinding(ContentPresenter.ContentProperty, new System.Windows.Data.Binding("Header") { RelativeSource = new System.Windows.Data.RelativeSource(System.Windows.Data.RelativeSourceMode.TemplatedParent) });
-                    template.VisualTree = presenter;
-                    containerMi.Template = template;
-
-                    menu.Items.Add(containerMi);
-                    _themePanelItem = containerMi;
-                }
-
-                int resolve = startIdx;
-                if (!string.IsNullOrEmpty(preferredName))
-                {
-                    int byName = _themesList.FindIndex(t => string.Equals(t.Name, preferredName, StringComparison.OrdinalIgnoreCase));
-                    if (byName >= 0) resolve = byName;
-                }
-                if (resolve < 0 || resolve >= _themesList.Count) resolve = 0;
-
-                if (_cmbThemes != null && _cmbThemes.Items.Count > resolve) _cmbThemes.SelectedIndex = resolve;
-                else if (_cmbThemes != null && _cmbThemes.Items.Count > 0) _cmbThemes.SelectedIndex = 0;
-                else if (_themesList.Count > resolve) ApplyTheme(resolve);
-                else if (_themesList.Count > 0) ApplyTheme(0);
-            }
-            catch {}
         }
 
         // 0: all in words. 1: the mode in icons. 2: and without Scroll / Pages. 3: and without the
@@ -10705,277 +7890,6 @@ namespace TypoZen
             try { if (_themeChipMenu != null) _themeChipMenu.IsOpen = false; } catch { }
         }
 
-        private void OpenThemeCustomize()
-        {
-            ThemeInfo seed;
-            if (_currentThemeIndex >= 0 && _currentThemeIndex < _themesList.Count)
-                seed = CloneTheme(_themesList[_currentThemeIndex]);
-            else if (_themesList.Count > 0)
-                seed = CloneTheme(_themesList[0]);
-            else
-                seed = new ThemeInfo
-                {
-                    Name = "My Theme",
-                    FN = "'Inter', 'Segoe UI', sans-serif",
-                    FS = 14,
-                    Bg = "#1E1E1E",
-                    Tx = "#D4D4D4",
-                    Hi = "#007ACC",
-                    Hi2 = "#E8A33D"
-                };
-
-            int restoreIdx = _currentThemeIndex;
-            var dlg = new ThemeCustomizeWindow(seed, FontPresets, this.Background, this.Foreground, this);
-            dlg.PreviewRequested += (t) => PreviewTheme(t);
-            dlg.SaveAsNewRequested += (t) =>
-            {
-                if (SaveThemeAsNew(t, dlg))
-                {
-                    dlg.DialogResult = true;
-                    dlg.Close();
-                }
-            };
-            dlg.DeleteRequested += () =>
-            {
-                if (DeleteTheme(restoreIdx, dlg))
-                {
-                    dlg.DialogResult = true;
-                    dlg.Close();
-                }
-            };
-
-            bool? result = dlg.ShowDialog();
-            if (result != true)
-            {
-                // Cancel or close without save — restore previous theme
-                if (restoreIdx >= 0 && restoreIdx < _themesList.Count)
-                    ApplyTheme(restoreIdx);
-            }
-        }
-
-        private static ThemeInfo CloneTheme(ThemeInfo t)
-        {
-            if (t == null) return null;
-            return new ThemeInfo
-            {
-                Name = t.Name,
-                FN = t.FN,
-                FS = t.FS,
-                Bg = t.Bg,
-                Tx = t.Tx,
-                Hi = t.Hi,
-                Hi2 = t.Hi2,
-                Custom = t.Custom
-            };
-        }
-
-        private void PreviewTheme(ThemeInfo t)
-        {
-            if (t == null) return;
-            ApplyThemeChrome(t);
-            // Live preview in WebView without writing prefs / changing themeIndex
-            string payload = BuildThemeJsonObject(t);
-            SendMsg("preview_theme:" + payload);
-        }
-
-        private bool SaveThemeAsNew(ThemeInfo t, Window promptOwner = null)
-        {
-            if (t == null) return false;
-            string name = (t.Name ?? "").Trim();
-            if (string.IsNullOrEmpty(name))
-            {
-                ThemedPrompt.Show(promptOwner ?? this, "Please enter a theme name.", "Customise Theme",
-                    MessageBoxButton.OK, MessageBoxImage.Information);
-                return false;
-            }
-            if (!IsValidHexColor(t.Bg) || !IsValidHexColor(t.Tx) || !IsValidHexColor(t.Hi)
-                || (!string.IsNullOrWhiteSpace(t.Hi2) && !IsValidHexColor(t.Hi2)))
-            {
-                ThemedPrompt.Show(promptOwner ?? this, "Colors must be #RRGGBB hex values.", "Customise Theme",
-                    MessageBoxButton.OK, MessageBoxImage.Warning);
-                return false;
-            }
-            if (string.IsNullOrWhiteSpace(t.FN))
-                t.FN = "'Inter', 'Segoe UI', sans-serif";
-            if (t.FS < 10 || t.FS > 28) t.FS = 14;
-
-            // Avoid exact name collisions
-            string baseName = name;
-            int n = 2;
-            while (_themesList.Exists(x => string.Equals(x.Name, name, StringComparison.OrdinalIgnoreCase)))
-            {
-                name = baseName + " (" + n + ")";
-                n++;
-            }
-            t.Name = name;
-
-            try
-            {
-                _themesList.Add(new ThemeInfo
-                {
-                    Name = t.Name,
-                    FN = t.FN,
-                    FS = t.FS,
-                    Bg = NormalizeHex(t.Bg),
-                    Tx = NormalizeHex(t.Tx),
-                    Hi = NormalizeHex(t.Hi),
-                    Hi2 = string.IsNullOrWhiteSpace(t.Hi2) ? null : NormalizeHex(t.Hi2),
-                    Custom = true      // user-created: eligible for Delete Theme
-                });
-
-                string themesPath = ThemesWritePath();
-                string json = SerializeThemesJson(_themesList);
-                File.WriteAllText(themesPath, json, new UTF8Encoding(false));
-
-                int newIdx = _themesList.Count - 1;
-                PopulateThemeDropdown(json, newIdx, t.Name);
-                SendToAllPages("init_themes:" + json);
-                ApplyTheme(newIdx);
-                SaveThemeChoice();
-                return true;
-            }
-            catch (Exception ex)
-            {
-                ThemedPrompt.Show(promptOwner ?? this, "Could not save theme:\n" + ex.Message, "Customise Theme",
-                    MessageBoxButton.OK, MessageBoxImage.Error);
-                return false;
-            }
-        }
-
-        private static bool IsValidHexColor(string hex)
-        {
-            if (string.IsNullOrWhiteSpace(hex)) return false;
-            hex = hex.Trim();
-            return Regex.IsMatch(hex, @"^#([0-9A-Fa-f]{6})$");
-        }
-
-        private static string NormalizeHex(string hex)
-        {
-            if (string.IsNullOrWhiteSpace(hex)) return "#000000";
-            hex = hex.Trim();
-            if (hex.Length == 7 && hex[0] == '#')
-                return "#" + hex.Substring(1).ToUpperInvariant();
-            return hex;
-        }
-
-        private static string EscapeJson(string s)
-        {
-            if (s == null) return "";
-            return s.Replace("\\", "\\\\").Replace("\"", "\\\"");
-        }
-
-        private static string BuildThemeJsonObject(ThemeInfo t)
-        {
-            return string.Format(
-                "{{\"Name\":\"{0}\",\"FN\":\"{1}\",\"FS\":{2},\"Bg\":\"{3}\",\"Tx\":\"{4}\",\"Hi\":\"{5}\"{6}{7}}}",
-                EscapeJson(t.Name ?? "Preview"),
-                EscapeJson(t.FN ?? "'Segoe UI', sans-serif"),
-                t.FS > 0 ? t.FS : 14,
-                EscapeJson(NormalizeHex(t.Bg)),
-                EscapeJson(NormalizeHex(t.Tx)),
-                EscapeJson(NormalizeHex(t.Hi)),
-                IsValidHexColor(t.Hi2) ? ",\"Hi2\":\"" + EscapeJson(NormalizeHex(t.Hi2)) + "\"" : "",
-                t.Custom ? ",\"Custom\":true" : "");
-        }
-
-        /// <summary>
-        /// Delete a theme the user created. Built-in themes are refused — they are part of
-        /// the shipped set, and removing one would be silently undone by any reinstall.
-        /// </summary>
-        private bool DeleteTheme(int idx, Window promptOwner = null)
-        {
-            if (idx < 0 || idx >= _themesList.Count) return false;
-            var victim = _themesList[idx];
-
-            if (!victim.Custom)
-            {
-                ThemedPrompt.Show(
-                    promptOwner ?? this,
-                    "\"" + victim.Name + "\" is a built-in theme and cannot be deleted.\n\n"
-                    + "Only themes you created with Customise Theme can be removed.",
-                    "Delete Theme", MessageBoxButton.OK, MessageBoxImage.Information);
-                return false;
-            }
-            if (_themesList.Count <= 1)
-            {
-                ThemedPrompt.Show(promptOwner ?? this, "This is the only theme left.", "Delete Theme",
-                    MessageBoxButton.OK, MessageBoxImage.Information);
-                return false;
-            }
-            if (ThemedPrompt.Show(
-                    promptOwner ?? this,
-                    "Delete the theme \"" + victim.Name + "\"?\n\nThis cannot be undone.",
-                    "Delete Theme", WinForms.MessageBoxButtons.YesNo,
-                    WinForms.MessageBoxIcon.Warning) != WinForms.DialogResult.Yes) return false;
-
-            try
-            {
-                _themesList.RemoveAt(idx);
-
-                // Land on a valid neighbour; if the deleted theme was active, move off it.
-                int next = _currentThemeIndex;
-                if (next == idx) next = Math.Max(0, idx - 1);
-                else if (next > idx) next--;
-                if (next < 0 || next >= _themesList.Count) next = 0;
-
-                string themesPath = ThemesWritePath();
-                string json = SerializeThemesJson(_themesList);
-                File.WriteAllText(themesPath, json, new UTF8Encoding(false));
-
-                PopulateThemeDropdown(json, next, _themesList[next].Name);
-                SendToAllPages("init_themes:" + json);
-                ApplyTheme(next);
-                SaveThemeChoice();
-                return true;
-            }
-            catch (Exception ex)
-            {
-                ThemedPrompt.Show(promptOwner ?? this, "Could not delete theme:\n" + ex.Message, "Delete Theme",
-                    MessageBoxButton.OK, MessageBoxImage.Error);
-                return false;
-            }
-        }
-
-        private static string SerializeThemesJson(List<ThemeInfo> list)
-        {
-            var sb = new StringBuilder();
-            sb.AppendLine("[");
-            for (int i = 0; i < list.Count; i++)
-            {
-                var t = list[i];
-                sb.Append("  ");
-                sb.Append(BuildThemeJsonObject(t));
-                if (i < list.Count - 1) sb.Append(",");
-                sb.AppendLine();
-            }
-            sb.Append("]");
-            sb.AppendLine();
-            return sb.ToString();
-        }
-
-        private TypePrefs GetCurrentTypePrefs(HostPrefs prefs) {
-            DocType dt = GetDocType(_currentFilePath);
-            if (dt == DocType.Code) return prefs.PrefsCode;
-            if (dt == DocType.EPub) return prefs.PrefsEPub;
-            if (dt == DocType.Pdf) return prefs.PrefsPdf;
-            return prefs.PrefsDocuments;
-        }
-
-        private void SaveCurrentTypePrefs() {
-            var prefs = LoadHostPrefs();
-            var tp = GetCurrentTypePrefs(prefs);
-            tp.ThemeIndex = _currentThemeIndex;
-            if (_currentThemeIndex >= 0 && _currentThemeIndex < _themesList.Count)
-                tp.ThemeName = _themesList[_currentThemeIndex].Name;
-            tp.LineSpacing = _lineSpacing;
-            tp.ParaSpacing = _paraSpacing;
-            tp.Margin = _margin;
-            tp.Justified = _justified;
-            tp.FontSize = _fontSize;
-            tp.WordWrap = _wordWrap;
-            WriteHostPrefs(prefs);
-        }
-
         /// <summary>
         /// Put a document type's saved look on the page: theme, margins, justification, line
         /// and paragraph spacing, text size -- as ONE message, applied by the page in one step.
@@ -11014,7 +7928,7 @@ namespace TypoZen
             dw = 0; dh = 0;
             if (columns != 1 && columns != 2) return;
             if (columns == _viewColumns || this.WindowState != WindowState.Normal) return;
-            Rect? next = columns == 2 ? _col2Rect : _col1Rect;
+            Rect? next = _prefs.ColumnRect(columns == 2);
             if (!next.HasValue || next.Value.Width <= 0) return;
             dw = next.Value.Width - this.Width;
             dh = next.Value.Height - this.Height;
@@ -11026,88 +7940,6 @@ namespace TypoZen
             try { return VisualTreeHelper.GetDpi(this).DpiScaleX; } catch { return 1.0; }
         }
 
-        private void ApplyViewSettingsForType(DocType dt, bool contentFollows = false, int columns = 0,
-                                              double widen = 0, double heighten = 0) {
-            // Every document type comes through here on the way to the screen -- books, PDFs
-            // and native tabs open by their own routes, and ApplyTabView alone missed them, so
-            // a PDF kept the book's status layout, which has no page count (Ed, 2026-10-01).
-            try { ApplyStatusLayout(dt); } catch { }
-            var prefs = LoadHostPrefs();
-            TypePrefs tp = prefs.PrefsDocuments;
-            if (dt == DocType.Code) tp = prefs.PrefsCode;
-            else if (dt == DocType.EPub) tp = prefs.PrefsEPub;
-            else if (dt == DocType.Pdf) tp = prefs.PrefsPdf;
-
-            // Theme: the host's own record and controls now; the page's colours arrive in the
-            // profile below. The window chrome follows when the page reports it has applied
-            // them (view_profile_applied), so the toolbar and the page change together.
-            int themeIdx = -1;
-            if (ThemeIndexOf(tp) >= 0) {
-                themeIdx = _currentThemeIndex = ThemeIndexOf(tp);
-                if (_cmbThemes != null && _cmbThemes.SelectedIndex != themeIdx)
-                {
-                    _themeComboSilent = true;
-                    try { _cmbThemes.SelectedIndex = themeIdx; }
-                    finally { _themeComboSilent = false; }
-                }
-                if (_themeMenuItems != null)
-                    for (int i = 0; i < _themeMenuItems.Count; i++)
-                        if (_themeMenuItems[i] != null) _themeMenuItems[i].IsChecked = (i == themeIdx);
-            }
-
-            // Apply others
-            _lineSpacing = tp.LineSpacing;
-            _paraSpacing = tp.ParaSpacing;
-            _margin = string.IsNullOrEmpty(tp.Margin) ? "narrow" : tp.Margin;
-            _justified = tp.Justified;
-            _fontSize = tp.FontSize;
-            _wordWrap = tp.WordWrap;
-
-            // Sync to WebView: one message.
-            var ci = System.Globalization.CultureInfo.InvariantCulture;
-            string lh = "0", para = "-1";
-            try { lh = LineSpacingPresets[Clamp4(_lineSpacing)].ToString(ci); } catch {}
-            try { para = ParaSpacingPresets[Clamp4(_paraSpacing)].ToString(ci); } catch {}
-            SendMsg("cmd:view_profile:{\"theme\":" + themeIdx +
-                ",\"margin\":\"" + _margin + "\"" +
-                ",\"justify\":" + (_justified ? "1" : "0") +
-                ",\"lh\":" + lh +
-                ",\"para\":" + para +
-                ",\"code\":" + (dt == DocType.Code ? "1" : "0") +
-                ",\"fs\":" + _fontSize +
-                ",\"cols\":" + (columns == 1 || columns == 2 ? columns : 0) +
-                ",\"dw\":" + widen.ToString("0.###", ci) + ",\"dh\":" + heighten.ToString("0.###", ci) +
-                ",\"dpi\":" + WpfDpiScale().ToString("0.#####", ci) +
-                ",\"load\":" + (contentFollows ? "1" : "0") + "}");
-            if (!contentFollows && themeIdx >= 0 && !ReferenceEquals(_themesList[themeIdx], _chromeTheme))
-                ApplyThemeChrome(_themesList[themeIdx]);
-
-            // Sync menus
-            SetMenuChecked("mJustify", _justified);
-            SetMenuChecked("mWordWrap", _wordWrap);
-        }
-
-        /// <summary>A document type's theme in the list now: by name, as places shift; -1 if none.</summary>
-        private int ThemeIndexOf(TypePrefs tp)
-        {
-            int at = string.IsNullOrEmpty(tp.ThemeName) ? -1 : _themesList.FindIndex(x => x.Name == tp.ThemeName);
-            return at >= 0 ? at : tp.ThemeIndex >= 0 && tp.ThemeIndex < _themesList.Count ? tp.ThemeIndex : -1;
-        }
-
-        /// <summary>Keep the theme just chosen, for the kind of document on screen.</summary>
-        private void SaveThemeChoice()
-        {
-            try
-            {
-                var prefs = LoadHostPrefs();
-                var tp = GetCurrentTypePrefs(prefs);
-                tp.ThemeIndex = _currentThemeIndex;
-                tp.ThemeName = _themesList[_currentThemeIndex].Name;
-                WriteHostPrefs(prefs);
-            }
-            catch (Exception ex) { LogFault("theme choice", ex); }
-        }
-
         private void ApplyTheme(int idx)
         {
             if (idx < 0 || idx >= _themesList.Count) return;
@@ -11117,17 +7949,7 @@ namespace TypoZen
             SendMsg("set_theme:" + idx);
             var t = _themesList[idx];
 
-            if (_cmbThemes != null && _cmbThemes.SelectedIndex != idx)
-            {
-                _cmbThemes.SelectedIndex = idx;
-            }
-            if (_themeMenuItems != null)
-            {
-                for (int i = 0; i < _themeMenuItems.Count; i++)
-                {
-                    if (_themeMenuItems[i] != null) _themeMenuItems[i].IsChecked = (i == idx);
-                }
-            }
+            ShowThemeAsChosen(idx);
 
             // The document's theme changed behind the Library: the picker keeps showing the
             // Library's, and ApplyThemeChrome leaves the window in it.
@@ -11417,28 +8239,6 @@ namespace TypoZen
         // virtual host and rewrite relative image sources onto it at render time.
         private string _mappedDocFolder;
 
-        private void MapDocumentFolder(string filePath)
-        {
-            try
-            {
-                if (_webView == null || _webView.CoreWebView2 == null) return;
-                string dir = null;
-                if (!string.IsNullOrEmpty(filePath))
-                {
-                    try { dir = Path.GetDirectoryName(Path.GetFullPath(filePath)); } catch { dir = null; }
-                }
-                if (string.IsNullOrEmpty(dir) || !Directory.Exists(dir)) return;
-                if (string.Equals(dir, _mappedDocFolder, StringComparison.OrdinalIgnoreCase)) return;
-
-                try { _webView.CoreWebView2.ClearVirtualHostNameToFolderMapping("docfolder"); } catch { }
-                _webView.CoreWebView2.SetVirtualHostNameToFolderMapping(
-                    "docfolder", dir, CoreWebView2HostResourceAccessKind.DenyCors);
-                _mappedDocFolder = dir;
-                SendMsg("doc_folder_mapped");
-            }
-            catch { }
-        }
-
         /// <summary>
         /// Save a pasted/dropped image beside the document and return the relative path
         /// to reference it with. Assets live in "&lt;document&gt;-assets/" so they travel
@@ -11477,7 +8277,7 @@ namespace TypoZen
         private string SavePendingImage(byte[] bytes, string extension)
         {
             if (bytes == null || bytes.Length == 0) return null;
-            DocTab tab = _activeTabIndex >= 0 && _activeTabIndex < _tabs.Count ? _tabs[_activeTabIndex] : null;
+            DocTab tab = ActiveTab();
             if (tab == null) return null;
             if (string.IsNullOrEmpty(tab.PendingKey)) tab.PendingKey = Guid.NewGuid().ToString("N");
             string dir = Path.Combine(PendingImagesDir(SuppressDocumentTraces()), tab.PendingKey);
@@ -11579,7 +8379,7 @@ namespace TypoZen
             if (bytes == null || bytes.Length == 0) return null;
             if (string.IsNullOrEmpty(_currentFilePath))
             {
-                WinForms.MessageBox.Show(
+                ThemedPrompt.Show(
                     "Save the document first.\n\nImages are stored next to the file, so TypoZen needs to know where it lives.",
                     "Paste image", WinForms.MessageBoxButtons.OK, WinForms.MessageBoxIcon.Information);
                 return null;
@@ -11602,7 +8402,7 @@ namespace TypoZen
             }
 
             File.WriteAllBytes(full, bytes);
-            MapDocumentFolder(_currentFilePath);
+            MapFolderOf(_currentFilePath, _webView, "docfolder", ref _mappedDocFolder);
             return assetDirName + "/" + name;   // forward slashes: this goes into markdown
         }
 
@@ -11722,7 +8522,6 @@ namespace TypoZen
         // The pointer is polled rather than handled via MouseMove: the editor is a
         // WebView2 inside a WindowsFormsHost, an HWND child that swallows mouse input, so
         // WPF never sees the cursor while it is over your text.
-        private bool _chromeAutoHide;
         // How far into the bottom of the window counts as reaching for the scrubber, and
         // how far past its edge still counts -- the pointer often overshoots onto the
         // taskbar, and losing the scrubber at that moment is exactly when it is wanted.
@@ -11764,7 +8563,7 @@ namespace TypoZen
         /// </remarks>
         private void UpdateChromeWatch()
         {
-            if (_chromeAutoHide || (_sidebarAutoHide && !_sidebarPinned))
+            if (_prefs.ChromeAutoHide || (_prefs.SidebarAutoHide && !_sidebarPinned))
             {
                 StartChromeWatch();
                 return;
@@ -11818,7 +8617,7 @@ namespace TypoZen
             // Always run while auto-hide is on, or while the sidebar can edge-reveal —
             // which needs both the setting (View → Sidebar Auto-hide, off by default)
             // and a sidebar the user has actually closed.
-            if (!_chromeAutoHide && (_sidebarPinned || !_sidebarAutoHide)) return;
+            if (!_prefs.ChromeAutoHide && (_sidebarPinned || !_prefs.SidebarAutoHide)) return;
             try
             {
                 // Convert the physical cursor position into the SAME units as ActualWidth
@@ -11850,7 +8649,7 @@ namespace TypoZen
                 // and only when the reveal has been asked for. With the setting off the
                 // band is dead, so the tick can still be running for chrome auto-hide
                 // without the side panel following the pointer.
-                bool nearLeft = _sidebarAutoHide && ShouldRevealSidebar(x, y);
+                bool nearLeft = _prefs.SidebarAutoHide && ShouldRevealSidebar(x, y);
                 if (nearLeft != _leftHover)
                 {
                     _leftHover = nearLeft;
@@ -11867,7 +8666,7 @@ namespace TypoZen
                     }
                 }
 
-                if (!_chromeAutoHide) return;
+                if (!_prefs.ChromeAutoHide) return;
 
                 // Keep chrome up while the pointer is in the left band too: collapsing the
                 // toolbar resizes the WebView and slides the sidebar controls under the
@@ -11972,8 +8771,8 @@ namespace TypoZen
         private void ApplyChromeVisibility()
         {
             bool menuGone   = _chromeHidden;
-            bool statusGone = _chromeHidden || !_statusBarVisible;
-            bool scrubGone  = !_scrubberVisible || (_chromeHidden && !_bottomHover);
+            bool statusGone = _chromeHidden || !_prefs.StatusBar;
+            bool scrubGone  = !_prefs.Scrubber || (_chromeHidden && !_bottomHover);
 
             var bar = FindElement("topToolbar") as UIElement;
             if (bar != null) bar.Visibility = menuGone ? Visibility.Collapsed : Visibility.Visible;
@@ -12038,7 +8837,6 @@ namespace TypoZen
             catch { }
         }
 
-        private bool _scrubberVisible = true;
         private bool _scrubberSuppressed;
         private bool _bottomHover;
         private bool _leftHover;
@@ -12055,7 +8853,7 @@ namespace TypoZen
         /// <summary>The reading scrubber, which lives in the page.</summary>
         private void SetScrubberVisible(bool on)
         {
-            _scrubberVisible = on;
+            _prefs.Scrubber = on;
             ApplyChromeVisibility();
             if (!_applyingRestoredSettings) SaveWindowState();
         }
@@ -12170,7 +8968,7 @@ namespace TypoZen
 
         private void SetChromeAutoHide(bool on)
         {
-            _chromeAutoHide = on;
+            _prefs.ChromeAutoHide = on;
             SetMenuChecked("mChromeAutoHide", on);
 
             _chromeHideAfter = DateTime.MaxValue;
@@ -12186,14 +8984,14 @@ namespace TypoZen
         /// <summary>F12. Unlike the menu item, it hides at once: whoever pressed the key knows how to get back.</summary>
         private void ToggleZenMode()
         {
-            SetChromeAutoHide(!_chromeAutoHide);
-            if (_chromeAutoHide) SetChromeHidden(true);
+            SetChromeAutoHide(!_prefs.ChromeAutoHide);
+            if (_prefs.ChromeAutoHide) SetChromeHidden(true);
         }
 
         /// <summary>The page reports typing; hide the chrome if that is the chosen mode.</summary>
         private void OnUserTyping()
         {
-            if (!_chromeAutoHide) return;
+            if (!_prefs.ChromeAutoHide) return;
             if (_chromeHidden) return;
             if (IsAnyMenuOpen()) return;
             SetChromeHidden(true);
@@ -12210,16 +9008,7 @@ namespace TypoZen
             if (WindowStyle == WindowStyle.None) ToggleFullscreen();
             if (WindowState != WindowState.Normal) WindowState = WindowState.Normal;
 
-            var prefs = LoadHostPrefs();
-            var fresh = new HostPrefs();
-            foreach (var tp in new[] { fresh.PrefsDocuments, fresh.PrefsCode, fresh.PrefsEPub, fresh.PrefsPdf })
-                tp.ThemeIndex = Math.Max(0, _themesList.FindIndex(x => x.Name == tp.ThemeName));
-            prefs.PrefsDocuments = fresh.PrefsDocuments;
-            prefs.PrefsCode = fresh.PrefsCode;
-            prefs.PrefsEPub = fresh.PrefsEPub;
-            prefs.PrefsPdf = fresh.PrefsPdf;
-            prefs.LibraryTheme = fresh.LibraryTheme;
-            WriteHostPrefs(prefs);
+            ChangePrefs(p => p.ResetLook());
             _libraryThemeName = null;
 
             ForgetPdfZooms();
@@ -12227,7 +9016,7 @@ namespace TypoZen
             {
                 bool book = IsBookTab(t);
                 t.ViewMode = "";
-                t.Columns = book ? fresh.PrefsEPub.Columns : 1;
+                t.Columns = book ? new HostPrefs().For(DocType.EPub).Columns : 1;
                 t.Scroll = book ? "" : "scroll";
             }
 
@@ -12235,14 +9024,13 @@ namespace TypoZen
             ApplyDefaultWindowBounds();
             ApplyColumnWindowGeometry(_viewColumns);
 
-            if (_activeTabIndex >= 0 && _activeTabIndex < _tabs.Count) ApplyTabView(_tabs[_activeTabIndex]);
+            if (ActiveTab() != null) ApplyTabView(ActiveTab());
             // As at startup: the setters show each value, and must not save it as the choice for
             // the kind of document on screen.
             bool applying = _applyingRestoredSettings;
             _applyingRestoredSettings = true;
             try
             {
-                SetBlockHover(1);
                 SetFontType(0);
                 SetZoom(1.0);
                 SetChromeAutoHide(false);
@@ -12268,14 +9056,12 @@ namespace TypoZen
 
         private void SetWordWrap(bool on)
         {
-            _wordWrap = on;
-            SetMenuChecked("mWordWrap", on);
+            ChangeLook(l => l.WordWrap = on);
             // Only push the body class when wrap can take effect. Preference is still
             // stored so leaving Pages/Reader restores what the user chose.
             if (IsWordWrapApplicable())
                 SendMsg(on ? "cmd:wordwrap_on" : "cmd:wordwrap_off");
             RefreshEditingAvailability();
-            if (!_applyingRestoredSettings) { SaveWindowState(); SaveCurrentTypePrefs(); }
         }
 
         /// <summary>
@@ -12286,7 +9072,7 @@ namespace TypoZen
         /// <summary>True when the active tab is on the native WebView surface (not editor Source).</summary>
         private bool ActiveTabIsNativeSurface()
         {
-            if (_activeTabIndex >= 0 && _activeTabIndex < _tabs.Count && IsNativeTab(_tabs[_activeTabIndex]))
+            if (ActiveTab() != null && IsNativeTab(ActiveTab()))
                 return true;
             // Path alone is not enough: HTML may be editor Source while still ending in .html.
             return _nativeSurfaceVisible && IsNativePath(_currentFilePath);
@@ -12294,19 +9080,12 @@ namespace TypoZen
 
         private bool IsWordWrapApplicable()
         {
-            if (IsEpubPath(_currentFilePath)) return false;
-            if (ActiveTabIsNativeSurface()) return false;
-            if (_activeTabIndex >= 0 && _activeTabIndex < _tabs.Count && IsReadOnlyTab(_tabs[_activeTabIndex]))
-                return false;
-            if (string.Equals(_viewMode, "reader", StringComparison.OrdinalIgnoreCase)) return false;
-            if (string.Equals(_editorMode, "reader", StringComparison.OrdinalIgnoreCase)) return false;
+            if (!IsDocumentEditable()) return false;
             // Source always wraps via the textarea path.
             if (string.Equals(_viewMode, "source", StringComparison.OrdinalIgnoreCase)) return true;
             if (string.Equals(_editorMode, "source", StringComparison.OrdinalIgnoreCase)) return true;
             // Preview: only when scrolling, not paginated.
-            if (_isPageAdvanceMode) return false;
-            if (string.Equals(_viewScroll, "pagination", StringComparison.OrdinalIgnoreCase)) return false;
-            return true;
+            return !_isPageAdvanceMode && !string.Equals(_viewScroll, "pagination", StringComparison.OrdinalIgnoreCase);
         }
 
         /// <summary>
@@ -12340,7 +9119,6 @@ namespace TypoZen
         private static string DocKindToken(DocTab tab)
         {
             if (tab == null) return "engine";
-            if (tab.Kind == DocKind.Library) return "library";
             if (IsPdfTab(tab)) return "pdf";
             if (IsNativeTab(tab) || tab.Kind == DocKind.Native) return "native";
             if (IsBookTab(tab) || tab.Kind == DocKind.Book) return "book";
@@ -12393,9 +9171,9 @@ namespace TypoZen
                 }
                 else
                 {
-                    mi.IsChecked = _wordWrap;
+                    mi.IsChecked = _look.WordWrap;
                     // Restore the real preference when returning to Source / scroll Preview.
-                    SendMsg(_wordWrap ? "cmd:wordwrap_on" : "cmd:wordwrap_off");
+                    SendMsg(_look.WordWrap ? "cmd:wordwrap_on" : "cmd:wordwrap_off");
                 }
             }
             catch { }
@@ -12411,7 +9189,7 @@ namespace TypoZen
         {
             if (IsEpubPath(_currentFilePath)) return false;
             if (ActiveTabIsNativeSurface()) return false;
-            if (_activeTabIndex >= 0 && _activeTabIndex < _tabs.Count && IsReadOnlyTab(_tabs[_activeTabIndex]))
+            if (ActiveTab() != null && IsReadOnlyTab(ActiveTab()))
                 return false;
             if (string.Equals(_viewMode, "reader", StringComparison.OrdinalIgnoreCase)) return false;
             if (string.Equals(_editorMode, "reader", StringComparison.OrdinalIgnoreCase)) return false;
@@ -12425,8 +9203,8 @@ namespace TypoZen
         private bool ShouldIgnoreEditorModeChrome()
         {
             if (_nativeSurfaceVisible) return true;
-            if (_activeTabIndex >= 0 && _activeTabIndex < _tabs.Count
-                && IsNativeTab(_tabs[_activeTabIndex]))
+            if (ActiveTab() != null
+                && IsNativeTab(ActiveTab()))
                 return true;
             return false;
         }
@@ -12512,7 +9290,7 @@ namespace TypoZen
                     ? "A book is read-only"
                     : IsPdfPath(_currentFilePath)
                     ? "A PDF is read-only"
-                    : (IsNativePath(_currentFilePath) || (_activeTabIndex >= 0 && _activeTabIndex < _tabs.Count && IsNativeTab(_tabs[_activeTabIndex])))
+                    : (IsNativePath(_currentFilePath) || (ActiveTab() != null && IsNativeTab(ActiveTab())))
                         ? "This file is read-only — open a Markdown or text document to edit"
                         : "Reader is read-only — switch to Preview or Source to edit";
                 foreach (string name in FormatControls)
@@ -12691,13 +9469,13 @@ namespace TypoZen
         private void PostStatusBarShown(CoreWebView2 core)
         {
             if (core == null) return;
-            bool shown = !_chromeHidden && _statusBarVisible;   // ApplyChromeVisibility's rule
+            bool shown = !_chromeHidden && _prefs.StatusBar;   // ApplyChromeVisibility's rule
             try { core.PostWebMessageAsString("cmd:statusbar_shown:" + (shown ? "1" : "0")); } catch { }
         }
 
         private void SetStatusBarVisible(bool on)
         {
-            _statusBarVisible = on;
+            _prefs.StatusBar = on;
             ApplyChromeVisibility();
             if (!_applyingRestoredSettings) SaveWindowState();
         }
@@ -12710,152 +9488,36 @@ namespace TypoZen
         private static readonly int[] ParaSpacingPresets = { 1, 3, 7, 12 };
         private static readonly int[] FontSizePresets = { 13, 16, 20, 24 };
 
-        private int _lineSpacing = 1;
-        private int _paraSpacing = 1;
-        private string _margin = "narrow";
-        /// <summary>
-        /// Whether hovering a paragraph offers its bookmark gutter: 0=off, 1=gutter.
-        /// Default on. This is only the hover preview — a bookmark is always drawn.
-        /// </summary>
-        private int _blockHover = 1;
-        private static readonly string[] BlockHoverKeys = { "off", "gutter" };
-
-
-        private int _fontType = 0; // 0=Theme, 1=Serif, 2=Sans, 3=Custom
-        private string _customFontFamily = "";
-        private int _fontSize = 2; // 0=XS, 1=S, 2=Normal, 3=L, 4=XL
         
         private static readonly string[] FontTypeItems = { "mFontTheme", "mFontSerif", "mFontSans", "mFontCustom" };
 
-        /// <summary>
-        /// Also the migration from the four-way version of this setting
-        /// (0=none 1=wash 2=edge 3=hint): anything that drew something becomes the
-        /// gutter, and only an explicit "off" stays off.
-        /// </summary>
-        private static int ClampBlockHover(int index)
-        {
-            return (index <= 0) ? 0 : 1;
-        }
-
-        /// <summary>Height of a line of body text, as a multiple of the font size.</summary>
-        /// <summary>
-        /// Margins, saved for the document type here, as line spacing and the rest are.
-        /// </summary>
-        /// <remarks>
-        /// It used to be the one per-type setting saved by a round trip: the page applied it,
-        /// then its debounced save_prefs (800 ms) carried it back and MergeAndWriteHostPrefs
-        /// filed it under whatever type was current when the message arrived. Switching tab
-        /// inside that window gave the new type the old one's margins, or lost the choice.
-        /// </remarks>
-        private void SetMarginChoice(string margin)
-        {
-            _margin = (margin == "regular" || margin == "wide") ? margin : "narrow";
-            SendMsg("cmd:set_margin_" + _margin);
-            if (!_applyingRestoredSettings) { SaveWindowState(); SaveCurrentTypePrefs(); }
-        }
-
-        private void SetLineSpacing(int index)
-        {
-            _lineSpacing = Clamp4(index);
-            SendMsg("cmd:set_line_spacing:" + LineSpacingPresets[_lineSpacing].ToString(
-                System.Globalization.CultureInfo.InvariantCulture));
-            if (!_applyingRestoredSettings) { SaveWindowState(); SaveCurrentTypePrefs(); }
-        }
-
-        /// <summary>Gap between paragraphs, in pixels. The page sizes a document's empty lines to match (paraSpacingProps).</summary>
-        private void SetParaSpacing(int index)
-        {
-            _paraSpacing = Clamp4(index);
-            SendMsg("cmd:set_para_spacing:" + ParaSpacingPresets[_paraSpacing].ToString(
-                System.Globalization.CultureInfo.InvariantCulture));
-            if (!_applyingRestoredSettings) { SaveWindowState(); SaveCurrentTypePrefs(); }
-        }
-
-        /// <summary>
-        /// Whether hovering a paragraph previews its bookmark. Not a paint style for the
-        /// block: the page has one hover cue and it lives in the gutter, so this is on or
-        /// off. A bookmark that exists is always drawn, whatever this says.
-        /// </summary>
-        private void SetBlockHover(int index)
-        {
-            // No menu item any more: the hover preview it switched was removed with the
-            // gutter click (f673fc2). The value is still saved -- dropping it would
-            // renumber the settings format string -- and the page ignores it.
-            _blockHover = ClampBlockHover(index);
-            SendMsg("cmd:set_block_hover:" + BlockHoverKeys[_blockHover]);
-            if (!_applyingRestoredSettings) { SaveWindowState(); SaveCurrentTypePrefs(); }
-        }
-
         private void SetFontType(int index)
         {
-            _fontType = index;
-            if (_fontType > 3) _fontType = 3;
-            if (_fontType < 0) _fontType = 0;
+            _prefs.FontType = Math.Max(0, Math.Min(3, index));
             for (int i = 0; i < FontTypeItems.Length; i++)
-                SetMenuChecked(FontTypeItems[i], i == _fontType);
+                SetMenuChecked(FontTypeItems[i], i == _prefs.FontType);
 
             string family = "";
-            if (_fontType == 1) family = "Georgia, serif";
-            else if (_fontType == 2) family = "'Segoe UI', sans-serif";
-            else if (_fontType == 3) family = _customFontFamily;
+            if (_prefs.FontType == 1) family = "Georgia, serif";
+            else if (_prefs.FontType == 2) family = "'Segoe UI', sans-serif";
+            else if (_prefs.FontType == 3) family = _prefs.FontFamily;
 
             var customMenuItem = this.FindName("mFontCustom") as System.Windows.Controls.MenuItem;
             if (customMenuItem != null)
             {
-                if (_fontType == 3 && !string.IsNullOrWhiteSpace(_customFontFamily))
-                    customMenuItem.Header = "Custom: " + _customFontFamily;
+                if (_prefs.FontType == 3 && !string.IsNullOrWhiteSpace(_prefs.FontFamily))
+                    customMenuItem.Header = "Custom: " + _prefs.FontFamily;
                 else
                     customMenuItem.Header = "_Custom...";
             }
 
             SendMsg("cmd:set_font_family:" + family);
-            if (!_applyingRestoredSettings) { SaveWindowState(); SaveCurrentTypePrefs(); }
+            if (!_applyingRestoredSettings) SaveWindowState();
         }
-
-        private void SetFontSizeOverride(int index)
-        {
-            _fontSize = index;
-            if (_fontSize > 4) _fontSize = 4;
-            if (_fontSize < 0) _fontSize = 0;
-
-            SendMsg("cmd:set_font_size:" + _fontSize);
-            if (!_applyingRestoredSettings) { SaveWindowState(); SaveCurrentTypePrefs(); }
-        }
-
-        /// <summary>
-        /// On by default for books, off for everything else (HostPrefs).
-        ///
-        /// Printed books are justified and most ebooks ask to be. It was off for books until
-        /// 0.33.4 because nothing was hyphenated (SeedHyphenation): lines were filled by
-        /// stretching word spaces alone, and a narrow column had rivers of white. applyBookStyles
-        /// rewrites a book's own declarations to read the same custom property this sets, so the
-        /// choice is one switch over both kinds of document and the publisher's centred
-        /// and right-aligned rules are left exactly as written.
-        /// </summary>
-        private bool _justified;
-
-        private void SetJustified(bool on)
-        {
-            _justified = on;
-            SetMenuChecked("mJustify", on);
-            SendMsg("cmd:set_justify:" + (on ? "1" : "0"));
-            if (!_applyingRestoredSettings) { SaveWindowState(); SaveCurrentTypePrefs(); }
-        }
-
-        /// <summary>
-        /// Whether the left screen edge reveals the sidebar while it is closed.
-        ///
-        /// Off by default. The reveal fires on any pointer travel into the leftmost strip,
-        /// which for someone who closed the sidebar on purpose reads as the panel opening
-        /// by itself. Independent of chrome auto-hide: one is about the toolbar, this is
-        /// about the side panel, and wanting a bare reading window is not the same as
-        /// wanting the outline to follow the mouse.
-        /// </summary>
-        private bool _sidebarAutoHide;
 
         private void SetSidebarAutoHide(bool on)
         {
-            _sidebarAutoHide = on;
+            _prefs.SidebarAutoHide = on;
             if (!on && _leftHover)
             {
                 // Switched off mid-hover: the page is holding a bar open that nothing will
@@ -12884,221 +9546,20 @@ namespace TypoZen
         /// The guard can still speak up -- it fires only when a save would destroy a lot of
         /// text, and that is worth interrupting for however the save was triggered.
         /// </summary>
-        private bool _autosave;
         private DispatcherTimer _autosaveTimer;
         private const int AutosaveIdleMs = 2000;
-
-        /// <summary>
-        /// The toolbar's read-aloud button in its two states. Idle: an "A" with sound waves,
-        /// the read-aloud convention (Edge, Windows) -- it was Play, which reads as "play
-        /// media". Reading: a stop square on the highlight, showing what a press will do.
-        /// The A-with-waves glyph is only in Segoe Fluent Icons (Windows 11); Segoe MDL2
-        /// Assets (Windows 10) gets the speaker with waves instead.
-        /// </summary>
-        private bool _readAloudHold;
-
-        /// <summary>
-        /// "playing", "paused" or "idle". The speaker stays Stop for both live states;
-        /// Pause swaps to Resume while held. Idle collapses the group back to the speaker.
-        /// </summary>
-        private void ShowReadAloudTransport(string mode)
-        {
-            if (mode == "paused") _readAloudHold = true;
-            else _readAloudHold = false;
-            ShowReadAloudState(mode == "playing" || mode == "paused");
-            UpdateVoiceStatus();                                   // "reading" / "paused"
-        }
 
         /// <summary>Edit > Back to Where You Were: greyed until something has jumped. The page on screen knows.</summary>
         private async void RefreshReturnItem()
         {
             try
             {
-                var view = _pdfSurfaceVisible && _pdfWebView != null ? _pdfWebView : _webView;
-                bool can = !_nativeSurfaceVisible && !_librarySurfaceVisible && view != null && view.CoreWebView2 != null
-                    && await view.CoreWebView2.ExecuteScriptAsync("typeof canReturnFromJump === 'function' && canReturnFromJump()") == "true";
+                var core = CoreOnScreen();
+                bool can = !_nativeSurfaceVisible && !_librarySurfaceVisible && core != null
+                    && await core.ExecuteScriptAsync("typeof canReturnFromJump === 'function' && canReturnFromJump()") == "true";
                 ((MenuItem)FindElement("mReturnJump")).IsEnabled = can;
             }
             catch (Exception ex) { LogFault("return item", ex); }
-        }
-
-        /// <summary>File > Read Aloud names the voice, and has nothing to start on the Library.</summary>
-        private void RefreshReadAloudItems()
-        {
-            ((MenuItem)FindElement("mReadAloudMenu")).InputGestureText = ShortName(_voiceName);
-            ((MenuItem)FindElement("mReadAloud")).IsEnabled = _readBarLive || !_librarySurfaceVisible;
-        }
-
-        private void ShowReadAloudState(bool reading)
-        {
-            var item = FindElement("mReadAloud") as MenuItem;
-            if (item != null) item.Header = reading ? "Stop _Reading" : "Start _Reading";
-            var btn = this.FindName("btnReadAloud") as System.Windows.Controls.Button;
-            if (btn == null) return;
-            btn.FontFamily = new FontFamily(IconFont());
-            if (reading)
-            {
-                btn.Tag = "active";
-                btn.Content = "";                                   // StopSolid
-                btn.ToolTip = "Stop reading";
-                // The same soft fill every other "on" toolbar button gets (SetToolbarActive),
-                // not the system's solid highlight: that made Stop the loudest thing on screen.
-                btn.Background = _modeSourceBg ?? SystemColors.HighlightBrush;
-                btn.ClearValue(System.Windows.Controls.Control.ForegroundProperty);
-            }
-            else
-            {
-                btn.Tag = null;
-                btn.Content = ReadAloudGlyph();
-                btn.ToolTip = "Read aloud (the selection, or the page)";
-                btn.ClearValue(System.Windows.Controls.Control.BackgroundProperty);
-                btn.ClearValue(System.Windows.Controls.Control.ForegroundProperty);
-                _readAloudHold = false;
-            }
-            _readBarLive = reading;
-            PushReadBar();
-        }
-
-        // ---- The reading bar ---------------------------------------------------------------------
-        // While a reading is underway its controls float at the bottom of the page (09-speech.js,
-        // setReadBar) instead of growing the toolbar: Previous, Pause, Next, Stop, the voice --
-        // whose button opens File > Read Aloud's own menu where it is -- Narration Monitor, the
-        // speed, and Stop at end of chapter. The host owns the
-        // state and sends it whenever any of it changes.
-        private bool _readBarLive;
-
-        private void PushReadBar()
-        {
-            try
-            {
-                string voice = _voiceWords;
-                var state = new Dictionary<string, object>
-                {
-                    { "show", _readBarLive }, { "paused", _readAloudHold }, { "voice", voice },
-                    { "speed", _ttsSpeed }, { "chapter", _stopAtChapter }
-                };
-                SendMsg("cmd:read_bar:" + new System.Web.Script.Serialization.JavaScriptSerializer().Serialize(state));
-            }
-            catch (Exception ex) { LogFault("read bar", ex); }
-        }
-
-        /// <summary>The bar's buttons that the host answers: menu, speed:N, chapter.</summary>
-        private void HandleReadBar(string what)
-        {
-            if (what == "menu") { ShowReadAloudMenuAtCursor(); return; }
-            if (what == "chapter") { SetStopAtChapter(!_stopAtChapter); PushReadBar(); return; }
-            if (what.StartsWith("speed:", StringComparison.Ordinal))
-            {
-                double sp;
-                if (!double.TryParse(what.Substring(6), System.Globalization.NumberStyles.Float,
-                                     System.Globalization.CultureInfo.InvariantCulture, out sp)) return;
-                SetReadingSpeed(sp);
-            }
-        }
-
-        /// <summary>Read Aloud's speed: ×0.5 to ×2 in steps of 0.1.</summary>
-        private static string SpeedLabel(double v)
-        {
-            return "\u00d7" + v.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture);
-        }
-
-        /// <summary>
-        /// The one place the reading speed is set, from the Speed submenu or the reading bar.
-        /// The narrator changes the rate of what is playing now; Kokoro from the next piece it
-        /// prepares (setReadBar). A Windows voice locks the pace of the prompt it has already
-        /// started, so once the clicks settle that paragraph is spoken again at the new rate.
-        /// </summary>
-        private void SetReadingSpeed(double v)
-        {
-            _ttsSpeed = Math.Max(0.5, Math.Min(2.0, Math.Round(v, 1, MidpointRounding.AwayFromZero)));
-            try { var prefs = LoadHostPrefs(); prefs.TtsSpeed = _ttsSpeed; WriteHostPrefs(prefs); }
-            catch (Exception ex) { LogFault("reading speed", ex); }
-            if (ChosenNarrator() != null) SendNarratorSettings();
-            RebuildSpeedMenu();
-            PushReadBar();
-            ArmWindowsSpeedRetarget();
-        }
-
-        private System.Windows.Threading.DispatcherTimer _speedRetargetTimer;
-
-        /// <summary>
-        /// Several presses of plus or minus are one change. The paragraph restarts once,
-        /// at the rate the label settled on.
-        /// </summary>
-        private void ArmWindowsSpeedRetarget()
-        {
-            if (_speedRetargetTimer == null)
-            {
-                _speedRetargetTimer = new System.Windows.Threading.DispatcherTimer
-                {
-                    Interval = TimeSpan.FromMilliseconds(350)
-                };
-                _speedRetargetTimer.Tick += (s, e) =>
-                {
-                    _speedRetargetTimer.Stop();
-                    try { TypoZen_TTS.RetargetSpeed(_ttsSpeed); }
-                    catch (Exception ex) { LogFault("reading speed", ex); }
-                };
-            }
-            _speedRetargetTimer.Stop();
-            _speedRetargetTimer.Start();
-        }
-
-        /// <summary>File > Read Aloud > Speed: every step, the one in use ticked and named in the header.</summary>
-        private void RebuildSpeedMenu()
-        {
-            var menu = FindElement("mSpeedMenu") as MenuItem;
-            if (menu == null) return;
-            try
-            {
-                double now = Math.Round(_ttsSpeed, 1, MidpointRounding.AwayFromZero);
-                menu.Items.Clear();
-                for (int i = 5; i <= 20; i++)
-                {
-                    double v = i / 10.0;
-                    var mi = new MenuItem { Header = SpeedLabel(v), IsCheckable = true, IsChecked = Math.Abs(v - now) < 0.001 };
-                    mi.Click += (s, e) => SetReadingSpeed(v);
-                    menu.Items.Add(mi);
-                }
-                menu.Header = "_Speed: " + SpeedLabel(now);
-            }
-            catch (Exception ex) { LogFault("speed menu", ex); }
-        }
-
-        /// <summary>
-        /// File > Read Aloud, opened at the pointer: a copy of the menu built from the real one
-        /// each time, so it cannot drift from it, and each item does what the real one does.
-        /// </summary>
-        private void ShowReadAloudMenuAtCursor()
-        {
-            ShowReadAloudMenu(null);
-        }
-
-        /// <summary>
-        /// The same copy of File > Read Aloud, above an element instead of at the pointer: the
-        /// voice name in the status bar opens it there, as the theme name opens the theme list
-        /// (2026-12-03). Its close hands the keyboard back to the text.
-        /// </summary>
-        private void ShowReadAloudMenu(FrameworkElement anchor)
-        {
-            var src = FindElement("mReadAloudMenu") as MenuItem;
-            if (src == null) return;
-            try { RebuildQwenVoiceMenu(); } catch { }
-            try { RebuildBreezeVoiceMenu(); } catch { }
-            RebuildSpeedMenu();
-            RefreshReadAloudItems();
-            var cm = NewPointerMenu();
-            MirrorMenuItems(src, cm.Items);
-            if (anchor == null) { OpenAtCursor(cm); return; }
-            cm.PlacementTarget = anchor;
-            cm.Placement = System.Windows.Controls.Primitives.PlacementMode.Top;
-            cm.VerticalOffset = MenuShadowRoom - 4;   // 4 px above the voice name, as the theme list is
-            cm.Closed += (s, e) =>
-            {
-                _returnEditorFocusPending = true;
-                Dispatcher.BeginInvoke(new Action(TryReturnEditorFocus), DispatcherPriority.ContextIdle);
-            };
-            cm.IsOpen = true;
         }
 
         /// <summary>
@@ -13364,725 +9825,9 @@ namespace TypoZen
             return _iconFont;
         }
 
-        /// <summary>Read Aloud's symbol: the A with sound waves, or MDL2's speaker (Volume).</summary>
-        private string ReadAloudGlyph()
-        {
-            return IconFont() == "Segoe Fluent Icons" ? "" : "";
-        }
-
-        private string _ttsVoiceId = "";
-        private double _ttsSpeed = 1.0;
-        private bool _enableOnlineVoices;
-
-        /// <summary>Online voices can be listed and spoken: offered at all (EdgeSpeechClient.Offered),
-        /// switched on in Extensions, and Privacy Mode off. Every switch reads this one rule.</summary>
-        private bool OnlineVoicesUsable { get { return EdgeSpeechClient.Offered && _enableOnlineVoices && !_privacyMode; } }
-
-        private void SetOnlineVoicesEnabled(bool on)
-        {
-            _enableOnlineVoices = on;
-            TypoZen_TTS.EnableOnlineVoices = OnlineVoicesUsable;
-            var prefs = LoadHostPrefs();
-            prefs.EnableOnlineVoices = on;
-            WriteHostPrefs(prefs);
-
-            // If turned off while an online voice was selected, revert to default local voice
-            if (!on && _ttsVoiceId != null && _ttsVoiceId.StartsWith("edge:"))
-            {
-                var localList = TypoZen_TTS.GetVoices(false);
-                var fallback = localList.Count > 0 ? localList[0] : null;
-                if (fallback != null)
-                {
-                    _ttsVoiceId = fallback.Id;
-                    prefs.TtsVoiceId = fallback.Id;
-                    WriteHostPrefs(prefs);
-                    SetKokoroVoice("windows_voice", fallback.Name);
-                }
-            }
-
-            PopulateWindowsVoicesMenu();
-            PopulateOnlineVoicesMenu();
-        }
-
-                                private void ShowConfigureVoiceDialog()
-        {
-            if (_themesList == null || _themesList.Count == 0 || _currentThemeIndex < 0 || _currentThemeIndex >= _themesList.Count) return;
-            ThemeInfo t = _themesList[_currentThemeIndex];
-            bool isLight = IsColorLight(t.Bg);
-
-            var conv = new BrushConverter();
-            var bgBrush = (SolidColorBrush)conv.ConvertFromString(t.Bg);
-            var txBrush = (SolidColorBrush)conv.ConvertFromString(t.Tx);
-            var accentBrush = (SolidColorBrush)conv.ConvertFromString(t.Hi);
-            var listBgBrush = (SolidColorBrush)conv.ConvertFromString(AdjustHexBrightness(t.Bg, isLight ? -0.04f : 0.05f));
-            var borderBrush = (SolidColorBrush)conv.ConvertFromString(AdjustHexBrightness(t.Bg, isLight ? -0.15f : 0.15f));
-            var subtleTxBrush = (SolidColorBrush)conv.ConvertFromString(AdjustHexBrightness(t.Tx, isLight ? 0.20f : -0.20f));
-
-            var win = new Window
-            {
-                Title = "Voice Sampler",
-                Width = 720,
-                Height = 500,
-                MinWidth = 600,
-                MinHeight = 400,
-                WindowStartupLocation = WindowStartupLocation.CenterOwner,
-                Owner = this,
-                ShowInTaskbar = false,
-                Background = bgBrush,
-                Foreground = txBrush,
-                FontFamily = this.FontFamily,
-                UseLayoutRounding = true
-            };
-            DialogTheme.Apply(win, this);
-
-            System.Windows.Media.TextOptions.SetTextFormattingMode(win, System.Windows.Media.TextFormattingMode.Display);
-            System.Windows.Media.TextOptions.SetTextRenderingMode(win, System.Windows.Media.TextRenderingMode.ClearType);
-
-            var rootGrid = new Grid();
-            rootGrid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
-            rootGrid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-
-            var contentGrid = new Grid { Margin = new Thickness(20, 16, 20, 12) };
-            contentGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(300) });
-            contentGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(30) });
-            contentGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-
-            // Left side: Voice list
-            var listBorder = new Border {
-                BorderBrush = borderBrush,
-                BorderThickness = new Thickness(1),
-                Background = listBgBrush,
-                CornerRadius = new CornerRadius(6)
-            };
-            var listBox = new ListBox {
-                Background = System.Windows.Media.Brushes.Transparent,
-                BorderThickness = new Thickness(0),
-                Foreground = txBrush,
-                HorizontalContentAlignment = HorizontalAlignment.Stretch,
-                Margin = new Thickness(0, 5, 0, 5)
-            };
-            ScrollViewer.SetHorizontalScrollBarVisibility(listBox, ScrollBarVisibility.Disabled);
-
-            // Themed scrollbar & ListBoxItem: thin rounded thumb, transparent track, removing blue selection/focus.
-            {
-                var scrollThumbColor = AdjustHexBrightness(t.Bg, isLight ? -0.20f : 0.25f);
-                var scrollThumbHoverColor = AdjustHexBrightness(t.Bg, isLight ? -0.30f : 0.40f);
-
-                string xaml = $@"
-<ResourceDictionary xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation'
-                    xmlns:x='http://schemas.microsoft.com/winfx/2006/xaml'>
-    <Style TargetType='ScrollBar'>
-        <Setter Property='Background' Value='Transparent'/>
-        <Setter Property='Width' Value='8'/>
-        <Setter Property='MinWidth' Value='8'/>
-        <Setter Property='Template'>
-            <Setter.Value>
-                <ControlTemplate TargetType='ScrollBar'>
-                    <Grid Background='Transparent'>
-                        <Track x:Name='PART_Track' IsDirectionReversed='true'>
-                            <Track.DecreaseRepeatButton>
-                                <RepeatButton Command='ScrollBar.PageUpCommand' Opacity='0' Focusable='false'/>
-                            </Track.DecreaseRepeatButton>
-                            <Track.Thumb>
-                                <Thumb>
-                                    <Thumb.Template>
-                                        <ControlTemplate TargetType='Thumb'>
-                                            <Border x:Name='thumbBorder' Background='{scrollThumbColor}' CornerRadius='3' Margin='1'/>
-                                            <ControlTemplate.Triggers>
-                                                <Trigger Property='IsMouseOver' Value='true'>
-                                                    <Setter TargetName='thumbBorder' Property='Background' Value='{scrollThumbHoverColor}'/>
-                                                </Trigger>
-                                            </ControlTemplate.Triggers>
-                                        </ControlTemplate>
-                                    </Thumb.Template>
-                                </Thumb>
-                            </Track.Thumb>
-                            <Track.IncreaseRepeatButton>
-                                <RepeatButton Command='ScrollBar.PageDownCommand' Opacity='0' Focusable='false'/>
-                            </Track.IncreaseRepeatButton>
-                        </Track>
-                    </Grid>
-                </ControlTemplate>
-            </Setter.Value>
-        </Setter>
-    </Style>
-    <Style TargetType='ListBoxItem'>
-        <Setter Property='FocusVisualStyle' Value='{{x:Null}}'/>
-        <Setter Property='Template'>
-            <Setter.Value>
-                <ControlTemplate TargetType='ListBoxItem'>
-                    <Border x:Name='Bd' Background='Transparent' CornerRadius='4'>
-                        <ContentPresenter/>
-                    </Border>
-                    <ControlTemplate.Triggers>
-                        <Trigger Property='IsSelected' Value='true'>
-                            <Setter TargetName='Bd' Property='Background' Value='{scrollThumbColor}'/>
-                        </Trigger>
-                        <Trigger Property='IsMouseOver' Value='true'>
-                            <Setter TargetName='Bd' Property='Background' Value='{scrollThumbHoverColor}'/>
-                        </Trigger>
-                    </ControlTemplate.Triggers>
-                </ControlTemplate>
-            </Setter.Value>
-        </Setter>
-    </Style>
-</ResourceDictionary>";
-                var resDict = (ResourceDictionary)System.Windows.Markup.XamlReader.Parse(xaml);
-                listBox.Resources.MergedDictionaries.Add(resDict);
-            }
-
-            Action<string> addHeader = (title) => {
-                var tb = new TextBlock { Text = title, FontWeight = FontWeights.SemiBold, Foreground = subtleTxBrush, Margin = new Thickness(12, 15, 10, 5), FontSize = 12 };
-                if (listBox.Items.Count == 0) tb.Margin = new Thickness(12, 5, 10, 5);
-                listBox.Items.Add(new ListBoxItem { Content = tb, IsEnabled = false, Focusable = false, Background = System.Windows.Media.Brushes.Transparent, BorderThickness = new Thickness(0) });
-            };
-
-            Action<string, string, string, bool> addVoice = (id, name, desc, isKokoro) => {
-                var sp = new StackPanel { Margin = new Thickness(8, 4, 8, 4) };
-                var nameBlock = new TextBlock { Text = name, FontWeight = FontWeights.Medium, FontSize = 14, Foreground = txBrush };
-                var descBlock = new TextBlock { Text = desc, FontSize = 12, Foreground = subtleTxBrush, Margin = new Thickness(0, 2, 0, 0), TextWrapping = TextWrapping.Wrap };
-                sp.Children.Add(nameBlock);
-                sp.Children.Add(descBlock);
-                var lbi = new ListBoxItem { Content = sp, Tag = new string[] { id, isKokoro ? "1" : "0", name } };
-                listBox.Items.Add(lbi);
-                
-                if (isKokoro && id == _kokoroVoiceId) listBox.SelectedItem = lbi;
-                else if (!isKokoro && id == _ttsVoiceId && _kokoroVoiceId == "windows_voice") listBox.SelectedItem = lbi;
-            };
-
-            addHeader("Kokoro Neural Voices");
-            foreach (string row in ExtensionCatalog.Voices) {
-                addVoice(ExtensionCatalog.VoiceId(row), ExtensionCatalog.VoiceName(row), ExtensionCatalog.VoiceGroup(row) + " (" + ExtensionCatalog.VoiceGrade(row) + ")", true);
-            }
-
-            var winVoices = TypoZen_TTS.GetVoices();
-            var local = winVoices.FindAll(v => v.Kind == "local");
-            var classic = winVoices.FindAll(v => v.Kind == "");
-            var cloud = winVoices.FindAll(v => v.Kind == "cloud");
-            
-            if (local.Count > 0) { addHeader("Windows Natural Voices"); foreach(var v in local) addVoice(v.Id, v.Name, "Local offline processing", false); }
-            if (classic.Count > 0) { addHeader("Windows Classic Voices"); foreach(var v in classic) addVoice(v.Id, v.Name, "Older local synthesis", false); }
-            if (cloud.Count > 0) { addHeader("Microsoft Online Voices"); foreach(var v in cloud) addVoice(v.Id, v.Name, "Requires internet connection", false); }
-
-            listBorder.Child = listBox;
-            Grid.SetColumn(listBorder, 0);
-            contentGrid.Children.Add(listBorder);
-
-            // Right side: Test studio
-            var rightPane = new StackPanel { Margin = new Thickness(0) };
-            
-            var currentVoiceLbl = new TextBlock { Text = "No voice selected", FontSize = 13, FontWeight = FontWeights.Medium, Foreground = accentBrush, Margin = new Thickness(0, 0, 0, 15) };
-            rightPane.Children.Add(currentVoiceLbl);
-
-            var sampleBox = new TextBox {
-                Text = "This is a quick sample of how the selected voice will sound when reading your text out loud.",
-                TextWrapping = TextWrapping.Wrap, AcceptsReturn = true, Height = 120, Padding = new Thickness(10), FontSize = 13.5,
-                Margin = new Thickness(0, 0, 0, 20),
-                VerticalScrollBarVisibility = ScrollBarVisibility.Auto
-            };
-            rightPane.Children.Add(sampleBox);
-
-            var speedRow = new Grid { Margin = new Thickness(0, 0, 0, 10) };
-            speedRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-            speedRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-
-            // Samples play at the reading speed; it is set in one place, File > Read Aloud > Speed.
-            var speedPanel = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
-            var lblSpeed = new TextBlock { Text = "Plays at the reading speed, " + SpeedLabel(_ttsSpeed) + ". Change it in File > Read Aloud > Speed.",
-                                           TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 20, 0), Foreground = subtleTxBrush, FontSize = 13 };
-            speedPanel.Children.Add(lblSpeed);
-            Grid.SetColumn(speedPanel, 0);
-            speedRow.Children.Add(speedPanel);
-
-            var playTpl = (ControlTemplate)System.Windows.Markup.XamlReader.Parse(@"
-<ControlTemplate xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation'
-                 xmlns:x='http://schemas.microsoft.com/winfx/2006/xaml' TargetType='Button'>
-  <Border x:Name='b' Background='{DynamicResource TzAccent}' CornerRadius='21'>
-    <ContentPresenter HorizontalAlignment='Center' VerticalAlignment='Center' Margin='2,0,0,0'/>
-  </Border>
-  <ControlTemplate.Triggers>
-    <Trigger Property='IsMouseOver' Value='True'><Setter TargetName='b' Property='Background' Value='{DynamicResource TzAccentHover}'/></Trigger>
-    <Trigger Property='IsPressed' Value='True'><Setter TargetName='b' Property='Background' Value='{DynamicResource TzAccentPressed}'/></Trigger>
-  </ControlTemplate.Triggers>
-</ControlTemplate>");
-            var btnPlay = new Button {
-                Content = "\uE768", FontFamily = new System.Windows.Media.FontFamily(IconFont()),
-                Width = 42, Height = 42, FontSize = 15, Cursor = Cursors.Hand,
-                Template = playTpl, ToolTip = "Play sample", VerticalAlignment = VerticalAlignment.Bottom
-            };
-            btnPlay.SetResourceReference(Button.ForegroundProperty, "TzAccentText");
-            Grid.SetColumn(btnPlay, 1);
-            speedRow.Children.Add(btnPlay);
-
-            rightPane.Children.Add(speedRow);
-
-            Grid.SetColumn(rightPane, 2);
-            contentGrid.Children.Add(rightPane);
-
-            Grid.SetRow(contentGrid, 0);
-            rootGrid.Children.Add(contentGrid);
-
-            // Footer
-            var footerPanel = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right };
-            var btnCancel = new Button { Content = "Cancel", MinWidth = 88, Height = 32, Margin = new Thickness(0, 0, 8, 0), IsCancel = true };
-            btnCancel.Click += (s, e) => win.Close();
-
-            var btnOk = new Button { Content = "Save and Apply", MinWidth = 128, Height = 32 };
-            DialogTheme.SetPrimary(win, btnOk);
-
-            footerPanel.Children.Add(btnCancel);
-            footerPanel.Children.Add(btnOk);
-            var foot = DialogTheme.MakeFooter(win, footerPanel, new Thickness(20, 12, 20, 14), new Thickness(0));
-            Grid.SetRow(foot, 1);
-            rootGrid.Children.Add(foot);
-
-            win.Content = rootGrid;
-
-            Action playSample = async () => {
-                var sel = listBox.SelectedItem as ListBoxItem;
-                if (sel == null || sel.Tag == null) return;
-                var tag = sel.Tag as string[];
-                string text = string.IsNullOrWhiteSpace(sampleBox.Text) ? "Please type something." : sampleBox.Text.Trim();
-
-                if (tag[1] == "1") {
-                    currentVoiceLbl.Text = "Starting Kokoro AI engine for " + tag[2] + "...";
-                    string spdStr = _ttsSpeed.ToString(System.Globalization.CultureInfo.InvariantCulture);
-                    SendMsg("cmd:kokoro_sample:" + spdStr + ":" + tag[0] + ":" + text.Replace("\n", " ").Replace("\r", ""));
-                } else {
-                    currentVoiceLbl.Text = "Currently testing: " + tag[2];
-                    string escapedText = new System.Web.Script.Serialization.JavaScriptSerializer().Serialize(text);
-                    string res = await _webView.CoreWebView2.ExecuteScriptAsync("typeof applyTTSOverrides === 'function' ? applyTTSOverrides(" + escapedText + ") : " + escapedText);
-                    string overridden = new System.Web.Script.Serialization.JavaScriptSerializer().Deserialize<string>(res) ?? text;
-                    await TypoZen_TTS.PlayAsync(overridden, tag[0], _ttsSpeed);
-                }
-            };
-
-            EventHandler<CoreWebView2WebMessageReceivedEventArgs> msgHandler = (s, e) => {
-                string m = e.TryGetWebMessageAsString();
-                if (m != null && m.StartsWith("host_kokoro_sample_playing:", StringComparison.Ordinal)) {
-                    var sel = listBox.SelectedItem as ListBoxItem;
-                    if (sel != null && sel.Tag != null) {
-                        var tag = sel.Tag as string[];
-                        if (m.Substring(27) == tag[0]) {
-                            currentVoiceLbl.Text = "Currently testing: " + tag[2];
-                        }
-                    }
-                }
-            };
-            if (_webView != null && _webView.CoreWebView2 != null)
-                _webView.CoreWebView2.WebMessageReceived += msgHandler;
-
-            string defaultPrefix = "Hi, I am ";
-            string defaultSuffix = ". This is a quick sample of how I will sound when reading your text out loud.";
-
-            bool isLoaded = false;
-            win.Loaded += (s, e) => { 
-                isLoaded = true;
-                var sel = listBox.SelectedItem as ListBoxItem;
-                if (sel != null && sel.Tag != null) {
-                    var tag = sel.Tag as string[];
-                    if (sampleBox.Text == "This is a quick sample of how the selected voice will sound when reading your text out loud." || 
-                        (sampleBox.Text.StartsWith(defaultPrefix) && sampleBox.Text.EndsWith(defaultSuffix))) {
-                        sampleBox.Text = defaultPrefix + tag[2] + defaultSuffix;
-                    }
-                }
-                playSample();
-            };
-
-            btnPlay.Click += (s, e) => { playSample(); };
-            
-            listBox.SelectionChanged += (s, e) => {
-                var sel = listBox.SelectedItem as ListBoxItem;
-                if (sel != null && sel.Tag != null) {
-                    var tag = sel.Tag as string[];
-                    if (sampleBox.Text == "This is a quick sample of how the selected voice will sound when reading your text out loud." || 
-                        (sampleBox.Text.StartsWith(defaultPrefix) && sampleBox.Text.EndsWith(defaultSuffix))) {
-                        sampleBox.Text = defaultPrefix + tag[2] + defaultSuffix;
-                    }
-                }
-                
-                if (isLoaded) playSample();
-                else {
-                    if (sel != null && sel.Tag != null) {
-                        var tag = sel.Tag as string[];
-                        currentVoiceLbl.Text = "Selected: " + tag[2];
-                    }
-                }
-            };
-
-            btnOk.Click += (s, e) => {
-                var sel = listBox.SelectedItem as ListBoxItem;
-                if (sel != null && sel.Tag != null) {
-                    var tag = sel.Tag as string[];
-                    if (tag[1] == "1") SetKokoroVoice(tag[0], tag[2]);
-                    else { _ttsVoiceId = tag[0]; SetKokoroVoice("windows_voice", tag[2]); }
-                }
-                var prefs = LoadHostPrefs();
-                prefs.TtsVoiceId = _ttsVoiceId;
-                WriteHostPrefs(prefs);
-
-                UpdateWindowsVoicesCheckmark();
-                TypoZen_TTS.Stop();
-                win.DialogResult = true;
-                win.Close();
-            };
-            
-            win.Closed += (s, e) => { 
-                TypoZen_TTS.Stop(); 
-                if (_webView != null && _webView.CoreWebView2 != null)
-                    _webView.CoreWebView2.WebMessageReceived -= msgHandler;
-            };
-            win.ShowDialog();
-        }
-
-
-        private void PopulateWindowsVoicesMenu()
-        {
-            var mWinVoices = FindElement("mWindowsVoices") as MenuItem;
-            if (mWinVoices == null) return;
-            mWinVoices.Items.Clear();
-            
-            // Only offline installed voices on this computer (Local Natural and Classic)
-            var voices = TypoZen_TTS.GetVoices(false);
-            var order = new[] { "local", "" };
-            var heading = new Dictionary<string, string> {
-                { "local", "Natural - on this computer" },
-                { "",      "Classic - older voices on this computer" }
-            };
-            bool grouped = voices.Exists(x => !string.IsNullOrEmpty(x.Kind));
-            foreach (string kind in order)
-            {
-                var inGroup = voices.FindAll(x => (x.Kind ?? "") == kind);
-                if (inGroup.Count == 0) continue;
-                if (grouped)
-                {
-                    if (mWinVoices.Items.Count > 0) mWinVoices.Items.Add(new Separator());
-                    mWinVoices.Items.Add(new MenuItem
-                    {
-                        Header = heading[kind],
-                        IsEnabled = false,
-                        FontWeight = FontWeights.SemiBold
-                    });
-                }
-                foreach (var v in inGroup)
-                {
-                    var mi = new MenuItem { Header = v.Name, IsCheckable = true, Tag = v.Id };
-                    mi.Click += (s, e) => {
-                        UncheckAllVoiceMenuItems();
-                        mi.IsChecked = true;
-                        
-                        _ttsVoiceId = v.Id;
-                        var prefs = LoadHostPrefs();
-                        prefs.TtsVoiceId = _ttsVoiceId;
-                        WriteHostPrefs(prefs);
-                        
-                        // A Windows voice chosen on purpose, which is not the same as never having
-                        // chosen: it survives a restart instead of reverting to Kokoro.
-                        SetKokoroVoice("windows_voice", v.Name);
-                        
-                        // Play a sample so the user can hear their choice (restores regression from dialog removal)
-                        var _ = TypoZen_TTS.PlayAsync("Hi, I am " + v.Name, _ttsVoiceId, _ttsSpeed);
-                    };
-                    mWinVoices.Items.Add(mi);
-                }
-            }
-            UpdateWindowsVoicesCheckmark();
-        }
-
-        private void PopulateOnlineVoicesMenu()
-        {
-            var mOnlineVoices = FindElement("mOnlineVoices") as MenuItem;
-            if (mOnlineVoices == null) return;
-            mOnlineVoices.Items.Clear();
-
-            bool visible = OnlineVoicesUsable;
-            mOnlineVoices.Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
-            if (!visible) return;
-
-            var onlineVoices = EdgeSpeechClient.GetVoices();
-            var groups = new Dictionary<string, List<VoiceInfo>>
-            {
-                { "United Kingdom", new List<VoiceInfo>() },
-                { "United States", new List<VoiceInfo>() },
-                { "Australia & New Zealand", new List<VoiceInfo>() },
-                { "Canada & Ireland", new List<VoiceInfo>() },
-                { "India & South Africa", new List<VoiceInfo>() },
-                { "International", new List<VoiceInfo>() }
-            };
-
-            foreach (var v in onlineVoices)
-            {
-                string c = v.Culture ?? "";
-                if (c.Equals("en-GB", StringComparison.OrdinalIgnoreCase))
-                    groups["United Kingdom"].Add(v);
-                else if (c.Equals("en-US", StringComparison.OrdinalIgnoreCase))
-                    groups["United States"].Add(v);
-                else if (c.Equals("en-AU", StringComparison.OrdinalIgnoreCase) || c.Equals("en-NZ", StringComparison.OrdinalIgnoreCase))
-                    groups["Australia & New Zealand"].Add(v);
-                else if (c.Equals("en-CA", StringComparison.OrdinalIgnoreCase) || c.Equals("en-IE", StringComparison.OrdinalIgnoreCase))
-                    groups["Canada & Ireland"].Add(v);
-                else if (c.Equals("en-IN", StringComparison.OrdinalIgnoreCase) || c.Equals("en-ZA", StringComparison.OrdinalIgnoreCase))
-                    groups["India & South Africa"].Add(v);
-                else
-                    groups["International"].Add(v);
-            }
-
-            foreach (var kvp in groups)
-            {
-                if (kvp.Value.Count == 0) continue;
-                bool holdsChoice = kvp.Value.Exists(x => x.Id == _ttsVoiceId);
-                var sub = new MenuItem
-                {
-                    Header = kvp.Key + (holdsChoice ? "  (in use)" : "")
-                };
-
-                foreach (var v in kvp.Value)
-                {
-                    var mi = new MenuItem { Header = v.Name, IsCheckable = true, Tag = v.Id };
-                    mi.Click += (s, e) => {
-                        UncheckAllVoiceMenuItems();
-                        mi.IsChecked = true;
-
-                        _ttsVoiceId = v.Id;
-                        var prefs = LoadHostPrefs();
-                        prefs.TtsVoiceId = _ttsVoiceId;
-                        WriteHostPrefs(prefs);
-
-                        SetKokoroVoice("windows_voice", v.Name);
-
-                        var _ = TypoZen_TTS.PlayAsync("Hi, I am " + v.Name, _ttsVoiceId, _ttsSpeed);
-                    };
-                    sub.Items.Add(mi);
-                }
-                mOnlineVoices.Items.Add(sub);
-            }
-
-            UpdateWindowsVoicesCheckmark();
-        }
-
-        private void UncheckAllVoiceMenuItems()
-        {
-            var mWinVoices = FindElement("mWindowsVoices") as MenuItem;
-            if (mWinVoices != null)
-            {
-                foreach (var item in VoiceMenuItems(mWinVoices)) item.IsChecked = false;
-            }
-            var mOnlineVoices = FindElement("mOnlineVoices") as MenuItem;
-            if (mOnlineVoices != null)
-            {
-                foreach (var item in VoiceMenuItems(mOnlineVoices)) item.IsChecked = false;
-            }
-        }
-
-        /// <summary>
-        /// Every voice item under the menu -- skipping headings and separators, and
-        /// stepping into submenus if any.
-        /// </summary>
-        private static IEnumerable<MenuItem> VoiceMenuItems(MenuItem root)
-        {
-            foreach (var o in root.Items)
-            {
-                var item = o as MenuItem;
-                if (item == null) continue;
-                if (item.Tag != null) { yield return item; continue; }
-                foreach (var child in item.Items)
-                {
-                    var sub = child as MenuItem;
-                    if (sub != null && sub.Tag != null) yield return sub;
-                }
-            }
-        }
-
-        private void UpdateWindowsVoicesCheckmark()
-        {
-            bool kokoroSpeaking = IsKokoroVoiceId(_kokoroVoiceId) || ChosenNarrator() != null;
-            var mWinVoices = FindElement("mWindowsVoices") as MenuItem;
-            if (mWinVoices != null)
-            {
-                foreach (var item in VoiceMenuItems(mWinVoices))
-                {
-                    item.IsChecked = !kokoroSpeaking && (item.Tag != null && item.Tag.ToString() == _ttsVoiceId);
-                }
-            }
-
-            var mOnlineVoices = FindElement("mOnlineVoices") as MenuItem;
-            if (mOnlineVoices != null)
-            {
-                foreach (var item in VoiceMenuItems(mOnlineVoices))
-                {
-                    item.IsChecked = !kokoroSpeaking && (item.Tag != null && item.Tag.ToString() == _ttsVoiceId);
-                }
-                foreach (var obj in mOnlineVoices.Items)
-                {
-                    var sub = obj as MenuItem;
-                    if (sub == null) continue;
-                    string rawHeader = sub.Header?.ToString() ?? "";
-                    int inUseIdx = rawHeader.IndexOf("  (in use)");
-                    string baseHeader = inUseIdx >= 0 ? rawHeader.Substring(0, inUseIdx) : rawHeader;
-                    bool hasCheckedChild = false;
-                    foreach (var child in sub.Items)
-                    {
-                        var c = child as MenuItem;
-                        if (c != null && c.IsChecked) { hasCheckedChild = true; break; }
-                    }
-                    sub.Header = baseHeader + (hasCheckedChild ? "  (in use)" : "");
-                }
-            }
-
-            UpdateVoiceStatus();
-        }
-
-        /// <summary>What the Qwen narrator is doing: "" (idle), "starting", "preparing" or "reading".</summary>
-        private string _narrationPhase = "";
-
-        /// <summary>The voice in use: "George", and "George (Windows)" (UpdateVoiceStatus).</summary>
-        private string _voiceName = "", _voiceWords = "";
-
-        private string VoiceWords(string name, string engine)
-        {
-            if (name.StartsWith("Microsoft ", StringComparison.Ordinal) && name.IndexOf(engine, StringComparison.Ordinal) < 0) name = name.Substring(10);
-            _voiceName = name;
-            if (name.IndexOf(engine, StringComparison.Ordinal) >= 0) return name;
-            return name.IndexOf('(') >= 0 ? name + ", " + engine : name + " (" + engine + ")";
-        }
-
-        /// <summary>
-        /// The status bar's voice label: which engine reads aloud and in which voice, and while
-        /// the Qwen narrator is starting or preparing, that it is -- so a wait is visibly a wait.
-        /// </summary>
-        private void UpdateVoiceStatus()
-        {
-            var lbl = FindElement("lblVoice") as TextBlock;
-            if (lbl == null) return;
-            try
-            {
-                string text, state = "";
-                if (ChosenNarrator() != null)
-                {
-                    bool breeze = ChosenNarrator() == BreezeNarrator.Engine;
-                    string cache = CacheDir();
-                    string current = breeze ? BreezeNarrator.CurrentVoice(cache) : QwenNarrator.CurrentVoice(cache), name = current;
-                    foreach (var v in breeze ? BreezeNarrator.SavedVoices(cache) : QwenNarrator.SavedVoices(cache))
-                        if (v.Key == current) name = v.Value;
-                    text = VoiceWords(name, breeze ? "Breeze" : "Qwen");
-                    if (_narrationPhase == "starting") state = " · starting…";
-                    else if (_narrationPhase == "preparing") state = " · preparing…";
-                    else if (_narrationPhase == "reading") state = _readAloudHold ? " · paused" : " · reading";
-                    else if (_narrationPhase == "failed") state = " · could not start";
-                }
-                else if (IsKokoroVoiceId(_kokoroVoiceId))
-                {
-                    string name = _kokoroVoiceId;
-                    foreach (string row in ExtensionCatalog.Voices)
-                        if (ExtensionCatalog.VoiceId(row) == _kokoroVoiceId) name = ExtensionCatalog.VoiceName(row);
-                    text = VoiceWords(name, "Kokoro");
-                }
-                else if (_ttsVoiceId != null && _ttsVoiceId.StartsWith("edge:"))
-                {
-                    string name = "Microsoft Online voice";
-                    var mOnlineVoices = FindElement("mOnlineVoices") as MenuItem;
-                    if (mOnlineVoices != null)
-                    {
-                        foreach (var item in VoiceMenuItems(mOnlineVoices))
-                            if (item.Tag != null && item.Tag.ToString() == _ttsVoiceId) name = Convert.ToString(item.Header);
-                    }
-                    if (name == "Microsoft Online voice")
-                    {
-                        var ev = EdgeSpeechClient.CuratedVoices.Find(v => "edge:" + v.ShortName == _ttsVoiceId);
-                        if (ev != null) name = ev.DisplayName;
-                    }
-                    text = VoiceWords(name, "Online");
-                }
-                else
-                {
-                    // No voice chosen yet reads in Windows' default voice: name it.
-                    string name = "Windows voice";
-                    try { name = global::Windows.Media.SpeechSynthesis.SpeechSynthesizer.DefaultVoice.DisplayName; } catch { }
-                    var mWinVoices = FindElement("mWindowsVoices") as MenuItem;
-                    if (mWinVoices != null)
-                        foreach (var item in VoiceMenuItems(mWinVoices))
-                            if (item.Tag != null && item.Tag.ToString() == _ttsVoiceId) name = Convert.ToString(item.Header);
-                    text = VoiceWords(name, "Windows");
-                }
-                _voiceWords = text;
-                lbl.Text = "Voice: " + text + state;
-                PushReadBar();
-            }
-            catch (Exception ex) { LogFault("voice status", ex); }
-        }
-
-        private void HandleSpeechNetworkError(string text)
-        {
-            ShowReadAloudState(false);
-
-            // Determine local fallback voice (offline Natural or Classic)
-            var localVoices = TypoZen_TTS.GetVoices(false);
-            VoiceInfo fallback = null;
-            if (_ttsVoiceId != null && _ttsVoiceId.StartsWith("edge:"))
-            {
-                var currentOnline = EdgeSpeechClient.CuratedVoices.Find(v => "edge:" + v.ShortName == _ttsVoiceId);
-                if (currentOnline != null)
-                {
-                    fallback = localVoices.Find(v => string.Equals(v.Culture, currentOnline.Culture, StringComparison.OrdinalIgnoreCase)
-                                                  && string.Equals(v.Gender, currentOnline.Gender, StringComparison.OrdinalIgnoreCase))
-                            ?? localVoices.Find(v => string.Equals(v.Culture, currentOnline.Culture, StringComparison.OrdinalIgnoreCase));
-                }
-            }
-            if (fallback == null)
-            {
-                fallback = localVoices.Find(v => v.Kind == "local")
-                        ?? localVoices.Find(v => v.Kind == "")
-                        ?? (localVoices.Count > 0 ? localVoices[0] : null);
-            }
-
-            string fallbackName = fallback != null ? fallback.Name : "Windows installed voice";
-
-            var res = ThemedPrompt.Show(
-                "Microsoft Online Voices could not be reached (connection failed or offline).\n\n" +
-                "Would you like to carry on reading with \"" + fallbackName + "\"?",
-                "Read Aloud - Online Speech Unavailable",
-                WinForms.MessageBoxButtons.YesNo,
-                WinForms.MessageBoxIcon.Question);
-
-            if (res == WinForms.DialogResult.Yes && fallback != null)
-            {
-                // Switch voice to local fallback
-                _ttsVoiceId = fallback.Id;
-                var prefs = LoadHostPrefs();
-                prefs.TtsVoiceId = _ttsVoiceId;
-                WriteHostPrefs(prefs);
-                SetKokoroVoice("windows_voice", fallback.Name);
-                UpdateWindowsVoicesCheckmark();
-
-                // Re-arm handlers so subsequent paragraphs continue through the local voice
-                ShowReadAloudState(true);
-                TypoZen_TTS.OnPlaybackFinished = () => {
-                    Dispatcher.BeginInvoke(new Action(() => {
-                        SendMsg("tts_finished");
-                    }));
-                };
-                TypoZen_TTS.OnPlaybackError = err => {
-                    Dispatcher.BeginInvoke(new Action(() => {
-                        HandleSpeechNetworkError(text);
-                    }));
-                };
-
-                // Play the current failed chunk with the local voice
-                var _ = TypoZen_TTS.PlayAsync(text, _ttsVoiceId, _ttsSpeed);
-            }
-            else
-            {
-                // User chose not to continue: cleanly stop the reading queue in JS
-                SendMsg("eval:if(typeof stopReading==='function')stopReading();");
-                TypoZen_TTS.Stop();
-                var lbl = FindElement("lblVoice") as TextBlock;
-                if (lbl != null) lbl.Text = "Speech stopped (offline)";
-            }
-        }
-
         private void SetAutosave(bool on)
         {
-            _autosave = on;
+            _prefs.Autosave = on;
             if (!on && _autosaveTimer != null) _autosaveTimer.Stop();
             if (!_applyingRestoredSettings) SaveWindowState();
         }
@@ -14090,7 +9835,7 @@ namespace TypoZen
         /// <summary>Restart the idle clock. Typing pushes the save out, it does not stack.</summary>
         private void ArmAutosave()
         {
-            if (!_autosave) return;
+            if (!_prefs.Autosave) return;
             if (_autosaveTimer == null)
             {
                 _autosaveTimer = new DispatcherTimer
@@ -14107,13 +9852,13 @@ namespace TypoZen
 
         private void AutosaveNow()
         {
-            if (!_autosave || SuppressDocumentTraces()) return;
+            if (!_prefs.Autosave || SuppressDocumentTraces()) return;
             // Never autosave over a real file after an unhandled fault -- see
             // Program.DocumentStateSuspect. From here the reader saves deliberately.
             if (Program.DocumentStateSuspect) return;
             if (_tabOpInProgress || _scriptBlockDepth > 0) { ArmAutosave(); return; }
-            if (_activeTabIndex < 0 || _activeTabIndex >= _tabs.Count) return;
-            var tab = _tabs[_activeTabIndex];
+            var tab = ActiveTab();
+            if (tab == null) return;
             if (tab == null || !tab.IsDirty) return;
             if (string.IsNullOrEmpty(tab.FilePath)) return;      // never prompt for a path
             if (IsReadOnlyTab(tab)) return;                      // book / native never written
@@ -14151,9 +9896,6 @@ namespace TypoZen
             finally { _autosaving = false; }
         }
 
-        // A stale state file naming a fifth preset must not throw on startup.
-        private static int Clamp4(int i) { return i < 0 ? 0 : (i > 3 ? 3 : i); }
-
         /// <summary>
         /// One switch that stops TypoZen writing down what you are reading or writing.
         ///
@@ -14177,7 +9919,6 @@ namespace TypoZen
         /// annotations are the reader's own work and a toggle that silently destroyed them would
         /// be indefensible. File > Settings > Clear Stored Data remains the deliberate way to remove what is already there.
         /// </summary>
-        private bool _privacyMode;
 
         private void SetPrivacyMode(bool on)
         {
@@ -14185,9 +9926,9 @@ namespace TypoZen
                 && EpubReader.BeginPrivateSession() == null)
             {
                 LogFault("BeginPrivateSession", new IOException("TEMP create failed"));
-                if (!_e2eMode && !_applyingRestoredSettings)
+                if (!_applyingRestoredSettings)
                 {
-                    WinForms.MessageBox.Show(
+                    ThemedPrompt.Show(
                         "Could not create a private folder in TEMP.\n\n" +
                         "Privacy Mode was not turned on.",
                         "Privacy Mode",
@@ -14197,30 +9938,15 @@ namespace TypoZen
                 return;
             }
 
-            _privacyMode = on;
+            _prefs.PrivacyMode = on;
             EpubReader.PrivateMode = on;
             QwenNarrator.PrivateMode = on;          // casts held in memory, not saved; no narration.log
-            System.Threading.Tasks.Task.Run(() => { QwenNarrator.SetLogging(!on); BreezeNarrator.Engine.SetLogging(!on); });
+            System.Threading.Tasks.Task.Run(() => { foreach (var n in NarratorEngine.All) n.SetLogging(!on); });
             Program.DebugLogSuppressed = on;        // no debug.log lines at all
             SetMenuChecked("mPrivacyMode", on);
 
             // Privacy mode unconditionally suppresses online voices
-            TypoZen_TTS.EnableOnlineVoices = OnlineVoicesUsable;   // _privacyMode was set to `on` above
-            if (on && _ttsVoiceId != null && _ttsVoiceId.StartsWith("edge:"))
-            {
-                var localList = TypoZen_TTS.GetVoices(false);
-                var fallback = localList.Count > 0 ? localList[0] : null;
-                if (fallback != null)
-                {
-                    _ttsVoiceId = fallback.Id;
-                    var p = LoadHostPrefs();
-                    p.TtsVoiceId = fallback.Id;
-                    WriteHostPrefs(p);
-                    SetKokoroVoice("windows_voice", fallback.Name);
-                }
-            }
-            PopulateWindowsVoicesMenu();
-            PopulateOnlineVoicesMenu();
+            OnlineVoicesChanged();
             // The switches it subsumes are disabled rather than merely overridden: a tick
             // that does nothing is a lie about what the app will do.
             // Settings does the same for the ones that are only there.
@@ -14307,7 +10033,7 @@ namespace TypoZen
             {
                 try
                 {
-                    if (!IsAllowedEditorNavigation(e.Uri)) e.Cancel = true;
+                    if (!StartsWithAny(e.Uri, EditorPages, StringComparison.OrdinalIgnoreCase)) e.Cancel = true;
                 }
                 catch { }
             };
@@ -14322,17 +10048,15 @@ namespace TypoZen
             };
         }
 
-        private static bool IsAllowedEditorNavigation(string uri)
+        private static bool StartsWithAny(string s, IEnumerable<string> starts, StringComparison how = StringComparison.Ordinal)
         {
-            if (string.IsNullOrEmpty(uri)) return false;
-            if (uri.StartsWith("about:", StringComparison.OrdinalIgnoreCase)) return true;
-            if (uri.StartsWith("https://localapp/", StringComparison.OrdinalIgnoreCase)) return true;
-            if (uri.StartsWith("https://docfolder/", StringComparison.OrdinalIgnoreCase)) return true;
-            if (uri.StartsWith("https://localbooks", StringComparison.OrdinalIgnoreCase)) return true;
-            // localload and localloadp -- see LoadHostName().
-            if (uri.StartsWith("https://localload", StringComparison.OrdinalIgnoreCase)) return true;
+            foreach (string start in starts) if (s != null && s.StartsWith(start, how)) return true;
             return false;
         }
+
+        // localload and localloadp -- see LoadHostName().
+        private static readonly string[] EditorPages = { "about:", "https://localapp/", "https://docfolder/", "https://localbooks", "https://localload" };
+        private static readonly string[] NativePages = { "about:", "data:", "https://localview/" };
 
         private void AttachNativeNavigationGuards(CoreWebView2 core)
         {
@@ -14342,7 +10066,7 @@ namespace TypoZen
                 try
                 {
                     string uri = e.Uri ?? "";
-                    if (IsAllowedNativeNavigation(uri)) return;
+                    if (StartsWithAny(uri, NativePages, StringComparison.OrdinalIgnoreCase)) return;
                     e.Cancel = true;
                     TryShellExternalUri(uri);
                 }
@@ -14376,52 +10100,20 @@ namespace TypoZen
             return true;
         }
 
-        private static bool IsAllowedNativeNavigation(string uri)
-        {
-            if (string.IsNullOrEmpty(uri)) return false;
-            if (uri.StartsWith("about:", StringComparison.OrdinalIgnoreCase)) return true;
-            if (uri.StartsWith("data:", StringComparison.OrdinalIgnoreCase)) return true;
-            if (uri.StartsWith("https://localview/", StringComparison.OrdinalIgnoreCase)) return true;
-            return false;
-        }
-
         /// <summary>True when nothing that names a document may be written.</summary>
-        private bool SuppressDocumentTraces() { return _privacyMode; }
-
-
-        private bool _wordWrap = true;
-        private bool _statusBarVisible = true;
-
-        /// <summary>
-        /// Settings > PDF pages in theme colours. Off by default: PDF.js's theme colouring redraws
-        /// everything on the page in the theme's paper and ink, pictures included -- an orange
-        /// and navy figure came out beige and cream -- so a designed PDF is shown as its author
-        /// made it unless the reader asks. A text PDF reads better with it on.
-        /// </summary>
-        private bool _pdfThemeColours = false;
+        private bool SuppressDocumentTraces() { return _prefs.PrivacyMode; }
 
         private void SetPdfThemeColours(bool on)
         {
-            _pdfThemeColours = on;
+            _prefs.PdfThemeColours = on;
             SendToAllPages("pdf_theme_colours:" + (on ? "1" : "0"));
             if (!_applyingRestoredSettings) SaveWindowState();
         }
         private bool _applyingRestoredSettings;
 
-        /// <summary>
-        /// Settings > Word documents in print layout. On by default (Ed, 2026-12-03): a Word
-        /// document shows its own pages -- page size, margins, fonts, colours, headers and
-        /// footers -- the way Word lays it out (js/modules/11-print-layout.js). Off, the Reader
-        /// shows it as a book, in the reader's own type and theme, with Read Aloud, marks and
-        /// search. One setting for every Word document, like the PDF colours above. Saved as
-        /// "wordPrintLayout": the prototype's "docxPrintLayout" was saved false on every exit
-        /// while off was the default, and would have kept the new default from ever showing.
-        /// </summary>
-        private bool _docxPrintLayout = true;
-
         private void SetDocxPrintLayout(bool on)
         {
-            _docxPrintLayout = on;
+            _prefs.WordPrintLayout = on;
             SendToAllPages("docx_print_layout:" + (on ? "1" : "0"));
             if (!_applyingRestoredSettings) SaveWindowState();
         }
@@ -14439,35 +10131,27 @@ namespace TypoZen
             _applyingRestoredSettings = true;
             try
             {
-                SetChromeAutoHide(_chromeAutoHide);
-                SetSidebarAutoHide(_sidebarAutoHide);
-                SetPrivacyMode(_privacyMode);
-                SetAutosave(_autosave);
-                SetStatusBarVisible(_statusBarVisible);
-                SetScrubberVisible(_scrubberVisible);
-                SetMenuChecked("mRecentEnabled", _recentFilesEnabled);
+                SetChromeAutoHide(_prefs.ChromeAutoHide);
+                SetSidebarAutoHide(_prefs.SidebarAutoHide);
+                SetPrivacyMode(_prefs.PrivacyMode);
+                SetAutosave(_prefs.Autosave);
+                SetStatusBarVisible(_prefs.StatusBar);
+                SetScrubberVisible(_prefs.Scrubber);
+                SetMenuChecked("mRecentEnabled", _prefs.RecentFiles);
                 if (includePageSettings)
                 {
-                    SetPdfThemeColours(_pdfThemeColours);
-                    SetPdfOcr(_pdfOcr);
-                    SetDocxPrintLayout(_docxPrintLayout);
-                    SetWordWrap(_wordWrap);
-                    SetLineSpacing(_lineSpacing);
-                    SetParaSpacing(_paraSpacing);
-                    SetBlockHover(_blockHover);
-                    SetJustified(_justified);
-                    SetFontType(_fontType);
-                    SetFontSizeOverride(_fontSize);
+                    SetPdfThemeColours(_prefs.PdfThemeColours);
+                    SetPdfOcr(_prefs.PdfOcr);
+                    SetDocxPrintLayout(_prefs.WordPrintLayout);
+                    SetFontType(_prefs.FontType);
+                    // Spacing, justification, text size, wrap: each document's kind has its
+                    // own, and showing the first tab applies them (ApplyViewSettingsForType).
 
                     // The scrubber lives in the page, so its state is only real once the
                     // page exists. ApplyChromeVisibility above ran against no WebView and
                     // its message went nowhere; resend now, or a reader who switched the
                     // scrubber off would find it back on every launch.
                     SendMsg(_scrubberSuppressed ? "cmd:scrubber_off" : "cmd:scrubber_on");
-                    // The page defaults to not persisting content; tell it the real setting
-                    // once it exists, or an opted-in user would silently lose the feature.
-                    SendMsg(_sessionRestoreContent ? "cmd:persist_content_on" : "cmd:persist_content_off");
-                    
                     SendMsg("cmd:debug_log:" + (Program.DebugLogEnabled ? "1" : "0"));
 
                     // Restore through the resolver, not set_column_mode. The raw command
@@ -14475,7 +10159,7 @@ namespace TypoZen
                     // marked as Scroll -- a combination the rules forbid, because two
                     // columns need a bottom boundary to flow into. view_set makes the
                     // resolver turn Pagination on as it would for a click.
-                    if (_isTwoColumnMode) SendMsg("cmd:view_set:columns:2");
+                    if (_prefs.IsTwoCol) SendMsg("cmd:view_set:columns:2");
 
                     // Then ask the page what its state actually is and paint the selectors
                     // from the answer. Without this the toolbar kept the hardcoded defaults
@@ -14493,14 +10177,7 @@ namespace TypoZen
         /// export_html were not, so Ctrl+B on a PDF bolded the markdown behind it.
         /// Host chatter (load_content, marks_load, stats_refresh) must still pass.
         /// </summary>
-        private static bool IsEditorDocumentMessage(string msg)
-        {
-            if (string.IsNullOrEmpty(msg)) return false;
-            if (msg.StartsWith("cmd:", StringComparison.Ordinal)) return true;
-            if (msg.StartsWith("fmt:", StringComparison.Ordinal)) return true;
-            if (msg.StartsWith("export_html", StringComparison.Ordinal)) return true;
-            return false;
-        }
+        private static readonly string[] EditorDocumentMessages = { "cmd:", "fmt:", "export_html" };
 
         /// <summary>
         /// What the PDF reader may tell the host. Everything else is the empty editor
@@ -14508,43 +10185,24 @@ namespace TypoZen
         /// </summary>
         private static bool PdfSurfaceMessageAllowed(string msg)
         {
-            if (string.IsNullOrEmpty(msg)) return false;
-            if (msg.StartsWith("ready_pdf", StringComparison.Ordinal)) return true;
-            if (msg.StartsWith("perf:", StringComparison.Ordinal)) return true;
-            if (msg.StartsWith("telemetry:", StringComparison.Ordinal)) return true;
-            if (msg.StartsWith("pdf_", StringComparison.Ordinal)) return true;
-            if (msg.StartsWith("book_position:", StringComparison.Ordinal)) return true;
-            if (msg.StartsWith("load_failed:", StringComparison.Ordinal)) return true;
-            if (msg.StartsWith("chapter:", StringComparison.Ordinal)) return true;
-            if (msg.StartsWith("view_state:reader", StringComparison.Ordinal)) return true;
-            if (msg.StartsWith("view_profile_applied:", StringComparison.Ordinal)) return true;
-            if (msg.StartsWith("sidebar_state:", StringComparison.Ordinal)) return true;
-            if (msg.StartsWith("zoom:", StringComparison.Ordinal)) return true;
-            if (msg.StartsWith("tab:", StringComparison.Ordinal)) return true;
-            if (msg.StartsWith("shortcut:", StringComparison.Ordinal)) return true;
-            if (msg == "save_shortcut" || msg == "save_as_shortcut") return true;
-            if (msg.StartsWith("menu_access:", StringComparison.Ordinal)) return true;
-            if (msg.StartsWith("search_mode:", StringComparison.Ordinal)) return true;
-            if (msg.StartsWith("alt_cues:", StringComparison.Ordinal)) return true;
-            if (msg == "reveal_chrome" || msg == "focus_webview" || msg == "overlay_closed") return true;
-            if (msg.StartsWith("define:", StringComparison.Ordinal)) return true;
-            if (msg.StartsWith("cmd:search_web:", StringComparison.Ordinal)) return true;
-            if (msg == "open_user_guide" || msg == "feedback" || msg == "support") return true;
-            if (msg.StartsWith("spell_", StringComparison.Ordinal)) return true;
-            if (msg.StartsWith("progress:", StringComparison.Ordinal)) return true;
-            if (msg.StartsWith("marks_set:", StringComparison.Ordinal)) return true;
-            if (msg.StartsWith("open_doc:", StringComparison.Ordinal)) return true;
-            if (msg.StartsWith("open_external:", StringComparison.Ordinal)) return true;
-            if (msg.StartsWith("open_file_path:", StringComparison.Ordinal)) return true;
-            if (msg.StartsWith("reveal_doc:", StringComparison.Ordinal)) return true;
-            if (msg == "host_open_dropped") return true;
-            if (msg.StartsWith("host_tts_", StringComparison.Ordinal)) return true;
-            if (msg == "host_word_voice?") return true;
-            if (msg.StartsWith("debug_", StringComparison.Ordinal)) return true;
-            if (msg.StartsWith("stats:", StringComparison.Ordinal)
-                && msg.EndsWith(",pdf", StringComparison.Ordinal)) return true;
-            return false;
+            return !string.IsNullOrEmpty(msg)
+                && (Array.IndexOf(PdfMessages, msg) >= 0 || StartsWithAny(msg, PdfMessageStarts) || IsReadAloudMessage(msg)
+                    || (msg.StartsWith("stats:", StringComparison.Ordinal) && msg.EndsWith(",pdf", StringComparison.Ordinal)));
         }
+
+        private static readonly string[] PdfMessages =
+        {
+            "save_shortcut", "save_as_shortcut", "reveal_chrome", "focus_webview", "overlay_closed",
+            "open_user_guide", "feedback", "support", "host_open_dropped"
+        };
+
+        private static readonly string[] PdfMessageStarts =
+        {
+            "ready_pdf", "perf:", "telemetry:", "pdf_", "book_position:", "load_failed:", "chapter:", "view_state:reader",
+            "view_profile_applied:", "sidebar_state:", "zoom:", "tab:", "shortcut:", "menu_access:", "search_mode:", "alt_cues:",
+            "define:", "cmd:search_web:", "spell_", "progress:", "marks_set:", "open_doc:", "open_external:", "open_file_path:",
+            "reveal_doc:", "debug_"
+        };
 
         /// <summary>
         /// Help > Syntax &amp; Shortcuts and About, on any tab. Both are panels in the editor
@@ -14591,13 +10249,9 @@ namespace TypoZen
             // looking at, silently, and you found it closed when you switched back.
             // About opened its modal on the hidden surface. Ctrl+B posted fmt:bold and
             // dirtied the other tab. None of that told you anything.
-            if (_nativeSurfaceVisible && IsEditorDocumentMessage(msg))
+            if (_nativeSurfaceVisible && StartsWithAny(msg, EditorDocumentMessages))
                 return;
-            CoreWebView2 core = null;
-            if (_pdfSurfaceVisible && _pdfWebView != null && _pdfWebView.CoreWebView2 != null)
-                core = _pdfWebView.CoreWebView2;
-            else if (_webView != null)
-                core = _webView.CoreWebView2;
+            var core = CoreOnScreen();
             if (core != null)
             {
                 try { core.PostWebMessageAsString(msg); } catch { }
@@ -14659,7 +10313,7 @@ namespace TypoZen
         {
             content = content ?? "";
             BumpDocGen();
-            // Whatever the page held, it holds this now. ApplyTabToEditor records the tab after
+            // Whatever the page held, it holds this now. ShowTab records the tab after
             // calling here; any other caller must not leave the record naming the previous tab.
             // Mode -> Source on an HTML page loaded the markup through here and left the record
             // on the tab open before it, so switching back to that tab skipped its reload and
@@ -14710,14 +10364,11 @@ namespace TypoZen
                 }
                 catch
                 {
-                    if (!_e2eMode)
-                    {
-                        WinForms.MessageBox.Show(
-                            "Could not load the document into the editor.\n\n" + ex.Message,
-                            "Load failed",
-                            WinForms.MessageBoxButtons.OK,
-                            WinForms.MessageBoxIcon.Warning);
-                    }
+                    ThemedPrompt.Show(
+                        "Could not load the document into the editor.\n\n" + ex.Message,
+                        "Load failed",
+                        WinForms.MessageBoxButtons.OK,
+                        WinForms.MessageBoxIcon.Warning);
                 }
             }
         }
@@ -14726,19 +10377,18 @@ namespace TypoZen
         private bool ActiveTabLooksClean()
         {
             if (_isDirty) return false;
-            if (_activeTabIndex < 0 || _activeTabIndex >= _tabs.Count) return true;
-            return !_tabs[_activeTabIndex].IsDirty;
+            if (ActiveTab() == null) return true;
+            return !ActiveTab().IsDirty;
         }
 
         private static int ContentFingerprint(string content)
         {
             if (string.IsNullOrEmpty(content)) return 0;
-            // Cheap stable-enough key: length + ends (not a crypto hash).
+            // All of it, about a millisecond per million characters. By length and three
+            // characters, a word replaced elsewhere by one as long was not a change: the tab
+            // kept the old text, and the next save put it back (2026-12-25).
             int h = content.Length;
-            h = (h * 31) + content[0];
-            h = (h * 31) + content[content.Length - 1];
-            if (content.Length > 64)
-                h = (h * 31) + content[content.Length / 2];
+            for (int i = 0; i < content.Length; i++) h = unchecked(h * 31 + content[i]);
             return h;
         }
 
@@ -14830,7 +10480,7 @@ namespace TypoZen
                         try { PasteImageBytes(png, "png"); }
                         catch (Exception ex)
                         {
-                            WinForms.MessageBox.Show("Could not save the image: " + ex.Message, "Paste image",
+                            ThemedPrompt.Show("Could not save the image: " + ex.Message, "Paste image",
                                 WinForms.MessageBoxButtons.OK, WinForms.MessageBoxIcon.Error);
                         }
                         return;
@@ -14865,8 +10515,7 @@ namespace TypoZen
                 if (!string.IsNullOrEmpty(html))
                 {
                     var payload = new Dictionary<string, object> { { "html", html }, { "text", text ?? "" } };
-                    var ser = new System.Web.Script.Serialization.JavaScriptSerializer { MaxJsonLength = int.MaxValue };
-                    SendMsg("paste_rich:" + ser.Serialize(payload));
+                    SendMsg("paste_rich:" + Json.Text(payload));
                     return;
                 }
                 if (string.IsNullOrEmpty(text)) return;
@@ -14890,10 +10539,9 @@ namespace TypoZen
                 string raw = await _webView.CoreWebView2.ExecuteScriptAsync(
                     "typeof tzMenuCopyOrCut === 'function' ? JSON.stringify(tzMenuCopyOrCut(" + (cut ? "true" : "false") + ")) : ''");
                 if (string.IsNullOrEmpty(raw)) return;
-                var ser = new System.Web.Script.Serialization.JavaScriptSerializer { MaxJsonLength = int.MaxValue };
-                string json = ser.Deserialize<string>(raw);
+                string json = Json.Read<string>(raw);
                 if (string.IsNullOrEmpty(json)) return;
-                var dict = ser.Deserialize<Dictionary<string, object>>(json);
+                var dict = Json.Read(json);
                 if (dict == null) return;
                 string text = dict.ContainsKey("text") && dict["text"] != null ? dict["text"].ToString() : "";
                 string html = dict.ContainsKey("html") && dict["html"] != null ? dict["html"].ToString() : "";
@@ -14954,23 +10602,6 @@ namespace TypoZen
                 ? SavePendingImage(bytes, ext)
                 : SaveImageBesideDocument(bytes, ext);
             if (!string.IsNullOrEmpty(rel)) SendMsg("insert_image:" + rel);
-        }
-
-        private void EnsureAtLeastOneTab()
-        {
-            if (_tabs.Count == 0)
-            {
-                _tabs.Add(new DocTab
-                {
-                    Id = _nextTabId++,
-                    FilePath = null,
-                    Content = "",
-                    IsDirty = false
-                });
-                _activeTabIndex = 0;
-            }
-            if (_activeTabIndex < 0 || _activeTabIndex >= _tabs.Count)
-                _activeTabIndex = 0;
         }
 
         // Host↔editor document pull. Keep timeouts SHORT — long PushFrame freezes Close.
@@ -15125,18 +10756,6 @@ namespace TypoZen
             catch { return null; }
         }
 
-        private async Task<string> FetchEditorContentAsync()
-        {
-            try
-            {
-                if (_webView == null || _webView.CoreWebView2 == null) return null;
-                string r = await _webView.CoreWebView2.ExecuteScriptAsync(
-                    "(function(){ try { return getMarkdownContent(); } catch(e) { return ''; } })()");
-                return DecodeJsStringResult(r) ?? "";
-            }
-            catch { return null; }
-        }
-
         /// <summary>
         /// Pull live editor text + dirty flag into the active tab.
         /// Returns true only when the WebView answered. On false the tab buffer is left
@@ -15149,16 +10768,16 @@ namespace TypoZen
         /// </param>
         private bool SyncActiveTabFromEditor(bool allowStaleIfClean = false, int timeoutMs = -1)
         {
-            if (_activeTabIndex < 0 || _activeTabIndex >= _tabs.Count) return true;
+            if (ActiveTab() == null) return true;
 
             // A book has nothing to pull. It is read-only, it is never dirty, it is never
-            // saved, and ApplyTabToEditor reloads it from the file rather than from Content.
+            // saved, and ShowTab reloads it from the file rather than from Content.
             // Pulling it anyway marshalled the whole book across the WebView bridge on every
             // tab switch -- Matter is 1,043,141 characters, which the page produces in 2ms
             // and the bridge takes six seconds to hand over. That blew the 3s budget, so
             // leaving a book tab either stalled for six seconds or failed and abandoned the
             // switch entirely.
-            var activeTab = _tabs[_activeTabIndex];
+            var activeTab = ActiveTab();
             // A PDF tab has no text in the editor either; syncing one would read whatever
             // the hidden editor last held into the PDF's tab.
             bool activeIsBook = IsBookTab(activeTab) || IsPdfTab(activeTab)
@@ -15249,7 +10868,7 @@ namespace TypoZen
                 content = tagged.Substring(1);
             }
 
-            var tab = _tabs[_activeTabIndex];
+            var tab = ActiveTab();
             tab.Content = content;
             tab.FilePath = _currentFilePath;
             // Books and PDFs never dirty, even if the page snapshot disagrees with lastSavedContent.
@@ -15266,8 +10885,7 @@ namespace TypoZen
 
         private void NotifyEditorSyncFailedForSave()
         {
-            if (_e2eMode) return;
-            WinForms.MessageBox.Show(
+            ThemedPrompt.Show(
                 "Could not read the latest text from the editor.\n\n" +
                 "The file was not saved. Try again in a moment.",
                 "Could not reach editor",
@@ -15277,1727 +10895,12 @@ namespace TypoZen
 
         private void NotifyEditorSyncFailedForTabOp()
         {
-            if (_e2eMode) return;
-            WinForms.MessageBox.Show(
+            ThemedPrompt.Show(
                 "Could not read the latest text from the editor.\n\n" +
                 "Staying on this tab so recent typing is not lost. Try again in a moment.",
                 "Could not reach editor",
                 WinForms.MessageBoxButtons.OK,
                 WinForms.MessageBoxIcon.Warning);
-        }
-
-        /// <summary>
-        /// Host-driven multi-tab content isolation test. TYPOZEN_TAB_E2E + --debug.
-        /// Writes tab-e2e-result.txt (PASS/FAIL + log) then closes the app.
-        /// </summary>
-        private void ScheduleTabContentE2E()
-        {
-            if (!_e2eMode) return;
-            string dir = _e2eDir;
-            var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(900) };
-            timer.Tick += async (s, e) =>
-            {
-                timer.Stop();
-                await RunTabContentE2EAsync(dir.Trim());
-            };
-            timer.Start();
-        }
-
-        private async Task RunTabContentE2EAsync(string dir)
-        {
-            var log = new StringBuilder();
-            bool ok = true;
-            Action<string> Pass = m => log.AppendLine("OK  " + m);
-            Action<string> Fail = m => { ok = false; log.AppendLine("FAIL " + m); };
-
-            // Refuse to run against a stale binary. A locked exe once made the build fail
-            // while the harness happily reported PASS against the previous compile — a
-            // green run for code that was never built is worse than no run at all.
-            // (Only the .cs matters: the template and themes are runtime assets.)
-            try
-            {
-                string srcPath = Path.Combine(_appDir, "TypoZen_App.cs");
-                string exePath = System.Reflection.Assembly.GetEntryAssembly() != null
-                    ? System.Reflection.Assembly.GetEntryAssembly().Location
-                    : Path.Combine(_appDir, "TypoZen.exe");
-                if (File.Exists(srcPath) && File.Exists(exePath))
-                {
-                    DateTime srcTime = File.GetLastWriteTimeUtc(srcPath);
-                    DateTime exeTime = File.GetLastWriteTimeUtc(exePath);
-                    if (srcTime > exeTime)
-                    {
-                        string msg =
-                            "STALE BINARY\nTypoZen_App.cs is newer than TypoZen.exe - rebuild before running the E2E.\n" +
-                            "  TypoZen_App.cs : " + srcTime.ToString("yyyy-MM-dd HH:mm:ss.fff") + " UTC" + "\n" +
-                            "  TypoZen.exe    : " + exeTime.ToString("yyyy-MM-dd HH:mm:ss.fff") + " UTC" + "\n";
-                        try { Directory.CreateDirectory(dir); } catch { }
-                        try
-                        {
-                            File.WriteAllText(Path.Combine(dir, "tab-e2e-result.txt"),
-                                "FAIL\n" + msg, new UTF8Encoding(false));
-                        }
-                        catch { }
-                        _forceClose = true;
-                        Close();
-                        return;
-                    }
-                }
-            }
-            catch { }
-            const string TOKEN_A = "TAB_TOKEN_ALPHA_7f3c";
-            const string TOKEN_B = "TAB_TOKEN_BRAVO_9e2d";
-            // ================= CORE EDITING LOOP =================
-            // Runs FIRST, before any feature-specific probe. This is the sequence a user
-            // performs constantly — type, Enter, type, Enter twice, Backspace, Delete —
-            // asserting the document AND the caret after every step.
-            //
-            // It exists because the suite had grown around whatever I last edited: "Enter
-            // at line start" was covered the day I touched it, while "Enter at end of
-            // line" had no test at all and shipped broken. Text is inserted with
-            // execCommand('insertText'), which fires the same beforeinput/input events as
-            // real typing, so this exercises the production path rather than a shortcut.
-            try
-            {
-                string coreJson = DecodeJsStringResult(await _webView.CoreWebView2.ExecuteScriptAsync(
-                    "(function(){" +
-                    "  var out = [];" +
-                    "  function blocks(){ return Array.prototype.slice.call(document.querySelectorAll('#editor .block')); }" +
-                    "  function caret(){" +
-                    "    var s = window.getSelection();" +
-                    "    var blk = s && s.anchorNode ? getAncestorBlock(s.anchorNode) : null;" +
-                    "    var off = -1;" +
-                    "    try { var r = document.createRange(); r.selectNodeContents(blk);" +
-                    "          r.setEnd(s.anchorNode, s.anchorOffset); off = r.toString().length; } catch(e){}" +
-                    "    return { i: blk ? blocks().indexOf(blk) : -1, off: off };" +
-                    "  }" +
-                    "  function snap(name){ out.push({ step: name, doc: getMarkdownContent(false)," +
-                    "      n: blocks().length, caret: caret() }); }" +
-                    "  function type(t){ editor.focus(); document.execCommand('insertText', false, t); }" +
-                    "  function enter(){ var s = window.getSelection();" +
-                    "      var blk = s && s.anchorNode ? getAncestorBlock(s.anchorNode) : null;" +
-                    "      if (blk) handleEnterAtBlock(blk, false); }" +
-                    "  function caretToStartOfBlock(i){ var b = blocks()[i]; var r = document.createRange();" +
-                    "      r.selectNodeContents(b); r.collapse(true);" +
-                    "      var s = window.getSelection(); s.removeAllRanges(); s.addRange(r); }" +
-                    "  loadMarkdownContent('');" +
-                    "  editor.focus(); caretToStartOfBlock(0);" +
-                    "  type('alpha');      snap('type');" +
-                    "  enter();            snap('enterAtEnd');" +
-                    "  type('beta');       snap('typeOnNewLine');" +
-                    "  enter(); enter();   snap('enterTwice');" +
-                    "  caretToStartOfBlock(1); enter(); snap('enterAtStart');" +
-                    // Backspace at the start of a line must merge it into the previous one.
-                    // execCommand('delete') on a collapsed caret is what the browser does
-                    // for a real Backspace, so this exercises whichever path actually runs.
-                    "  loadMarkdownContent('alpha\\nbeta');" +
-                    "  editor.focus(); caretToStartOfBlock(1);" +
-                    "  editor.dispatchEvent(new KeyboardEvent('keydown', {key:'Backspace', bubbles:true, cancelable:true}));" +
-                    "  snap('backspaceMerge');" +
-                    // Undo must put it back
-                    "  HistoryManager.undo();" +
-                    "  snap('undoAfterMerge');" +
-                    // Enter on a list line continues the list
-                    "  loadMarkdownContent('- item');" +
-                    "  editor.focus();" +
-                    "  (function(){ var b = blocks()[0]; var r = document.createRange();" +
-                    "     r.selectNodeContents(b); r.collapse(false);" +
-                    "     var s = window.getSelection(); s.removeAllRanges(); s.addRange(r); })();" +
-                    "  enter();" +
-                    "  snap('listContinuation');" +
-
-                    // ---- The structural paths that were never audited ----
-                    // Each one changes block structure through the browser rather than our
-                    // handlers, and the one-block-one-line serializer keeps only the first
-                    // child of a block — which is how Delete and Backspace ate whole lines.
-                    "  function selectAcross(i0, off0, i1, off1){" +
-                    "    var bs = blocks();" +
-                    "    var t0 = bs[i0].innerText !== undefined ? bs[i0] : bs[i0];" +
-                    "    var r = document.createRange();" +
-                    "    var n0 = bs[i0].querySelector('p') || bs[i0];" +
-                    "    var n1 = bs[i1].querySelector('p') || bs[i1];" +
-                    "    r.setStart(n0.firstChild || n0, off0);" +
-                    "    r.setEnd(n1.firstChild || n1, off1);" +
-                    "    var s = window.getSelection(); s.removeAllRanges(); s.addRange(r);" +
-                    "  }" +
-                    "  function pasteText(t){" +
-                    "    var dt = new DataTransfer(); dt.setData('text/plain', t);" +
-                    "    editor.dispatchEvent(new ClipboardEvent('paste', {clipboardData: dt, bubbles:true, cancelable:true}));" +
-                    "  }" +
-
-                    // 1. multi-line paste at a caret
-                    "  loadMarkdownContent('alpha');" +
-                    "  editor.focus();" +
-                    "  (function(){ var b = blocks()[0]; var r = document.createRange();" +
-                    "     r.selectNodeContents(b); r.collapse(false);" +
-                    "     var s = window.getSelection(); s.removeAllRanges(); s.addRange(r); })();" +
-                    "  pasteText('\\nuno\\ndos\\ntres');" +
-                    "  snap('pasteMultiline');" +
-
-                    // 2. deleting a selection that spans two lines (what Ctrl+X does)
-                    "  loadMarkdownContent('alpha\\nbeta\\ngamma');" +
-                    "  editor.focus(); selectAcross(0, 2, 2, 3);" +
-                    "  document.execCommand('delete');" +
-                    "  snap('crossBlockDelete');" +
-
-                    // 3. pasting over a selection that spans two lines
-                    "  loadMarkdownContent('alpha\\nbeta\\ngamma');" +
-                    "  editor.focus(); selectAcross(0, 2, 2, 3);" +
-                    "  pasteText('XX');" +
-                    "  snap('pasteOverCrossBlock');" +
-
-                    // 4. spellcheck replacement (browser fires insertReplacementText)
-                    "  loadMarkdownContent('teh word');" +
-                    "  editor.focus();" +
-                    "  (function(){ var p = blocks()[0].querySelector('p') || blocks()[0];" +
-                    "     var r = document.createRange(); r.setStart(p.firstChild, 0); r.setEnd(p.firstChild, 3);" +
-                    "     var s = window.getSelection(); s.removeAllRanges(); s.addRange(r); })();" +
-                    "  document.execCommand('insertText', false, 'the');" +
-                    "  snap('spellReplace');" +
-
-                    // Arrow navigation between lines. Most of this logic sits in a per-block
-                    // keydown listener that never fires, so what actually moves the caret is
-                    // the browser. Pinned before removing that dead code, to prove nothing
-                    // real was living in it.
-                    "  loadMarkdownContent('first line\\nsecond line\\nthird line');" +
-                    "  editor.focus(); caretToStartOfBlock(1);" +
-                    "  (function(){" +
-                    "    var keys = ['ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Home','End'];" +
-                    "    for (var i = 0; i < keys.length; i++) {" +
-                    "      editor.dispatchEvent(new KeyboardEvent('keydown'," +
-                    "        {key: keys[i], bubbles: true, cancelable: true}));" +
-                    "    }" +
-                    "  })();" +
-                    "  snap('arrowKeysLeaveDocIntact');" +
-
-                    // Enter must keep the caret ON SCREEN. Fill past the viewport, put the
-                    // caret on the last line, then press Enter repeatedly: the new line has
-                    // to be inside the scroll container, not below the fold with the user
-                    // typing blind.
-                    "  var many = [];" +
-                    "  for (var i = 0; i < 60; i++) many.push('line ' + i);" +
-                    "  loadMarkdownContent(many.join('\\n'));" +
-                    "  editor.focus();" +
-                    "  caretToStartOfBlock(blocks().length - 1);" +
-                    "  for (var k = 0; k < 6; k++) enter();" +
-                    "  var s2 = window.getSelection();" +
-                    "  var cb = s2 && s2.anchorNode ? getAncestorBlock(s2.anchorNode) : null;" +
-                    "  var visible = false, cRect = null, bRect = null;" +
-                    "  if (cb) {" +
-                    "    cRect = mainContainer.getBoundingClientRect();" +
-                    "    bRect = cb.getBoundingClientRect();" +
-                    "    visible = bRect.top >= cRect.top - 1 && bRect.bottom <= cRect.bottom + 1;" +
-                    "  }" +
-                    "  out.push({ step: 'caretVisibleAfterEnter', visible: visible," +
-                    "    caretTop: cb ? Math.round(bRect.top) : -1," +
-                    "    viewBottom: cb ? Math.round(cRect.bottom) : -1 });" +
-                    // leave no trace: later probes assume a clean, reusable first tab
-                    "  loadMarkdownContent('');" +
-                    "  state.lastSavedContent = getMarkdownContent(false);" +
-                    "  return JSON.stringify(out);" +
-                    "})()"));
-                log.AppendLine("COREEDIT " + coreJson);
-
-                // Which per-block listeners saw anything during all of the above (typing,
-                // Enter, Backspace, paste, cut, cross-block delete, spellcheck replace)?
-                string fireJson = DecodeJsStringResult(await _webView.CoreWebView2.ExecuteScriptAsync(
-                    "JSON.stringify(window.__tzBlockFire)"));
-                log.AppendLine("BLOCKFIRE " + fireJson);
-                if (fireJson.IndexOf("\"keydown\":0", StringComparison.Ordinal) >= 0 &&
-                    fireJson.IndexOf("\"input\":0", StringComparison.Ordinal) >= 0)
-                    Pass("no editing logic is attached per block (it would never run)");
-                else
-                    Fail("a per-block listener fired: " + fireJson + " — editing handlers belong on #editor");
-
-                Action<string, string, string> step = (name, needle, why) =>
-                {
-                    if (coreJson.IndexOf(needle, StringComparison.Ordinal) >= 0) Pass("core editing: " + why);
-                    else Fail("core editing: " + why + " — expected " + needle + " in " + coreJson);
-                };
-                // typing five characters leaves one block, caret after them
-                step("type", "\"step\":\"type\",\"doc\":\"alpha\",\"n\":1,\"caret\":{\"i\":0,\"off\":5}",
-                    "typing puts text in the line and the caret after it");
-                // Enter at end: a second block, caret ON it (this is what shipped broken)
-                step("enterAtEnd", "\"step\":\"enterAtEnd\",\"doc\":\"alpha\",\"n\":2,\"caret\":{\"i\":1,\"off\":0}",
-                    "Enter at end of line moves the caret to the new line");
-                step("typeOnNewLine", "\"step\":\"typeOnNewLine\",\"doc\":\"alpha\\nbeta\",\"n\":2,\"caret\":{\"i\":1,\"off\":4}",
-                    "typing continues on the new line");
-                // two Enters: two more blocks, caret on the last
-                step("enterTwice", "\"step\":\"enterTwice\",\"doc\":\"alpha\\nbeta\",\"n\":4,\"caret\":{\"i\":3,\"off\":0}",
-                    "pressing Enter twice adds two lines and keeps the caret with you");
-                // Enter at start of 'beta': blank line above, caret stays on the text
-                step("enterAtStart", "\"step\":\"enterAtStart\",\"doc\":\"alpha\\n\\nbeta\",\"n\":5,\"caret\":{\"i\":2,\"off\":0}",
-                    "Enter at start of a line pushes it down and the caret follows the text");
-                step("caretVisible", "\"step\":\"caretVisibleAfterEnter\",\"visible\":true",
-                    "the caret stays on screen when Enter pushes past the bottom");
-                // Backspace at line start joins the lines and KEEPS BOTH halves. It used to
-                // merge an "empty" line in and destroy the text that was on it.
-                step("backspaceMerge", "\"step\":\"backspaceMerge\",\"doc\":\"alphabeta\",\"n\":1",
-                    "Backspace joins two lines without losing either one");
-                step("undoAfterMerge", "\"step\":\"undoAfterMerge\",\"doc\":\"alpha\\nbeta\",\"n\":2",
-                    "undo restores the two lines after a merge");
-                step("listContinuation", "\"step\":\"listContinuation\",\"doc\":\"- item\\n- \",\"n\":2",
-                    "Enter on a list line continues the list");
-
-                // The four structural paths the browser used to drive on its own. Each of
-                // these failed before the editor-level input/cut/dragstart guards went in:
-                // the DOM changed, data-raw did not, and getBlockRaw preferred whichever of
-                // the two was LONGER — so every shrinking edit silently reverted.
-                step("pasteMultiline", "\"step\":\"pasteMultiline\",\"doc\":\"alpha\\nuno\\ndos\\ntres\",\"n\":4",
-                    "pasting several lines creates a line for each");
-                step("crossBlockDelete", "\"step\":\"crossBlockDelete\",\"doc\":\"alma\",\"n\":1",
-                    "deleting a selection spanning lines joins the surviving halves");
-                step("pasteOverCrossBlock", "\"step\":\"pasteOverCrossBlock\",\"doc\":\"alXXma\",\"n\":1",
-                    "pasting over a selection spanning lines replaces it in place");
-                step("spellReplace", "\"step\":\"spellReplace\",\"doc\":\"the word\",\"n\":1",
-                    "replacing a word in place keeps the correction");
-                step("arrowKeys", "\"step\":\"arrowKeysLeaveDocIntact\",\"doc\":\"first line\\nsecond line\\nthird line\",\"n\":3",
-                    "arrow and Home/End keys never alter the document");
-            }
-            catch (Exception exCore)
-            {
-                Fail("core editing loop threw: " + exCore.Message);
-            }
-
-            // ...and reset the host-side buffer to match, so the tab-reuse tests below
-            // still start from a clean untitled document.
-            if (_activeTabIndex >= 0 && _activeTabIndex < _tabs.Count)
-            {
-                _tabs[_activeTabIndex].Content = "";
-                _tabs[_activeTabIndex].IsDirty = false;
-                _isDirty = false;
-            }
-
-            try
-            {
-                Directory.CreateDirectory(dir);
-                string pathA = Path.Combine(dir, "tab_a.md");
-                string pathB = Path.Combine(dir, "tab_b.md");
-                File.WriteAllText(pathA, "# Doc A\n\n" + TOKEN_A + "\n", new UTF8Encoding(false));
-                File.WriteAllText(pathB, "# Doc B\n\n" + TOKEN_B + "\n", new UTF8Encoding(false));
-
-                LoadFileFromPath(pathA);
-                await Task.Delay(700);
-                string ed = await FetchEditorContentAsync();
-                if (ed != null && ed.Contains(TOKEN_A)) Pass("open A → editor has TOKEN_A");
-                else Fail("open A → editor missing TOKEN_A got=[" + Trunc(ed) + "]");
-
-                NewTab();
-                await Task.Delay(400);
-                LoadFileFromPath(pathB);
-                await Task.Delay(700);
-                ed = await FetchEditorContentAsync();
-                if (ed != null && ed.Contains(TOKEN_B)) Pass("open B → editor has TOKEN_B");
-                else Fail("open B → editor missing TOKEN_B got=[" + Trunc(ed) + "]");
-
-                // Expect exactly two file tabs after open A + New + open B (reuse empty untitled)
-                if (_tabs.Count == 2) Pass("tab count=2 (no leftover empty untitled)");
-                else Fail("expected exactly 2 tabs after A+New+B, got " + _tabs.Count);
-
-                int aIdx = IndexOfTabPath(pathA);
-                int bIdx = IndexOfTabPath(pathB);
-                if (aIdx < 0) Fail("tab for A not found");
-                else Pass("A tab index=" + aIdx);
-                if (bIdx < 0) Fail("tab for B not found");
-                else Pass("B tab index=" + bIdx);
-
-                // Switch to A by path index
-                if (aIdx >= 0)
-                {
-                    SwitchToTab(aIdx);
-                    await Task.Delay(800);
-                    ed = await FetchEditorContentAsync();
-                    if (ed != null && ed.Contains(TOKEN_A)) Pass("switch→A editor has TOKEN_A");
-                    else Fail("switch→A missing TOKEN_A got=[" + Trunc(ed) + "]");
-                    if (ed != null && ed.Contains(TOKEN_B)) Fail("switch→A leaked TOKEN_B");
-                    else if (ed != null) Pass("switch→A no TOKEN_B leak");
-                }
-
-                // Switch to B
-                if (bIdx >= 0)
-                {
-                    SwitchToTab(bIdx);
-                    await Task.Delay(800);
-                    ed = await FetchEditorContentAsync();
-                    if (ed != null && ed.Contains(TOKEN_B)) Pass("switch→B editor has TOKEN_B");
-                    else Fail("switch→B missing TOKEN_B got=[" + Trunc(ed) + "]");
-                    if (ed != null && ed.Contains(TOKEN_A)) Fail("switch→B leaked TOKEN_A");
-                    else if (ed != null) Pass("switch→B no TOKEN_A leak");
-                }
-
-                // In-memory buffers
-                for (int i = 0; i < _tabs.Count; i++)
-                {
-                    string c = _tabs[i].Content ?? "";
-                    string fp = _tabs[i].FilePath ?? "(untitled)";
-                    log.AppendLine("  tab[" + i + "] path=" + Path.GetFileName(fp) + " content=[" + Trunc(c) + "]");
-                }
-                if (aIdx >= 0)
-                {
-                    string ca = _tabs[aIdx].Content ?? "";
-                    if (ca.Contains(TOKEN_A)) Pass("tab[A].Content has TOKEN_A");
-                    else Fail("tab[A].Content missing TOKEN_A");
-                }
-                if (bIdx >= 0)
-                {
-                    string cb = _tabs[bIdx].Content ?? "";
-                    if (cb.Contains(TOKEN_B)) Pass("tab[B].Content has TOKEN_B");
-                    else Fail("tab[B].Content missing TOKEN_B");
-                }
-
-                // Round-trip A again
-                if (aIdx >= 0)
-                {
-                    SwitchToTab(aIdx);
-                    await Task.Delay(800);
-                    ed = await FetchEditorContentAsync();
-                    if (ed != null && ed.Contains(TOKEN_A)) Pass("2nd switch→A still has TOKEN_A");
-                    else Fail("2nd switch→A lost TOKEN_A got=[" + Trunc(ed) + "]");
-                }
-
-                // --- Regression: a save must target its own tab, never the active path ---
-                // Closing a dirty tab used to call the async SaveFile(); the reply landed
-                // after the tab was removed and _currentFilePath had moved to the next
-                // tab, writing one document's text into another document's file.
-                if (aIdx >= 0 && bIdx >= 0)
-                {
-                    SwitchToTab(bIdx);
-                    await Task.Delay(700);
-                    const string EDIT_A = "EDITED_IN_TAB_A_4b21";
-                    string bDiskBefore = File.ReadAllText(pathB);
-
-                    _tabs[aIdx].Content = "# Doc A\n\n" + TOKEN_A + "\n" + EDIT_A + "\n";
-                    _tabs[aIdx].IsDirty = true;
-
-                    bool saved = SaveTabNow(_tabs[aIdx], false);
-                    if (saved) Pass("SaveTabNow(inactive A) succeeded");
-                    else Fail("SaveTabNow(inactive A) returned false");
-
-                    string aDisk = File.ReadAllText(pathA);
-                    string bDiskAfter = File.ReadAllText(pathB);
-
-                    if (aDisk.Contains(EDIT_A)) Pass("A.md received A's edit");
-                    else Fail("A.md missing A's edit got=[" + Trunc(aDisk) + "]");
-                    if (bDiskAfter == bDiskBefore) Pass("B.md byte-identical while saving A");
-                    else Fail("B.md changed while saving A got=[" + Trunc(bDiskAfter) + "]");
-                    if (!bDiskAfter.Contains(EDIT_A)) Pass("B.md free of A's text (no cross-tab write)");
-                    else Fail("CROSS-TAB WRITE: B.md contains A's text");
-                    if (!_tabs[aIdx].IsDirty) Pass("A marked clean after save");
-                    else Fail("A still dirty after save");
-                    if (_activeTabIndex == bIdx) Pass("active tab still B after saving A");
-                    else Fail("active tab moved to " + _activeTabIndex + " while saving inactive A");
-                    string cur = _currentFilePath == null ? "null" : Path.GetFullPath(_currentFilePath);
-                    if (cur == Path.GetFullPath(pathB)) Pass("_currentFilePath still points at B");
-                    else Fail("_currentFilePath drifted to [" + cur + "]");
-                }
-
-                // --- Regression: close prompts for EVERY dirty buffer ---
-                // Closing only checked _isDirty (active tab only), so unsaved background
-                // tabs were dropped silently and never reached the prefs scratchpad.
-                if (_tabs.Count >= 2)
-                {
-                    for (int i = 0; i < _tabs.Count; i++) _tabs[i].IsDirty = false;
-                    _tabs[0].IsDirty = true;
-                    _tabs[1].IsDirty = true;
-                    int pendingCount = GetDirtyTabs().Count;
-                    if (pendingCount == 2) Pass("close would prompt for both dirty buffers");
-                    else Fail("close would prompt for " + pendingCount + " buffer(s), expected 2");
-
-                    for (int i = 0; i < _tabs.Count; i++) _tabs[i].IsDirty = false;
-                    if (GetDirtyTabs().Count == 0) Pass("no prompts when nothing is dirty");
-                    else Fail("clean buffers still queued for prompting");
-                }
-
-                // --- Regression: non-UTF-8 files must decode correctly ---
-                // Everything used to be read as UTF-8, so ANSI / UTF-16 files loaded as
-                // mojibake and the first save wrote that mojibake back over the original.
-                {
-                    const string ACCENTS = "café naïve Grüße";
-                    string ansiPath = Path.Combine(dir, "enc_ansi.txt");
-                    string utf16Path = Path.Combine(dir, "enc_utf16.txt");
-                    string utf8BomPath = Path.Combine(dir, "enc_utf8bom.md");
-                    string plainPath = Path.Combine(dir, "enc_plain.md");
-
-                    File.WriteAllText(ansiPath, ACCENTS, Encoding.Default);
-                    File.WriteAllText(utf16Path, ACCENTS, new UnicodeEncoding(false, true));
-                    File.WriteAllText(utf8BomPath, ACCENTS, new UTF8Encoding(true));
-                    File.WriteAllText(plainPath, ACCENTS, new UTF8Encoding(false));
-
-                    string encName;
-                    string got = ReadTextFileDetect(ansiPath, out encName);
-                    if (got == ACCENTS) Pass("ANSI file decoded correctly (" + encName + ")");
-                    else Fail("ANSI decode wrong enc=" + encName + " got=[" + Trunc(got) + "]");
-
-                    got = ReadTextFileDetect(utf16Path, out encName);
-                    if (got == ACCENTS) Pass("UTF-16 LE file decoded correctly (" + encName + ")");
-                    else Fail("UTF-16 decode wrong enc=" + encName + " got=[" + Trunc(got) + "]");
-
-                    got = ReadTextFileDetect(utf8BomPath, out encName);
-                    if (got == ACCENTS && encName.IndexOf("BOM") >= 0) Pass("UTF-8 BOM stripped (" + encName + ")");
-                    else Fail("UTF-8 BOM decode wrong enc=" + encName + " got=[" + Trunc(got) + "]");
-
-                    got = ReadTextFileDetect(plainPath, out encName);
-                    if (got == ACCENTS && encName == "UTF-8") Pass("plain UTF-8 unchanged");
-                    else Fail("plain UTF-8 decode wrong enc=" + encName + " got=[" + Trunc(got) + "]");
-
-                    // A Windows-1252 note with Word's curly apostrophes is ANSI, not damaged
-                    // UTF-8: no byte of it is UTF-8 (read as "Recovered" until 0.16.31).
-                    const string QUOTES = "It’s the sort of note people keep. It’s fine.";
-                    string quotesPath = Path.Combine(dir, "enc_ansi_quotes.txt");
-                    File.WriteAllBytes(quotesPath, Encoding.GetEncoding(1252).GetBytes(QUOTES));
-                    got = ReadTextFileDetect(quotesPath, out encName);
-                    if (got == QUOTES) Pass("ANSI curly quotes decoded correctly (" + encName + ")");
-                    else Fail("ANSI curly quotes wrong enc=" + encName + " got=[" + Trunc(got) + "]");
-
-                    // Real UTF-8 with one damaged byte stays UTF-8, and only that byte is lost.
-                    string damagedPath = Path.Combine(dir, "enc_utf8_damaged.md");
-                    var damaged = new List<byte>(new UTF8Encoding(false).GetBytes(ACCENTS + " " + ACCENTS));
-                    damaged.Insert(5, 0xFF);
-                    File.WriteAllBytes(damagedPath, damaged.ToArray());
-                    got = ReadTextFileDetect(damagedPath, out encName);
-                    if (encName == RecoveredUtf8 && got.Replace("�", "") == ACCENTS + " " + ACCENTS)
-                        Pass("damaged UTF-8 kept as UTF-8 with one replacement");
-                    else Fail("damaged UTF-8 wrong enc=" + encName + " got=[" + Trunc(got) + "]");
-
-                    // Round trip through the editor: open the ANSI file, save it, reread.
-                    LoadFileFromPath(ansiPath);
-                    await Task.Delay(700);
-                    string edEnc = await FetchEditorContentAsync();
-                    if (edEnc != null && edEnc.Contains("café")) Pass("editor shows decoded accents");
-                    else Fail("editor mojibake got=[" + Trunc(edEnc) + "]");
-
-                    int ansiIdx = IndexOfTabPath(ansiPath);
-                    if (ansiIdx >= 0 && SaveTabNow(_tabs[ansiIdx], false))
-                    {
-                        string after = ReadTextFileDetect(ansiPath, out encName);
-                        if (after.Contains("café") && after.Contains("Grüße"))
-                            Pass("saved back as UTF-8 with accents intact (" + encName + ")");
-                        else
-                            Fail("save mangled accents enc=" + encName + " got=[" + Trunc(after) + "]");
-                    }
-                    else Fail("could not save the reopened ANSI file");
-                }
-
-                // --- Regression: state files are written atomically ---
-                {
-                    string atomicPath = Path.Combine(dir, "atomic_probe.json");
-                    File.WriteAllText(atomicPath, "{\"old\":true}", new UTF8Encoding(false));
-                    WriteStateFileAtomic(atomicPath, "{\"new\":true}");
-                    string readBack = File.ReadAllText(atomicPath);
-                    if (readBack == "{\"new\":true}") Pass("atomic write replaced existing file");
-                    else Fail("atomic write result=[" + Trunc(readBack) + "]");
-                    if (!File.Exists(atomicPath + ".tmp")) Pass("no .tmp left behind");
-                    else Fail(".tmp file left behind after atomic write");
-
-                    string nestedPath = Path.Combine(dir, "made", "up", "dirs", "state.json");
-                    WriteStateFileAtomic(nestedPath, "{\"ok\":1}");
-                    if (File.Exists(nestedPath)) Pass("atomic write creates missing directories");
-                    else Fail("atomic write did not create the directory chain");
-                }
-
-                // --- Regression: the close path must see an edit made microseconds ago ---
-                // Stats are debounced (150ms), so _isDirty can lag. If the save-on-close
-                // prompt trusted that flag, typing and immediately hitting the X would
-                // look like a clean buffer and silently discard the edit.
-                {
-                    LoadFileFromPath(pathA);
-                    await Task.Delay(800);
-                    SyncActiveTabFromEditor();
-                    int idx = _activeTabIndex;
-                    if (idx >= 0 && idx < _tabs.Count)
-                    {
-                        if (!_tabs[idx].IsDirty) Pass("freshly loaded buffer reads clean");
-                        else Fail("freshly loaded buffer already reported dirty");
-
-                        // Edit, then sync with NO pause for the debounce to fire. The edit goes
-                        // into the document model, which is what saving reads; it posts no
-                        // "typing" ping, so the host's own flag still says clean. (It used to set
-                        // a block's data-raw attribute, which the model never reads -- the
-                        // check then failed on a buffer nobody had edited. A real keystroke
-                        // closed within milliseconds was prompted every time, 2026-10-13.)
-                        await _webView.CoreWebView2.ExecuteScriptAsync(
-                            "(function(){ DocumentModel.setBlockRaw(0, '# Doc A EDITED_JUST_NOW'); })()");
-                        SyncActiveTabFromEditor();
-
-                        if (_tabs[idx].IsDirty) Pass("edit seen immediately, before the stats debounce fires");
-                        else Fail("DIRTY MISSED: closing now would silently discard the edit");
-                        if ((_tabs[idx].Content ?? "").IndexOf("EDITED_JUST_NOW", StringComparison.Ordinal) >= 0)
-                            Pass("synced buffer contains the fresh edit");
-                        else Fail("synced buffer missing the fresh edit");
-                        if (GetDirtyTabs().Count >= 1) Pass("dirty buffer would be prompted on close");
-                        else Fail("dirty buffer would NOT be prompted on close");
-
-                        _tabs[idx].IsDirty = false; // leave the app closable without prompts
-                    }
-                }
-
-                // --- Regression: open + save untouched must be byte-identical ---
-                // The editor is LF-internal and its serializer drops trailing blank
-                // lines, so saving a file nobody edited used to rewrite every line of a
-                // CRLF document and drop the final newline of almost any document.
-                {
-                    Func<string, string, bool> sameBytes = (p1, p2) =>
-                    {
-                        byte[] a = File.ReadAllBytes(p1);
-                        byte[] b = File.ReadAllBytes(p2);
-                        if (a.Length != b.Length) return false;
-                        for (int i = 0; i < a.Length; i++) if (a[i] != b[i]) return false;
-                        return true;
-                    };
-
-                    var shapes = new List<string[]>
-                    {
-                        new string[] { "lf_trailing.md",   "# Title\n\nBody text here.\n\n- one\n- two\n" },
-                        new string[] { "lf_none.md",       "# Title\n\nBody text here.\n\n- one\n- two" },
-                        new string[] { "crlf.md",          "# Title\r\n\r\nBody text here.\r\n\r\n- one\r\n- two\r\n" },
-                        new string[] { "lf_multi.md",      "# Title\n\nBody text here.\n\n\n" },
-                        // Emphasis markers, snake_case and code spans must come back
-                        // exactly as typed, not normalised to the editor's preferred form.
-                        new string[] { "emphasis.md",
-                            "# Title\n\n_italic_ and __bold__ and ___both___\n\n*star* and **starbold**\n\n" +
-                            "A `code_span_here` plus MAX_BUFFER_SIZE and an ![img](pic.png).\n" }
-                    };
-
-                    foreach (var shape in shapes)
-                    {
-                        string fPath = Path.Combine(dir, shape[0]);
-                        string original = Path.Combine(dir, shape[0] + ".orig");
-                        File.WriteAllText(fPath, shape[1], new UTF8Encoding(false));
-                        File.WriteAllText(original, shape[1], new UTF8Encoding(false));
-
-                        LoadFileFromPath(fPath);
-                        await Task.Delay(700);
-
-                        int ti = IndexOfTabPath(fPath);
-                        if (ti < 0) { Fail("roundtrip " + shape[0] + ": tab not found"); continue; }
-                        SyncActiveTabFromEditor();
-                        if (!SaveTabNow(_tabs[ti], false)) { Fail("roundtrip " + shape[0] + ": save failed"); continue; }
-
-                        if (sameBytes(fPath, original)) Pass("open+save untouched is byte-identical: " + shape[0]);
-                        else
-                        {
-                            string got = File.ReadAllText(fPath);
-                            Fail("roundtrip " + shape[0] + " CHANGED got=[" + Trunc(got) + "] want=[" + Trunc(shape[1]) + "]");
-                        }
-                    }
-                }
-
-                // --- Regression: the stats path must not destroy the caret ---
-                // getMarkdownContent() expands fragmented blocks, which rewrites
-                // block.innerHTML and wipes any selection inside. That was safe while it
-                // only ran inside the input handler (which re-focuses straight after);
-                // once stats were debounced onto a timer it could fire between keystrokes
-                // and silently drop the caret, so the next Enter went nowhere.
-                {
-                    LoadFileFromPath(pathA);
-                    await Task.Delay(800);
-                    string caretProbe =
-                        "(function(){" +
-                        "  var b = document.querySelector('#editor .block');" +
-                        "  if (!b) return 'no-block';" +
-                        // Simulate what Chrome leaves behind while typing: text + trailing <br>
-                        "  b.innerHTML = '<p>typed line one<br></p>';" +
-                        "  b.setAttribute('data-raw', 'typed line one');" +
-                        "  var tn = b.querySelector('p').firstChild;" +
-                        "  var r = document.createRange();" +
-                        "  r.setStart(tn, 5); r.collapse(true);" +
-                        "  var s = window.getSelection(); s.removeAllRanges(); s.addRange(r);" +
-                        "  var before = s.anchorNode;" +
-                        // The debounced stats pass — what actually fires mid-edit on a
-                        // timer. It must be a pure read. (getMarkdownContent() with repair
-                        // on is still allowed to restructure; only edit paths call it.)
-                        "  updateStatsNow();" +
-                        "  var s2 = window.getSelection();" +
-                        "  var after = s2 ? s2.anchorNode : null;" +
-                        "  return JSON.stringify({" +
-                        "    hadCaret: !!before," +
-                        "    stillConnected: !!(before && before.isConnected)," +
-                        "    selectionAlive: !!(after && after.isConnected)," +
-                        "    blocks: document.querySelectorAll('#editor .block').length });" +
-                        "})()";
-                    string caretRaw = await _webView.CoreWebView2.ExecuteScriptAsync(caretProbe);
-                    string caretJson = DecodeJsStringResult(caretRaw);
-                    log.AppendLine("CARET " + caretJson);
-                    if (caretJson.IndexOf("\"stillConnected\":true", StringComparison.Ordinal) >= 0)
-                        Pass("caret survives a stats-path serialize");
-                    else
-                        Fail("CARET LOST during getMarkdownContent: " + caretJson);
-                }
-
-                // --- Regression: forward Delete pulls the next line up ---
-                // Driven with a REAL keystroke, not a synthesised KeyboardEvent. Only
-                // #editor is contenteditable, so a real Delete targets #editor and never
-                // reaches a listener on a child .block — a dispatch aimed straight at the
-                // block "passed" against a handler that could never fire in practice.
-                await RunForwardDeleteKeyCase("alpha\\n\\ngamma", 1, "alpha\ngamma", 2,
-                    "empty line, text below", Pass, Fail, log);
-                await RunForwardDeleteKeyCase("alpha\\n\\n\\ngamma", 1, "alpha\n\ngamma", 3,
-                    "empty line, EMPTY line below", Pass, Fail, log);
-                await RunForwardDeleteKeyCase("alpha\\nbravo", 0, "alphabravo", 1,
-                    "end of a text line", Pass, Fail, log);
-
-                // --- Regression: emptying a line must not spawn phantom blank lines ---
-                // Chrome leaves a filler <br> in a block whose text you just deleted; the
-                // split logic counted it as another visual line, so deleting the last
-                // characters of a line gave that line back plus two blank ones.
-                {
-                    string fillerProbe =
-                        "(function(){" +
-                        "  loadMarkdownContent('dfvbgdf\\nfg\\ngf\\ngbf');" +
-                        "  var before = document.querySelectorAll('#editor .block').length;" +
-                        "  var b = document.querySelectorAll('#editor .block')[1];" +
-                        // exactly what Chrome leaves after you delete 'f' then 'g'
-                        "  b.innerHTML = '<p><br></p>';" +
-                        "  b.setAttribute('data-raw', '');" +
-                        "  expandAllFragmentedBlocks();" +
-                        "  return JSON.stringify({" +
-                        "    before: before," +
-                        "    after: document.querySelectorAll('#editor .block').length," +
-                        "    doc: getMarkdownContent(false) });" +
-                        "})()";
-                    string fillerJson = DecodeJsStringResult(await _webView.CoreWebView2.ExecuteScriptAsync(fillerProbe));
-                    log.AppendLine("FILLER " + fillerJson);
-                    if (fillerJson.IndexOf("\"before\":4", StringComparison.Ordinal) >= 0
-                        && fillerJson.IndexOf("\"after\":4", StringComparison.Ordinal) >= 0)
-                        Pass("emptying a line spawns no phantom blank lines");
-                    else
-                        Fail("phantom blank lines from filler <br>: " + fillerJson);
-                }
-
-                // --- Regression: copied text is one line per line ---
-                // Blocks are div > p, and the browser's text/plain serialization gives
-                // paragraphs blank-line separation, so pasting into Notepad double-spaced.
-                {
-                    string copyProbe =
-                        "(function(){" +
-                        "  loadMarkdownContent('dfvbgdf\\nfg\\ngf\\ngbf');" +
-                        "  var all = document.querySelectorAll('#editor .block');" +
-                        "  var r = document.createRange();" +
-                        "  r.setStartBefore(all[0]); r.setEndAfter(all[all.length-1]);" +
-                        "  var s = window.getSelection(); s.removeAllRanges(); s.addRange(r);" +
-                        "  var ours = selectionToPlainText();" +
-                        "  var browserDefault = s.toString();" +
-                        "  return JSON.stringify({ ours: ours, browser: browserDefault });" +
-                        "})()";
-                    string copyJson = DecodeJsStringResult(await _webView.CoreWebView2.ExecuteScriptAsync(copyProbe));
-                    log.AppendLine("COPY " + copyJson);
-                    bool oursSingleSpaced = copyJson.IndexOf("\"ours\":\"dfvbgdf\\ngf", StringComparison.Ordinal) >= 0
-                        || copyJson.IndexOf("\"ours\":\"dfvbgdf\\nfg\\ngf\\ngbf\"", StringComparison.Ordinal) >= 0;
-                    if (oursSingleSpaced) Pass("copied text is single-spaced (one line per line)");
-                    else Fail("copied text not single-spaced: " + copyJson);
-                }
-
-                // --- Active line: tint only, no left bar ---
-                // The bar duplicated the caret and the tint, and collided with blockquote
-                // (also an accent-coloured left border, one pixel wider).
-                {
-                    string styleProbe =
-                        "(function(){" +
-                        "  loadMarkdownContent('alpha\\n> quoted line');" +
-                        "  var all = document.querySelectorAll('#editor .block');" +
-                        "  var b = all[0];" +
-                        "  b.classList.add('focused');" +
-                        "  var cs = getComputedStyle(b);" +
-                        "  var q = all[1] ? all[1].querySelector('blockquote') : null;" +
-                        "  return JSON.stringify({" +
-                        "    focusedShadow: cs.boxShadow," +
-                        "    focusedBg: cs.backgroundColor," +
-                        "    quoteBorder: q ? getComputedStyle(q).borderLeftWidth : null });" +
-                        "})()";
-                    string styleJson = DecodeJsStringResult(await _webView.CoreWebView2.ExecuteScriptAsync(styleProbe));
-                    log.AppendLine("ACTIVELINE " + styleJson);
-                    bool noBar = styleJson.IndexOf("\"focusedShadow\":\"none\"", StringComparison.Ordinal) >= 0;
-                    bool hasTint = styleJson.IndexOf("\"focusedBg\":\"rgba(0, 0, 0, 0)\"", StringComparison.Ordinal) < 0;
-                    if (noBar) Pass("active line has no left bar");
-                    else Fail("active line still draws a left bar: " + styleJson);
-                    if (hasTint) Pass("active line keeps its tint");
-                    else Fail("active line lost its tint: " + styleJson);
-                }
-
-                // --- Table editing end to end: caret in a cell -> host message -> markdown ---
-                {
-                    string tableProbe =
-                        "(function(){" +
-                        "  loadMarkdownContent('| Name | Qty |\\n| --- | ---: |\\n| Apple | 3 |\\n| Pear | 5 |');" +
-                        "  var blk = document.querySelector('#editor .block');" +
-                        "  var cell = blk.querySelectorAll('tbody tr')[0].querySelectorAll('td')[0];" +
-                        "  var r = document.createRange(); r.selectNodeContents(cell); r.collapse(false);" +
-                        "  var s = window.getSelection(); s.removeAllRanges(); s.addRange(r);" +
-                        "  var ctx = getTableContext();" +
-                        "  var seen = { row: ctx ? ctx.rowIndex : null, col: ctx ? ctx.colIndex : null };" +
-                        "  applyTableOp('row_below', null);" +
-                        "  var afterRow = blk.getAttribute('data-raw');" +
-                        "  applyTableOp('col_right', null);" +
-                        "  var afterCol = blk.getAttribute('data-raw');" +
-                        "  applyTableOp('align', 'center');" +
-                        "  var afterAlign = blk.getAttribute('data-raw');" +
-                        "  return JSON.stringify({ seen: seen, afterRow: afterRow," +
-                        "    afterCol: afterCol, afterAlign: afterAlign," +
-                        "    rendersTable: !!blk.querySelector('table') });" +
-                        "})()";
-                    string tableJson = DecodeJsStringResult(await _webView.CoreWebView2.ExecuteScriptAsync(tableProbe));
-                    log.AppendLine("TABLE " + tableJson);
-
-                    if (tableJson.IndexOf("\"row\":0", StringComparison.Ordinal) >= 0
-                        && tableJson.IndexOf("\"col\":0", StringComparison.Ordinal) >= 0)
-                        Pass("caret maps to the right table cell");
-                    else Fail("caret -> cell mapping wrong: " + tableJson);
-
-                    if (tableJson.IndexOf("| Apple | 3 |\\n|  |  |\\n| Pear | 5 |", StringComparison.Ordinal) >= 0)
-                        Pass("insert row below lands under the caret's row");
-                    else Fail("row insert wrong: " + tableJson);
-
-                    if (tableJson.IndexOf("| Name |  | Qty |", StringComparison.Ordinal) >= 0)
-                        Pass("insert column right widens every row");
-                    else Fail("column insert wrong: " + tableJson);
-
-                    if (tableJson.IndexOf("\"rendersTable\":true", StringComparison.Ordinal) >= 0)
-                        Pass("the edited table still renders as a table");
-                    else Fail("table stopped rendering: " + tableJson);
-                }
-
-                // --- Alignment must MOVE THE TEXT, not just change the markdown ---
-                // The first version of this feature wrote ":---:" correctly and rendered
-                // nothing: the separator row was parsed only to be skipped. Assert the
-                // computed style of the cells, which is what the user actually sees.
-                {
-                    string alignProbe =
-                        "(function(){" +
-                        "  loadMarkdownContent('| L | C | R |\\n| :--- | :---: | ---: |\\n| a | b | c |');" +
-                        "  var blk = document.querySelector('#editor .block');" +
-                        "  var tds = blk.querySelectorAll('tbody tr td');" +
-                        "  var ths = blk.querySelectorAll('thead th');" +
-                        "  var read = function(el){ return el ? getComputedStyle(el).textAlign : null; };" +
-                        // Read BEFORE mutating: applyTableOp replaces the block's innerHTML,
-                        // and getComputedStyle on a detached node returns empty strings.
-                        "  var body = [read(tds[0]), read(tds[1]), read(tds[2])];" +
-                        "  var head = [read(ths[0]), read(ths[1]), read(ths[2])];" +
-                        // now flip the first column to centre through the real op
-                        "  var r = document.createRange(); r.selectNodeContents(tds[0]); r.collapse(false);" +
-                        "  var s = window.getSelection(); s.removeAllRanges(); s.addRange(r);" +
-                        "  applyTableOp('align', 'center');" +
-                        "  var after = document.querySelector('#editor .block');" +
-                        "  return JSON.stringify({" +
-                        "    body: body," +
-                        "    head: head," +
-                        "    afterFlip: read(after.querySelectorAll('tbody tr td')[0])," +
-                        "    afterRaw: after.getAttribute('data-raw')," +
-                        "    reserialized: blockHtmlToMarkdown(after) });" +
-                        "})()";
-                    string alignJson = DecodeJsStringResult(await _webView.CoreWebView2.ExecuteScriptAsync(alignProbe));
-                    log.AppendLine("ALIGN " + alignJson);
-
-                    if (alignJson.IndexOf("\"body\":[\"left\",\"center\",\"right\"]", StringComparison.Ordinal) >= 0)
-                        Pass("body cells are visually aligned per column");
-                    else Fail("body cell alignment not applied: " + alignJson);
-
-                    if (alignJson.IndexOf("\"head\":[\"left\",\"center\",\"right\"]", StringComparison.Ordinal) >= 0)
-                        Pass("header cells are visually aligned per column");
-                    else Fail("header cell alignment not applied: " + alignJson);
-
-                    if (alignJson.IndexOf("\"afterFlip\":\"center\"", StringComparison.Ordinal) >= 0)
-                        Pass("the align menu visibly moves the text");
-                    else Fail("align op did not change the rendered alignment: " + alignJson);
-
-                    if (alignJson.IndexOf("| :---: | :---: | ---: |", StringComparison.Ordinal) >= 0)
-                        Pass("alignment survives DOM -> markdown serialization");
-                    else Fail("serialization reset the alignment: " + alignJson);
-                }
-
-                // --- Features added outside this session: verify they actually work ---
-                {
-                    // Strikethrough: renders as <del> AND round-trips back to ~~
-                    string strikeJson = DecodeJsStringResult(await _webView.CoreWebView2.ExecuteScriptAsync(
-                        "(function(){" +
-                        "  loadMarkdownContent('~~gone~~ and **bold**');" +
-                        "  var b = document.querySelector('#editor .block');" +
-                        "  return JSON.stringify({ html: b.innerHTML, back: blockHtmlToMarkdown(b) });" +
-                        "})()"));
-                    log.AppendLine("STRIKE " + strikeJson);
-                    if (strikeJson.IndexOf("<del>gone</del>", StringComparison.Ordinal) >= 0)
-                        Pass("strikethrough renders");
-                    else Fail("strikethrough did not render: " + strikeJson);
-                    if (strikeJson.IndexOf("~~gone~~ and **bold**", StringComparison.Ordinal) >= 0)
-                        Pass("strikethrough survives the markdown round trip");
-                    else Fail("strikethrough lost on serialize: " + strikeJson);
-
-                    // Selection word count: select "alpha beta" out of four words
-                    await _webView.CoreWebView2.ExecuteScriptAsync(
-                        "(function(){" +
-                        "  loadMarkdownContent('alpha beta gamma delta');" +
-                        "  var t = document.querySelector('#editor .block p').firstChild;" +
-                        "  var r = document.createRange(); r.setStart(t,0); r.setEnd(t,10);" +
-                        "  var s = window.getSelection(); s.removeAllRanges(); s.addRange(r);" +
-                        "  updateStatsNow();" +
-                        "})()");
-                    await Task.Delay(500);
-                    string wc = _lblWordCount != null ? (_lblWordCount.Text ?? "") : "";
-                    log.AppendLine("SELWORDS \"" + wc + "\"");
-                    // Counts are grouped for reading (40,772), so the separator has to be
-                    // allowed here and stripped before parsing. Today's fixture is four
-                    // words and \d+ would still match; it would start lying at a thousand.
-                    var wcMatch = Regex.Match(wc, @"^([\d,]+) / ([\d,]+) words$");
-                    int selN = 0, totN = 0;
-                    if (wcMatch.Success)
-                    {
-                        int.TryParse(wcMatch.Groups[1].Value.Replace(",", ""), out selN);
-                        int.TryParse(wcMatch.Groups[2].Value.Replace(",", ""), out totN);
-                    }
-                    if (wcMatch.Success && selN > 0 && selN <= totN)
-                        Pass("selection word count shows selected / total (" + wc + ")");
-                    else Fail("selection word count wrong: \"" + wc + "\"");
-
-                    // Zoom: the page's zoom:in message must move WebView2's ZoomFactor
-                    double z0 = 1.0;
-                    try { z0 = _webView.ZoomFactor; } catch { }
-                    await _webView.CoreWebView2.ExecuteScriptAsync("chrome.webview.postMessage('zoom:in')");
-                    await Task.Delay(400);
-                    double z1 = 1.0;
-                    try { z1 = _webView.ZoomFactor; } catch { }
-                    await _webView.CoreWebView2.ExecuteScriptAsync("chrome.webview.postMessage('zoom:reset')");
-                    await Task.Delay(400);
-                    double z2 = 1.0;
-                    try { z2 = _webView.ZoomFactor; } catch { }
-                    log.AppendLine("ZOOM before=" + z0 + " afterIn=" + z1 + " afterReset=" + z2);
-                    if (z1 > z0) Pass("zoom in increases ZoomFactor (" + z0 + " -> " + z1 + ")");
-                    else Fail("zoom in did nothing: " + z0 + " -> " + z1);
-                    if (Math.Abs(z2 - 1.0) < 0.001) Pass("zoom reset returns to 100%");
-                    else Fail("zoom reset left factor at " + z2);
-
-                    // Recent files: the MRU list and its menu
-                    log.AppendLine("RECENT count=" + _recentFiles.Count +
-                        " menuItems=" + (_mRecentMenu != null ? _mRecentMenu.Items.Count : -1));
-                    if (_recentFiles.Count > 0) Pass("recent files list is populated (" + _recentFiles.Count + ")");
-                    else Fail("recent files list is empty");
-                    if (_mRecentMenu != null && _mRecentMenu.Items.Count > 0)
-                        Pass("Open Recent menu is built (" + _mRecentMenu.Items.Count + " items)");
-                    else Fail("Open Recent menu not built");
-
-                    // Tab session: a session file is written and reloads
-                    if (File.Exists(TabSessionPath())) Pass("tab session file exists");
-                    else log.AppendLine("NOTE tab session not written yet at probe time (written on close)");
-                }
-
-                // --- Image paste: bytes -> file beside the document -> relative markdown ---
-                {
-                    string imgDoc = Path.Combine(dir, "my image doc.md");
-                    File.WriteAllText(imgDoc, "# Doc with image\n\ncaret here\n", new UTF8Encoding(false));
-                    LoadFileFromPath(imgDoc);
-                    await Task.Delay(700);
-
-                    // 1x1 transparent PNG
-                    const string PNG_B64 =
-                        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
-                    // A real paste always happens with a caret in the document; put one
-                    // there so the probe exercises the same path a user would.
-                    await _webView.CoreWebView2.ExecuteScriptAsync(
-                        "(function(){" +
-                        "  var blocks = document.querySelectorAll('#editor .block');" +
-                        "  var last = blocks[blocks.length - 1];" +
-                        "  editor.focus();" +
-                        "  var r = document.createRange(); r.selectNodeContents(last); r.collapse(false);" +
-                        "  var s = window.getSelection(); s.removeAllRanges(); s.addRange(r);" +
-                        "})()");
-                    await Task.Delay(200);
-                    await _webView.CoreWebView2.ExecuteScriptAsync(
-                        "chrome.webview.postMessage('image_paste:png:" + PNG_B64 + "')");
-                    await Task.Delay(1200);
-
-                    // Also exercise the REAL paste path: a ClipboardEvent carrying a File,
-                    // which is what a screenshot paste actually delivers. Posting
-                    // image_paste: directly (below) only proves the host half.
-                    string pasteDiag = DecodeJsStringResult(await _webView.CoreWebView2.ExecuteScriptAsync(
-                        "(function(){" +
-                        "  try {" +
-                        "    var bin = atob('" +
-                        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==" +
-                        "');" +
-                        "    var arr = new Uint8Array(bin.length);" +
-                        "    for (var i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);" +
-                        "    var file = new File([arr], 'shot.png', { type: 'image/png' });" +
-                        "    var dt = new DataTransfer();" +
-                        "    dt.items.add(file);" +
-                        "    var found = typeof firstImageFile === 'function' ? !!firstImageFile(dt) : null;" +
-                        "    var ev = new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true });" +
-                        "    var delivered = editor.dispatchEvent(ev);" +
-                        "    return JSON.stringify({ firstImageFileFound: found, defaultPrevented: !delivered });" +
-                        "  } catch (e) { return JSON.stringify({ error: String(e) }); }" +
-                        "})()"));
-                    log.AppendLine("PASTE-EVENT " + pasteDiag);
-                    await Task.Delay(1500);
-                    string pasteAssets = Path.Combine(dir, "my_image_doc-assets");
-                    int afterRealPaste = Directory.Exists(pasteAssets) ? Directory.GetFiles(pasteAssets, "*.png").Length : 0;
-                    log.AppendLine("PASTE-EVENT saved=" + afterRealPaste);
-                    if (pasteDiag.IndexOf("\"firstImageFileFound\":true", StringComparison.Ordinal) >= 0)
-                        Pass("paste event exposes the image file");
-                    else Fail("clipboard image not detected: " + pasteDiag);
-                    if (afterRealPaste >= 1) Pass("a real paste event saves the image");
-                    else Fail("real paste event produced no file (host never got image_paste)");
-
-                    string assetDir = Path.Combine(dir, "my_image_doc-assets");
-                    string[] saved = Directory.Exists(assetDir) ? Directory.GetFiles(assetDir, "*.png") : new string[0];
-                    log.AppendLine("IMAGE assetDir=" + Directory.Exists(assetDir) + " files=" + saved.Length);
-                    if (saved.Length >= 1) Pass("pasted image saved beside the document (" + saved.Length + ")");
-                    else Fail("no image was saved");
-                    if (saved.Length > 0 && new FileInfo(saved[0]).Length > 0)
-                        Pass("saved image has real bytes (" + new FileInfo(saved[0]).Length + ")");
-                    else Fail("saved image is empty");
-
-                    string imgJson = DecodeJsStringResult(await _webView.CoreWebView2.ExecuteScriptAsync(
-                        "(function(){" +
-                        "  var img = document.querySelector('#editor img');" +
-                        "  return JSON.stringify({" +
-                        "    md: getMarkdownContent(false)," +
-                        "    src: img ? img.getAttribute('src') : null," +
-                        "    dataSrc: img ? img.getAttribute('data-src') : null }); })()"));
-                    log.AppendLine("IMAGE " + imgJson);
-
-                    if (imgJson.IndexOf("my_image_doc-assets/image-", StringComparison.Ordinal) >= 0)
-                        Pass("markdown references the image by relative path");
-                    else Fail("image markdown not inserted: " + imgJson);
-                    if (imgJson.IndexOf("\"src\":\"data:image/", StringComparison.Ordinal) >= 0)
-                        Pass("image is served to the page as bytes (no hanging virtual-host request)");
-                    else Fail("image src not resolved: " + imgJson);
-                    if (imgJson.IndexOf("\"md\":\"# Doc with image", StringComparison.Ordinal) >= 0
-                        && imgJson.IndexOf("https://docfolder", StringComparison.Ordinal) ==
-                           imgJson.LastIndexOf("https://docfolder", StringComparison.Ordinal))
-                        Pass("the display URL never leaks into the markdown");
-                    else Fail("display URL leaked into the document: " + imgJson);
-                }
-
-                // --- Removing an image from the document recycles its file on save ---
-                {
-                    string pruneDoc = Path.Combine(dir, "prune.md");
-                    string pruneAssets = Path.Combine(dir, "prune-assets");
-                    Directory.CreateDirectory(pruneAssets);
-                    string keep = Path.Combine(pruneAssets, "keep.png");
-                    string drop = Path.Combine(pruneAssets, "drop.png");
-                    string outside = Path.Combine(dir, "not_ours.png");
-                    File.WriteAllBytes(keep, new byte[] { 1, 2, 3 });
-                    File.WriteAllBytes(drop, new byte[] { 4, 5, 6 });
-                    string tagged = Path.Combine(pruneAssets, "tag.png"), spaced = Path.Combine(pruneAssets, "my pic.png");
-                    File.WriteAllBytes(tagged, new byte[] { 1 });
-                    File.WriteAllBytes(spaced, new byte[] { 2 });
-                    File.WriteAllBytes(outside, new byte[] { 7, 8, 9 });
-                    File.WriteAllText(pruneDoc,
-                        "# Prune\n\n![a](prune-assets/keep.png)\n\n![b](prune-assets/drop.png)\n\n![c](not_ours.png)\n",
-                        new UTF8Encoding(false));
-
-                    LoadFileFromPath(pruneDoc);
-                    await Task.Delay(700);
-
-                    // Drop the second image, keep the others, then save
-                    int pIdx = IndexOfTabPath(pruneDoc);
-                    if (pIdx >= 0)
-                    {
-                        _tabs[pIdx].Content = "# Prune\n\n![a](prune-assets/keep.png)\n\n![c](not_ours.png)\n\n"
-                            + "<img src=\"prune-assets/tag.png\">\n\n![d](prune-assets/my%20pic.png)\n";
-                        SaveTabNow(_tabs[pIdx], false);
-                        await Task.Delay(400);
-                    }
-
-                    log.AppendLine("PRUNE keep=" + File.Exists(keep) + " drop=" + File.Exists(drop) +
-                        " outside=" + File.Exists(outside));
-                    if (File.Exists(keep)) Pass("a still-referenced image is kept");
-                    else Fail("PRUNE deleted an image that is still referenced");
-                    if (File.Exists(tagged) && File.Exists(spaced)) Pass("so are images used by an <img> tag or an encoded link");
-                    else Fail("PRUNE deleted an image used by an <img> tag or an encoded link");
-                    if (!File.Exists(drop)) Pass("the removed image is recycled on save");
-                    else Fail("removed image was not cleaned up");
-                    if (File.Exists(outside)) Pass("images outside the document's own assets folder are never touched");
-                    else Fail("PRUNE deleted a file outside the assets folder");
-                }
-
-                // --- Does a real document's image actually LOAD? naturalWidth is the truth ---
-                // Rendering an <img> proves nothing: alt="" plus a failed load collapses to
-                // nothing visible, which looks identical to "the image was never inserted".
-                {
-                    // Opt-in performance probe. Drop a substantial real document at
-                    // tests\perf-probe.md to time the open and reopen paths against
-                    // something representative; skipped entirely when absent, which is
-                    // the normal case. Located relative to the app so it works on any
-                    // machine rather than only the one it was written on.
-                    string realDoc = Path.Combine(_appDir, "tests", "perf-probe.md");
-                    if (File.Exists(realDoc))
-                    {
-                        var swOpen = System.Diagnostics.Stopwatch.StartNew();
-                        LoadFileFromPath(realDoc);
-                        swOpen.Stop();
-                        log.AppendLine("OPEN-MS " + swOpen.ElapsedMilliseconds);
-                        await Task.Delay(2000);
-
-                        // The sidebar case: clicking a file that is ALREADY an open tab.
-                        // This is the path users actually hit, and it was doing a blocking
-                        // serialize plus two full document rebuilds.
-                        var swReopen = System.Diagnostics.Stopwatch.StartNew();
-                        LoadFileFromPath(realDoc);
-                        swReopen.Stop();
-                        log.AppendLine("REOPEN-MS " + swReopen.ElapsedMilliseconds);
-                        await Task.Delay(600);
-
-                        // Where does the time actually go in the page? Break the load into
-                        // its parts: block construction, the stats serialize, and the
-                        // history snapshot (which serializes AGAIN, with repair).
-                        string breakdown = DecodeJsStringResult(await _webView.CoreWebView2.ExecuteScriptAsync(
-                            "(function(){" +
-                            "  var md = getMarkdownContent(false);" +
-                            "  var t0 = performance.now();" +
-                            "  loadMarkdownContent(md);" +
-                            "  var tLoad = performance.now() - t0;" +
-                            "  var t1 = performance.now();" +
-                            "  updateStatsNow();" +
-                            "  var tStats = performance.now() - t1;" +
-                            "  var t2 = performance.now();" +
-                            "  getMarkdownContent(true);" +   // the repairing serialize
-                            "  var tRepair = performance.now() - t2;" +
-                            "  var t3 = performance.now();" +
-                            "  HistoryManager.resetToCurrent();" +
-                            "  var tHist = performance.now() - t3;" +
-                            "  return JSON.stringify({" +
-                            "    blocks: document.querySelectorAll('#editor .block').length," +
-                            "    loadMs: Math.round(tLoad)," +
-                            "    statsMs: Math.round(tStats)," +
-                            "    repairSerializeMs: Math.round(tRepair)," +
-                            "    historyMs: Math.round(tHist) });" +
-                            "})()"));
-                        log.AppendLine("PAGELOAD " + breakdown);
-
-                        // THE REAL SIDEBAR PATH: the page posts open_file_path, exactly as
-                        // clicking a file in the Files list does. Everything measured above
-                        // called LoadFileFromPath straight from C#, which skips the
-                        // WebMessage callback the click actually arrives on.
-                        // Switch to a DIFFERENT file, the way a sidebar click does. Clicking
-                        // the already-active file is correctly a no-op, so measuring that
-                        // just times out the poll loop and tells you nothing.
-                        LoadFileFromPath(pathA);
-                        await Task.Delay(800);
-                        string jsPath = realDoc.Replace("\\", "\\\\");
-                        var swClick = System.Diagnostics.Stopwatch.StartNew();
-                        await _webView.CoreWebView2.ExecuteScriptAsync(
-                            "chrome.webview.postMessage('open_file_path:" + jsPath + "')");
-                        bool changed = false;
-                        for (int poll = 0; poll < 120; poll++)
-                        {
-                            string cur = DecodeJsStringResult(await _webView.CoreWebView2.ExecuteScriptAsync(
-                                "String(getMarkdownContent(false)).slice(0, 80)"));
-                            if (cur.IndexOf(TOKEN_A, StringComparison.Ordinal) < 0)
-                            {
-                                changed = true;
-                                break;
-                            }
-                            await Task.Delay(25);
-                        }
-                        swClick.Stop();
-                        log.AppendLine("SIDEBAR-CLICK-MS " + swClick.ElapsedMilliseconds + " changed=" + changed);
-                        if (changed && swClick.ElapsedMilliseconds < 1000)
-                            Pass("opening from the Files list is responsive (" + swClick.ElapsedMilliseconds + "ms)");
-                        else
-                            Fail("opening from the Files list took " + swClick.ElapsedMilliseconds + "ms (changed=" + changed + ")");
-                        string loadJson = DecodeJsStringResult(await _webView.CoreWebView2.ExecuteScriptAsync(
-                            "(function(){" +
-                            "  var imgs = Array.prototype.slice.call(document.querySelectorAll('#editor img'));" +
-                            "  return JSON.stringify({" +
-                            "    count: imgs.length," +
-                            "    detail: imgs.map(function(i){ return {" +
-                            "      src: i.getAttribute('src')," +
-                            "      complete: i.complete," +
-                            "      natural: i.naturalWidth }; }) });" +
-                            "})()"));
-                        log.AppendLine("IMGLOAD " + loadJson);
-                        log.AppendLine("IMGLOAD mappedFolder=[" + (_mappedDocFolder ?? "null") + "]" +
-                            " currentFile=[" + (_currentFilePath ?? "null") + "]");
-
-                        // Ask the network stack why. fetch() surfaces the real error where
-                        // an <img> just silently gives up.
-                        await _webView.CoreWebView2.ExecuteScriptAsync(
-                            "var probeImg = document.querySelector('#editor img');" +
-                            "window.__probe = probeImg ? 'pending' : 'no image in document';" +
-                            "if (probeImg) fetch(probeImg.src)" +
-                            "  .then(function(r){ window.__probe = 'status ' + r.status; })" +
-                            "  .catch(function(e){ window.__probe = 'error ' + e; });");
-                        await Task.Delay(1500);
-                        log.AppendLine("IMGFETCH " + DecodeJsStringResult(
-                            await _webView.CoreWebView2.ExecuteScriptAsync("String(window.__probe)")));
-                        if (loadJson.IndexOf("\"count\":0", StringComparison.Ordinal) >= 0)
-                            Fail("no <img> elements rendered for a document that references images");
-                        else if (loadJson.IndexOf("\"natural\":0", StringComparison.Ordinal) >= 0)
-                            Fail("image element exists but FAILED TO LOAD: " + loadJson);
-                        else Pass("document images actually load (naturalWidth > 0)");
-                    }
-                    else log.AppendLine("NOTE sample document not present, skipped image load check");
-                }
-
-                // --- New View options: chrome modes, word wrap, status bar ---
-                {
-                    // Zen: command row, tab chips and ─□× go; the slim band stays as a margin.
-                    var band = FindElement("tabBar") as FrameworkElement;
-                    var bar = FindElement("topToolbar") as FrameworkElement;
-                    var tabs = FindElement("tabScroller") as FrameworkElement;
-                    var sbar = FindElement("statusBar") as FrameworkElement;
-
-                    SetChromeAutoHide(false);
-                    await Task.Delay(150);
-                    bool visibleAlways = bar != null && bar.Visibility == Visibility.Visible
-                        && band != null && band.Visibility == Visibility.Visible
-                        && tabs != null && tabs.Visibility == Visibility.Visible;
-                    if (visibleAlways) Pass("auto-hide off keeps the bars visible");
-                    else Fail("chrome hidden while auto-hide is off");
-
-                    SetChromeAutoHide(true);
-                    OnUserTyping();
-                    await Task.Delay(150);
-                    bool hidTyping = bar != null && bar.Visibility != Visibility.Visible
-                        && tabs != null && tabs.Visibility != Visibility.Visible
-                        && band != null && band.Visibility == Visibility.Visible
-                        && FindElement("btnWinClose") != null
-                        && ((UIElement)FindElement("btnWinClose")).Visibility != Visibility.Visible;
-                    if (hidTyping) Pass("chrome hides when typing starts, window buttons included");
-                    else Fail("chrome did not hide on typing");
-
-                    // ...and a menu being open must veto hiding
-                    SetChromeAutoHide(false);
-                    await Task.Delay(100);
-                    SetChromeAutoHide(true);
-                    var topMenu = FindElement("topMenu") as Menu;
-                    var firstItem = topMenu != null && topMenu.Items.Count > 0 ? topMenu.Items[0] as MenuItem : null;
-                    if (firstItem != null)
-                    {
-                        firstItem.IsSubmenuOpen = true;
-                        OnUserTyping();
-                        await Task.Delay(150);
-                        bool stayed = bar != null && bar.Visibility == Visibility.Visible
-                            && tabs != null && tabs.Visibility == Visibility.Visible;
-                        firstItem.IsSubmenuOpen = false;
-                        if (stayed) Pass("an open menu vetoes auto-hide");
-                        else Fail("chrome hid out from under an open menu");
-                    }
-                    SetChromeAutoHide(false);
-
-                    SetStatusBarVisible(false);
-                    await Task.Delay(100);
-                    bool sbHidden = sbar.Visibility != Visibility.Visible;
-                    SetStatusBarVisible(true);
-                    await Task.Delay(100);
-                    bool sbBack = sbar.Visibility == Visibility.Visible;
-                    if (sbHidden && sbBack) Pass("status bar toggles");
-                    else Fail("status bar toggle failed (hidden=" + sbHidden + " back=" + sbBack + ")");
-
-                    // --- Auto-hide clears EVERYTHING, and the manual toggles under it ---
-                    //
-                    // Auto-hide used to tuck the command bar and the tab chips and leave the
-                    // status bar and the scrubber sitting there, which is not "no UI". The
-                    // three toggles beside it are the same surfaces held by hand, and the
-                    // interesting case is what a reveal restores: whatever the toggles ask
-                    // for, not everything. A reader who switched the status bar off must not
-                    // get it back every time the pointer brushes the top of the window.
-                    SetChromeAutoHide(true);
-                    SetChromeHidden(true);
-                    await Task.Delay(150);
-                    bool allGone = bar != null && bar.Visibility != Visibility.Visible
-                        && tabs != null && tabs.Visibility != Visibility.Visible
-                        && sbar != null && sbar.Visibility != Visibility.Visible
-                        && _scrubberSuppressed;
-                    log.AppendLine("AUTOHIDE-ALL bar=" + (bar == null ? "?" : bar.Visibility.ToString())
-                        + " tabs=" + (tabs == null ? "?" : tabs.Visibility.ToString())
-                        + " status=" + (sbar == null ? "?" : sbar.Visibility.ToString())
-                        + " scrubberOff=" + _scrubberSuppressed);
-                    if (allGone) Pass("auto-hide clears the status bar and the scrubber too, not just the menu");
-                    else Fail("auto-hide left some UI on screen");
-
-                    // The bottom band is the scrubber's own reveal: reaching for it must not
-                    // also flash the toolbar back.
-                    //
-                    // The watch has to be stopped for this. It is running -- auto-hide is on
-                    // -- and it writes _bottomHover from where the mouse actually is, so it
-                    // overwrote the value under test within the first tick and the check
-                    // failed against correct code.
-                    bool watchWasOn = _chromeWatch != null && _chromeWatch.IsEnabled;
-                    if (_chromeWatch != null) _chromeWatch.Stop();
-                    _bottomHover = true;
-                    ApplyChromeVisibility();
-                    await Task.Delay(100);
-                    bool scrubBack = !_scrubberSuppressed;
-                    bool menuStayedGone = bar != null && bar.Visibility != Visibility.Visible;
-                    if (scrubBack && menuStayedGone)
-                        Pass("pointer at the bottom brings the scrubber back and leaves the menu hidden");
-                    else Fail("bottom reveal wrong (scrubber=" + scrubBack + " menuHidden=" + menuStayedGone + ")");
-                    _bottomHover = false;
-                    ApplyChromeVisibility();
-                    if (watchWasOn && _chromeWatch != null) _chromeWatch.Start();
-
-                    // And the band geometry itself, as a pure function: the bottom strip of
-                    // the window and a little past its edge, because the pointer overshoots
-                    // onto the taskbar exactly when the scrubber is wanted.
-                    bool bandInside = ShouldRevealScrubber(200, ActualHeight - 10);
-                    bool bandOvershoot = ShouldRevealScrubber(200, ActualHeight + 12);
-                    bool bandMissMiddle = ShouldRevealScrubber(200, ActualHeight / 2);
-                    bool bandMissOffRight = ShouldRevealScrubber(ActualWidth + 30, ActualHeight - 10);
-                    log.AppendLine("SCRUBZONE inside=" + bandInside + " overshoot=" + bandOvershoot +
-                        " middle=" + bandMissMiddle + " offRight=" + bandMissOffRight);
-                    if (bandInside && bandOvershoot && !bandMissMiddle && !bandMissOffRight)
-                        Pass("the scrubber reveal band is the bottom strip, not the middle of the page");
-                    else Fail("scrubber reveal geometry wrong");
-
-                    // Revealing honours the toggles rather than turning everything on.
-                    SetStatusBarVisible(false);
-                    SetChromeHidden(false);
-                    await Task.Delay(150);
-                    bool respected = bar != null && bar.Visibility == Visibility.Visible
-                        && sbar != null && sbar.Visibility != Visibility.Visible;
-                    if (respected) Pass("revealing brings back the menu but respects a status bar switched off by hand");
-                    else Fail("revealing overrode the manual status bar setting");
-                    SetStatusBarVisible(true);
-                    SetChromeAutoHide(false);
-                    await Task.Delay(100);
-
-                    // Menu is always discoverable (auto-hide top edge); no View > Menu toggle.
-                    Pass("menu is not a manual toggle (always discoverable from the top edge)");
-
-                    // Left-edge sidebar hover geometry (open strip is thin; stay band is wide).
-                    // The thin strip is the closed sidebar's: with it open or hovered the wide
-                    // stay band applies, as it should, and x=80 is inside it. Earlier steps can
-                    // leave it open, which is how this failed on every run.
-                    bool sidebarWasOpen = _sidebarOpen, leftHoverWas = _leftHover;
-                    _sidebarOpen = false; _leftHover = false;
-                    bool leftHit = ShouldRevealSidebar(4, ActualHeight / 2);
-                    bool leftMiss = ShouldRevealSidebar(80, ActualHeight / 2);
-                    bool leftOvershoot = ShouldRevealSidebar(-10, ActualHeight / 2);
-                    _sidebarOpen = sidebarWasOpen; _leftHover = leftHoverWas;
-                    if (leftHit && !leftMiss && leftOvershoot)
-                        Pass("sidebar reveal band is the extreme left strip");
-                    else Fail("sidebar reveal geometry wrong (hit=" + leftHit + " miss=" + leftMiss + " overshoot=" + leftOvershoot + ")");
-                    // Stay band must cover the 280px sidebar (search options live near its right).
-                    _leftHover = true;
-                    bool stayOnOptions = ShouldRevealSidebar(300, ActualHeight / 2);
-                    bool stayPastBar = ShouldRevealSidebar(380, ActualHeight / 2);
-                    _leftHover = false;
-                    if (stayOnOptions && !stayPastBar)
-                        Pass("sidebar stay band covers the full bar including search options");
-                    else Fail("sidebar stay band wrong (options=" + stayOnOptions + " past=" + stayPastBar + ")");
-
-                    SetScrubberVisible(false);
-                    await Task.Delay(100);
-                    bool scrubOff = _scrubberSuppressed;
-                    SetScrubberVisible(true);
-                    await Task.Delay(100);
-                    if (scrubOff && !_scrubberSuppressed) Pass("Settings > Scrubber toggles the scrubber");
-                    else Fail("scrubber toggle failed (off=" + scrubOff + " backOn=" + !_scrubberSuppressed + ")");
-
-                    // Spacing: the View menu's rows name the step in use.
-                    SetLineSpacing(3);
-                    SetParaSpacing(0);
-                    SyncViewMenu();
-                    string lineRow = System.Windows.Automation.AutomationProperties.GetName((MenuItem)FindElement("mStepLines"));
-                    string paraRow = System.Windows.Automation.AutomationProperties.GetName((MenuItem)FindElement("mStepParagraphs"));
-                    if (lineRow == "Line Spacing: Loose" && paraRow == "Paragraph Spacing: Tight") Pass("the spacing rows name the step chosen");
-                    else Fail("spacing rows wrong (" + lineRow + ", " + paraRow + ")");
-
-                    // A state file naming a preset that no longer exists must not throw.
-                    SetLineSpacing(99);
-                    SetParaSpacing(-5);
-                    await Task.Delay(50);
-                    if (_lineSpacing == 3 && _paraSpacing == 0) Pass("an out-of-range preset clamps instead of throwing");
-                    else Fail("preset clamping wrong (line=" + _lineSpacing + " para=" + _paraSpacing + ")");
-                    SetLineSpacing(1);
-                    SetParaSpacing(1);
-
-                    // Reveal geometry, in DIPs relative to the client area. y<0 is the
-                    // title bar. This was compared against physical pixels before, making
-                    // the hot zone ~4 logical px and effectively unreachable.
-                    bool hitJustBelowTop = ShouldRevealChrome(200, 5, 80, true);
-                    bool hitInTitleBar = ShouldRevealChrome(200, -40, 80, true);
-                    bool hitAtHotZoneEdge = ShouldRevealChrome(200, 27, 80, true);
-                    bool missDeepInDoc = ShouldRevealChrome(200, 400, 80, true);
-                    bool missOffLeft = ShouldRevealChrome(-5, 5, 80, true);
-                    bool staysWhileOverChrome = ShouldRevealChrome(200, 70, 80, false);
-                    log.AppendLine("CHROMEZONE below=" + hitJustBelowTop + " title=" + hitInTitleBar +
-                        " edge=" + hitAtHotZoneEdge + " deep=" + missDeepInDoc +
-                        " offLeft=" + missOffLeft + " overChrome=" + staysWhileOverChrome);
-                    if (hitJustBelowTop && hitInTitleBar && hitAtHotZoneEdge
-                        && !missDeepInDoc && !missOffLeft && staysWhileOverChrome)
-                        Pass("chrome reveal zone is reachable (top strip and title bar, not the document)");
-                    else Fail("chrome reveal geometry wrong");
-
-                    // Restore path: settings loaded from disk must be APPLIED, not just
-                    // assigned. Previously a restored auto-hide left the pointer watch
-                    // unstarted and the menu item unticked, so hover did nothing and the
-                    // first click on the menu appeared to be ignored.
-                    SetChromeAutoHide(false);
-                    await Task.Delay(100);
-                    _chromeAutoHide = true;                  // as RestoreWindowState leaves it
-                    _statusBarVisible = false;
-                    _scrubberVisible = false;
-                    ApplyRestoredViewSettings(false);
-                    await Task.Delay(150);
-
-                    if (_scrubberSuppressed) Pass("restored Scrubber setting is applied");
-                    else Fail("restored Scrubber setting ignored");
-                    _scrubberVisible = true;
-                    ApplyRestoredViewSettings(false);
-                    await Task.Delay(100);
-
-                    var autoItem = FindElement("mChromeAutoHide") as MenuItem;
-                    bool menuTicked = autoItem != null && autoItem.IsChecked;
-                    bool watchRunning = _chromeWatch != null && _chromeWatch.IsEnabled;
-                    bool sbarApplied = sbar.Visibility != Visibility.Visible;
-                    log.AppendLine("RESTORE ticked=" + menuTicked + " watch=" + watchRunning + " statusBarHidden=" + sbarApplied);
-                    if (menuTicked) Pass("restored auto-hide ticks its menu item");
-                    else Fail("restored auto-hide left the menu unticked (click would appear to do nothing)");
-                    if (watchRunning) Pass("restored auto-hide starts the pointer watch (hover can reveal)");
-                    else Fail("restored auto-hide never started the pointer watch");
-                    if (sbarApplied) Pass("restored status-bar setting is applied");
-                    else Fail("restored status-bar setting ignored");
-
-                    SetChromeAutoHide(false);
-                    SetStatusBarVisible(true);
-                    await Task.Delay(100);
-
-                    // Alt+<letter> must open the matching menu. WPF draws the underlines
-                    // but never receives the key while the editor has focus.
-                    var accessResults = new List<string>();
-                    bool allOpened = true;
-                    foreach (var probe in new[] {
-                        new object[] { 'f', "File" }, new object[] { 'e', "Edit" },
-                        new object[] { 'v', "View" },
-                        new object[] { 'h', "Help" } })
-                    {
-                        char k = (char)probe[0];
-                        var tm = FindElement("topMenu") as Menu;
-
-                        // Settle first: WPF's menu state machine drops an open request that
-                        // lands while the previous menu is still closing, which made this
-                        // test flake on whichever key happened to follow too quickly.
-                        foreach (object it0 in tm.Items)
-                        {
-                            var m0 = it0 as MenuItem;
-                            if (m0 != null) m0.IsSubmenuOpen = false;
-                        }
-                        await Task.Delay(120);
-
-                        bool matched = OpenMenuByAccessKey(k);
-                        await Task.Delay(120);
-                        bool anyOpen = false;
-                        foreach (object itChk in tm.Items)
-                        {
-                            var mChk = itChk as MenuItem;
-                            if (mChk != null && mChk.IsSubmenuOpen) anyOpen = true;
-                        }
-                        if (!anyOpen)
-                        {
-                            // Retry once. A real user presses Alt+V alone, not five menus
-                            // in two seconds, so a single retry does not hide a real fault.
-                            await Task.Delay(200);
-                            matched = OpenMenuByAccessKey(k);
-                            await Task.Delay(200);
-                        }
-
-                        anyOpen = false;
-                        foreach (object it in tm.Items)
-                        {
-                            var m2 = it as MenuItem;
-                            if (m2 != null && m2.IsSubmenuOpen) anyOpen = true;
-                            if (m2 != null) m2.IsSubmenuOpen = false;   // close again
-                        }
-                        await Task.Delay(120);
-                        accessResults.Add(k + "=" + (matched && anyOpen));
-                        if (!(matched && anyOpen)) allOpened = false;
-                    }
-                    log.AppendLine("ALTKEYS " + string.Join(" ", accessResults.ToArray()));
-                    if (allOpened) Pass("Alt+F/E/V/H each open their menu");
-                    else Fail("some Alt access keys did not open a menu: " + string.Join(" ", accessResults.ToArray()));
-
-                    if (!OpenMenuByAccessKey('z')) Pass("an unmatched Alt key opens nothing");
-                    else Fail("Alt+Z opened a menu it should not have");
-
-                    // ---- Pre-save content-loss guard ----
-                    // Replaces backups: with no copies kept, the only chance to catch a
-                    // corrupting save is the instant before it overwrites the good copy.
-                    {
-                        var bigDoc = new StringBuilder();
-                        for (int i = 0; i < 40; i++) bigDoc.AppendLine("This is line " + i + " of a real document.");
-                        string big = bigDoc.ToString();
-                        string sum;
-
-                        bool catastrophe = WouldLoseContent(big, "This is line 0 of a real document.", out sum);
-                        // The summary lists the first few vanished lines — here that is
-                        // line 1 onward, since line 0 is the one the corrupt save kept.
-                        bool namesLines = sum != null &&
-                            sum.IndexOf("This is line 1 of a real document.", StringComparison.Ordinal) >= 0 &&
-                            sum.IndexOf("Lines that would disappear", StringComparison.Ordinal) >= 0 &&
-                            sum.IndexOf("% of the file", StringComparison.Ordinal) >= 0;
-                        bool smallEdit = WouldLoseContent(big, big.Replace("This is line 7 of a real document.\r\n", ""), out sum);
-                        bool identical = WouldLoseContent(big, big, out sum);
-                        bool grew = WouldLoseContent(big, big + "more text added here", out sum);
-                        bool tinyDoc = WouldLoseContent("short note", "", out sum);
-
-                        log.AppendLine("LOSSGUARD catastrophe=" + catastrophe + " names=" + namesLines +
-                            " smallEdit=" + smallEdit + " identical=" + identical + " grew=" + grew + " tiny=" + tinyDoc);
-                        if (catastrophe) Pass("a save that would drop most of the document is flagged");
-                        else Fail("bulk content loss went unflagged");
-                        if (namesLines) Pass("the warning names the lines that would disappear");
-                        else Fail("warning gives the user nothing to judge — it would be clicked through");
-                        if (!smallEdit) Pass("deleting a line is not flagged");
-                        else Fail("ordinary editing triggers the loss guard");
-                        if (!identical) Pass("an unchanged save is not flagged");
-                        else Fail("saving an unchanged document triggers the guard");
-                        if (!grew) Pass("adding content is not flagged");
-                        else Fail("growing a document triggers the guard");
-                        if (!tinyDoc) Pass("a short note is below the judging threshold");
-                        else Fail("clearing a two-word note triggers the guard");
-
-                        // Wiring: the predicate must actually be consulted by SaveTabNow.
-                        string lossPath = Path.Combine(dir, "lossguard.md");
-                        File.WriteAllText(lossPath, big, new UTF8Encoding(false));
-                        var lossTab = new DocTab
-                        {
-                            Id = _nextTabId++, FilePath = lossPath,
-                            Content = big.Replace("\r\n", "\n").TrimEnd('\n'), IsDirty = false
-                        };
-                        _tabs.Add(lossTab);
-                        int before = _lossPromptCount;
-                        lossTab.Content = "everything else is gone";   // simulate a corrupting save
-                        lossTab.IsDirty = true;
-                        SaveTabNow(lossTab, false);
-                        bool guardRan = _lossPromptCount > before;
-
-                        int before2 = _lossPromptCount;
-                        lossTab.Content = File.ReadAllText(lossPath).Replace("\r\n", "\n").TrimEnd('\n') + "\nan added line";
-                        lossTab.IsDirty = true;
-                        SaveTabNow(lossTab, false);
-                        bool quietOnNormal = _lossPromptCount == before2;
-
-                        log.AppendLine("LOSSWIRED fired=" + guardRan + " quietOnNormalSave=" + quietOnNormal);
-                        if (guardRan) Pass("Ctrl+S on a gutted document reaches the loss guard");
-                        else Fail("the loss guard is never consulted on the real save path");
-                        if (quietOnNormal) Pass("a normal save does not disturb you");
-                        else Fail("the guard fires on ordinary saves");
-
-                        _tabs.Remove(lossTab);
-                        try { File.Delete(lossPath); } catch { }
-                    }
-
-                    // ---- Privacy: what gets written outside your own files ----
-                    if (!_sessionRestoreContent) Pass("remembering unsaved documents is off by default");
-                    else Fail("unsaved-document persistence defaulted to ON");
-
-                    // A path under a folder starting with t (or n, r, b) used to come back
-                    // from the recent list with a control character in place of the folder
-                    // name, because the reader unescaped \\ and \t in two passes.
-                    string trickyPath = Path.Combine(CacheDir(), "tests", "newbackup", "note.md");
-                    bool recentWas = _recentFilesEnabled;
-                    _recentFilesEnabled = true;
-                    var savedRecent = new List<string>(_recentFiles);
-                    _recentFiles.Clear();
-                    _recentFiles.Add(trickyPath);
-                    SaveRecentFiles();
-                    LoadRecentFiles();
-                    string roundTripped = _recentFiles.Count == 1 ? _recentFiles[0] : "(count=" + _recentFiles.Count + ")";
-                    log.AppendLine("RECENTPATH in=" + trickyPath + " out=" + roundTripped);
-                    if (roundTripped == trickyPath) Pass("a recent path with \\t in it survives a save/load round trip");
-                    else Fail("recent path mangled on reload: expected " + trickyPath + " got " + roundTripped);
-                    if (roundTripped.IndexOf('\t') < 0) Pass("no control characters injected into recent paths");
-                    else Fail("recent path contains a TAB where a folder name should be");
-
-                    // Turning the recent list off must wipe it, not just stop appending.
-                    SetRecentFilesEnabled(false);
-                    AddRecentFile(trickyPath);
-                    bool recentOffClean = _recentFiles.Count == 0 && !File.Exists(RecentFilesPath());
-                    log.AppendLine("RECENTOFF count=" + _recentFiles.Count + " fileGone=" + !File.Exists(RecentFilesPath()));
-                    if (recentOffClean) Pass("disabling the recent list clears it and stops recording");
-                    else Fail("recent list survived being switched off");
-                    SetRecentFilesEnabled(recentWas);
-                    _recentFiles.Clear();
-                    _recentFiles.AddRange(savedRecent);
-                    SaveRecentFiles();
-
-                    // Session bodies are the only place document text is written outside the
-                    // file you chose. Default off, and switching off must delete what exists.
-                    bool bodiesWas = _sessionRestoreContent;
-                    SetSessionRestoreContent(true);
-                    _tabs[_activeTabIndex].Content = "secret draft text";
-                    _tabs[_activeTabIndex].IsDirty = true;
-                    PersistTabSession();
-                    bool wroteWhenOn = Directory.Exists(TabSessionBodiesDir()) &&
-                        Directory.GetFiles(TabSessionBodiesDir()).Length > 0;
-
-                    SetSessionRestoreContent(false);
-                    bool goneAfterOff = !Directory.Exists(TabSessionBodiesDir());
-                    PersistTabSession();
-                    bool stillGone = !Directory.Exists(TabSessionBodiesDir()) ||
-                        Directory.GetFiles(TabSessionBodiesDir()).Length == 0;
-
-                    log.AppendLine("BODIES on=" + wroteWhenOn + " removedOnOff=" + goneAfterOff + " staysOff=" + stillGone);
-                    if (wroteWhenOn) Pass("opting in stores unsaved text for session restore");
-                    else Fail("session restore is on but no body was written");
-                    if (goneAfterOff) Pass("opting out deletes the stored text immediately");
-                    else Fail("stored text survived opting out");
-                    if (stillGone) Pass("no document text is written while opted out");
-                    else Fail("body written despite session restore being off");
-
-                    // Dirty tabs are still offered back on close, which is what makes
-                    // default-off safe rather than a silent data loss.
-                    if (GetDirtyTabs().Count >= 1) Pass("unsaved work is still prompted on close when opted out");
-                    else Fail("a dirty tab would close without a prompt");
-
-                    _tabs[_activeTabIndex].Content = "";
-                    _tabs[_activeTabIndex].IsDirty = false;
-                    SetSessionRestoreContent(bodiesWas);
-
-                    // Focus / Typewriter lost their toolbar buttons. They must still work
-                    // from the View menu, and the menu checkmark must still reflect state —
-                    // that feedback used to be the button's highlight.
-                    bool noFocusBtn = FindElement("btnFocusMode") == null;
-                    bool noTypeBtn = FindElement("btnTypewriterMode") == null;
-                    var miFocus = FindElement("mToggleFocus") as MenuItem;
-                    var miType = FindElement("mToggleTypewriter") as MenuItem;
-                    bool focusBefore = miFocus != null && miFocus.IsChecked;
-
-                    SendMsg("cmd:toggle_focus");
-                    await Task.Delay(500);
-                    bool focusFlipped = miFocus != null && miFocus.IsChecked != focusBefore;
-                    SendMsg("cmd:toggle_focus");   // back
-                    await Task.Delay(400);
-
-                    log.AppendLine("DEMOTED focusBtnGone=" + noFocusBtn + " typeBtnGone=" + noTypeBtn +
-                        " menuTracksState=" + focusFlipped);
-                    if (noFocusBtn && noTypeBtn) Pass("Focus/Typewriter buttons removed from the toolbar");
-                    else Fail("toolbar buttons still present");
-                    if (miFocus != null && miType != null) Pass("both remain in the View menu");
-                    else Fail("View menu entries missing after demotion");
-                    if (focusFlipped) Pass("View menu checkmark still tracks Focus Mode state");
-                    else Fail("menu checkmark no longer reflects state");
-
-                    // Enter at the START of a line must carry the text down and leave the
-                    // caret at the start of it. It used to land at the END, so a second
-                    // Enter split there and produced a blank line below as well.
-                    string enterJson = DecodeJsStringResult(await _webView.CoreWebView2.ExecuteScriptAsync(
-                        "(function(){" +
-                        "  loadMarkdownContent('alpha\\nbgf\\nomega');" +
-                        "  var b = document.querySelectorAll('#editor .block')[1];" +
-                        "  editor.focus();" +
-                        "  var r = document.createRange(); r.selectNodeContents(b); r.collapse(true);" +   // START of 'bgf'
-                        "  var s = window.getSelection(); s.removeAllRanges(); s.addRange(r);" +
-                        "  handleEnterAtBlock(b, false);" +
-                        "  var sel2 = window.getSelection();" +
-                        "  var blk = sel2 && sel2.anchorNode ? getAncestorBlock(sel2.anchorNode) : null;" +
-                        "  var caretAtStart = false;" +
-                        "  try {" +
-                        "    var probe = document.createRange();" +
-                        "    probe.selectNodeContents(blk);" +
-                        "    probe.setEnd(sel2.anchorNode, sel2.anchorOffset);" +
-                        "    caretAtStart = probe.toString().length === 0;" +
-                        "  } catch (e) {}" +
-                        "  return JSON.stringify({" +
-                        "    doc: getMarkdownContent(false)," +
-                        "    caretBlockRaw: blk ? blk.getAttribute('data-raw') : null," +
-                        "    caretAtStart: caretAtStart });" +
-                        "})()"));
-                    log.AppendLine("ENTERSPLIT " + enterJson);
-                    if (enterJson.IndexOf("alpha\\n\\nbgf\\nomega", StringComparison.Ordinal) >= 0)
-                        Pass("Enter at line start inserts the blank line above");
-                    else Fail("Enter at line start produced the wrong document: " + enterJson);
-                    if (enterJson.IndexOf("\"caretBlockRaw\":\"bgf\"", StringComparison.Ordinal) >= 0
-                        && enterJson.IndexOf("\"caretAtStart\":true", StringComparison.Ordinal) >= 0)
-                        Pass("caret stays at the start of the text that moved down");
-                    else Fail("caret landed in the wrong place after Enter: " + enterJson);
-
-                    // The ordinary case: caret at the END of a line, press Enter. Must give a
-                    // new empty line below with the caret on it.
-                    string enterEndJson = DecodeJsStringResult(await _webView.CoreWebView2.ExecuteScriptAsync(
-                        "(function(){" +
-                        "  loadMarkdownContent('alpha\\nbgf\\nomega');" +
-                        "  var all = document.querySelectorAll('#editor .block');" +
-                        "  var b = all[1];" +
-                        "  editor.focus();" +
-                        "  var r = document.createRange(); r.selectNodeContents(b); r.collapse(false);" +  // END of 'bgf'
-                        "  var s = window.getSelection(); s.removeAllRanges(); s.addRange(r);" +
-                        "  handleEnterAtBlock(b, false);" +
-                        "  var sel2 = window.getSelection();" +
-                        "  var blk = sel2 && sel2.anchorNode ? getAncestorBlock(sel2.anchorNode) : null;" +
-                        "  var blocks = Array.prototype.slice.call(document.querySelectorAll('#editor .block'));" +
-                        "  return JSON.stringify({" +
-                        "    doc: getMarkdownContent(false)," +
-                        "    blocks: blocks.length," +
-                        "    caretIndex: blk ? blocks.indexOf(blk) : -1," +
-                        "    caretBlockRaw: blk ? blk.getAttribute('data-raw') : null });" +
-                        "})()"));
-                    log.AppendLine("ENTEREND " + enterEndJson);
-                    if (enterEndJson.IndexOf("\"caretIndex\":2", StringComparison.Ordinal) >= 0
-                        && enterEndJson.IndexOf("\"caretBlockRaw\":\"\"", StringComparison.Ordinal) >= 0)
-                        Pass("Enter at line end puts the caret on the new empty line");
-                    else Fail("Enter at line end left the caret wrong: " + enterEndJson);
-
-                    SetWordWrap(false);
-                    await Task.Delay(250);
-                    string wrapOff = DecodeJsStringResult(await _webView.CoreWebView2.ExecuteScriptAsync(
-                        "String(document.body.classList.contains('nowrap'))"));
-                    SetWordWrap(true);
-                    await Task.Delay(250);
-                    string wrapOn = DecodeJsStringResult(await _webView.CoreWebView2.ExecuteScriptAsync(
-                        "String(document.body.classList.contains('nowrap'))"));
-                    log.AppendLine("WORDWRAP off=" + wrapOff + " on=" + wrapOn);
-                    if (wrapOff == "true" && wrapOn == "false") Pass("word wrap toggles the page");
-                    else Fail("word wrap did not apply: off=" + wrapOff + " on=" + wrapOn);
-                }
-
-                // --- Perf probe: cost of the per-keystroke path on a large document ---
-                // Logged, not asserted: absolute numbers vary by machine, but the
-                // before/after ratio is what matters when touching the hot path.
-                {
-                    var big = new StringBuilder();
-                    for (int i = 1; i <= 3000; i++)
-                    {
-                        if (i % 20 == 0) big.Append("## Section ").Append(i).Append('\n');
-                        else if (i % 7 == 0) big.Append("- list item ").Append(i).Append(" with some_snake_case and `code`\n");
-                        else big.Append("Line ").Append(i).Append(" of the benchmark document with **bold** text and enough prose to be realistic.\n");
-                    }
-                    string perfPath = Path.Combine(dir, "perf_large.md");
-                    File.WriteAllText(perfPath, big.ToString(), new UTF8Encoding(false));
-
-                    LoadFileFromPath(perfPath);
-                    await Task.Delay(3000);
-
-                    string script =
-                        "(function(){" +
-                        "  var blocks = document.querySelectorAll('#editor .block').length;" +
-                        "  var t0 = performance.now();" +
-                        "  for (var i = 0; i < 5; i++) getMarkdownContent();" +
-                        "  var getMs = (performance.now() - t0) / 5;" +
-                        "  var t1 = performance.now();" +
-                        "  for (var j = 0; j < 5; j++) updateStatsNow();" +
-                        "  var statsMs = (performance.now() - t1) / 5;" +
-                        // What a keystroke actually costs now: updateStats() only arms a
-                        // timer, so 100 simulated keypresses should be ~free.
-                        "  var t2 = performance.now();" +
-                        "  for (var k = 0; k < 100; k++) updateStats();" +
-                        "  var perKeystrokeMs = (performance.now() - t2) / 100;" +
-                        "  return JSON.stringify({ blocks: blocks," +
-                        "    getMarkdownContentMs: Math.round(getMs * 100) / 100," +
-                        "    updateStatsNowMs: Math.round(statsMs * 100) / 100," +
-                        "    perKeystrokeMs: Math.round(perKeystrokeMs * 1000) / 1000 });" +
-                        "})()";
-                    string rawPerf = await _webView.CoreWebView2.ExecuteScriptAsync(script);
-                    log.AppendLine("PERF " + DecodeJsStringResult(rawPerf));
-                }
-            }
-            catch (Exception ex)
-            {
-                ok = false;
-                log.AppendLine("EXCEPTION " + ex);
-            }
-
-            try
-            {
-                string outPath = Path.Combine(dir, "tab-e2e-result.txt");
-                File.WriteAllText(outPath, (ok ? "PASS\n" : "FAIL\n") + log.ToString(), new UTF8Encoding(false));
-            }
-            catch { }
-
-            try
-            {
-                _forceClose = true;
-                Close();
-            }
-            catch { }
         }
 
         [System.Runtime.InteropServices.DllImport("user32.dll")]
@@ -17048,347 +10951,6 @@ namespace TypoZen
         }
 
         /// <summary>
-        /// Put the caret at the end of block[blockIndex] and press a real Delete key, then
-        /// check what the document became. SendKeys goes to whatever window is foreground,
-        /// so this refuses to fire unless TypoZen actually owns the foreground — a stray
-        /// {DEL} into another app would be someone else's data.
-        /// </summary>
-        private async Task RunForwardDeleteKeyCase(string jsDocLiteral, int blockIndex,
-            string expected, int expectedBlocks, string label,
-            Action<string> Pass, Action<string> Fail, StringBuilder log)
-        {
-            try
-            {
-                string setup =
-                    "(function(){" +
-                    "  loadMarkdownContent('" + jsDocLiteral + "');" +
-                    "  var blocks = document.querySelectorAll('#editor .block');" +
-                    "  if (blocks.length <= " + blockIndex + ") return 'setup-failed';" +
-                    "  var b = blocks[" + blockIndex + "];" +
-                    "  editor.focus();" +
-                    "  var r = document.createRange();" +
-                    "  r.selectNodeContents(b); r.collapse(false);" + // end of that line
-                    "  var s = window.getSelection(); s.removeAllRanges(); s.addRange(r);" +
-                    "  window.__tzDeleteSeen = 0;" +
-                    "  return 'ok:' + blocks.length;" +
-                    "})()";
-                string setupRes = DecodeJsStringResult(await _webView.CoreWebView2.ExecuteScriptAsync(setup));
-                if (setupRes.IndexOf("ok:", StringComparison.Ordinal) < 0)
-                {
-                    Fail("forward Delete [" + label + "]: setup failed (" + setupRes + ")");
-                    return;
-                }
-
-                bool foreground = TryForceForeground();
-                if (foreground && _webView != null) _webView.Focus();
-                await Task.Delay(400);
-
-                // Diagnostic: exactly what the handler will see when the key arrives.
-                string diag =
-                    "(function(){" +
-                    "  var s = window.getSelection();" +
-                    "  var all = Array.prototype.slice.call(document.querySelectorAll('#editor .block'));" +
-                    "  var an = s && s.anchorNode;" +
-                    "  var blk = an ? getAncestorBlock(an) : null;" +
-                    "  var nx = blk ? blk.nextElementSibling : null;" +
-                    "  return JSON.stringify({" +
-                    "    collapsed: s ? s.isCollapsed : null," +
-                    "    anchorName: an ? an.nodeName : null," +
-                    "    anchorIsBlock: !!(an && an.classList && an.classList.contains('block'))," +
-                    "    blockIdx: blk ? all.indexOf(blk) : -1," +
-                    "    atEnd: blk ? isCaretAtEndOfBlock(blk) : null," +
-                    "    nextIsBlock: !!(nx && nx.classList && nx.classList.contains('block'))," +
-                    "    activeEl: document.activeElement ? document.activeElement.id : null });" +
-                    "})()";
-                log.AppendLine("  PRE[" + label + "] " + DecodeJsStringResult(
-                    await _webView.CoreWebView2.ExecuteScriptAsync(diag)));
-
-                // Verify the starting document really is what setup asked for. SendKeys is
-                // asynchronous: a keystroke from an earlier case can land during this one's
-                // setup and quietly change it, after which a correct merge looks like a bug.
-                // jsDocLiteral carries JS-escaped newlines ("alpha\\n\\ngamma"); turn those
-                // into real ones to compare against the serialized document.
-                string expectedStart = jsDocLiteral.Replace("\\n", "\n");
-                string beforeDoc = DecodeJsStringResult(await _webView.CoreWebView2.ExecuteScriptAsync(
-                    "String(getMarkdownContent(false))"));
-                if (beforeDoc != expectedStart)
-                {
-                    await Task.Delay(400);   // let any late keystroke land, then rebuild
-                    await _webView.CoreWebView2.ExecuteScriptAsync(setup);
-                    await Task.Delay(200);
-                    beforeDoc = DecodeJsStringResult(await _webView.CoreWebView2.ExecuteScriptAsync(
-                        "String(getMarkdownContent(false))"));
-                    if (beforeDoc != expectedStart)
-                    {
-                        log.AppendLine("NOTE forward Delete [" + label + "] SKIPPED - stray input corrupted the " +
-                            "starting document (harness): got " + Trunc(beforeDoc));
-                        return;
-                    }
-                }
-
-                string how;
-                if (foreground)
-                {
-                    // Real keystroke: proves the handler is registered where the browser
-                    // actually delivers keys, which a synthesised event aimed at a .block
-                    // does not (only #editor is contenteditable, so that is the target).
-                    WinForms.SendKeys.SendWait("{DEL}");
-                    how = "real key";
-                }
-                else
-                {
-                    // Headless / unattended fallback: dispatch at #editor, the element the
-                    // browser targets. Weaker than a real key, so say so in the log.
-                    await _webView.CoreWebView2.ExecuteScriptAsync(
-                        "editor.dispatchEvent(new KeyboardEvent('keydown', " +
-                        "{key:'Delete', bubbles:true, cancelable:true}))");
-                    how = "synthetic at #editor";
-                    log.AppendLine("NOTE forward Delete [" + label + "] used " + how + " (window not foreground)");
-                }
-                await Task.Delay(500);
-
-                string read =
-                    "(function(){ return JSON.stringify({" +
-                    "  seen: window.__tzDeleteSeen || 0," +
-                    "  after: getMarkdownContent(false)," +
-                    "  blocks: document.querySelectorAll('#editor .block').length }); })()";
-                string json = DecodeJsStringResult(await _webView.CoreWebView2.ExecuteScriptAsync(read));
-                log.AppendLine("DELETE[" + label + "] " + json);
-
-                string wantAfter = "\"after\":\"" + expected.Replace("\n", "\\n") + "\"";
-                string wantBlocks = "\"blocks\":" + expectedBlocks;
-                bool matched = json.IndexOf(wantAfter, StringComparison.Ordinal) >= 0
-                    && json.IndexOf(wantBlocks, StringComparison.Ordinal) >= 0;
-                bool delivered = json.IndexOf("\"seen\":0", StringComparison.Ordinal) < 0;
-                if (matched)
-                    Pass("forward Delete [" + label + "] via " + how);
-                else if (!delivered)
-                    log.AppendLine("NOTE forward Delete [" + label + "] SKIPPED - the keystroke never reached the page " +
-                        "(SendKeys/foreground problem, not the editor): " + json);
-                else
-                    Fail("forward Delete [" + label + "] handler RAN but produced the wrong result: " + json +
-                        "  (document before the key was " + Trunc(beforeDoc) + ")");
-            }
-            catch (Exception ex)
-            {
-                Fail("forward Delete [" + label + "] threw: " + ex.Message);
-            }
-        }
-
-        private static string Trunc(string s)
-        {
-            if (s == null) return "null";
-            s = s.Replace("\r", "\\r").Replace("\n", "\\n");
-            return s.Length <= 120 ? s : s.Substring(0, 120) + "...";
-        }
-
-        /// <summary>
-        /// Clean untitled buffer we can replace on Open (empty or default new_document text).
-        /// </summary>
-        /// <summary>
-        /// The tab a file being opened goes into, made active: the tab already holding it
-        /// (existing &gt;= 0), else the active tab if it is an empty untitled one, else a
-        /// new tab appended to the strip.
-        /// </summary>
-        private DocTab ActivateTabForOpen(int existing)
-        {
-            if (existing >= 0)
-            {
-                _activeTabIndex = existing;
-                return _tabs[existing];
-            }
-            if (_activeTabIndex >= 0 && _activeTabIndex < _tabs.Count
-                && IsReusableEmptyUntitled(_tabs[_activeTabIndex]))
-            {
-                return _tabs[_activeTabIndex];
-            }
-            var tab = new DocTab { Id = _nextTabId++ };
-            _tabs.Add(tab);
-            _activeTabIndex = _tabs.Count - 1;
-            return tab;
-        }
-
-        private static bool IsReusableEmptyUntitled(DocTab tab)
-        {
-            if (tab == null) return false;
-            if (tab.Kind == DocKind.Library) return false;   // no file, but not empty
-            if (!string.IsNullOrEmpty(tab.FilePath)) return false;
-            if (tab.IsDirty) return false;
-            string c = (tab.Content ?? "").Trim();
-            if (string.IsNullOrEmpty(c)) return true;
-            // TypoZen_Template new_document / empty scratchpad
-            if (c.IndexOf("Start typing here", StringComparison.OrdinalIgnoreCase) >= 0) return true;
-            if (c.IndexOf("Start typing...", StringComparison.OrdinalIgnoreCase) >= 0
-                && c.IndexOf("F1", StringComparison.OrdinalIgnoreCase) >= 0) return true;
-            if (c.Equals("# Untitled Document", StringComparison.OrdinalIgnoreCase)) return true;
-            if (c.StartsWith("# Untitled Document", StringComparison.OrdinalIgnoreCase)
-                && c.Length < 80) return true;
-            // First-run welcome document from the template. Generated, never authored by
-            // the user (editing it sets IsDirty, which already disqualifies reuse above),
-            // so opening a file on a fresh profile should not strand it in its own tab.
-            if (c.StartsWith("# Welcome to TypoZen", StringComparison.OrdinalIgnoreCase)) return true;
-            return false;
-        }
-
-        private int IndexOfTabPath(string path)
-        {
-            if (string.IsNullOrEmpty(path)) return -1;
-            string full;
-            try { full = Path.GetFullPath(path); }
-            catch { full = path; }
-            for (int i = 0; i < _tabs.Count; i++)
-            {
-                if (string.IsNullOrEmpty(_tabs[i].FilePath)) continue;
-                try
-                {
-                    if (string.Equals(Path.GetFullPath(_tabs[i].FilePath), full, StringComparison.OrdinalIgnoreCase))
-                        return i;
-                }
-                catch { }
-            }
-            return -1;
-        }
-
-        private void ApplyTabToEditor(DocTab tab)
-        {
-            if (tab == null) return;
-            if (tab == _awaitingPageTab) _awaitingPageTab = null;
-
-            if (tab.Kind == DocKind.Library)
-            {
-                ApplyLibraryTab(tab);
-                return;
-            }
-
-            // A book has no text to apply, so applying it would show an empty document.
-            // This is the path a restored session and every tab switch goes through, which
-            // is how a restored book tab came back blank: the tab remembered the file and
-            // the file is not something Content can hold.
-            if (IsBookPath(tab.FilePath))
-            {
-                tab.Kind = DocKind.Book;
-                tab.NativeRole = NativeRole.None;
-                ShowEditorSurface();
-                _currentFilePath = tab.FilePath;
-                _isDirty = false;
-                InvalidateEnginePageLoad();
-                RefreshEditingAvailability();
-                // Strip updates now; OpenBook is deferred and would leave the strip on the
-                // previous tab until the book finished extracting.
-                RebuildTabStrip();
-                Dispatcher.BeginInvoke(new Action(() => OpenBook(tab.FilePath, true, tab)),
-                    DispatcherPriority.Normal);
-                return;
-            }
-
-            // A PDF is read on its own page by PDF.js; like a book, it carries no text and
-            // is loaded again from its file. The surface comes up in OpenPdf. Showing the
-            // editor here would hide the PDF that is still on screen, and would destroy it
-            // when this switch is the one that leaves the fifth open.
-            if (IsPdfPath(tab.FilePath))
-            {
-                tab.Kind = DocKind.Pdf;
-                tab.NativeRole = NativeRole.None;
-                _currentFilePath = tab.FilePath;
-                _isDirty = false;
-                InvalidateEnginePageLoad();
-                RefreshEditingAvailability();
-                RebuildTabStrip();
-                Dispatcher.BeginInvoke(new Action(() => OpenPdf(tab.FilePath, true, tab)),
-                    DispatcherPriority.Normal);
-                return;
-            }
-
-            // Image / media / HTML page — Chromium native surface, not DocumentModel.
-            // HTML in Source is text and goes on below.
-            if (ShownNatively(tab))
-            {
-                tab.Kind = DocKind.Native;
-                if (tab.NativeRole == NativeRole.None)
-                    tab.NativeRole = ClassifyNativeRole(tab.FilePath);
-                tab.Content = "";
-                tab.IsDirty = false;
-                _currentFilePath = tab.FilePath;
-                _isDirty = false;
-                InvalidateEnginePageLoad();
-                RefreshEditingAvailability();
-                Dispatcher.BeginInvoke(new Action(() => OpenNative(tab.FilePath, true, tab)),
-                    DispatcherPriority.Normal);
-                return;
-            }
-
-            tab.Kind = DocKind.Engine;
-            tab.NativeRole = NativeRole.None;
-            ShowEditorSurface();
-            _currentFilePath = tab.FilePath;
-            MapDocumentFolder(_currentFilePath);   // images resolve per document
-            _isDirty = tab.IsDirty;
-            RefreshEditingAvailability();
-            // Teardown of book CSS/layout is handled inside loadMarkdownContent when
-            // kind was epub (wasBook). Tearing down separately beforehand raced and could
-            // remount HTML as Markdown.
-            string content = tab.Content ?? "";
-            // Path-keyed store fills ResumeBlock before load so staged |at= can land first paint.
-            if (tab.ResumeBlock <= 0 && !string.IsNullOrEmpty(tab.FilePath))
-            {
-                try
-                {
-                    int fromPath = RememberedBookPosition(Path.GetFullPath(tab.FilePath));
-                    if (fromPath > 0) tab.ResumeBlock = fromPath;
-                }
-                catch { }
-            }
-            // Skip full remount when the page already holds this tab's buffer (A→B→A).
-            // Mode first. Loading a new scratch into the previous tab's Pages layout
-            // is how an empty editor painted as a 1-glyph column (the gutter-width
-            // placeholder on .block::before).
-            bool alreadyLoaded = EngineTabAlreadyOnPage(tab, content);
-            // The look travels with the load: the page applies it as it lays the new text
-            // out. When the text is already there, it applies at once instead.
-            ApplyTabView(tab, !alreadyLoaded);
-            if (!alreadyLoaded)
-            {
-                if (string.IsNullOrEmpty(content) && string.IsNullOrEmpty(tab.FilePath) && !tab.IsDirty)
-                {
-                    // A new document on the page like any other load, so anything the page
-                    // still has to say about the last one is not taken as this tab's.
-                    BumpDocGen();
-                    SendMsg("new_document");
-                }
-                else
-                    LoadContentToEditor(content, tab.IsDirty, tab.FilePath, tab.ResumeBlock);
-                RememberEnginePageLoad(tab, content);
-            }
-            RequestTabResume(tab);
-            if (tab.Caret.Length > 0) try { SendMsg("caret_at:" + tab.Caret); } catch { }
-            SendBookmarksForCurrentDocument();
-            UpdateStatusDisplay();
-            // Session/recent I/O off the open hot path — was adding disk latency on every click.
-            if (!_restoringTabs)
-            {
-                Dispatcher.BeginInvoke(new Action(() =>
-                {
-                    try { PersistSessionMeta(); } catch { }
-                    try { PersistTabSession(); } catch { }
-                }), DispatcherPriority.Background);
-            }
-            // Unconditionally. This is the only repaint every caller has: restore, New Tab,
-            // closing the active tab and switching all end here, and the one path that
-            // returns before reaching it (SwitchToTab onto the tab already showing) calls
-            // RebuildTabStrip itself for exactly that reason.
-            //
-            // It used to be guarded by `if (!string.IsNullOrEmpty(tab.FilePath))`, with no
-            // braces, so an untitled tab was never drawn. The tab was created, made active,
-            // loaded and persisted -- everything except appearing. Clicking + therefore
-            // looked like it did nothing at all, and every click added another invisible
-            // tab: a session file with ten untitled tabs behind a strip showing one. A
-            // restart did not clear it because the session restored all ten and then took
-            // this same branch. Only a tab with a path ever repainted the strip, which is
-            // why opening a file appeared to fix it.
-            RebuildTabStrip();
-        }
-
-        /// <summary>
         /// ONE rule for per-tab view state (mode + columns):
         ///   the reader chooses  → the click handler writes the bag (column toggle,
         ///                         Mode segment) — and session restore fills it on load
@@ -17411,8 +10973,8 @@ namespace TypoZen
 
         private void SnapshotActiveTabView()
         {
-            if (_activeTabIndex < 0 || _activeTabIndex >= _tabs.Count) return;
-            var tab = _tabs[_activeTabIndex];
+            var tab = ActiveTab();
+            if (tab == null) return;
             if (tab == null || IsNativeTab(tab) || tab == _awaitingPageTab) return;
 
             // Mode and columns are NOT written here.
@@ -17559,9 +11121,7 @@ namespace TypoZen
         private void FillBookColumns(DocTab tab)
         {
             if (tab == null || tab.Columns > 0) return;
-            var prefs = LoadHostPrefs();
-            if (prefs.PrefsEPub.Columns > 0)
-                tab.Columns = prefs.PrefsEPub.Columns;
+            tab.Columns = LoadHostPrefs().For(DocType.EPub).Columns;
         }
 
         /// <summary>Jump to the tab's ResumeBlock after view apply (remount may have moved us).</summary>
@@ -17596,7 +11156,6 @@ namespace TypoZen
         /// </summary>
         private string TabGlyph(DocTab tab)
         {
-            if (tab != null && tab.Kind == DocKind.Library) return "";
             // A Word document opens through the book reader but is not a book: a page, not
             // the open book, and not the PDF's page either (2026-12-03).
             if (IsBookTab(tab) && IsDocxPath(tab.FilePath)) return "";
@@ -17687,8 +11246,7 @@ namespace TypoZen
                     MaxWidth = titleMax,
                     TextTrimming = TextTrimming.CharacterEllipsis
                 };
-                title.ToolTip = tab.Kind == DocKind.Library ? "Your books (Ctrl+L)"
-                    : string.IsNullOrEmpty(tab.FilePath) ? "Untitled document" : tab.FilePath;
+                title.ToolTip = string.IsNullOrEmpty(tab.FilePath) ? "Untitled document" : tab.FilePath;
 
                 // What kind of tab this is, as a symbol before its name (Ed, 2026-10-01).
                 var icon = new TextBlock
@@ -17961,11 +11519,8 @@ namespace TypoZen
             int to = slot > from ? slot - 1 : slot;
             if (to < 0) to = 0;
             if (to >= _tabs.Count) to = _tabs.Count - 1;
-            // The Library stays pinned at the left end: it does not move, nothing goes before it.
-            if (IsLibraryTab(_tabs[from])) { RebuildTabStrip(); return; }
-            if (to == 0 && IsLibraryTab(_tabs[0])) to = 1;
             if (to == from) { RebuildTabStrip(); return; }
-            DocTab active = (_activeTabIndex >= 0 && _activeTabIndex < _tabs.Count) ? _tabs[_activeTabIndex] : null;
+            DocTab active = ActiveTab();
             DocTab moving = _tabs[from];
             _tabs.RemoveAt(from);
             _tabs.Insert(to, moving);
@@ -17992,170 +11547,6 @@ namespace TypoZen
             }
         }
 
-        private void SwitchToTab(int index)
-        {
-            if (_tabOpInProgress) return;
-            if (index < 0 || index >= _tabs.Count) return;
-            if (index == _activeTabIndex)
-            {
-                if (_librarySurfaceVisible)
-                {
-                    CloseLibrary(disposeWebView: false);
-                    return;
-                }
-                RebuildTabStrip();
-                CheckEngineTabDisk(_tabs[_activeTabIndex], true);
-                return;
-            }
-            if (_librarySurfaceVisible)
-                PrepareToLeaveLibraryForTabSwitch();
-            Program.PerfMark("tab switch: begin (pulling editor state)");
-            // In progress from here, BEFORE the pulls below: each waits on the page in a nested
-            // message loop, and a Ctrl+Tab queued behind this one used to run inside that
-            // wait -- a second switch in the middle of the first. Now it finds the flag and is
-            // dropped. (Ed, 2026-09-30: fast Ctrl+Tab just after launch created a duplicate
-            // Xeelee tab and then stalled on it.)
-            _tabOpInProgress = true;
-            try
-            {
-                // Always attempt pull; stale only allowed when clean. Dirty + fail → stay put.
-                if (!SyncActiveTabFromEditor(allowStaleIfClean: true, timeoutMs: 3000))
-                {
-                    Program.PerfMark("tab switch: ABORTED - editor sync failed");
-                    NotifyEditorSyncFailedForTabOp();
-                    return;
-                }
-                Program.PerfMark("tab switch: state pulled");
-                // One rule: bag the tab we leave before pointing at another.
-                SnapshotActiveTabView();
-                _activeTabIndex = index;
-                // The status layout follows the tab at once, whatever route its document takes.
-                try { ApplyStatusLayout(StatusTypeOf(_tabs[_activeTabIndex])); } catch { }
-                ApplyTabToEditor(_tabs[_activeTabIndex]);
-            }
-            finally { _tabOpInProgress = false; }
-            Program.PerfMark("tab switch: done  <<< new tab content on screen");
-            if (_activeTabIndex >= 0 && _activeTabIndex < _tabs.Count)
-                CheckEngineTabDisk(_tabs[_activeTabIndex], true);
-        }
-
-        private void NewTab()
-        {
-            if (_tabOpInProgress) return;
-            if (_librarySurfaceVisible)
-                PrepareToLeaveLibraryForTabSwitch();
-            EnsureAtLeastOneTab();
-            if (!SyncActiveTabFromEditor(allowStaleIfClean: true, timeoutMs: 3000))
-            {
-                NotifyEditorSyncFailedForTabOp();
-                return;
-            }
-            SnapshotActiveTabView();
-            _tabOpInProgress = true;
-            try
-            {
-                var tab = new DocTab
-                {
-                    Id = _nextTabId++,
-                    FilePath = null,
-                    Content = "",
-                    IsDirty = false
-                };
-                _tabs.Add(tab);
-                _activeTabIndex = _tabs.Count - 1;
-                ApplyTabToEditor(tab);
-            }
-            finally { _tabOpInProgress = false; }
-        }
-
-        private void CloseTabAt(int index)
-        {
-            if (_tabOpInProgress) return;
-            if (index < 0 || index >= _tabs.Count) return;
-
-            if (index == _activeTabIndex)
-            {
-                // Closing the live tab: require a successful sync, or an explicit
-                // "close anyway" after the same Retry dialog used on app exit.
-                if (!EnsureActiveEditorSyncedForClose()) return;
-            }
-
-            var tab = _tabs[index];
-            // A PDF with unsaved annotations or form entries asks, like a document.
-            if (IsPdfTab(tab) && tab.PdfEdited)
-            {
-                var pres = ThemedPrompt.ShowChoices(
-                    "Save your changes to " + Path.GetFileName(tab.FilePath) + "?\n\n" +
-                    "They are saved as a new PDF unless you choose the original.",
-                    "Unsaved Changes",
-                    "Save", "Don't save", "Cancel",
-                    WinForms.MessageBoxDefaultButton.Button1);
-                if (pres == WinForms.DialogResult.Cancel) return;
-                if (pres == WinForms.DialogResult.Yes && !SavePdfTab(tab, false)) return;
-                if (pres == WinForms.DialogResult.No) DiscardPdfEdits(tab);
-            }
-            // Books and native files are read-only. Never offer Save on close.
-            if (IsReadOnlyTab(tab))
-            {
-                tab.IsDirty = false;
-                if (index == _activeTabIndex) _isDirty = false;
-            }
-            else if (tab.IsDirty)
-            {
-                var res = ThemedPrompt.ShowChoices(
-                    "Save changes to " + TabDisplayName(tab) + "?",
-                    "Unsaved Changes",
-                    "Save", "Don't save", "Cancel",
-                    WinForms.MessageBoxDefaultButton.Button1);
-                if (res == WinForms.DialogResult.Cancel) return;
-                if (res == WinForms.DialogResult.Yes)
-                {
-                    // Active tab must re-sync successfully before write (never save stale
-                    // after a "close anyway" from a failed editor pull).
-                    if (index == _activeTabIndex && !SyncActiveTabFromEditor())
-                    {
-                        NotifyEditorSyncFailedForSave();
-                        return;
-                    }
-                    // Writes this tab's own buffer, so removing the tab below cannot
-                    // redirect the write elsewhere. Untitled tabs prompt for a path in place.
-                    if (!SaveTabNow(tab, false)) return;
-                }
-            }
-
-            _tabOpInProgress = true;
-            try
-            {
-                bool closedActive = (index == _activeTabIndex);
-                _tabs.RemoveAt(index);
-                // Closing the Library gives its renderer and any scan back.
-                if (IsLibraryTab(tab)) DiscardLibrarySurface();
-                if (_tabs.Count == 0)
-                {
-                    _tabs.Add(new DocTab { Id = _nextTabId++, FilePath = null, Content = "", IsDirty = false });
-                    _activeTabIndex = 0;
-                    ApplyTabToEditor(_tabs[0]);
-                }
-                else
-                {
-                    if (index < _activeTabIndex)
-                        _activeTabIndex--;
-                    else if (_activeTabIndex >= _tabs.Count)
-                        _activeTabIndex = _tabs.Count - 1;
-
-                    if (closedActive)
-                        ApplyTabToEditor(_tabs[_activeTabIndex]);
-                    else
-                    {
-                        RebuildTabStrip();
-                        PersistTabSession();
-                    }
-                }
-            }
-            finally { _tabOpInProgress = false; }
-            try { SyncDiskWatchers(); } catch { }
-        }
-
         private void OpenFile()
         {
             using (var dlg = new WinForms.OpenFileDialog())
@@ -18173,24 +11564,15 @@ namespace TypoZen
                     "Media|*.mp4;*.webm;*.ogv;*.mov;*.mp3;*.wav;*.ogg;*.m4a;*.flac|" +
                     "All Files|*.*";
                 dlg.Title = "Open";
-                HostPrefs currentPrefs = null;
-                try { currentPrefs = LoadHostPrefs(); } catch { }
+                string lastDir = _lastOpenDirectory ?? LoadHostPrefs().LastOpenDirectory;
 
                 if (_currentFilePath != null) dlg.InitialDirectory = Path.GetDirectoryName(_currentFilePath);
-                else if (_lastOpenDirectory != null) dlg.InitialDirectory = _lastOpenDirectory;
-                else if (currentPrefs != null && !string.IsNullOrEmpty(currentPrefs.LastOpenDirectory)) dlg.InitialDirectory = currentPrefs.LastOpenDirectory;
+                else if (!string.IsNullOrEmpty(lastDir)) dlg.InitialDirectory = lastDir;
                 // Rely on Windows' native MRU fallback when no directory is specified.
 
                 if (dlg.ShowDialog() == WinForms.DialogResult.OK)
                 {
-                    try { 
-                        _lastOpenDirectory = Path.GetDirectoryName(dlg.FileName); 
-                        if (currentPrefs != null) {
-                            currentPrefs.LastOpenDirectory = _lastOpenDirectory;
-                            WriteHostPrefs(currentPrefs);
-                        }
-                    } catch { }
-                    LoadFileFromPath(dlg.FileName);
+                    LoadFileFromPath(dlg.FileName);     // which remembers the folder
                 }
             }
         }
@@ -18345,500 +11727,6 @@ namespace TypoZen
             return content.Substring(i, end - i);
         }
 
-        // Opens that arrive while a tab op is mid-flight (queue; never drop).
-        private readonly List<string> _pendingOpenPaths = new List<string>();
-
-        /// <summary>
-        /// An HTML file opened again while its markup has unsaved edits: show that tab, as for
-        /// any document. The page would take its place and the edits with it.
-        /// </summary>
-        private bool ShowUnsavedHtmlSource(string path)
-        {
-            if (!IsHtmlPath(path)) return false;
-            try { path = Path.GetFullPath(path); } catch { return false; }
-            int at = IndexOfTabPath(path);
-            if (at < 0 || IsNativeTab(_tabs[at])) return false;
-            if (!_tabs[at].IsDirty && !(at == _activeTabIndex && _isDirty)) return false;
-            SwitchToTab(at);
-            try { BringToFrontForHandoff(); } catch { }
-            DrainPendingOpen();
-            return true;
-        }
-
-        /// <summary>
-        /// Open a file from any entry point (menu, Files list, Windows Explorer / CLI args).
-        /// Dirty leave is fail-closed. Re-opening a dirty tab prompts before disk reload.
-        /// </summary>
-        private void LoadFileFromPath(string path, bool forceEditorText = false)
-        {
-            try
-            {
-                if (string.IsNullOrWhiteSpace(path)) return;
-                path = path.Trim().Trim('"');
-                if (!File.Exists(path))
-                {
-                    if (!_e2eMode)
-                    {
-                        WinForms.MessageBox.Show(
-                            "File not found:\n" + path,
-                            "Open",
-                            WinForms.MessageBoxButtons.OK,
-                            WinForms.MessageBoxIcon.Warning);
-                    }
-                    return;
-                }
-
-                try { 
-                    _lastOpenDirectory = Path.GetDirectoryName(path); 
-                    var prefs = LoadHostPrefs();
-                    if (prefs != null) {
-                        prefs.LastOpenDirectory = _lastOpenDirectory;
-                        WriteHostPrefs(prefs);
-                    }
-                } catch { }
-
-                if (_tabOpInProgress)
-                {
-                    EnqueuePendingOpen(path);
-                    return;
-                }
-
-                if (_librarySurfaceVisible)
-                {
-                    int openAt = IndexOfTabPath(path);
-                    if (openAt >= 0 && openAt == _activeTabIndex)
-                    {
-                        CloseLibrary(disposeWebView: false);
-                        return;
-                    }
-                    PrepareToLeaveLibraryForTabSwitch();
-                }
-
-                if (IsBookPath(path))
-                {
-                    OpenBook(path);
-                    return;
-                }
-
-                if (IsPdfPath(path))
-                {
-                    OpenPdf(path);
-                    return;
-                }
-
-                // HTML defaults to rendered native page; forceEditorText = View Source path.
-                if (!forceEditorText && IsNativePath(path))
-                {
-                    if (ShowUnsavedHtmlSource(path)) return;
-                    OpenNative(path);
-                    return;
-                }
-                // Opening HTML as text while a native tab for the same path exists: reuse
-                // is handled below by path match; we load as engine content.
-
-                string encodingName;
-                string raw = ReadTextFileDetect(path, out encodingName);
-                // The disk stamp keeps the bytes as read, so the change watcher does not take
-                // the cleaned text for an outside edit.
-                string diskRaw = raw;
-                // NUL characters (U+0000) cut the document short: the page bridge
-                // (PostWebMessageAsString) is a null-terminated string, so everything after
-                // the first NUL never reached the editor -- and the page then reported the
-                // shortened text as an unsaved change, one Ctrl+S from truncating the file
-                // on disk (2026-10-04). Ask, then load without them.
-                if (raw.IndexOf('\0') >= 0)
-                {
-                    int nulCount = CountNulChars(raw);
-                    if (!_e2eMode)
-                    {
-                        var nulChoice = ThemedPrompt.Show(
-                            "This file appears to be corrupted.\n\n" +
-                            Path.GetFileName(path) + " contains " + nulCount.ToString("N0") +
-                            " null character" + (nulCount == 1 ? "" : "s") +
-                            ", which a text document should not have.\n\n" +
-                            "Open it with the null characters removed? The file on disk is not " +
-                            "changed unless you save.",
-                            "Corrupted File",
-                            WinForms.MessageBoxButtons.YesNo,
-                            WinForms.MessageBoxIcon.Warning,
-                            WinForms.MessageBoxDefaultButton.Button2);
-                        if (nulChoice != WinForms.DialogResult.Yes) return;
-                    }
-                    raw = StripNulChars(raw);
-                }
-                string lineEnding = DetectLineEnding(raw);
-                string trailing = DetectTrailingNewlines(raw);
-                string content = ToEditorText(raw).TrimEnd('\n');
-                path = Path.GetFullPath(path);
-                // If already open in a tab, switch to it.
-                for (int i = 0; i < _tabs.Count; i++)
-                {
-                    if (!string.IsNullOrEmpty(_tabs[i].FilePath) &&
-                        string.Equals(Path.GetFullPath(_tabs[i].FilePath), path, StringComparison.OrdinalIgnoreCase))
-                    {
-                        // Leave current tab only after a successful pull when dirty.
-                        if (i != _activeTabIndex)
-                        {
-                            if (!SyncActiveTabFromEditor(allowStaleIfClean: true, timeoutMs: 3000))
-                            {
-                                NotifyEditorSyncFailedForTabOp();
-                                return;
-                            }
-                            SnapshotActiveTabView();
-                        }
-
-                        bool diskDiffers = !string.Equals(_tabs[i].Content ?? "", content, StringComparison.Ordinal);
-                        bool wasDirty = _tabs[i].IsDirty
-                            || (i == _activeTabIndex && _isDirty);
-
-                        // Dirty tab + disk differs: never silently wipe unsaved work.
-                        // Ask only when the file changed on disk since this tab loaded or
-                        // saved it. Otherwise the difference is just the unsaved edits, and
-                        // opening the file again means "show me it": switch to the tab, as
-                        // Keep edits does (Ed, 2026-11-22: it asked on every Explorer
-                        // double-click of a file being edited).
-                        bool diskChangedSinceLoad = ContentFingerprint(diskRaw ?? "") != _tabs[i].DiskFingerprint;
-                        if (wasDirty && diskDiffers)
-                        {
-                            var choice = (_e2eMode || (!diskChangedSinceLoad && !forceEditorText))
-                                ? WinForms.DialogResult.No
-                                : ThemedPrompt.ShowChoices(
-                                    "This file is already open with unsaved edits.\n\n" +
-                                    "Reloading from disk will discard those unsaved edits.",
-                                    "Unsaved changes",
-                                    "Reload from disk", "Keep edits", "Cancel",
-                                    WinForms.MessageBoxDefaultButton.Button2,
-                                    destructive: true);
-                            if (choice == WinForms.DialogResult.Cancel) return;
-                            if (choice == WinForms.DialogResult.No)
-                            {
-                                // Keep edits: accept current disk so we do not prompt again
-                                // until it changes once more.
-                                StampTabDisk(_tabs[i], path, diskRaw);
-                                // Or it is the active tab, restored at launch and not shown yet.
-                                if (i != _activeTabIndex || _tabs[i] == _awaitingPageTab)
-                                {
-                                    _tabOpInProgress = true;
-                                    try
-                                    {
-                                        _activeTabIndex = i;
-                                        ApplyTabToEditor(_tabs[i]);
-                                    }
-                                    finally { _tabOpInProgress = false; }
-                                }
-                                else
-                                {
-                                    RebuildTabStrip();
-                                    try { BringToFrontForHandoff(); } catch { }
-                                }
-                                DrainPendingOpen();
-                                return;
-                            }
-                            // Yes = discard and load disk below
-                        }
-
-                        _tabOpInProgress = true;
-                        try
-                        {
-                            _activeTabIndex = i;
-                            // Convert native HTML → editor when opening as text (Mode Source).
-                            _tabs[i].Kind = DocKind.Engine;
-                            _tabs[i].NativeRole = NativeRole.None;
-                            _tabs[i].SourceEncoding = encodingName;
-                            _tabs[i].LineEnding = lineEnding;
-                            _tabs[i].TrailingNewlines = trailing;
-                            _currentFilePath = path;
-                            if (!wasDirty || diskDiffers || forceEditorText)
-                            {
-                                // Reload from disk when clean, discard chosen, or converting native→text.
-                                if (!wasDirty && !diskDiffers && !forceEditorText)
-                                {
-                                    _tabs[i].IsDirty = false;
-                                    _isDirty = false;
-                                    ApplyTabToEditor(_tabs[i]);
-                                }
-                                else
-                                {
-                                    _tabs[i].Content = content;
-                                    _tabs[i].IsDirty = false;
-                                    _isDirty = false;
-                                    ShowEditorSurface();
-                                    MapDocumentFolder(path);
-                                    LoadContentToEditor(content, false, path);
-                                    RememberEnginePageLoad(_tabs[i], content);
-                                    if (forceEditorText || PreferSourceModeForPath(path))
-                                    {
-                                        ApplyHostModeChrome("source");
-                                        try { SendMsg("cmd:view_set:mode:source"); } catch { }
-                                    }
-                                    UpdateStatusDisplay();
-                                    RebuildTabStrip();
-                                }
-                            }
-                            else
-                            {
-                                _tabs[i].IsDirty = false;
-                                _isDirty = false;
-                                ApplyTabToEditor(_tabs[i]);
-                                if (forceEditorText || PreferSourceModeForPath(path))
-                                {
-                                    ApplyHostModeChrome("source");
-                                    try { SendMsg("cmd:view_set:mode:source"); } catch { }
-                                }
-                            }
-                            StampTabDisk(_tabs[i], path, diskRaw);
-                            try { SyncDiskWatchers(); } catch { }
-                        }
-                        finally { _tabOpInProgress = false; }
-
-                        Dispatcher.BeginInvoke(new Action(() =>
-                        {
-                            try { AddRecentFile(path); } catch { }
-                            try { PersistTabSession(); } catch { }
-                        }), DispatcherPriority.Background);
-                        DrainPendingOpen();
-                        return;
-                    }
-                }
-
-                // New tab path: pull current buffer first (fail-closed when dirty).
-                EnsureAtLeastOneTab();
-                if (!SyncActiveTabFromEditor(allowStaleIfClean: true, timeoutMs: 3000))
-                {
-                    NotifyEditorSyncFailedForTabOp();
-                    return;
-                }
-                SnapshotActiveTabView();
-
-                _tabOpInProgress = true;
-                try
-                {
-                    DocTab tab = ActivateTabForOpen(-1);
-
-                    tab.FilePath = path;
-                    tab.Content = content;
-                    tab.IsDirty = false;
-                    tab.Kind = DocKind.Engine;
-                    tab.NativeRole = NativeRole.None;
-                    tab.SourceEncoding = encodingName;
-                    tab.LineEnding = lineEnding;
-                    tab.TrailingNewlines = trailing;
-                    StampTabDisk(tab, path, diskRaw);
-                    ApplyTabToEditor(tab);
-                    try { SyncDiskWatchers(); } catch { }
-                    if (forceEditorText || PreferSourceModeForPath(path))
-                    {
-                        ApplyHostModeChrome("source");
-                        try { SendMsg("cmd:view_set:mode:source"); } catch { }
-                    }
-                    Dispatcher.BeginInvoke(new Action(() =>
-                    {
-                        try { AddRecentFile(path); } catch { }
-                    }), DispatcherPriority.Background);
-                }
-                finally { _tabOpInProgress = false; }
-                DrainPendingOpen();
-            }
-            catch (Exception ex)
-            {
-                _tabOpInProgress = false;
-                WinForms.MessageBox.Show("Error opening file: " + ex.Message, "Error", WinForms.MessageBoxButtons.OK, WinForms.MessageBoxIcon.Error);
-                DrainPendingOpen();
-            }
-        }
-
-        /// <summary>
-        /// Open an .epub as a book: the page gets the book's own HTML, not text.
-        ///
-        /// The payload is staged to a file and fetched rather than pushed through the
-        /// message channel, because a single omnibus runs to tens of megabytes of markup and
-        /// the staging route already exists for large documents.
-        ///
-        /// tab.Content stays empty on purpose. A book has no Markdown behind it, and an
-        /// empty Content means every path that would save, diff or restore it as text finds
-        /// nothing to write -- which is the behaviour wanted, expressed as a fact about the
-        /// document rather than as a guard bolted onto each of those paths.
-        /// </summary>
-        /// <summary>
-        /// Re-stage the active tab from the file it came from, after its staged payload
-        /// went missing. Returns true when a reload was started, so the caller can skip
-        /// the error dialog.
-        ///
-        /// Never for a dirty tab: disk does not have those edits, and silently replacing
-        /// unsaved work with the last saved version to recover from a failed fetch would
-        /// be a far worse bug than the one being recovered from. A dirty tab keeps the
-        /// inline path below, and the dialog when even that will not fit.
-        /// </summary>
-        private bool TryRestageFailedTab()
-        {
-            try
-            {
-                if (_activeTabIndex < 0 || _activeTabIndex >= _tabs.Count) return false;
-                var tab = _tabs[_activeTabIndex];
-                if (tab.Kind != DocKind.Book && tab.Kind != DocKind.Engine) return false;
-                if (string.IsNullOrEmpty(tab.FilePath) || !File.Exists(tab.FilePath)) return false;
-                if (tab.Kind == DocKind.Engine && (tab.IsDirty || _isDirty)) return false;
-                // One attempt per tab per failure. Cleared on any successful load below.
-                if (_restagedBookTabId == tab.Id) return false;
-                _restagedBookTabId = tab.Id;
-
-                string path = tab.FilePath;
-                bool book = tab.Kind == DocKind.Book;
-                // Not inline: we are inside the WebView message callback, and both of
-                // these block on script round trips the WebView cannot answer until this
-                // returns -- the same trap open_file_path documents above.
-                Dispatcher.BeginInvoke(new Action(() =>
-                {
-                    try
-                    {
-                        if (book) OpenBook(path, true);
-                        else LoadFileFromPath(path);
-                    }
-                    catch { }
-                }), DispatcherPriority.Normal);
-                return true;
-            }
-            catch { return false; }
-        }
-
-        /// <summary>Tab whose book was last re-staged, so one failure cannot loop.</summary>
-        private int _restagedBookTabId = -1;
-
-        /// <param name="target">The tab a switch is showing (ApplyTabToEditor). The book loads
-        /// into exactly that tab, only while it is still the active one; never a new tab.</param>
-        private void OpenBook(string path, bool forceLoad = false, DocTab target = null)
-        {
-            path = Path.GetFullPath(path);
-            if (DeferOrDropSwitchOpen(target, () => OpenBook(path, forceLoad, target))) return;
-
-            // Reuse the tab if the book is already open, but always load it.
-            //
-            // Switching and returning was wrong in the one case that matters: a session
-            // restores its tabs, and a book's tab carries no text, so a restored book tab
-            // is an empty document. Opening the book then found "already open", switched to
-            // the empty tab and stopped -- the book appeared to open and showed nothing.
-            // Extraction is cached, so loading again costs a re-read rather than a re-unzip.
-            int existing = target != null ? _tabs.IndexOf(target) : IndexOfTabPath(path);
-
-            if (!forceLoad && existing >= 0 && existing == _activeTabIndex && _editorReady && !string.IsNullOrEmpty(_currentFilePath) && string.Equals(Path.GetFullPath(_currentFilePath), path, StringComparison.OrdinalIgnoreCase))
-            {
-                // The book is already the active document in the DOM. Do not reload it,
-                // otherwise it wipes out incoming external search requests from ZenSeek.
-                return;
-            }
-
-            Program.PerfMark("open book: begin");
-            bool isDocx = IsDocxPath(path);
-            string assetDir;
-            string payload = isDocx
-                ? DocxReader.ReadToPayload(path, CacheDir(), out assetDir)
-                : EpubReader.ReadToPayload(path, CacheDir(), out assetDir);
-            Program.PerfMark("open book: payload read");
-            // assetsBase is baked into the payload -- and into the copy cached beside the
-            // extracted book -- as https://localbooks/... Rewrite that one prefix to the
-            // host for the mode we are in now, so a cached payload built in the other mode
-            // still resolves. Cheaper and safer than invalidating the cache.
-            if (payload != null && BookHostName() != "localbooks")
-                payload = payload.Replace("https://localbooks/", "https://" + BookHostName() + "/");
-            if (payload == null)
-            {
-                WinForms.MessageBox.Show(
-                    (isDocx ? "That file could not be read as a Word document." : "That file could not be read as an epub.") + Environment.NewLine +
-                    Environment.NewLine + Path.GetFileName(path),
-                    isDocx ? "Open Document" : "Open Book", WinForms.MessageBoxButtons.OK, WinForms.MessageBoxIcon.Warning);
-                return;
-            }
-
-            // In progress before the pulls, which wait on the page in a nested message loop
-            // where a queued tab switch could otherwise run (see SwitchToTab).
-            _tabOpInProgress = true;
-            if (existing < 0 || existing != _activeTabIndex)
-            {
-                if (!SyncActiveTabFromEditor(allowStaleIfClean: true, timeoutMs: 3000))
-                {
-                    _tabOpInProgress = false;
-                    NotifyEditorSyncFailedForTabOp();
-                    return;
-                }
-                SnapshotActiveTabView();
-            }
-            // A tab for this book may have appeared while the pulls waited: use it, never a copy.
-            if (existing < 0) existing = IndexOfTabPath(path);
-
-            _tabOpInProgress = true;
-            try
-            {
-                DocTab tab = ActivateTabForOpen(existing);
-
-                tab.FilePath = path;
-                tab.Content = "";
-                tab.IsDirty = false;
-                tab.Kind = DocKind.Book;
-                tab.NativeRole = NativeRole.None;
-                tab.SourceEncoding = isDocx ? "Docx" : "Epub";
-                tab.BookTitle = isDocx ? "" : PayloadTitle(payload);
-                ShowEditorSurface();
-                _currentFilePath = path;
-                _isDirty = false;
-                RefreshEditingAvailability();
-
-                RebuildTabStrip();
-                ClearStatusFigures();
-                UpdateStatusDisplay();
-                // With a Qwen voice reading, start the narrator while the book opens.
-                WarmNarrator();
-
-                string fileName = "book_" + Guid.NewGuid().ToString("N") + ".json";
-                string bookUrl = StageLoadPayload(fileName, payload);
-                BumpDocGen();
-
-                // Reopen where they stopped reading. A book with no remembered position --
-                // or one remembered at the very start -- opens at the cover, as it should.
-                // When ZenSeek/CLI opens with --search, skip resume: last-read block and
-                // the search match race (page thrash 13↔141) until only one jump wins.
-                int resumeAt = RememberedBookPosition(path);
-                // Only for the book the launch actually names. A ZenSeek launch carries a
-                // search, and the reason to skip the resume is that the remembered block and
-                // the search match would fight over the view -- which is true of that one
-                // document and of nothing else. The request also survives two loads before
-                // it is cleared, so as written it silently sent every book opened in between
-                // to its cover.
-                if (_pendingLaunch != null && !string.IsNullOrEmpty(_pendingLaunch.Search)
-                    && !string.IsNullOrEmpty(_pendingLaunch.FilePath)
-                    && string.Equals(Path.GetFullPath(_pendingLaunch.FilePath), path,
-                                     StringComparison.OrdinalIgnoreCase))
-                    resumeAt = -1;
-                // The ePub look and the tab's columns go with the book, so its first paint
-                // is its final one: laid out once, in its own theme, at the reader's place.
-                // Sending the columns separately remounted whatever was on the page first.
-                FillBookColumns(tab);
-                double dw, dh;
-                PredictColumnWindowChange(tab.Columns, out dw, out dh);
-                ApplyViewSettingsForType(DocType.EPub, true, tab.Columns, dw, dh);
-                SendMsg("fetch_and_load_book:" + bookUrl
-                    + (resumeAt > 0 ? "|at=" + resumeAt : ""));
-                Program.PerfMark("open book: sent to the page");
-                SendBookmarksForCurrentDocument();
-
-                Dispatcher.BeginInvoke(new Action(() =>
-                {
-                    try { AddRecentFile(path); } catch { }
-                    // Every other path that opens a file persists the session; this one did
-                    // not, so a book was only ever remembered if some later action happened
-                    // to persist. Open a book, close the app, and the tab was not there.
-                    try { PersistTabSession(); } catch { }
-                }), DispatcherPriority.Background);
-            }
-            catch (Exception ex)
-            {
-                WinForms.MessageBox.Show("Could not open the book: " + ex.Message,
-                    "Open Book", WinForms.MessageBoxButtons.OK, WinForms.MessageBoxIcon.Warning);
-            }
-            finally { _tabOpInProgress = false; }
-
-            DrainPendingOpen();
-        }
-
         // ---- PDF: read in the editor page by PDF.js -------------------------------------
         //
         // The page fetches the file from https://localpdf/<token>/<name>, answered by
@@ -18903,70 +11791,6 @@ namespace TypoZen
             }
         }
 
-        // ---- Look up's speaker with the Qwen narrator chosen ----------------------------------
-
-        /// <summary>
-        /// The quick voice closest to the narrator's: the same country (British, American...)
-        /// and gender, read from the words the narrator voice was designed from ("A British
-        /// woman with a soft northern English accent"). Only voices on this computer -- an
-        /// "Online" voice would send the word to Microsoft. Neural voices beat classic ones,
-        /// and a Windows voice beats Kokoro on a tie: it answers at once, Kokoro loads a model
-        /// first. `kokoro` says which kind the answer is. Falls back to the Windows voice last
-        /// chosen.
-        /// </summary>
-        private string PickWordVoice(out bool kokoro)
-        {
-            kokoro = false;
-            string desc = "";
-            try
-            {
-                desc = (ChosenNarrator() == BreezeNarrator.Engine
-                    ? BreezeNarrator.VoiceDescription(CacheDir(), BreezeNarrator.CurrentVoice(CacheDir()))
-                    : QwenNarrator.VoiceDescription(CacheDir(), QwenNarrator.CurrentVoice(CacheDir()))) ?? "";
-            }
-            catch { }
-            string d = " " + desc.ToLowerInvariant() + " ";
-            // Female words first: "woman" contains "man".
-            string gender = Regex.IsMatch(d, @"\b(female|woman|girl|lady|she|her)\b") ? "Female"
-                          : Regex.IsMatch(d, @"\b(male|man|boy|gentleman|he|his)\b") ? "Male" : "";
-            string country = Regex.IsMatch(d, @"\b(american|usa|u\.s\.)\b") ? "en-US"
-                           : Regex.IsMatch(d, @"\b(australian)\b") ? "en-AU"
-                           : Regex.IsMatch(d, @"\b(british|english|england|scottish|scotland|welsh|irish|rp|received pronunciation|northern|london|yorkshire)\b") ? "en-GB"
-                           : "";
-            Func<string, string, double> fit = (culture, g) =>
-                (country != "" && string.Equals(culture, country, StringComparison.OrdinalIgnoreCase) ? 4 : 0)
-                + (gender != "" && string.Equals(g, gender, StringComparison.OrdinalIgnoreCase) ? 2 : 0);
-
-            string best = _ttsVoiceId;
-            double bestScore = -1;
-            try
-            {
-                foreach (var v in TypoZen_TTS.GetVoices())
-                {
-                    if (v.Kind == "cloud") continue;
-                    double s = fit(v.Culture ?? "", v.Gender ?? "") + (v.Kind == "local" ? 1 : 0);
-                    if (s > bestScore) { bestScore = s; best = v.Id; }
-                }
-            }
-            catch { }
-            try
-            {
-                if (ExtensionCatalog.KokoroInstalled(CacheDir()))
-                {
-                    foreach (string row in ExtensionCatalog.Voices)
-                    {
-                        string group = ExtensionCatalog.VoiceGroup(row);          // "British female"
-                        string c = group.StartsWith("British", StringComparison.Ordinal) ? "en-GB" : group.StartsWith("American", StringComparison.Ordinal) ? "en-US" : "";
-                        string g = group.EndsWith("female") ? "Female" : group.EndsWith("male") ? "Male" : "";
-                        double s = fit(c, g) + 1 - 0.5;                            // neural, but loads first
-                        if (s > bestScore) { bestScore = s; best = ExtensionCatalog.VoiceId(row); kokoro = true; }
-                    }
-                }
-            }
-            catch { }
-            return best;
-        }
-
         // ---- Annotating a PDF and saving it (docs/archive/pdf-and-audit-plan.md, Phase 4) -----------
         //
         // The annotations and form entries live in the page's PDF.js until saved. The page
@@ -18985,8 +11809,8 @@ namespace TypoZen
 
         private bool ActivePdfEdited()
         {
-            return _activeTabIndex >= 0 && _activeTabIndex < _tabs.Count
-                && IsPdfTab(_tabs[_activeTabIndex]) && _tabs[_activeTabIndex].PdfEdited;
+            return ActiveTab() != null
+                && IsPdfTab(ActiveTab()) && ActiveTab().PdfEdited;
         }
 
         /// <summary>Tick the Annotate PDF item for the page's current tool.</summary>
@@ -19069,31 +11893,24 @@ namespace TypoZen
                 e.Response = reply(403, "Forbidden");
                 return;
             }
-            string tmp = null;
             try
             {
-                // Beside the target, so the swap is a rename on one volume; never over the
-                // original until the whole new file is on disk.
-                tmp = Path.Combine(Path.GetDirectoryName(target), "." + Path.GetFileName(target) + "." + job + ".tmp");
-                using (var fs = new FileStream(tmp, FileMode.CreateNew, FileAccess.Write))
-                    e.Request.Content.CopyTo(fs);
-                if (new FileInfo(tmp).Length < 8) throw new IOException("the PDF came back empty");
-                // Never swap in something that is not a PDF: the target may be the reader's own
-                // file. Today the page sends a PDF or reports an error; this keeps it that way.
-                if (!LooksLikePdf(tmp)) throw new IOException("what came back was not a PDF");
-                if (File.Exists(target)) File.Replace(tmp, target, null);
-                else File.Move(tmp, target);
-                tmp = null;
+                SafeFile.Make(target, tmp =>
+                {
+                    using (var fs = new FileStream(tmp, FileMode.Create, FileAccess.Write))
+                        e.Request.Content.CopyTo(fs);
+                    if (new FileInfo(tmp).Length < 8) throw new IOException("the PDF came back empty");
+                    // Never swap in something that is not a PDF: the target may be the reader's own
+                    // file. Today the page sends a PDF or reports an error; this keeps it that way.
+                    if (!LooksLikePdf(tmp)) throw new IOException("what came back was not a PDF");
+                    return true;
+                });
                 e.Response = reply(200, "OK");
             }
             catch (Exception ex)
             {
                 LogFault("pdf write", ex);
                 try { e.Response = reply(500, "Error"); } catch { }
-            }
-            finally
-            {
-                if (tmp != null) try { File.Delete(tmp); } catch { }
             }
         }
 
@@ -19120,23 +11937,11 @@ namespace TypoZen
             return false;
         }
 
-        private static bool CopyFileAtomic(string from, string to, out string error)
+        private static bool CopyPdf(string from, string to, out string error)
         {
             error = null;
-            string tmp = Path.Combine(Path.GetDirectoryName(to), "." + Path.GetFileName(to) + "." + Guid.NewGuid().ToString("N") + ".tmp");
-            try
-            {
-                File.Copy(from, tmp);
-                if (File.Exists(to)) File.Replace(tmp, to, null);
-                else File.Move(tmp, to);
-                return true;
-            }
-            catch (Exception ex)
-            {
-                error = ex.Message;
-                try { if (File.Exists(tmp)) File.Delete(tmp); } catch { }
-                return false;
-            }
+            try { SafeFile.Copy(from, to); return true; }
+            catch (Exception ex) { error = ex.Message; return false; }
         }
 
         /// <summary>Keep the active PDF's unsaved changes in a temp file before it is replaced.</summary>
@@ -19149,8 +11954,7 @@ namespace TypoZen
             bool clean;
             if (!WriteActivePdfTo(path, 30000, out error, out clean))
             {
-                if (!_e2eMode)
-                    WinForms.MessageBox.Show(
+                ThemedPrompt.Show(
                         "Your unsaved changes to " + Path.GetFileName(tab.FilePath) + " could not be kept (" + error + ").\n\n" +
                         "Stay on it and save them with File > Save As first.",
                         "Unsaved changes", WinForms.MessageBoxButtons.OK, WinForms.MessageBoxIcon.Warning);
@@ -19190,11 +11994,11 @@ namespace TypoZen
         private bool SavePdfTab(DocTab tab, bool saveAs)
         {
             if (tab == null || string.IsNullOrEmpty(tab.FilePath)) return false;
-            bool active = _activeTabIndex >= 0 && _activeTabIndex < _tabs.Count && _tabs[_activeTabIndex] == tab;
+            bool active = ActiveTab() != null && ActiveTab() == tab;
             if (!tab.PdfEdited && !saveAs) return true;               // nothing to write
             if (!active && tab.PdfEdited && (string.IsNullOrEmpty(tab.PdfStashPath) || !File.Exists(tab.PdfStashPath)))
             {
-                WinForms.MessageBox.Show("The changes to " + Path.GetFileName(tab.FilePath) + " are no longer available to save.",
+                ThemedPrompt.Show("The changes to " + Path.GetFileName(tab.FilePath) + " are no longer available to save.",
                     "Save", WinForms.MessageBoxButtons.OK, WinForms.MessageBoxIcon.Warning);
                 return false;
             }
@@ -19231,11 +12035,11 @@ namespace TypoZen
         {
             string error;
             bool ok = active ? WriteActivePdfTo(target, 60000, out error)
-                    : (tab.PdfEdited ? CopyFileAtomic(tab.PdfStashPath, target, out error)
-                                     : CopyFileAtomic(tab.FilePath, target, out error));
+                    : (tab.PdfEdited ? CopyPdf(tab.PdfStashPath, target, out error)
+                                     : CopyPdf(tab.FilePath, target, out error));
             if (!ok)
             {
-                WinForms.MessageBox.Show("The PDF could not be saved: " + error, "Save",
+                ThemedPrompt.Show("The PDF could not be saved: " + error, "Save",
                     WinForms.MessageBoxButtons.OK, WinForms.MessageBoxIcon.Warning);
                 return false;
             }
@@ -19265,7 +12069,7 @@ namespace TypoZen
             {
                 path = Path.GetFullPath(path);
                 if (!path.StartsWith(Path.GetFullPath(Path.GetTempPath()), StringComparison.OrdinalIgnoreCase)) return;
-                bool ok = SavePdfTabTo(_tabs[_activeTabIndex], path, true);
+                bool ok = SavePdfTabTo(ActiveTab(), path, true);
                 SendMsg("cmd:pdf_test_saved:" + (ok ? "1" : "0"));
             }
             catch (Exception ex) { LogFault("pdf save test", ex); }
@@ -19281,11 +12085,10 @@ namespace TypoZen
         // lives in the session's temp folder, and Clear Stored Data offers to remove it.
 
         /// <summary>Settings > Read text in scanned PDF pages. On unless turned off.</summary>
-        private bool _pdfOcr = true;
 
         private void SetPdfOcr(bool on)
         {
-            _pdfOcr = on;
+            _prefs.PdfOcr = on;
             SendToAllPages("pdf_ocr:" + (on ? "1" : "0"));
             if (!_applyingRestoredSettings) SaveWindowState();
         }
@@ -19363,7 +12166,7 @@ namespace TypoZen
                 { "lines", lines }
             };
             bitmap.Dispose();
-            return new System.Web.Script.Serialization.JavaScriptSerializer().Serialize(outp);
+            return Json.Text(outp);
         }
 
         private async void HandleOcrRequest(CoreWebView2 core, CoreWebView2WebResourceRequestedEventArgs e, string rest)
@@ -19425,823 +12228,11 @@ namespace TypoZen
                 LogFault("pdf ocr", ex);
                 try
                 {
-                    e.Response = reply(500, "Error", "{\"error\":" + new System.Web.Script.Serialization.JavaScriptSerializer().Serialize(ex.Message) + "}");
+                    e.Response = reply(500, "Error", "{\"error\":" + Json.Text(ex.Message) + "}");
                 }
                 catch { }
             }
             finally { if (deferral != null) deferral.Complete(); }
-        }
-
-        // ---- Saving pages and pictures from a PDF (docs/archive/pdf-and-audit-plan.md, Phase 2b) ----
-        //
-        // File > Save Pages as Images / Save All Images in PDF. The host asks the page what it
-        // needs for the dialog (pdf_export_ask -> pdf_export_info), shows it and a folder
-        // picker, then starts a job in the page (pdf_export_run). The page does the drawing and
-        // POSTs each file to https://localpdf/export/<job>/<name>, written here into that
-        // job's folder and nowhere else; progress and the end come back as messages.
-
-        private sealed class PdfExportJob
-        {
-            public string Id, Kind, Folder;
-            public int Files;
-            public bool Finished;
-            // Pictures read straight from the file (PdfPictures): the host's part of the job,
-            // what it saved, and whether the reader asked it to stop. The viewer's part, if any,
-            // follows under the same job id.
-            public bool Host, CancelRequested;
-            public PdfPictures.Result HostResult;
-            public int ViewerPictures = -1;
-            public string HostNote;
-            public Window Progress;
-            public TextBlock Label;
-            public ProgressBar Bar;
-            public Button Cancel;
-        }
-        private readonly Dictionary<string, PdfExportJob> _pdfExportJobs = new Dictionary<string, PdfExportJob>();
-
-        // The last choices, offered again next time in this session.
-        private bool _pdfExportJpeg = false;
-        private int _pdfExportDpi = 300, _pdfExportQuality = 90;
-        private bool _pdfExportSkipSmall = true, _pdfExportDedupe = true, _pdfExportPerPage = false;
-        // Save All Images: "original" (as stored, read by PdfPictures), "png" (all converted,
-        // losslessly) or "viewer" (decoded by PDF.js in the page, the method before 0.8.2).
-        private string _pdfExportMethod = "original";
-        private string _pdfExportFolder;
-
-        private void AskPdfExport(string kind)
-        {
-            if (!ActiveIsPdf()) return;
-            SendMsg("pdf_export_ask:" + kind);
-        }
-
-        private static double JsonNumber(Dictionary<string, object> d, string key)
-        {
-            object v;
-            if (d == null || !d.TryGetValue(key, out v) || v == null) return 0;
-            try { return Convert.ToDouble(v, System.Globalization.CultureInfo.InvariantCulture); } catch { return 0; }
-        }
-
-        /// <summary>"1-5, 8" -> [1..5, 8] within 1..n, in order, each once; null if unreadable.</summary>
-        private static List<int> ParsePageList(string text, int n)
-        {
-            var seen = new HashSet<int>();
-            var list = new List<int>();
-            foreach (string raw in (text ?? "").Split(','))
-            {
-                string part = raw.Trim().Replace('–', '-');
-                if (part.Length == 0) continue;
-                int a, b;
-                int dash = part.IndexOf('-');
-                if (dash > 0)
-                {
-                    if (!int.TryParse(part.Substring(0, dash).Trim(), out a) || !int.TryParse(part.Substring(dash + 1).Trim(), out b)) return null;
-                }
-                else
-                {
-                    if (!int.TryParse(part, out a)) return null;
-                    b = a;
-                }
-                if (a < 1 || b < a || b > n) return null;
-                for (int p = a; p <= b; p++) if (seen.Add(p)) list.Add(p);
-            }
-            if (list.Count == 0) return null;
-            list.Sort();
-            return list;
-        }
-
-        private void ShowPdfExportDialog(string json)
-        {
-            if (!ActiveIsPdf()) return;
-            Dictionary<string, object> info = null;
-            try { info = new System.Web.Script.Serialization.JavaScriptSerializer().Deserialize<Dictionary<string, object>>(json); } catch { }
-            string kind = info != null && info.ContainsKey("kind") ? Convert.ToString(info["kind"]) : "pages";
-            bool pages = kind != "images";
-            int n = (int)JsonNumber(info, "pages");
-            int current = Math.Max(1, (int)JsonNumber(info, "page"));
-            double wPt = JsonNumber(info, "w"), hPt = JsonNumber(info, "h");
-            if (n <= 0)
-            {
-                ThemedPrompt.Show(this, "The PDF has not finished opening yet. Try again in a moment.",
-                    pages ? "Save Pages as Images" : "Save All Images in PDF",
-                    MessageBoxButton.OK, MessageBoxImage.Information);
-                return;
-            }
-
-            var win = new Window
-            {
-                Title = pages ? "Save Pages as Images" : "Save All Images in PDF",
-                SizeToContent = SizeToContent.Height,
-                Width = 480,
-                WindowStartupLocation = WindowStartupLocation.CenterOwner,
-                ResizeMode = ResizeMode.NoResize,
-                ShowInTaskbar = false,
-                Background = this.Background,
-                Foreground = this.Foreground
-            };
-            try { win.Owner = this; } catch { }
-            DialogTheme.Apply(win, this);
-
-            var shell = new Grid();
-            shell.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-            shell.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-
-            var root = new StackPanel { Margin = new Thickness(18, 16, 18, 8) };
-            Func<string, TextBlock> heading = (text) =>
-            {
-                var t = new TextBlock { Text = text, FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, root.Children.Count == 0 ? 0 : 12, 0, 2) };
-                root.Children.Add(t);
-                return t;
-            };
-            Func<string, string, bool, RadioButton> radio = (group, label, on) =>
-            {
-                var r = new RadioButton { GroupName = group, IsChecked = on, Margin = new Thickness(0, 4, 0, 0), Foreground = win.Foreground, Content = new TextBlock { Text = label, TextWrapping = TextWrapping.Wrap } };
-                return r;
-            };
-            Func<string, int, TextBox> box = (text, width) => new TextBox
-            {
-                Text = text, Width = width, Height = 26, Margin = new Thickness(8, 0, 0, 0),
-                Padding = new Thickness(6, 0, 6, 0), VerticalContentAlignment = VerticalAlignment.Center,
-                VerticalAlignment = VerticalAlignment.Center
-            };
-            Func<UIElement, UIElement, StackPanel> line = (a, b) =>
-            {
-                var sp = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 4, 0, 0) };
-                sp.Children.Add(a);
-                if (b != null) sp.Children.Add(b);
-                root.Children.Add(sp);
-                return sp;
-            };
-
-            RadioButton rbPng = null, rbJpg = null, rb150 = null, rb300 = null, rb600 = null, rbDpi = null;
-            TextBox tbQuality = null, tbDpi = null;
-            TextBlock sizeNote = null;
-            CheckBox cbSmall = null, cbDedupe = null, cbPerPage = null;
-            if (pages)
-            {
-                heading("Format");
-                rbPng = radio("fmt", "PNG -- lossless; best for text and diagrams", !_pdfExportJpeg);
-                root.Children.Add(rbPng);
-                rbJpg = radio("fmt", "JPEG -- smaller; best for photos.  Quality", _pdfExportJpeg);
-                tbQuality = box(_pdfExportQuality.ToString(), 44);
-                line(rbJpg, tbQuality);
-
-                heading("Resolution");
-                int d = _pdfExportDpi;
-                bool preset = d == 150 || d == 300 || d == 600;
-                rb150 = radio("dpi", "150 DPI -- screen and sharing", d == 150); root.Children.Add(rb150);
-                rb300 = radio("dpi", "300 DPI -- print", d == 300); root.Children.Add(rb300);
-                rb600 = radio("dpi", "600 DPI -- archival, fine text", d == 600); root.Children.Add(rb600);
-                rbDpi = radio("dpi", "Other:", !preset);
-                tbDpi = box(preset ? "" : d.ToString(), 56);
-                line(rbDpi, tbDpi).Children.Add(new TextBlock { Text = "  DPI", VerticalAlignment = VerticalAlignment.Center });
-                sizeNote = new TextBlock { Opacity = 0.75, Margin = new Thickness(0, 6, 0, 0), TextWrapping = TextWrapping.Wrap };
-                root.Children.Add(sizeNote);
-            }
-
-            heading("Pages");
-            var rbAll = radio("pages", n == 1 ? "The page" : "All " + n + " pages", true); root.Children.Add(rbAll);
-            var rbThis = radio("pages", "This page (p. " + current + ")", false);
-            if (n > 1) root.Children.Add(rbThis);
-            var rbRange = radio("pages", "Pages:", false);
-            var tbRange = box("", 140);
-            if (n > 1) line(rbRange, tbRange).Children.Add(new TextBlock { Text = "  e.g. 1-5, 8", Opacity = 0.65, VerticalAlignment = VerticalAlignment.Center });
-            tbRange.GotFocus += (s2, e2) => { rbRange.IsChecked = true; };
-
-            RadioButton rbOriginal = null, rbAllPng = null, rbViewer = null;
-            if (!pages)
-            {
-                heading("Method");
-                rbOriginal = radio("method", "Original files (PdfPig accelerated)", _pdfExportMethod == "original");
-                rbAllPng = radio("method", "All as PNG (PdfPig accelerated)", _pdfExportMethod == "png");
-                rbViewer = radio("method", "Images extracted via PDF.js (slowest)", _pdfExportMethod == "viewer");
-                root.Children.Add(rbOriginal); root.Children.Add(rbAllPng); root.Children.Add(rbViewer);
-
-                heading("Options");
-                cbSmall = new CheckBox { IsChecked = _pdfExportSkipSmall, Margin = new Thickness(0, 4, 0, 0), Foreground = win.Foreground, Content = new TextBlock { Text = "Skip small pictures (under 32 x 32 pixels: icons, bullets)", TextWrapping = TextWrapping.Wrap } };
-                cbDedupe = new CheckBox { IsChecked = _pdfExportDedupe, Margin = new Thickness(0, 4, 0, 0), Foreground = win.Foreground, Content = new TextBlock { Text = "Save a picture used on several pages once (a logo in every header)", TextWrapping = TextWrapping.Wrap } };
-                cbPerPage = new CheckBox { IsChecked = _pdfExportPerPage, Margin = new Thickness(0, 4, 0, 0), Foreground = win.Foreground, Content = new TextBlock { Text = "One subfolder per page", TextWrapping = TextWrapping.Wrap } };
-                root.Children.Add(cbSmall); root.Children.Add(cbDedupe); root.Children.Add(cbPerPage);
-                root.Children.Add(new TextBlock
-                {
-                    Text = "Original files keeps each picture exactly as stored (a JPEG stays the same JPEG) and "
-                         + "saves the rest as lossless PNG. Every picture is saved at the size it is stored in the "
-                         + "PDF, not as it looks on the page. One PdfPig cannot copy as it is -- with transparency, "
-                         + "some scans -- is extracted via PDF.js instead. Page text is never included.",
-                    TextWrapping = TextWrapping.Wrap, Opacity = 0.75, Margin = new Thickness(0, 12, 0, 0)
-                });
-            }
-
-            Func<int> chosenDpi = () =>
-            {
-                if (!pages) return 0;
-                if (rb150.IsChecked == true) return 150;
-                if (rb300.IsChecked == true) return 300;
-                if (rb600.IsChecked == true) return 600;
-                int v; return int.TryParse(tbDpi.Text.Trim(), out v) ? v : -1;
-            };
-            Action updateSize = () =>
-            {
-                if (sizeNote == null) return;
-                int dv = chosenDpi();
-                if (dv < 36 || dv > 1200) { sizeNote.Text = "Choose a resolution from 36 to 1200 DPI."; return; }
-                sizeNote.Text = "Page 1 will be " + Math.Floor(wPt / 72.0 * dv) + " x " + Math.Floor(hPt / 72.0 * dv) + " pixels.";
-            };
-            if (pages)
-            {
-                foreach (var r in new[] { rb150, rb300, rb600, rbDpi }) { r.Checked += (s2, e2) => updateSize(); }
-                tbDpi.TextChanged += (s2, e2) => { if (tbDpi.IsKeyboardFocused) rbDpi.IsChecked = true; updateSize(); };
-                tbQuality.GotFocus += (s2, e2) => { rbJpg.IsChecked = true; };
-                updateSize();
-            }
-
-            var row = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right };
-            var cancel = new Button { Content = "Cancel", MinWidth = 88, Height = 30, Margin = new Thickness(0, 0, 8, 0), IsCancel = true };
-            var ok = new Button { Content = "Choose Folder...", MinWidth = 124, Height = 30, IsDefault = true, Padding = new Thickness(12, 4, 12, 4) };
-            DialogTheme.SetPrimary(win, ok);
-            row.Children.Add(cancel); row.Children.Add(ok);
-            Grid.SetRow(root, 0);
-            shell.Children.Add(root);
-            var foot = DialogTheme.MakeFooter(win, row);
-            Grid.SetRow(foot, 1);
-            shell.Children.Add(foot);
-            win.Content = shell;
-
-            List<int> list = null;
-            int dpi = 0, quality = 90;
-            ok.Click += (s2, e2) =>
-            {
-                string title = win.Title;
-                if (rbAll.IsChecked == true) { list = new List<int>(); for (int p = 1; p <= n; p++) list.Add(p); }
-                else if (rbThis.IsChecked == true) list = new List<int> { current };
-                else list = ParsePageList(tbRange.Text, n);
-                if (list == null)
-                {
-                    ThemedPrompt.Show(win, "Pages must be numbers from 1 to " + n + ", like 1-5, 8.", title,
-                        MessageBoxButton.OK, MessageBoxImage.Information);
-                    return;
-                }
-                if (pages)
-                {
-                    dpi = chosenDpi();
-                    if (dpi < 36 || dpi > 1200)
-                    {
-                        ThemedPrompt.Show(win, "Choose a resolution from 36 to 1200 DPI.", title,
-                            MessageBoxButton.OK, MessageBoxImage.Information);
-                        return;
-                    }
-                    if (rbJpg.IsChecked == true && (!int.TryParse(tbQuality.Text.Trim(), out quality) || quality < 1 || quality > 100))
-                    {
-                        ThemedPrompt.Show(win, "JPEG quality is a number from 1 to 100 (90 is a good choice).", title,
-                            MessageBoxButton.OK, MessageBoxImage.Information);
-                        return;
-                    }
-                }
-                win.DialogResult = true;
-            };
-            bool? shown = null;
-            try { shown = win.ShowDialog(); } catch { return; }
-            if (shown != true || list == null) return;
-
-            if (pages)
-            {
-                _pdfExportJpeg = rbJpg.IsChecked == true;
-                _pdfExportDpi = dpi;
-                if (_pdfExportJpeg) _pdfExportQuality = quality;
-            }
-            else
-            {
-                _pdfExportSkipSmall = cbSmall.IsChecked == true;
-                _pdfExportDedupe = cbDedupe.IsChecked == true;
-                _pdfExportPerPage = cbPerPage.IsChecked == true;
-                _pdfExportMethod = rbViewer.IsChecked == true ? "viewer" : rbAllPng.IsChecked == true ? "png" : "original";
-            }
-
-            string start = _pdfExportFolder;
-            if (string.IsNullOrEmpty(start) || !Directory.Exists(start))
-            {
-                try { start = Path.GetDirectoryName(_currentFilePath); } catch { start = null; }
-            }
-            string folder = FolderPicker.Pick(this, pages ? "Save the pages in" : "Save the pictures in", start);
-            if (string.IsNullOrEmpty(folder)) return;
-            _pdfExportFolder = folder;
-            StartPdfExport(pages ? "pages" : "images", folder, list, _pdfExportJpeg ? "jpeg" : "png", _pdfExportDpi,
-                _pdfExportQuality, _pdfExportSkipSmall, _pdfExportDedupe, _pdfExportPerPage, pages ? "viewer" : _pdfExportMethod);
-        }
-
-        private void StartPdfExport(string kind, string folder, List<int> pages, string format, int dpi, int quality,
-                                    bool skipSmall, bool dedupe, bool perPage, string method)
-        {
-            var job = new PdfExportJob { Id = Guid.NewGuid().ToString("N"), Kind = kind, Folder = folder };
-            _pdfExportJobs[job.Id] = job;
-            ShowPdfExportProgress(job, pages.Count);
-            if (kind == "images" && (method == "original" || method == "png"))
-            {
-                StartDirectPictureExport(job, pages, method == "png", skipSmall, dedupe, perPage);
-                return;
-            }
-            SendViewerExport(job, kind, pages, format, dpi, quality, skipSmall, dedupe, perPage, null);
-        }
-
-        /// <summary>The page's own export (PDF.js). `only`: the pictures the host left to it.</summary>
-        private void SendViewerExport(PdfExportJob job, string kind, List<int> pages, string format, int dpi, int quality,
-                                      bool skipSmall, bool dedupe, bool perPage, Dictionary<string, object> only)
-        {
-            var run = new Dictionary<string, object>
-            {
-                { "job", job.Id }, { "kind", kind }, { "pages", pages }, { "format", format }, { "dpi", dpi },
-                { "quality", quality }, { "skipSmall", skipSmall }, { "dedupe", dedupe }, { "perPage", perPage },
-                { "base", Path.GetFileNameWithoutExtension(_currentFilePath ?? "PDF") }
-            };
-            if (only != null) run["only"] = only;
-            SendMsg("pdf_export_run:" + new System.Web.Script.Serialization.JavaScriptSerializer().Serialize(run));
-        }
-
-        /// <summary>
-        /// Save All Images read straight from the file (PdfPictures), off the UI thread. What it
-        /// cannot hand over as it is goes to the viewer afterwards, picture by picture; a file it
-        /// cannot open at all (a password typed into the viewer, a PDF it cannot parse) goes to
-        /// the viewer whole.
-        /// </summary>
-        private void StartDirectPictureExport(PdfExportJob job, List<int> pages, bool png, bool skipSmall, bool dedupe, bool perPage)
-        {
-            job.Host = true;
-            DocTab tab = (_activeTabIndex >= 0 && _activeTabIndex < _tabs.Count) ? _tabs[_activeTabIndex] : null;
-            // The PDF on screen: its unsaved-changes copy when there is one, as OpenPdf serves it.
-            string source = (tab != null && tab.PdfEdited && !string.IsNullOrEmpty(tab.PdfStashPath) && File.Exists(tab.PdfStashPath))
-                ? tab.PdfStashPath : _currentFilePath;
-            string baseName = SafeExportName(Path.GetFileNameWithoutExtension(_currentFilePath ?? "PDF"));
-            if (baseName.Length == 0) baseName = "PDF";
-            System.Threading.Tasks.Task.Run(() =>
-            {
-                PdfPictures.Result r = null;
-                string why = null;
-                try
-                {
-                    r = PdfPictures.Extract(source, pages, job.Folder, baseName, png, skipSmall, dedupe, perPage,
-                        () => job.CancelRequested,
-                        (done, files) => Dispatcher.BeginInvoke(new Action(() =>
-                            PdfExportProgress(job.Id + "|" + done + "|" + pages.Count + "|" + files))));
-                }
-                catch (Exception ex) { why = ex.Message; LogFault("pdf pictures", ex); }
-                Dispatcher.BeginInvoke(new Action(() => FinishDirectPictureExport(job, r, why, pages, skipSmall, dedupe, perPage)));
-            });
-        }
-
-        private void FinishDirectPictureExport(PdfExportJob job, PdfPictures.Result r, string why, List<int> pages,
-                                               bool skipSmall, bool dedupe, bool perPage)
-        {
-            if (job.Finished) return;
-            if (r == null)
-            {
-                // Nothing read: the viewer does the whole job, and the result says why.
-                job.HostNote = "The pictures were saved by the viewer's method: the PDF could not be read directly"
-                    + (string.IsNullOrEmpty(why) ? "." : " (" + why + ").");
-                SendViewerExport(job, "images", pages, "png", 0, 90, skipSmall, dedupe, perPage, null);
-                return;
-            }
-            job.HostResult = r;
-            job.Files += r.Files;
-            if (r.Cancelled || r.Fallbacks.Count == 0 || job.CancelRequested)
-            {
-                PdfExportFinish(job, new Dictionary<string, object> { { "job", job.Id }, { "cancelled", r.Cancelled || job.CancelRequested } });
-                return;
-            }
-            // The rest, by page: the sizes to find there (or every picture, for a page the host
-            // could not read at all), numbered on after the ones the host already saved.
-            var only = new Dictionary<string, object>();
-            var fallbackPages = new List<int>();
-            foreach (var f in r.Fallbacks)
-            {
-                string key = f.Page.ToString();
-                object o;
-                Dictionary<string, object> entry;
-                if (only.TryGetValue(key, out o)) entry = (Dictionary<string, object>)o;
-                else
-                {
-                    int start;
-                    r.WrittenOnPage.TryGetValue(f.Page, out start);
-                    List<int[]> saved;
-                    r.SavedSizesOnPage.TryGetValue(f.Page, out saved);
-                    entry = new Dictionary<string, object> { { "sizes", new List<int[]>() }, { "all", false }, { "start", start },
-                        { "saved", saved ?? new List<int[]>() } };
-                    only[key] = entry;
-                    fallbackPages.Add(f.Page);
-                }
-                if (f.Width < 0) entry["all"] = true;
-                else ((List<int[]>)entry["sizes"]).Add(new[] { f.Width, f.Height });
-            }
-            fallbackPages.Sort();
-            job.ViewerPictures = r.Fallbacks.Count;
-            if (job.Label != null) job.Label.Text = "Saving " + r.Fallbacks.Count + (r.Fallbacks.Count == 1 ? " picture" : " pictures") + " by the viewer's method...";
-            SendViewerExport(job, "images", fallbackPages, "png", 0, 90, skipSmall, dedupe, perPage, only);
-        }
-
-        private void ShowPdfExportProgress(PdfExportJob job, int total)
-        {
-            var win = new Window
-            {
-                Title = job.Kind == "pages" ? "Saving pages" : "Saving pictures",
-                SizeToContent = SizeToContent.Height,
-                Width = 420,
-                WindowStartupLocation = WindowStartupLocation.CenterOwner,
-                ResizeMode = ResizeMode.NoResize,
-                ShowInTaskbar = false,
-                Background = this.Background,
-                Foreground = this.Foreground
-            };
-            try { win.Owner = this; } catch { }
-            DialogTheme.Apply(win, this);
-            var root = new StackPanel { Margin = new Thickness(18, 16, 18, 16) };
-            job.Label = new TextBlock { Text = "Starting...", TextWrapping = TextWrapping.Wrap };
-            job.Bar = new ProgressBar { Height = 8, Minimum = 0, Maximum = Math.Max(1, total), Margin = new Thickness(0, 12, 0, 0) };
-            job.Cancel = new Button { Content = "Cancel", MinWidth = 88, Height = 30, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 16, 0, 0), IsCancel = true };
-            root.Children.Add(job.Label); root.Children.Add(job.Bar); root.Children.Add(job.Cancel);
-            win.Content = root;
-            Action stop = () =>
-            {
-                if (job.Finished) return;
-                job.CancelRequested = true;                 // the host's part, if it is running
-                SendMsg("pdf_export_cancel:" + job.Id);
-                job.Label.Text = "Stopping after this page...";
-                job.Cancel.IsEnabled = false;
-            };
-            job.Cancel.Click += (s, e) => stop();
-            win.Closing += (s, e) => { if (!job.Finished) { e.Cancel = true; stop(); } };
-            job.Progress = win;
-            try { win.Show(); } catch { }
-        }
-
-        private void PdfExportProgress(string body)
-        {
-            // "<job>|<pages done>|<pages in all>|<files saved>"
-            string[] p = body.Split('|');
-            PdfExportJob job;
-            if (p.Length < 4 || !_pdfExportJobs.TryGetValue(p[0], out job) || job.Label == null) return;
-            int done, total, files;
-            int.TryParse(p[1], out done); int.TryParse(p[2], out total); int.TryParse(p[3], out files);
-            Dispatcher.BeginInvoke(new Action(() =>
-            {
-                try
-                {
-                    if (job.Finished) return;
-                    job.Bar.Value = Math.Min(job.Bar.Maximum, done);
-                    if (job.Cancel.IsEnabled)
-                        job.Label.Text = "Page " + Math.Min(total, done + 1) + " of " + total + " -- "
-                            + files + (files == 1 ? " file" : " files") + " saved";
-                }
-                catch { }
-            }));
-        }
-
-        private void PdfExportDone(string json)
-        {
-            Dictionary<string, object> r = null;
-            try { r = new System.Web.Script.Serialization.JavaScriptSerializer().Deserialize<Dictionary<string, object>>(json); } catch { }
-            if (r == null || !r.ContainsKey("job")) return;
-            PdfExportJob job;
-            if (!_pdfExportJobs.TryGetValue(Convert.ToString(r["job"]), out job)) return;
-            PdfExportFinish(job, r);
-        }
-
-        /// <summary>
-        /// The end of a job: the page's result, with the host's own part added when it read
-        /// pictures straight from the file. Summed here so the reader gets one report.
-        /// </summary>
-        private void PdfExportFinish(PdfExportJob job, Dictionary<string, object> r)
-        {
-            string id = job.Id;
-            if (!_pdfExportJobs.ContainsKey(id)) return;
-            var h = job.HostResult;
-            if (h != null)
-            {
-                Func<string, int, int> add = (key, extra) => { int v = (int)JsonNumber(r, key) + extra; r[key] = v; return v; };
-                add("originals", h.Originals); add("small", h.Small); add("repeats", h.Repeats); add("unreadable", h.Unreadable);
-                r["viewer"] = job.ViewerPictures > 0 ? job.ViewerPictures : 0;
-            }
-            if (!r.ContainsKey("kind")) r["kind"] = job.Kind;
-            _pdfExportJobs.Remove(id);
-            job.Finished = true;
-            try { if (job.Progress != null) job.Progress.Close(); } catch { }
-
-            int files = job.Files;                        // what was actually written here
-            bool pages = job.Kind == "pages";
-            string error = r.ContainsKey("error") ? Convert.ToString(r["error"]) : "";
-            bool cancelled = r.ContainsKey("cancelled") && Convert.ToBoolean(r["cancelled"]);
-            string what = pages ? (files == 1 ? "page" : "pages") : (files == 1 ? "picture" : "pictures");
-            var sb = new StringBuilder();
-            if (!string.IsNullOrEmpty(error)) sb.Append("Saving stopped: " + error + "\n\n");
-            else if (cancelled) sb.Append("Cancelled.\n\n");
-            if (files == 0 && !pages && string.IsNullOrEmpty(error) && !cancelled)
-                sb.Append("No pictures were found on those pages.");
-            else
-                sb.Append("Saved " + files + " " + what + " to\n" + job.Folder);
-            int reduced = (int)JsonNumber(r, "reduced"), originals = (int)JsonNumber(r, "originals");
-            int small = (int)JsonNumber(r, "small"), repeats = (int)JsonNumber(r, "repeats");
-            if (reduced > 0) sb.Append("\n\n" + reduced + (reduced == 1 ? " page was" : " pages were") + " too large to draw at that resolution and "
-                                       + (reduced == 1 ? "was" : "were") + " saved smaller.");
-            if (!pages)
-            {
-                var notes = new List<string>();
-                if (originals > 0) notes.Add(originals + " kept " + (originals == 1 ? "its" : "their") + " original JPEG bytes");
-                if (small > 0) notes.Add(small + " small " + (small == 1 ? "picture was" : "pictures were") + " skipped");
-                if (repeats > 0) notes.Add(repeats + " repeated " + (repeats == 1 ? "picture was" : "pictures were") + " saved once");
-                int unreadable = (int)JsonNumber(r, "unreadable");
-                if (unreadable > 0) notes.Add(unreadable + (unreadable == 1 ? " picture" : " pictures") + " could not be read and " + (unreadable == 1 ? "was" : "were") + " left out");
-                int viewer = (int)JsonNumber(r, "viewer");
-                if (viewer > 0) notes.Add(viewer + (viewer == 1 ? " picture was" : " pictures were") + " saved by the viewer's method (transparency, some scans)");
-                if (notes.Count > 0) sb.Append("\n\n" + string.Join("; ", notes) + ".");
-                if (!string.IsNullOrEmpty(job.HostNote)) sb.Append("\n\n" + job.HostNote);
-            }
-            // A test run keeps quiet; the result goes to the page for the test to read.
-            if (_e2eMode || _pdfExportTestMode)
-            {
-                r["files"] = files;
-                if (!string.IsNullOrEmpty(job.HostNote)) r["note"] = job.HostNote;
-                try { SendMsg("pdf_export_result:" + new System.Web.Script.Serialization.JavaScriptSerializer().Serialize(r)); } catch { }
-                return;
-            }
-            if (files > 0)
-            {
-                sb.Append("\n\nOpen the folder?");
-                var ans = ThemedPrompt.Show(sb.ToString(), pages ? "Save Pages as Images" : "Save All Images in PDF",
-                    WinForms.MessageBoxButtons.YesNo, WinForms.MessageBoxIcon.Information);
-                if (ans == WinForms.DialogResult.Yes)
-                {
-                    try { Process.Start("explorer.exe", "\"" + job.Folder + "\""); } catch { }
-                }
-            }
-            else
-            {
-                ThemedPrompt.Show(this, sb.ToString(), pages ? "Save Pages as Images" : "Save All Images in PDF",
-                    MessageBoxButton.OK, MessageBoxImage.Information);
-            }
-        }
-
-        // Tests (--debug only): run an export without the dialog or the folder picker, into a
-        // folder under the temp directory, and keep the result instead of showing it.
-        private bool _pdfExportTestMode;
-
-        private void StartPdfExportForTest(string json)
-        {
-            if (!Program.DebugLogEnabled) return;
-            try
-            {
-                var d = new System.Web.Script.Serialization.JavaScriptSerializer().Deserialize<Dictionary<string, object>>(json);
-                string folder = Path.GetFullPath(Convert.ToString(d["folder"]));
-                if (!folder.StartsWith(Path.GetFullPath(Path.GetTempPath()), StringComparison.OrdinalIgnoreCase)) return;
-                var pages = new List<int>();
-                foreach (object o in (System.Collections.IEnumerable)d["pages"]) pages.Add(Convert.ToInt32(o));
-                _pdfExportTestMode = true;
-                Directory.CreateDirectory(folder);
-                StartPdfExport(Convert.ToString(d["kind"]), folder, pages, Convert.ToString(d["format"]),
-                    (int)JsonNumber(d, "dpi"), (int)JsonNumber(d, "quality"),
-                    Convert.ToBoolean(d["skipSmall"]), Convert.ToBoolean(d["dedupe"]), Convert.ToBoolean(d["perPage"]),
-                    // The viewer's method unless the test names another: pdf-export-app predates them.
-                    d.ContainsKey("method") ? Convert.ToString(d["method"]) : "viewer");
-            }
-            catch (Exception ex) { LogFault("pdf export test", ex); }
-        }
-
-        /// <summary>A file the page is handing over for an export job.</summary>
-        private void WritePdfExportFile(CoreWebView2 core, CoreWebView2WebResourceRequestedEventArgs e, string rest)
-        {
-            Func<int, string, CoreWebView2WebResourceResponse> reply = (code, text) =>
-                core.Environment.CreateWebResourceResponse(null, code, text,
-                    "Access-Control-Allow-Origin: *\r\nCache-Control: no-store");
-            try
-            {
-                int slash = rest.IndexOf('/');
-                PdfExportJob job;
-                if (slash <= 0 || !string.Equals(e.Request.Method, "POST", StringComparison.OrdinalIgnoreCase)
-                    || !_pdfExportJobs.TryGetValue(Uri.UnescapeDataString(rest.Substring(0, slash)), out job)
-                    || job.Finished || e.Request.Content == null)
-                {
-                    e.Response = reply(403, "Forbidden");
-                    return;
-                }
-                // At most one subfolder, each part a plain file name: nothing can climb out
-                // of the folder the reader chose.
-                string[] parts = rest.Substring(slash + 1).Split('/');
-                if (parts.Length > 2) { e.Response = reply(400, "Bad Request"); return; }
-                string dir = job.Folder;
-                for (int i = 0; i < parts.Length - 1; i++)
-                {
-                    string d = SafeExportName(Uri.UnescapeDataString(parts[i]));
-                    if (d.Length == 0) { e.Response = reply(400, "Bad Request"); return; }
-                    dir = Path.Combine(dir, d);
-                }
-                string name = SafeExportName(Uri.UnescapeDataString(parts[parts.Length - 1]));
-                string ext = Path.GetExtension(name).ToLowerInvariant();
-                if (name.Length == 0 || (ext != ".png" && ext != ".jpg")) { e.Response = reply(400, "Bad Request"); return; }
-                Directory.CreateDirectory(dir);
-                // Never over an existing file: a second export beside the first gets " (2)".
-                string path = Path.Combine(dir, name);
-                for (int k = 2; File.Exists(path); k++)
-                    path = Path.Combine(dir, Path.GetFileNameWithoutExtension(name) + " (" + k + ")" + ext);
-                using (var fs = new FileStream(path, FileMode.CreateNew, FileAccess.Write))
-                    e.Request.Content.CopyTo(fs);
-                job.Files++;
-                e.Response = reply(200, "OK");
-            }
-            catch (Exception ex)
-            {
-                LogFault("pdf export write", ex);
-                try { e.Response = reply(500, "Error"); } catch { }
-            }
-        }
-
-        private static string SafeExportName(string s)
-        {
-            if (string.IsNullOrEmpty(s)) return "";
-            var bad = Path.GetInvalidFileNameChars();
-            var sb = new StringBuilder();
-            foreach (char c in s) sb.Append(Array.IndexOf(bad, c) >= 0 ? '_' : c);
-            string r = sb.ToString().Trim().TrimEnd('.').Trim();
-            return r.Length > 150 ? r.Substring(0, 150) : r;
-        }
-
-        /// <param name="target">As OpenBook: the tab a switch is showing, and only that tab.</param>
-        private async void OpenPdf(string path, bool forceLoad = false, DocTab target = null)
-        {
-            path = Path.GetFullPath(path);
-            if (DeferOrDropSwitchOpen(target, () => OpenPdf(path, forceLoad, target))) return;
-            int existing = target != null ? _tabs.IndexOf(target) : IndexOfTabPath(path);
-            if (!forceLoad && existing >= 0 && existing == _activeTabIndex && _editorReady
-                && string.Equals(_currentFilePath, path, StringComparison.OrdinalIgnoreCase))
-            {
-                // Already the document on screen. Not another open. If its page was only
-                // hidden, put it back; do not count that.
-                if (_pdfWebView != null && _pdfPageReady && !_pdfSurfaceVisible)
-                    ShowPdfSurface();
-                return;
-            }
-
-            // In progress before the pulls (see SwitchToTab).
-            _tabOpInProgress = true;
-            if (existing < 0 || existing != _activeTabIndex)
-            {
-                if (!SyncActiveTabFromEditor(allowStaleIfClean: true, timeoutMs: 3000))
-                {
-                    _tabOpInProgress = false;
-                    NotifyEditorSyncFailedForTabOp();
-                    return;
-                }
-                SnapshotActiveTabView();
-            }
-            if (existing < 0) existing = IndexOfTabPath(path);
-
-            _tabOpInProgress = true;
-            try
-            {
-                DocTab tab = ActivateTabForOpen(existing);
-                tab.FilePath = path;
-                tab.Content = "";
-                tab.IsDirty = false;
-                tab.Kind = DocKind.Pdf;
-                tab.NativeRole = NativeRole.None;
-                tab.SourceEncoding = "PDF";
-                _currentFilePath = path;
-                _isDirty = false;
-                RefreshEditingAvailability();
-                RebuildTabStrip();
-                ClearStatusFigures();
-                UpdateStatusDisplay();
-
-                // Opens 1-5 share one renderer. Leaving the fifth destroys it (see
-                // LeavePdfSurface). Opening another while the fifth is still up destroys
-                // it here, before this open is counted, so the sixth open is the slow one
-                // and is open 1 of the next five. A theme redraw never reaches this method.
-                if (_pdfOpens >= PdfRendererRefreshOpens)
-                    RetirePdfSurface();
-                bool surfaceUp = await EnsurePdfSurfaceAsync();
-                if (!surfaceUp)
-                {
-                    if (!_e2eMode)
-                        WinForms.MessageBox.Show("Could not open the PDF reader.",
-                            "Open PDF", WinForms.MessageBoxButtons.OK, WinForms.MessageBoxIcon.Warning);
-                    ShowEditorSurface();
-                }
-                else
-                {
-                    _pdfOpens++;
-                    ShowPdfSurface();
-                    // After the PDF page is the one SendMsg reaches, so the generation
-                    // and the file both land on that page.
-                    BumpDocGen();
-
-                    int page = RememberedBookPosition(path);
-                    // Coming back to a PDF with unsaved changes: open the copy that holds them.
-                    string serve = (tab.PdfEdited && !string.IsNullOrEmpty(tab.PdfStashPath) && File.Exists(tab.PdfStashPath))
-                        ? tab.PdfStashPath : path;
-                    _pdfStashStale = false;
-                    // The PDF look (its theme) arrives with the PDF, as a book's does.
-                    ApplyViewSettingsForType(DocType.Pdf, true);
-                    // With the tab's own layout: ApplyTabView skips PDF tabs, so this is the only
-                    // way a PDF tab's columns and Pages setting reach the viewer.
-                    SendMsg("load_pdf:" + PdfUrlFor(serve) + (page > 1 ? "|page=" + page : "")
-                        + (tab.Columns > 0 ? "|cols=" + tab.Columns : "")
-                        + (!string.IsNullOrEmpty(tab.Scroll) ? "|scroll=" + tab.Scroll : "")
-                        + "|zoom=" + RememberedPdfZoom(tab).ToString("0.####", System.Globalization.CultureInfo.InvariantCulture));
-                    SendMsg("pdf_edit_mode:none");
-                    SetAnnotateChecks("none");
-                    // Its bookmarks and highlights, made on its paragraphs (10-pdf.js); the page
-                    // resolves them once the PDF's text is in.
-                    SendBookmarksForCurrentDocument();
-                }
-
-                Dispatcher.BeginInvoke(new Action(() =>
-                {
-                    try { AddRecentFile(path); } catch { }
-                    try { PersistTabSession(); } catch { }
-                }), DispatcherPriority.Background);
-            }
-            catch (Exception ex)
-            {
-                WinForms.MessageBox.Show("Could not open the PDF: " + ex.Message,
-                    "Open PDF", WinForms.MessageBoxButtons.OK, WinForms.MessageBoxIcon.Warning);
-            }
-            finally { _tabOpInProgress = false; }
-
-            DrainPendingOpen();
-        }
-
-        /// <summary>
-        /// Open an image / media file or HTML page on the native Chromium surface (read-only).
-        /// See docs/archive/native-reader-plan.md.
-        /// </summary>
-        /// <param name="target">As OpenBook: the tab a switch is showing, and only that tab.</param>
-        private void OpenNative(string path, bool forceLoad = false, DocTab target = null)
-        {
-            try
-            {
-                if (string.IsNullOrWhiteSpace(path) || !File.Exists(path)) return;
-                path = Path.GetFullPath(path);
-                NativeRole role = ClassifyNativeRole(path);
-                if (role == NativeRole.None) return;
-                if (DeferOrDropSwitchOpen(target, () => OpenNative(path, forceLoad, target))) return;
-
-                int existing = target != null ? _tabs.IndexOf(target) : IndexOfTabPath(path);
-
-                if (!forceLoad && existing >= 0 && existing == _activeTabIndex
-                    && string.Equals(_nativeNavigatedPath, path, StringComparison.OrdinalIgnoreCase)
-                    && _nativeSurfaceVisible)
-                {
-                    return;
-                }
-
-                // In progress before the pull (see SwitchToTab).
-                _tabOpInProgress = true;
-                if (existing < 0 || existing != _activeTabIndex)
-                {
-                    if (!SyncActiveTabFromEditor(allowStaleIfClean: true, timeoutMs: 3000))
-                    {
-                        _tabOpInProgress = false;
-                        NotifyEditorSyncFailedForTabOp();
-                        return;
-                    }
-                    SnapshotActiveTabView();
-                }
-                if (existing < 0) existing = IndexOfTabPath(path);
-
-                _tabOpInProgress = true;
-                try
-                {
-                    DocTab tab = ActivateTabForOpen(existing);
-
-                    tab.FilePath = path;
-                    tab.Content = "";
-                    tab.IsDirty = false;
-                    tab.Kind = DocKind.Native;
-                    tab.NativeRole = role;
-                    tab.SourceEncoding = NativeRoleLabel(role);
-                    _currentFilePath = path;
-                    _isDirty = false;
-
-                    ShowNativeSurface();
-                    // Its own look, the documents': it kept whichever the last tab had.
-                    ApplyTabView(tab);
-                    NavigateNative(path, role);
-                    PaintNativeChrome(role);
-                    RefreshEditingAvailability();
-                    RebuildTabStrip();
-                    UpdateStatusDisplay();
-
-                    Dispatcher.BeginInvoke(new Action(() =>
-                    {
-                        try { AddRecentFile(path); } catch { }
-                        try { PersistTabSession(); } catch { }
-                    }), DispatcherPriority.Background);
-                }
-                finally { _tabOpInProgress = false; }
-                DrainPendingOpen();
-            }
-            catch (Exception ex)
-            {
-                _tabOpInProgress = false;
-                WinForms.MessageBox.Show("Could not open file: " + ex.Message,
-                    "Open", WinForms.MessageBoxButtons.OK, WinForms.MessageBoxIcon.Warning);
-                DrainPendingOpen();
-            }
         }
 
         /// <summary>
@@ -20316,8 +12307,8 @@ namespace TypoZen
             get
             {
                 if (!_nativeSurfaceVisible) return NativeRole.None;
-                if (_activeTabIndex < 0 || _activeTabIndex >= _tabs.Count) return NativeRole.None;
-                var t = _tabs[_activeTabIndex];
+                var t = ActiveTab();
+                if (t == null) return NativeRole.None;
                 return t == null ? NativeRole.None : t.NativeRole;
             }
         }
@@ -20377,180 +12368,6 @@ namespace TypoZen
             }
         }
 
-        /// <summary>
-        /// The keyboard goes to the editor before the view holding it is hidden. Hiding a view that
-        /// has the focus makes Windows pass it on as Tab would: out of a web page it landed beside
-        /// Source or on the outline, out of a PDF nowhere, and typing was lost until a click.
-        /// </summary>
-        private void TakeFocusFromOtherViews()
-        {
-            try
-            {
-                if (_webView == null) return;
-                bool other = false;
-                foreach (WebView2 v in new[] { _pdfWebView, _nativeWebView, _libraryWebView })
-                    if (v != null && v.Visible && v.ContainsFocus) other = true;
-                if (!other) return;
-                _webView.Visible = true;
-                _webView.BringToFront();
-                _webView.Focus();
-            }
-            catch { }
-        }
-
-        private void ShowEditorSurface()
-        {
-            TakeFocusFromOtherViews();
-            LeavePdfSurface();
-            HideLibrarySurface();
-            _nativeSurfaceVisible = false;
-            FollowPageSidebar(_editorPageSidebar);
-            UpdateSearchModeStatus();
-            try
-            {
-                if (_webView != null)
-                {
-                    _webView.Visible = true;
-                    _webView.BringToFront();
-                }
-                if (_nativeWebView != null) _nativeWebView.Visible = false;
-            }
-            catch { }
-            try { ApplyZoomToWebView(); } catch { }
-            // Undo what ShowNativeSurface did to the status bar.
-            //
-            // It writes the native kind into lblChapter ("PDF", "Image") and blanks the
-            // word / line / character counts, because none of them mean anything for a
-            // picture. Nothing put them back: return to your document from an image and
-            // the status bar still read "Image 100%" with no word count, because those
-            // labels are only refreshed when the page next pushes stats and switching to
-            // an already-loaded tab does not reload it. Caught by native-surface-app.
-            try
-            {
-                if (_lblChapter != null) _lblChapter.Text = "";
-                SetDocumentMenusEnabled(true, NativeRole.None);
-                SetZoomMenusEnabled(true, NativeRole.None);
-                UnlockSidebarButton();
-                // A turn later, deliberately. ShowEditorSurface runs as part of the switch,
-                // before the page has finished becoming the document again -- asking now
-                // gets the outgoing tab's numbers, or nothing.
-                Dispatcher.BeginInvoke(new Action(() =>
-                {
-                    try { SendMsg("stats_refresh"); } catch { }
-                }), DispatcherPriority.Background);
-            }
-            catch { }
-        }
-
-        private void ShowNativeSurface()
-        {
-            LeavePdfSurface();
-            HideLibrarySurface();
-            _nativeSurfaceVisible = true;
-            UpdateSearchModeStatus();
-            try
-            {
-                if (_webView != null) _webView.Visible = false;
-                if (_nativeWebView != null)
-                {
-                    _nativeWebView.Visible = true;
-                    _nativeWebView.BringToFront();
-                }
-            }
-            catch { }
-            try { ApplyZoomToWebView(); } catch { }
-        }
-
-        /// <summary>
-        /// The reader left the PDF. Position and edits were already stashed by the
-        /// switch that called this. The renderer itself stays until the fifth open.
-        /// </summary>
-        private void LeavePdfSurface()
-        {
-            if (_pdfWebView == null && !_pdfSurfaceVisible) return;
-            if (_pdfOpens >= PdfRendererRefreshOpens && _pdfWebView != null)
-                RetirePdfSurface();
-            else
-                HidePdfSurface();
-        }
-
-        private void HidePdfSurface()
-        {
-            _pdfSurfaceVisible = false;
-            try
-            {
-                if (_pdfWebView != null && _pdfWebView.CoreWebView2 != null)
-                    _pdfWebView.CoreWebView2.ExecuteScriptAsync("window.__tzPdfShown=false;");
-            }
-            catch { }
-            try { if (_pdfWebView != null) _pdfWebView.Visible = false; } catch { }
-        }
-
-        private void ShowPdfSurface()
-        {
-            HideLibrarySurface();
-            _pdfSurfaceVisible = true;
-            _nativeSurfaceVisible = false;
-            FollowPageSidebar(_pdfPageSidebar);
-            UpdateSearchModeStatus();
-            try
-            {
-                if (_webView != null) _webView.Visible = false;
-                if (_nativeWebView != null) _nativeWebView.Visible = false;
-                if (_pdfWebView != null)
-                {
-                    _pdfWebView.Visible = true;
-                    _pdfWebView.BringToFront();
-                    try { _pdfWebView.Focus(); } catch { }
-                    try
-                    {
-                        if (_pdfWebView.CoreWebView2 != null)
-                            _pdfWebView.CoreWebView2.ExecuteScriptAsync("window.__tzPdfShown=true;");
-                    }
-                    catch { }
-                }
-            }
-            catch { }
-            try { ApplyZoomToWebView(); } catch { }
-            try
-            {
-                SetDocumentMenusEnabled(true, NativeRole.None);
-                SetZoomMenusEnabled(true, NativeRole.None);
-            }
-            catch { }
-        }
-
-        /// <summary>Drop the PDF renderer. The editor's renderer, and the GPU process, stay.</summary>
-        private void RetirePdfSurface()
-        {
-            _pdfOpens = 0;
-            DiscardPdfView();
-            Program.PerfMark("pdf surface: retired");
-        }
-
-        private void DiscardPdfView()
-        {
-            _pdfSurfaceVisible = false;
-            _searchModePdf = "";            // its search went with it
-            UpdateSearchModeStatus();
-            _pdfPageReady = false;
-            _pdfGen++;
-            var tcs = _pdfReadyTcs;
-            _pdfReadyTcs = null;
-            if (tcs != null) tcs.TrySetResult(false);
-            WebView2 wv = _pdfWebView;
-            _pdfWebView = null;
-            if (wv == null) return;
-            try
-            {
-                if (wv.CoreWebView2 != null) _pdfCoreDying = wv.CoreWebView2;
-            }
-            catch { }
-            try { wv.Visible = false; } catch { }
-            try { if (_webViewPanel != null) _webViewPanel.Controls.Remove(wv); } catch { }
-            try { wv.Dispose(); } catch { }
-        }
-
         private void NotePdfPageReady()
         {
             _pdfPageReady = true;
@@ -20560,19 +12377,13 @@ namespace TypoZen
             {
                 if (_pdfWebView == null || _pdfWebView.CoreWebView2 == null) return;
                 var core = _pdfWebView.CoreWebView2;
-                string json = ReadThemesJson();
-                if (json != null) core.PostWebMessageAsString("init_themes:" + json);
+                if (_themesList.Count > 0) core.PostWebMessageAsString("init_themes:" + ThemesJson());
                 // Settings made before this page existed.
-                core.PostWebMessageAsString("pdf_theme_colours:" + (_pdfThemeColours ? "1" : "0"));
-                core.PostWebMessageAsString("pdf_ocr:" + (_pdfOcr ? "1" : "0"));
+                core.PostWebMessageAsString("pdf_theme_colours:" + (_prefs.PdfThemeColours ? "1" : "0"));
+                core.PostWebMessageAsString("pdf_ocr:" + (_prefs.PdfOcr ? "1" : "0"));
                 if (_scrubberSuppressed) core.PostWebMessageAsString("cmd:scrubber_off");
-                var prefs = LoadHostPrefs();
-                if (prefs != null)
-                {
-                    var tp = GetCurrentTypePrefs(prefs);
-                    if (tp != null && ThemeIndexOf(tp) >= 0)
-                        core.PostWebMessageAsString("set_theme:" + ThemeIndexOf(tp));
-                }
+                int theme = ThemeIndexOf(LoadHostPrefs().For(GetDocType(_currentFilePath)));
+                if (theme >= 0) core.PostWebMessageAsString("set_theme:" + theme);
             }
             catch { }
         }
@@ -20596,22 +12407,7 @@ namespace TypoZen
                 Directory.CreateDirectory(ext);
                 core.SetVirtualHostNameToFolderMapping(
                     ExtensionCatalog.HostName, ext, CoreWebView2HostResourceAccessKind.Allow);
-                string narration = QwenNarrator.CacheDir(CacheDir());
-                Directory.CreateDirectory(narration);
-                core.SetVirtualHostNameToFolderMapping(
-                    QwenNarrator.HostName, narration, CoreWebView2HostResourceAccessKind.Allow);
-                if (!string.IsNullOrEmpty(QwenNarrator.PrivateCacheDir))
-                    core.SetVirtualHostNameToFolderMapping(
-                        QwenNarrator.PrivateHostName, QwenNarrator.PrivateCacheDir,
-                        CoreWebView2HostResourceAccessKind.Allow);
-                string breezeAudio = BreezeNarrator.CacheDir(CacheDir());
-                Directory.CreateDirectory(breezeAudio);
-                core.SetVirtualHostNameToFolderMapping(
-                    BreezeNarrator.HostName, breezeAudio, CoreWebView2HostResourceAccessKind.Allow);
-                if (!string.IsNullOrEmpty(BreezeNarrator.PrivateCacheDir))
-                    core.SetVirtualHostNameToFolderMapping(
-                        BreezeNarrator.PrivateHostName, BreezeNarrator.PrivateCacheDir,
-                        CoreWebView2HostResourceAccessKind.Allow);
+                MapNarratorHosts(core);
                 Directory.CreateDirectory(Path.Combine(CacheDir(), "typozen_books"));
                 core.SetVirtualHostNameToFolderMapping(
                     "localbooks", Path.Combine(CacheDir(), "typozen_books"),
@@ -20818,8 +12614,8 @@ namespace TypoZen
                         {
                             if (!e.IsSuccess) return;
                             if (!_nativeSurfaceVisible) return;
-                            if (_activeTabIndex < 0 || _activeTabIndex >= _tabs.Count) return;
-                            var tab = _tabs[_activeTabIndex];
+                            var tab = ActiveTab();
+                            if (tab == null) return;
                             if (tab == null || tab.NativeRole != NativeRole.Page) return;
                             EnforceNativeHtmlReadOnly();
                         }
@@ -20872,29 +12668,30 @@ namespace TypoZen
             catch { }
         }
 
-        private void MapNativeFolder(string filePath)
+        /// <summary>
+        /// Serve the folder a file is in as https://host/ in a page, for what it refers to by name.
+        /// `mapped` is the folder served now.
+        /// </summary>
+        private static void MapFolderOf(string filePath, WebView2 view, string host, ref string mapped)
         {
             try
             {
-                if (_nativeWebView == null || _nativeWebView.CoreWebView2 == null) return;
-                string dir = null;
-                if (!string.IsNullOrEmpty(filePath))
-                {
-                    try { dir = Path.GetDirectoryName(Path.GetFullPath(filePath)); } catch { dir = null; }
-                }
+                if (view == null || view.CoreWebView2 == null || string.IsNullOrEmpty(filePath)) return;
+                string dir = Path.GetDirectoryName(Path.GetFullPath(filePath));
                 if (string.IsNullOrEmpty(dir) || !Directory.Exists(dir)) return;
-                if (string.Equals(dir, _mappedNativeFolder, StringComparison.OrdinalIgnoreCase)) return;
-                try { _nativeWebView.CoreWebView2.ClearVirtualHostNameToFolderMapping("localview"); } catch { }
-                _nativeWebView.CoreWebView2.SetVirtualHostNameToFolderMapping(
-                    "localview", dir, CoreWebView2HostResourceAccessKind.DenyCors);
-                _mappedNativeFolder = dir;
+                if (string.Equals(dir, mapped, StringComparison.OrdinalIgnoreCase)) return;
+                try { view.CoreWebView2.ClearVirtualHostNameToFolderMapping(host); } catch { }
+                view.CoreWebView2.SetVirtualHostNameToFolderMapping(host, dir, CoreWebView2HostResourceAccessKind.DenyCors);
+                mapped = dir;
             }
             catch { }
         }
 
-        private void NavigateNative(string path, NativeRole role)
+        private void NavigateNative(DocTab tab)
         {
-            // Fire-and-forget ensure + navigate (OpenNative is sync for tab model).
+            string path = tab.FilePath;
+            NativeRole role = tab.NativeRole;
+            // Fire-and-forget ensure + navigate (the tab does not wait for it).
             Dispatcher.BeginInvoke(new Action(async () =>
             {
                 try
@@ -20908,11 +12705,12 @@ namespace TypoZen
                     }
                     if (_nativeWebView == null || _nativeWebView.CoreWebView2 == null)
                     {
-                        WinForms.MessageBox.Show("Could not start the reader surface.",
+                        ThemedPrompt.Show("Could not start the reader surface.",
                             "Open", WinForms.MessageBoxButtons.OK, WinForms.MessageBoxIcon.Warning);
                         return;
                     }
-                    MapNativeFolder(path);
+                    if (tab != ActiveTab()) return;     // the reader has gone to another
+                    MapFolderOf(path, _nativeWebView, "localview", ref _mappedNativeFolder);
                     string name = Path.GetFileName(path);
                     // Virtual host is the file's directory; URL is just the file name.
                     string fileUrl = "https://localview/" + Uri.EscapeDataString(name);
@@ -20965,13 +12763,13 @@ namespace TypoZen
                         _nativeWebView.CoreWebView2.NavigateToString(
                             BuildNativeMediaShellHtml(fileUrl, name, bg, fg, isVideo: false));
                     }
-                    _nativeNavigatedPath = path;
-                    ShowNativeSurface();
+                    if (_librarySurfaceVisible || tab != ActiveTab()) return;
+                    ShowSurface(Surface.Native);
                     try { _nativeWebView.Focus(); } catch { }
                 }
                 catch (Exception ex)
                 {
-                    WinForms.MessageBox.Show("Could not display file: " + ex.Message,
+                    ThemedPrompt.Show("Could not display file: " + ex.Message,
                         "Open", WinForms.MessageBoxButtons.OK, WinForms.MessageBoxIcon.Warning);
                 }
             }), DispatcherPriority.Normal);
@@ -21065,46 +12863,6 @@ namespace TypoZen
                 "</script></body></html>";
         }
 
-        /// <summary>
-        /// For an open a tab switch deferred (target != null): true when it must not run now.
-        /// While another tab operation is in progress it is re-queued, so it never runs inside
-        /// that operation's nested message loop; once the reader has moved to another tab, or
-        /// the tab is gone, it is dropped -- the tab now shown makes its own open. Loading it
-        /// anyway pulled the view back to it, which is how fast Ctrl+Tab stalled.
-        /// </summary>
-        private bool DeferOrDropSwitchOpen(DocTab target, Action retry)
-        {
-            if (target == null) return false;
-            int k = _tabs.IndexOf(target);
-            if (k < 0 || k != _activeTabIndex) return true;
-            if (_tabOpInProgress)
-            {
-                Dispatcher.BeginInvoke(retry, DispatcherPriority.Background);
-                return true;
-            }
-            return false;
-        }
-
-        private void EnqueuePendingOpen(string path)
-        {
-            if (string.IsNullOrEmpty(path)) return;
-            for (int i = 0; i < _pendingOpenPaths.Count; i++)
-            {
-                if (string.Equals(_pendingOpenPaths[i], path, StringComparison.OrdinalIgnoreCase))
-                    return;
-            }
-            _pendingOpenPaths.Add(path);
-        }
-
-        private void DrainPendingOpen()
-        {
-            if (_pendingOpenPaths.Count == 0) return;
-            string next = _pendingOpenPaths[0];
-            _pendingOpenPaths.RemoveAt(0);
-            Dispatcher.BeginInvoke(new Action(() => LoadFileFromPath(next)),
-                DispatcherPriority.Normal);
-        }
-
         private void SaveFile()
         {
             SaveActiveTab(false);
@@ -21133,7 +12891,7 @@ namespace TypoZen
         /// <summary>What the active tab is, for the menus: a native file, a book, or neither.</summary>
         private void ActiveDocumentKind(out bool native, out bool book)
         {
-            DocTab tab = _activeTabIndex >= 0 && _activeTabIndex < _tabs.Count ? _tabs[_activeTabIndex] : null;
+            DocTab tab = ActiveTab();
             native = ActiveTabIsNativeSurface() || (tab != null && IsNativeTab(tab));
             // "book" here means read-only reading matter: an ePub or a PDF.
             book = !native && (IsEpubPath(_currentFilePath) || IsPdfPath(_currentFilePath)
@@ -21153,8 +12911,8 @@ namespace TypoZen
                 NotifyEditorSyncFailedForSave();
                 return;
             }
-            if (_activeTabIndex < 0 || _activeTabIndex >= _tabs.Count) return;
-            var tab = _tabs[_activeTabIndex];
+            var tab = ActiveTab();
+            if (tab == null) return;
             if (SaveTabNow(tab, saveAs))
                 AnnounceExplicitSave(tab);
         }
@@ -21169,11 +12927,11 @@ namespace TypoZen
         private void AnnounceExplicitSave(DocTab tab)
         {
             if (tab == null) return;
-            if (_activeTabIndex < 0 || _activeTabIndex >= _tabs.Count || _tabs[_activeTabIndex] != tab)
+            if (ActiveTab() == null || ActiveTab() != tab)
                 return;
             // The bar is on screen and stays there. Zen Mode hides it a moment after the
             // menu closes, which is too soon to read, so that case uses the page instead.
-            bool barStays = _statusBarVisible && !_chromeHidden && !_chromeAutoHide;
+            bool barStays = _prefs.StatusBar && !_chromeHidden && !_prefs.ChromeAutoHide;
             if (barStays || _nativeSurfaceVisible)
             {
                 ShowStatusSaveNote();
@@ -21224,12 +12982,12 @@ namespace TypoZen
                 {
                     try
                     {
-                        File.WriteAllText(dlg.FileName, html, Encoding.UTF8);
+                        SafeFile.Write(dlg.FileName, html, Encoding.UTF8);
                         ThemedPrompt.Show("Exported successfully to " + dlg.FileName, "Export Complete", WinForms.MessageBoxButtons.OK, WinForms.MessageBoxIcon.Information);
                     }
                     catch (Exception ex)
                     {
-                        WinForms.MessageBox.Show("Error exporting HTML: " + ex.Message, "Error", WinForms.MessageBoxButtons.OK, WinForms.MessageBoxIcon.Error);
+                        ThemedPrompt.Show("Error exporting HTML: " + ex.Message, "Error", WinForms.MessageBoxButtons.OK, WinForms.MessageBoxIcon.Error);
                     }
                 }
             }
@@ -21251,7 +13009,7 @@ namespace TypoZen
                     await Task.Delay(50);
                 if (_nativeWebView == null || _nativeWebView.CoreWebView2 == null) return;
                 var core = _nativeWebView.CoreWebView2;
-                MapNativeFolder(path);
+                MapFolderOf(path, _nativeWebView, "localview", ref _mappedNativeFolder);
                 var done = new TaskCompletionSource<bool>();
                 EventHandler<CoreWebView2NavigationCompletedEventArgs> onDone = (s, e) => done.TrySetResult(e.IsSuccess);
                 core.NavigationCompleted += onDone;
@@ -21279,7 +13037,7 @@ namespace TypoZen
             }
             catch (Exception ex)
             {
-                WinForms.MessageBox.Show("Windows could not open the file: " + ex.Message, "Open in Default App",
+                ThemedPrompt.Show("Windows could not open the file: " + ex.Message, "Open in Default App",
                     WinForms.MessageBoxButtons.OK, WinForms.MessageBoxIcon.Warning);
             }
         }
@@ -21288,7 +13046,7 @@ namespace TypoZen
         {
             if (_librarySurfaceVisible)
                 return;   // nothing to print: the Library is not a document
-            if (_activeTabIndex >= 0 && _activeTabIndex < _tabs.Count && IsPdfTab(_tabs[_activeTabIndex]))
+            if (ActiveTab() != null && IsPdfTab(ActiveTab()))
             {
                 PrintOriginalPdf(_currentFilePath);
                 return;
@@ -21296,8 +13054,8 @@ namespace TypoZen
             try
             {
                 bool nativeActive = _nativeSurfaceVisible
-                    && _activeTabIndex >= 0 && _activeTabIndex < _tabs.Count
-                    && IsNativeTab(_tabs[_activeTabIndex]);
+                    && ActiveTab() != null
+                    && IsNativeTab(ActiveTab());
                 if (nativeActive
                     && _nativeWebView != null
                     && _nativeWebView.CoreWebView2 != null)
@@ -21343,7 +13101,7 @@ namespace TypoZen
                     if (!prep.StartsWith("ok:", StringComparison.Ordinal))
                     {
                         bool tooLarge = prep.StartsWith("too-large:", StringComparison.Ordinal);
-                        WinForms.MessageBox.Show(
+                        ThemedPrompt.Show(
                             (tooLarge
                                 ? "This document is too long to print from TypoZen (" +
                                   prep.Substring(10) + " blocks).\n\n"
@@ -21385,7 +13143,7 @@ namespace TypoZen
                     string title = string.IsNullOrEmpty(_currentFilePath)
                         ? "Untitled" : Path.GetFileNameWithoutExtension(_currentFilePath);
                     _webView.CoreWebView2.ExecuteScriptAsync("document.title = " +
-                        new System.Web.Script.Serialization.JavaScriptSerializer().Serialize(title) + ";");
+                        Json.Text(title) + ";");
                 }
                 catch { }
                 _webView.CoreWebView2.ShowPrintUI(CoreWebView2PrintDialogKind.Browser);
@@ -21459,7 +13217,7 @@ namespace TypoZen
                 if (!string.IsNullOrEmpty(_currentFilePath))
                 {
                     _lblFilePath.Text = Path.GetFileName(_currentFilePath);
-                    var activeTab = (_activeTabIndex >= 0 && _activeTabIndex < _tabs.Count) ? _tabs[_activeTabIndex] : null;
+                    var activeTab = ActiveTab();
                     string enc = (activeTab != null && !string.IsNullOrEmpty(activeTab.SourceEncoding))
                         ? activeTab.SourceEncoding : "UTF-8";
                     // Only a text document is rewritten on save. A book or a native tab
@@ -21473,13 +13231,6 @@ namespace TypoZen
                     _lblFilePath.ToolTip = _currentFilePath + "\n" + encLine + "\n\nClick to show in File Explorer";
                     _lblFilePath.Cursor = Cursors.Hand;
                     ShowEncodingChip(converts ? enc : null);
-                }
-                else if (_activeTabIndex >= 0 && _activeTabIndex < _tabs.Count && IsLibraryTab(_tabs[_activeTabIndex]))
-                {
-                    _lblFilePath.Text = "Library";
-                    _lblFilePath.ToolTip = null;
-                    _lblFilePath.Cursor = Cursors.Arrow;
-                    ShowEncodingChip(null);
                 }
                 else
                 {
@@ -21496,7 +13247,7 @@ namespace TypoZen
                 // document has never been saved, and a book, PDF or picture is not written by
                 // TypoZen unless it is edited (a PDF's ink) -- all three said "Saved". The
                 // Library hides and gives back these two itself (LibraryHiddenChrome).
-                var curTab = (_activeTabIndex >= 0 && _activeTabIndex < _tabs.Count) ? _tabs[_activeTabIndex] : null;
+                var curTab = ActiveTab();
                 bool hasSaveState = _isDirty || ActivePdfEdited()
                     || (!string.IsNullOrEmpty(_currentFilePath) && (curTab == null || !IsReadOnlyTab(curTab)));
                 if (!_librarySurfaceVisible)
@@ -21559,7 +13310,6 @@ namespace TypoZen
         /// </remarks>
         private void NotifyLink(string message)
         {
-            if (_e2eMode) return;
             // Deferred out of the WebView2 message handler, never shown from inside it. A
             // modal pumps its own message loop, and this handler is what WebView2 is in the
             // middle of dispatching -- the same shape as the blocking script call that once
@@ -21581,39 +13331,7 @@ namespace TypoZen
 
         private void LblFilePath_MouseLeftButtonUp(object sender, MouseButtonEventArgs e)
         {
-            try
-            {
-                if (string.IsNullOrEmpty(_currentFilePath)) return;
-                string path = _currentFilePath;
-                if (File.Exists(path))
-                {
-                    // Select the file in Explorer
-                    Process.Start(new ProcessStartInfo
-                    {
-                        FileName = "explorer.exe",
-                        Arguments = "/select,\"" + path + "\"",
-                        UseShellExecute = true
-                    });
-                }
-                else
-                {
-                    string dir = Path.GetDirectoryName(path);
-                    if (!string.IsNullOrEmpty(dir) && Directory.Exists(dir))
-                    {
-                        Process.Start(new ProcessStartInfo
-                        {
-                            FileName = "explorer.exe",
-                            Arguments = "\"" + dir + "\"",
-                            UseShellExecute = true
-                        });
-                    }
-                }
-            }
-            catch (Exception ex)
-            {
-                ThemedPrompt.Show(this, "Could not open File Explorer:\n" + ex.Message, "TypoZen",
-                    MessageBoxButton.OK, MessageBoxImage.Information);
-            }
+            if (!string.IsNullOrEmpty(_currentFilePath)) Folders.Show(_currentFilePath);
         }
 
     }
@@ -21811,524 +13529,4 @@ namespace TypoZen
         /// </summary>
         public bool Custom;
     }
-
-    public class CustomFontWindow : Window
-    {
-        public string SelectedFontFamily { get; private set; }
-        private readonly ComboBox _cmbFont;
-        private readonly string[][] _fontPresets;
-
-        private static string LeadingFamily(string fn)
-        {
-            string s = (fn ?? "").Split(',')[0].Trim().Trim('\'', '"').Trim();
-            return s.Length > 0 ? s : "Custom";
-        }
-
-        public CustomFontWindow(string seedFamily, string[][] fontPresets, System.Windows.Media.Brush bg, System.Windows.Media.Brush fg, Window owner = null)
-        {
-            _fontPresets = fontPresets ?? new string[0][];
-            SelectedFontFamily = seedFamily;
-
-            Title = "Custom Font";
-            Width = 360;
-            SizeToContent = SizeToContent.Height;
-            WindowStartupLocation = WindowStartupLocation.CenterOwner;
-            ResizeMode = ResizeMode.NoResize;
-            ShowInTaskbar = false;
-            Background = bg;
-            Foreground = fg;
-            var hostOwner = owner ?? (Application.Current != null ? Application.Current.MainWindow : null);
-            if (hostOwner != null) { try { Owner = hostOwner; } catch { } }
-            DialogTheme.Apply(this, hostOwner ?? this);
-
-            var shell = new Grid();
-            shell.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-            shell.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-
-            var body = new StackPanel { Margin = new Thickness(20, 18, 20, 10) };
-
-            var lbl = new TextBlock { Text = "Select font family", Margin = new Thickness(0, 0, 0, 8), FontWeight = FontWeights.SemiBold };
-            body.Children.Add(lbl);
-
-            _cmbFont = new ComboBox { Height = 30 };
-            int selectedIndex = -1;
-            string seedLeading = LeadingFamily(seedFamily);
-            for (int i = 0; i < _fontPresets.Length; i++)
-            {
-                _cmbFont.Items.Add(new ComboBoxItem { Content = _fontPresets[i][0], FontFamily = new System.Windows.Media.FontFamily(_fontPresets[i][1]) });
-                if (string.Equals(seedLeading, LeadingFamily(_fontPresets[i][1]), StringComparison.OrdinalIgnoreCase))
-                    selectedIndex = i;
-            }
-
-            if (selectedIndex < 0 && string.IsNullOrWhiteSpace(seedFamily) && _fontPresets.Length > 0)
-            {
-                selectedIndex = 0;
-            }
-            else if (selectedIndex < 0 && !string.IsNullOrWhiteSpace(seedFamily))
-            {
-                _cmbFont.Items.Add(new ComboBoxItem { Content = seedLeading, FontFamily = new System.Windows.Media.FontFamily(seedFamily) });
-                selectedIndex = _cmbFont.Items.Count - 1;
-            }
-
-            if (_cmbFont.Items.Count > 0 && selectedIndex >= 0)
-                _cmbFont.SelectedIndex = selectedIndex;
-
-            body.Children.Add(_cmbFont);
-            Grid.SetRow(body, 0);
-            shell.Children.Add(body);
-
-            var btnPanel = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right };
-
-            var btnCancel = new Button { Content = "Cancel", MinWidth = 84, Height = 30, Margin = new Thickness(0, 0, 8, 0), IsCancel = true };
-            btnCancel.Click += (s, e) => { DialogResult = false; Close(); };
-            btnPanel.Children.Add(btnCancel);
-
-            var btnOk = new Button { Content = "Apply", MinWidth = 84, Height = 30, IsDefault = true };
-            DialogTheme.SetPrimary(this, btnOk);
-            btnOk.Click += (s, e) => {
-                if (_cmbFont.SelectedIndex >= 0 && _cmbFont.SelectedIndex < _fontPresets.Length)
-                    SelectedFontFamily = _fontPresets[_cmbFont.SelectedIndex][1];
-                else if (_cmbFont.SelectedIndex >= _fontPresets.Length && !string.IsNullOrWhiteSpace(seedFamily))
-                    SelectedFontFamily = seedFamily;
-                DialogResult = true;
-                Close();
-            };
-            btnPanel.Children.Add(btnOk);
-
-            var foot = DialogTheme.MakeFooter(this, btnPanel);
-            Grid.SetRow(foot, 1);
-            shell.Children.Add(foot);
-            Content = shell;
-        }
-    }
-
-    /// <summary>
-    /// Basic theme editor: name, colors, font preset. Live preview; Save as New only (no built-in overwrite).
-    /// </summary>
-    public class ThemeCustomizeWindow : Window
-    {
-        public event Action<ThemeInfo> PreviewRequested;
-        public event Action<ThemeInfo> SaveAsNewRequested;
-        public event Action DeleteRequested;
-
-        private readonly TextBox _txtName;
-        private readonly TextBox _txtBg;
-        private readonly TextBox _txtTx;
-        private readonly TextBox _txtHi;
-        private readonly TextBox _txtHi2;
-        private readonly Border _swatchBg;
-        private readonly Border _swatchTx;
-        private readonly Border _swatchHi;
-        private readonly Border _swatchHi2;
-        private readonly ComboBox _cmbFont;
-        private readonly ComboBox _cmbSize;
-        private string[][] _fontPresets;
-        private readonly string _resetName;
-        private readonly string _resetFn;
-        private readonly string _resetBg;
-        private readonly string _resetTx;
-        private readonly string _resetHi;
-        private readonly string _resetHi2;
-        private readonly int _resetFontIndex;
-        private readonly int _resetFs;
-
-        /// <summary>First family in a CSS font stack, unquoted — the label a reader expects.</summary>
-        private static string LeadingFamily(string fn)
-        {
-            string s = (fn ?? "").Split(',')[0].Trim().Trim('\'', '"').Trim();
-            return s.Length > 0 ? s : "Custom";
-        }
-
-        public ThemeCustomizeWindow(ThemeInfo seed, string[][] fontPresets, System.Windows.Media.Brush appBg, System.Windows.Media.Brush appFg, Window owner = null)
-        {
-            _fontPresets = fontPresets ?? new string[0][];
-            string name = seed != null && seed.Name != null ? seed.Name : "My Theme";
-            string fn = seed != null && seed.FN != null ? seed.FN : "'Inter', 'Segoe UI', sans-serif";
-            string bg = seed != null && seed.Bg != null ? seed.Bg : "#1E1E1E";
-            string tx = seed != null && seed.Tx != null ? seed.Tx : "#D4D4D4";
-            string hi = seed != null && seed.Hi != null ? seed.Hi : "#007ACC";
-            // A theme from an older file has no highlighter; show the amber the page uses
-            // for it then, so saving does not change what the user was looking at.
-            string hi2 = seed != null && !string.IsNullOrWhiteSpace(seed.Hi2) ? seed.Hi2 : "#E8A33D";
-            _resetFs = seed != null && seed.FS > 0 ? seed.FS : 14;
-
-            // Suggest a new name so Save as New feels natural
-            if (!name.EndsWith("(Custom)", StringComparison.OrdinalIgnoreCase) && !name.StartsWith("My ", StringComparison.OrdinalIgnoreCase))
-                name = name + " (Custom)";
-
-            // The font list is a curated set of stacks, matched by exact string. A theme
-            // whose stack is not one of them -- any hand-edited palette, and Solarized
-            // Light once its fallback was changed from Georgia to Literata -- matched
-            // nothing and fell back to index 0. That was not merely a wrong label: the
-            // dialog previews from the selection and BuildTheme() saves from it, so opening
-            // Customise Theme on such a theme and pressing Save silently rewrote its font
-            // to Inter. A default that quietly discards the value it failed to read is
-            // worse than no default.
-            //
-            // Nothing is substituted now. An unrecognised stack is added to the list as
-            // itself and selected, so the dialog always shows the font the theme actually
-            // uses and saving cannot change a font the user did not touch.
-            // Match on the family the theme leads with. Whole-string matching could only
-            // fail for any stack we did not write ourselves, and its failure was silent.
-            int selectedFont = -1;
-            string seedFamily = LeadingFamily(fn);
-            for (int i = 0; i < _fontPresets.Length; i++)
-            {
-                if (string.Equals(seedFamily, LeadingFamily(_fontPresets[i][1]),
-                        StringComparison.OrdinalIgnoreCase))
-                {
-                    selectedFont = i;
-                    break;
-                }
-            }
-            // A family we do not list at all still gets shown as itself rather than being
-            // replaced by whatever happens to be first.
-            if (selectedFont < 0 && !string.IsNullOrWhiteSpace(fn))
-            {
-                var extended = new string[_fontPresets.Length + 1][];
-                Array.Copy(_fontPresets, extended, _fontPresets.Length);
-                extended[_fontPresets.Length] = new string[] { seedFamily, fn };
-                _fontPresets = extended;
-                selectedFont = _fontPresets.Length - 1;
-            }
-            if (selectedFont < 0) selectedFont = 0;
-
-            // Snapshot for Reset (values shown when the dialog opened)
-            _resetName = name;
-            _resetFn = fn;
-            _resetBg = bg;
-            _resetTx = tx;
-            _resetHi = hi;
-            _resetHi2 = hi2;
-            _resetFontIndex = selectedFont;
-
-            Title = "Customise Theme";
-            Width = 460;
-            SizeToContent = SizeToContent.Height;
-            WindowStartupLocation = WindowStartupLocation.CenterOwner;
-            ResizeMode = ResizeMode.NoResize;
-            ShowInTaskbar = false;
-            Background = appBg;
-            Foreground = appFg;
-            var hostOwner = owner ?? (Application.Current != null ? Application.Current.MainWindow : null);
-            if (hostOwner != null) { try { Owner = hostOwner; } catch { } }
-            DialogTheme.Apply(this, hostOwner ?? this);
-
-            var shell = new Grid();
-            shell.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-            shell.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-
-            var root = new Grid { Margin = new Thickness(16, 16, 16, 8) };
-            for (int r = 0; r < 12; r++)
-                root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-
-            int row = 0;
-
-            _txtName = AddLabeledText(root, ref row, "Name", name);
-
-            _txtBg = AddColorRow(root, ref row, "Background", bg, out _swatchBg);
-            _txtTx = AddColorRow(root, ref row, "Text", tx, out _swatchTx);
-            _txtHi = AddColorRow(root, ref row, "Accent (selection and search)", hi, out _swatchHi);
-            _txtHi2 = AddColorRow(root, ref row, "Highlighter (marks and highlights)", hi2, out _swatchHi2);
-
-            var fontSizeLabelGrid = new Grid { Margin = new Thickness(0, 8, 0, 4) };
-            fontSizeLabelGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-            fontSizeLabelGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(100) });
-
-            var fontLabel = new TextBlock { Text = "Font", FontWeight = FontWeights.Normal, Opacity = 0.8 };
-            Grid.SetColumn(fontLabel, 0);
-            fontSizeLabelGrid.Children.Add(fontLabel);
-
-            var sizeLabel = new TextBlock { Text = "Size", FontWeight = FontWeights.Normal, Opacity = 0.8, Margin = new Thickness(8, 0, 0, 0) };
-            Grid.SetColumn(sizeLabel, 1);
-            fontSizeLabelGrid.Children.Add(sizeLabel);
-
-            Grid.SetRow(fontSizeLabelGrid, row++);
-            root.Children.Add(fontSizeLabelGrid);
-
-            var fontSizesComboGrid = new Grid { Margin = new Thickness(0, 0, 0, 4) };
-            fontSizesComboGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-            fontSizesComboGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(100) });
-
-            _cmbFont = new ComboBox { Height = 30 };
-            for (int i = 0; i < _fontPresets.Length; i++)
-                _cmbFont.Items.Add(_fontPresets[i][0]);
-            if (_cmbFont.Items.Count > 0) _cmbFont.SelectedIndex = selectedFont;
-            _cmbFont.SelectionChanged += (s, e) => RequestPreview();
-            Grid.SetColumn(_cmbFont, 0);
-            fontSizesComboGrid.Children.Add(_cmbFont);
-
-            // Editable so any value in range can be typed, not just the presets.
-            _cmbSize = new ComboBox { Height = 30, Margin = new Thickness(8, 0, 0, 0), IsEditable = true };
-            foreach (int sz in new[] { 10, 11, 12, 13, 14, 15, 16, 17, 18, 20, 22, 24, 26, 28 })
-                _cmbSize.Items.Add(sz.ToString());
-            _cmbSize.Text = _resetFs.ToString();
-            _cmbSize.SelectionChanged += (s, e) => RequestPreview();
-            _cmbSize.LostFocus += (s, e) => RequestPreview();
-            _cmbSize.KeyDown += (s, e) => { if (e.Key == Key.Enter) { RequestPreview(); e.Handled = true; } };
-            Grid.SetColumn(_cmbSize, 1);
-            fontSizesComboGrid.Children.Add(_cmbSize);
-
-            Grid.SetRow(fontSizesComboGrid, row++);
-            root.Children.Add(fontSizesComboGrid);
-
-            Grid.SetRow(root, 0);
-            shell.Children.Add(root);
-
-            var btnRow = new DockPanel { LastChildFill = false };
-
-            var leftBtns = new StackPanel { Orientation = Orientation.Horizontal };
-
-            var btnReset = new Button
-            {
-                Content = "Reset",
-                MinWidth = 82,
-                Height = 30,
-                Margin = new Thickness(0, 0, 8, 0),
-                ToolTip = "Undo all edits and restore the original theme colors"
-            };
-            btnReset.Click += (s, e) => ResetToOriginal();
-            leftBtns.Children.Add(btnReset);
-
-            var btnDelete = new Button
-            {
-                Content = "Delete",
-                MinWidth = 82,
-                Height = 30,
-                Margin = new Thickness(0, 0, 8, 0),
-                ToolTip = "Delete this custom theme"
-            };
-            btnDelete.Click += (s, e) =>
-            {
-                if (DeleteRequested != null) DeleteRequested();
-            };
-
-            if (seed != null && seed.Custom)
-            {
-                leftBtns.Children.Add(btnDelete);
-            }
-
-            DockPanel.SetDock(leftBtns, Dock.Left);
-
-            var rightBtns = new StackPanel
-            {
-                Orientation = Orientation.Horizontal,
-                HorizontalAlignment = HorizontalAlignment.Right
-            };
-            // No Preview button: the preview is already live. RequestPreview() fires on
-            // dialog load, on every colour edit (picker, Enter, focus loss), on font and
-            // size change, and on Reset — so an explicit button did nothing the dialog
-            // had not already done a moment earlier.
-            var btnCancel = new Button { Content = "Cancel", MinWidth = 84, Height = 30, Margin = new Thickness(0, 0, 8, 0), IsCancel = true };
-            btnCancel.Click += (s, e) => { DialogResult = false; Close(); };
-
-            var btnSave = new Button
-            {
-                Content = "Save as New",
-                MinWidth = 112,
-                Height = 30,
-                IsDefault = true,
-                ToolTip = "Save your changes as a new custom theme. Built-in themes are protected."
-            };
-            DialogTheme.SetPrimary(this, btnSave);
-            btnSave.Click += (s, e) =>
-            {
-                var t = BuildTheme();
-                if (t != null && SaveAsNewRequested != null) SaveAsNewRequested(t);
-            };
-
-            rightBtns.Children.Add(btnCancel);
-            rightBtns.Children.Add(btnSave);
-            DockPanel.SetDock(rightBtns, Dock.Right);
-
-            btnRow.Children.Add(leftBtns);
-            btnRow.Children.Add(rightBtns);
-            var foot = DialogTheme.MakeFooter(this, btnRow);
-            Grid.SetRow(foot, 1);
-            shell.Children.Add(foot);
-
-            Content = shell;
-            Loaded += (s, e) => RequestPreview();
-        }
-
-        private void ResetToOriginal()
-        {
-            _txtName.Text = _resetName;
-            _txtBg.Text = _resetBg;
-            _txtTx.Text = _resetTx;
-            _txtHi.Text = _resetHi;
-            _txtHi2.Text = _resetHi2;
-            UpdateSwatch(_swatchBg, _resetBg);
-            UpdateSwatch(_swatchTx, _resetTx);
-            UpdateSwatch(_swatchHi, _resetHi);
-            UpdateSwatch(_swatchHi2, _resetHi2);
-            if (_cmbFont.Items.Count > 0)
-                _cmbFont.SelectedIndex = Math.Max(0, Math.Min(_resetFontIndex, _cmbFont.Items.Count - 1));
-            if (_cmbSize != null) _cmbSize.Text = _resetFs.ToString();
-            RequestPreview();
-        }
-
-        private TextBox AddLabeledText(Grid root, ref int row, string label, string value)
-        {
-            var lbl = new TextBlock { Text = label, Margin = new Thickness(0, 4, 0, 4), FontWeight = FontWeights.Normal, Opacity = 0.8 };
-            Grid.SetRow(lbl, row++);
-            root.Children.Add(lbl);
-            var tb = new TextBox
-            {
-                Text = value,
-                Height = 30,
-                Margin = new Thickness(0, 0, 0, 4),
-                Padding = new Thickness(8, 0, 8, 0),
-                VerticalContentAlignment = VerticalAlignment.Center
-            };
-            Grid.SetRow(tb, row++);
-            root.Children.Add(tb);
-            return tb;
-        }
-
-        private TextBox AddColorRow(Grid root, ref int row, string label, string hex, out Border swatch)
-        {
-            var lbl = new TextBlock { Text = label, Margin = new Thickness(0, 6, 0, 4), FontWeight = FontWeights.Normal, Opacity = 0.8 };
-            Grid.SetRow(lbl, row++);
-            root.Children.Add(lbl);
-
-            var panel = new DockPanel { Margin = new Thickness(0, 0, 0, 8), LastChildFill = true };
-            
-            var btnPick = new Button
-            {
-                Width = 48,
-                Height = 30,
-                Margin = new Thickness(0, 0, 8, 0),
-                ToolTip = "Pick color",
-                Padding = new Thickness(0)
-            };
-            DockPanel.SetDock(btnPick, Dock.Left);
-            
-            swatch = new Border
-            {
-                Width = 24,
-                Height = 20,
-                CornerRadius = new CornerRadius(2),
-                BorderBrush = (TryFindResource("TzBorder") as Brush) ?? new SolidColorBrush(Color.FromRgb(0x44, 0x44, 0x44)),
-                BorderThickness = new Thickness(1)
-            };
-            btnPick.Content = swatch;
-
-            var tb = new TextBox
-            {
-                Text = hex,
-                Height = 30,
-                Padding = new Thickness(8, 0, 8, 0),
-                VerticalContentAlignment = VerticalAlignment.Center,
-                FontFamily = new FontFamily("Consolas, Courier New, monospace")
-            };
-            try { swatch.Background = new SolidColorBrush((Color)ColorConverter.ConvertFromString(hex)); } catch { }
-
-            Border sw = swatch;
-            TextBox box = tb;
-            btnPick.Click += (s, e) =>
-            {
-                using (var cd = new WinForms.ColorDialog())
-                {
-                    cd.FullOpen = true;
-                    try
-                    {
-                        var c = (Color)ColorConverter.ConvertFromString(box.Text.Trim());
-                        cd.Color = System.Drawing.Color.FromArgb(c.R, c.G, c.B);
-                    }
-                    catch { }
-                    if (cd.ShowDialog() == WinForms.DialogResult.OK)
-                    {
-                        box.Text = string.Format("#{0:X2}{1:X2}{2:X2}", cd.Color.R, cd.Color.G, cd.Color.B);
-                        UpdateSwatch(sw, box.Text);
-                        RequestPreview();
-                    }
-                }
-            };
-            tb.LostFocus += (s, e) =>
-            {
-                UpdateSwatch(sw, box.Text);
-                RequestPreview();
-            };
-            tb.KeyDown += (s, e) =>
-            {
-                if (e.Key == Key.Enter)
-                {
-                    UpdateSwatch(sw, box.Text);
-                    RequestPreview();
-                    e.Handled = true;
-                }
-            };
-
-            panel.Children.Add(btnPick);
-            panel.Children.Add(tb);
-            Grid.SetRow(panel, row++);
-            root.Children.Add(panel);
-            return tb;
-        }
-
-        private static void UpdateSwatch(Border swatch, string hex)
-        {
-            try
-            {
-                if (swatch != null)
-                    swatch.Background = new SolidColorBrush((Color)ColorConverter.ConvertFromString(hex.Trim()));
-            }
-            catch { }
-        }
-
-        private ThemeInfo BuildTheme()
-        {
-            string fn = _resetFn;
-            int fi = _cmbFont.SelectedIndex;
-            if (fi >= 0 && fi < _fontPresets.Length)
-            {
-                // Picking the family the theme already had is not a change, so keep its
-                // original stack verbatim -- fallbacks included. Recomposing it would
-                // quietly turn "'Literata', 'Georgia', serif" into "'Literata', serif"
-                // just because the dialog was opened and saved.
-                fn = string.Equals(LeadingFamily(_fontPresets[fi][1]), LeadingFamily(_resetFn),
-                        StringComparison.OrdinalIgnoreCase)
-                    ? _resetFn
-                    : _fontPresets[fi][1];
-            }
-            if (string.IsNullOrWhiteSpace(fn)) fn = "'Inter', sans-serif";
-
-            // Clamp to the same range SaveThemeAsNew enforces, so preview and save agree.
-            int fs = _resetFs > 0 ? _resetFs : 14;
-            if (_cmbSize != null)
-            {
-                int typed;
-                string raw = (_cmbSize.Text ?? "").Trim();
-                if (int.TryParse(raw, out typed) && typed >= 10 && typed <= 28) fs = typed;
-            }
-
-            return new ThemeInfo
-            {
-                Name = _txtName.Text != null ? _txtName.Text.Trim() : "My Theme",
-                FN = fn,
-                FS = fs,
-                Bg = _txtBg.Text != null ? _txtBg.Text.Trim() : "#1E1E1E",
-                Tx = _txtTx.Text != null ? _txtTx.Text.Trim() : "#D4D4D4",
-                Hi = _txtHi.Text != null ? _txtHi.Text.Trim() : "#007ACC",
-                Hi2 = _txtHi2.Text != null ? _txtHi2.Text.Trim() : "#E8A33D"
-            };
-        }
-
-        private void RequestPreview()
-        {
-            var t = BuildTheme();
-            if (PreviewRequested != null) PreviewRequested(t);
-        }
-    }
 }
-
-
-
-
-
-
-
-
-
-

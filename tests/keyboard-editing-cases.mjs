@@ -544,7 +544,7 @@ try {
         const PDOC = PL.join('\n');
         const clickLine = async (idx, off) => {
             const p = await page.evaluate((i, o) => {
-                const el = elementForModelIndex(i); if (!el) return null;
+                const el = lineOnPage(i); if (!el) return null;
                 el.scrollIntoView({ block: 'center' });
                 const t = document.createTreeWalker(el, NodeFilter.SHOW_TEXT).nextNode();
                 const r = document.createRange(); r.setStart(t, o); r.collapse(true);
@@ -586,7 +586,7 @@ try {
                 const after = await modelRaws();
                 const changed = after.map((r, i) => r === PL[i] ? -1 : i).filter(i => i >= 0);
                 const onScreen = changed.length === 1 && await page.evaluate((i) => {
-                    const el = elementForModelIndex(i); if (!el) return false;
+                    const el = lineOnPage(i); if (!el) return false;
                     const r = el.getBoundingClientRect();
                     return r.bottom > 0 && r.top < innerHeight && r.right > 0 && r.left < innerWidth;
                 }, changed[0]);

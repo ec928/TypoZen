@@ -47,12 +47,12 @@ try {
         // A bare caret: the single-line path, which scanned the text above for fences.
         const v = sourceEditor.value; const at = v.indexOf('Scene two');
         sourceEditor.focus(); sourceEditor.setSelectionRange(at, at);
-        freezeFormatSelection(); applyFormatting('h2'); await wait(80);
+        applyFormatting('h2'); await wait(80);
         const h = sourceEditor.value.split('\n')[2];
         loadMarkdownContent('Scene one.\n~~~\nScene two starts here.'); await wait(150);
         const v2 = sourceEditor.value; const at2 = v2.indexOf('starts') + 2;
         sourceEditor.focus(); sourceEditor.setSelectionRange(at2, at2);
-        freezeFormatSelection(); applyFormatting('bold'); await wait(80);
+        applyFormatting('bold'); await wait(80);
         return { h, bold: sourceEditor.value.split('\n')[2] };
     });
     same('in Source, a caret after a "~~~" scene break: Heading applies', boldAfter.h, '## Scene two starts here.');

@@ -110,10 +110,10 @@
             } else if (content == null) {
                 // Prefer model join over DOM walk (same markdown for normal Preview docs).
                 try {
-                    if (typeof flushActiveBlockToRaw === 'function') flushActiveBlockToRaw();
+                    flushActiveBlockToRaw();
                 } catch (eF) {}
                 try {
-                    if (typeof DocumentModel !== 'undefined' && DocumentModel.kind !== 'epub'
+                    if (DocumentModel.kind !== 'epub'
                         && DocumentModel.blocks && DocumentModel.blocks.length) {
                         content = DocumentModel.toMarkdown();
                     } else {
@@ -167,13 +167,12 @@
                 // After search/mark jump, focus often sits on the sidebar. getCaretLineNumber
                 // then returns 1 and the status bar lied (Ln 1 while sticky was mid-doc).
                 try {
-                    const sticky = (typeof _stickyLineCache !== 'undefined')
-                        ? (_stickyLineCache | 0) : 0;
+                    const sticky = (_stickyLineCache | 0);
                     if (caretLine <= 1 && sticky > 12) {
                         const ae = document.activeElement;
                         const inEd = !!(editor && ae
                             && (ae === editor || editor.contains(ae)));
-                        const inSrc = !!(typeof sourceEditor !== 'undefined' && sourceEditor
+                        const inSrc = !!(sourceEditor
                             && isSourceNode(ae));
                         if (!inEd && !inSrc) caretLine = Math.min(sticky, lines);
                     }
@@ -212,10 +211,9 @@
 
             // words, chars, readTime, isDirty, totalLines, caretLine [, selWords, selChars]
             postMsg(`stats:${words},${chars},${readTime},${isDirty},${lines},${caretLine},${selWords},${selChars}`);
-            try { if (typeof noteRecoveryCopy === 'function') noteRecoveryCopy(content, isDirty); } catch (eRc) {}
+            try { noteRecoveryCopy(content, isDirty); } catch (eRc) {}
             // Prefs only after a real edit. Stats also runs on selection/navigation;
-            // scheduling save_prefs there rewrote settings.json (and lastContent when
-            // enabled) on every page turn. Theme/mode/margin/search already call
+            // scheduling save_prefs there rewrote settings.json on every page turn. Theme/mode/margin/search already call
             // scheduleSavePreferences on their own paths.
             const editedRecently = (Date.now() - (window.__tzLastUserEditAt || 0)) < 2000;
             if (editedRecently && chars < LARGE_DOC_CHARS) scheduleSavePreferences();
@@ -230,7 +228,7 @@
             }
             // Chapter label for continuous scroll (paginated path updates via page indicator).
             try {
-                if (typeof isPaginatedLayout !== 'function' || !isPaginatedLayout()) postChapterLabel();
+                if (!isPaginatedLayout()) postChapterLabel();
             } catch (eCh) {}
         }
 
@@ -307,17 +305,17 @@
          */
         function getDocumentDirtyFlag() {
             try {
-                if (typeof DocumentModel !== 'undefined' && DocumentModel.kind === 'epub')
+                if (DocumentModel.kind === 'epub')
                     return '0';
-                if (state.mode === 'source' && typeof sourceEditor !== 'undefined' && sourceEditor) {
+                if (state.mode === 'source' && sourceEditor) {
                     return ((sourceEditor.value || '') !== (state.lastSavedContent || '')) ? '1' : '0';
                 }
                 try {
-                    if (typeof flushActiveBlockToRaw === 'function') flushActiveBlockToRaw();
+                    flushActiveBlockToRaw();
                 } catch (eF) {}
                 let md = '';
                 try {
-                    if (typeof DocumentModel !== 'undefined' && DocumentModel.blocks)
+                    if (DocumentModel.blocks)
                         md = DocumentModel.toMarkdown();
                     else
                         md = getMarkdownContent(false, { flushActive: false });
@@ -335,12 +333,12 @@
             // Prefer model join when possible (faster than full DOM serialize).
             let content;
             try {
-                if (typeof flushActiveBlockToRaw === 'function') flushActiveBlockToRaw();
+                flushActiveBlockToRaw();
             } catch (eF) {}
             try {
-                if (state.mode === 'source' && typeof sourceEditor !== 'undefined' && sourceEditor) {
+                if (state.mode === 'source' && sourceEditor) {
                     content = sourceEditor.value || '';
-                } else if (typeof DocumentModel !== 'undefined' && DocumentModel.kind !== 'epub'
+                } else if (DocumentModel.kind !== 'epub'
                     && DocumentModel.blocks && DocumentModel.blocks.length) {
                     content = DocumentModel.toMarkdown();
                 } else {
@@ -352,7 +350,7 @@
             _contentCache = content;
             // Books are read-only: never report dirty. Comparing to lastSavedContent used
             // to flip dirty on every tab leave and the close dialog offered to "save" an .epub.
-            if (typeof DocumentModel !== 'undefined' && DocumentModel.kind === 'epub') {
+            if (DocumentModel.kind === 'epub') {
                 return '0' + content;
             }
             return (content !== state.lastSavedContent ? '1' : '0') + content;
@@ -370,7 +368,7 @@
             const content = getMarkdownContent(false, { flushActive: true });
             _contentCache = content;
             _hostDocCache = content;
-            if (typeof DocumentModel !== 'undefined' && DocumentModel.kind === 'epub') {
+            if (DocumentModel.kind === 'epub') {
                 _hostDocDirty = '0';
             } else {
                 _hostDocDirty = (content !== state.lastSavedContent) ? '1' : '0';
@@ -403,8 +401,7 @@
          */
         function setEditorEditable(on) {
             if (!editor) return;
-            const allowed = on && !(typeof DocumentModel !== 'undefined'
-                && DocumentModel.kind === 'epub');
+            const allowed = on && !(DocumentModel.kind === 'epub');
             editor.setAttribute('contenteditable', allowed ? 'true' : 'false');
             editor.classList.toggle('reader-mode', !allowed);
             // A book, specifically -- which is not the same as "not editable". Preview on a
@@ -415,7 +412,7 @@
             // through, so it cannot be left set when a Markdown file replaces a book in the
             // same tab.
             editor.classList.toggle('book-mode',
-                typeof DocumentModel !== 'undefined' && DocumentModel.kind === 'epub');
+                DocumentModel.kind === 'epub');
         }
 
         // Outline/TOC entries for the status-bar chapter label, rebuilt with the outline.
@@ -460,45 +457,20 @@
                 const s = window.getSelection();
                 if (!s || !s.rangeCount || !s.anchorNode || !editor.contains(s.anchorNode)) return -1;
                 const b = getAncestorBlock(s.anchorNode);
-                if (!b || !b.isConnected) return -1;
-                const mc = document.getElementById('main-container');
-                const r = b.getBoundingClientRect(), m = mc ? mc.getBoundingClientRect() : null;
-                if (!m || r.bottom < m.top || r.top > m.bottom || r.right < m.left || r.left > m.right) return -1;
-                return DocumentModel.modelIndexOfEl(b);
+                return b && b.isConnected && lineInView(b) ? DocumentModel.modelIndexOfEl(b) : -1;
             } catch (e) { return -1; }
         }
 
         function jumpToModelBlock(idx) {
                     try { _jumpedHeadingBi = idx | 0; } catch (eJb) {}
-                    // Use whatever the current layout already uses to show a block, rather
-                    // than a third bespoke path.
-                    //
-                    // This used to seed mainContainer.scrollTop and then call
-                    // mountVirtWindow. Under virtualization the remount rebuilds the
-                    // spacers, the document height briefly collapses, and the browser
-                    // clamps the scroll back to 0 -- so clicking an outline entry moved the
-                    // caret and the status line but left the view exactly where it was.
-                    // The whole handler was wrapped in a bare catch, so nothing said so.
                     try {
-                        const line = modelBlockStartLine(idx);
-                        try { if (typeof captureReturnJump === 'function') captureReturnJump(); } catch (eRj) {}
-                        if (DocumentModel && DocumentModel.kind === 'epub') {
-                            goToModelBlock(idx);
-                            return;
-                        }
-                        if (isPaginatedLayout()) {
-                            goToPageHoldingBlock(idx);
-                            caretToJumpTarget(idx);
-                        } else {
-                            // Handles the virtualized remount, and re-restores across frames.
-                            restoreStickyDocumentLine(line);
-                        }
-                        try { updateStatsNow({ forceCaretLine: line }); } catch (eU) {}
-                        try { postChapterLabel(); } catch (eCh) {}
+                        captureReturnJump();
+                        goToReadingBlock(idx);
+                        if (DocumentModel.kind === 'epub') return;
 
                         // Flash the target once it is on screen, whichever path got it there.
                         setTimeout(function () {
-                            const el = elementForModelIndex(idx);
+                            const el = lineOnPage(idx);
                             if (!el) return;
                             // The flash goes through the same door as everything else, so
                             // it cannot leave a second block shaded when it fires after a
@@ -600,7 +572,7 @@
         let _outlineSig = null;
         function outlineSignature() {
             if (window.tzPdfActive || state.mode === 'source') return null;
-            if (typeof DocumentModel === 'undefined' || DocumentModel.kind === 'epub'
+            if (DocumentModel.kind === 'epub'
                 || !DocumentModel.blocks || !DocumentModel.blocks.length) return null;
             const b = DocumentModel.blocks;
             const parts = [];
@@ -649,7 +621,7 @@
             let found = 0;
             _chapterEntries = [];
 
-            if (state.mode === 'source' && typeof sourceEditor !== 'undefined' && sourceEditor) {
+            if (state.mode === 'source' && sourceEditor) {
                 const text = sourceEditor.value || '';
                 const lines = text.split(/\r?\n/);
                 for (let i = 0; i < lines.length; i++) {
@@ -691,9 +663,8 @@
                         item.className = 'outline-item outline-h' + Math.floor(Math.max(1, Math.min(6, level)));
                         item.innerText = title;
                         item.onclick = function () { 
-                            try { if (typeof captureReturnJump === 'function') captureReturnJump(); } catch (eRj) {}
-                            restoreStickyDocumentLine(line1Based); 
-                            try { updateStatsNow({ forceCaretLine: line1Based }); } catch (eU) {}
+                            captureReturnJump();
+                            goToModelBlock(modelLocationFromDocumentLine(line1Based).blockIndex, { line: line1Based });
                         };
                         outlineList.appendChild(item);
                     }
@@ -706,7 +677,7 @@
 
             // Prefer DocumentModel so outline works when Preview is virtualized
             // (most blocks are not in the DOM).
-            const useModel = DocumentModel && DocumentModel.blocks && DocumentModel.blocks.length;
+            const useModel = DocumentModel.blocks && DocumentModel.blocks.length;
             const count = useModel ? DocumentModel.blocks.length : 0;
 
             /**
@@ -719,7 +690,7 @@
              */
             function headingOf(raw) {
                 const r = raw == null ? '' : String(raw);
-                if (DocumentModel && DocumentModel.kind === 'epub') {
+                if (DocumentModel.kind === 'epub') {
                     const m = r.match(/<h([1-6])\b[^>]*>([\s\S]*?)<\/h\1>/i);
                     if (!m) return null;
                     const title = htmlFragmentToText(m[2]);
@@ -753,7 +724,7 @@
             // A book's own table of contents wins over anything inferred from its markup.
             // Dune has no <h1>..<h6> at all, so inference gives it an empty outline however
             // clever the inference is.
-            const bookToc = (DocumentModel && DocumentModel.kind === 'epub'
+            const bookToc = (DocumentModel.kind === 'epub'
                 && DocumentModel.toc && DocumentModel.toc.length) ? DocumentModel.toc : null;
             if (bookToc) {
                 for (let i = 0; i < bookToc.length; i++) {
@@ -773,7 +744,7 @@
             }
 
             if (found === 0) {
-                outlineList.innerHTML = '<div class="outline-item" style="opacity:0.5;">' + ((DocumentModel && DocumentModel.kind === 'epub') ? 'No headings' : 'No headings yet') + '</div>';
+                outlineList.innerHTML = '<div class="outline-item" style="opacity:0.5;">' + ((DocumentModel.kind === 'epub') ? 'No headings' : 'No headings yet') + '</div>';
             }
             try { postChapterLabel(); } catch (eCh2) {}
         }
@@ -787,7 +758,7 @@
             // Multi-chapter books track the active unit; single-unit books with their own
             // headings (e.g. continuous .docx) track the heading at the visible block instead
             // of staying pinned to unit.start (0).
-            const useBookUnits = typeof _bookUnits !== 'undefined' && _bookUnits && _bookUnits.length > 0
+            const useBookUnits = _bookUnits && _bookUnits.length > 0
                 && (_bookUnits.length > 1 || !(list && list.length > 1));
             let bi = -1;
             try {
@@ -810,12 +781,12 @@
                 // 2026-10-01: Chapter One on the right, "Prologue" in the status bar). Ahead of
                 // atBlock: refreshMarkState passes the top of the LEFT page after every turn,
                 // and taking it first put the Prologue back a moment after each fix.
-                if (useBookUnits && typeof bookPagePosition === 'function') {
+                if (useBookUnits) {
                     const pos = bookPagePosition();
                     if (pos && pos.unit) bi = pos.unit.start;
                 }
                 if (!(bi >= 0) && atBlock >= 0) bi = atBlock;
-                if (!(bi >= 0) && typeof currentReadingBlock === 'function') bi = currentReadingBlock();
+                if (!(bi >= 0)) bi = currentReadingBlock();
                 if (!(bi >= 0) && typeof _readingAnchor === 'number' && _readingAnchor >= 0) {
                     bi = _readingAnchor;
                 }
@@ -824,7 +795,7 @@
             // A document (not a book): the heading jumped to, else the caret's part of the file
             // (see _jumpedHeadingBi above); the top of the view only when neither applies.
             try {
-                if (!(DocumentModel && DocumentModel.kind === 'epub')) {
+                if (!(DocumentModel.kind === 'epub')) {
                     if (_jumpedHeadingBi >= 0) bi = _jumpedHeadingBi;
                     else {
                         const cb = caretHeadingBlock();
@@ -837,7 +808,7 @@
             let chapterBi = -1;
             // A book: the name of the unit the label describes, which may come from its own
             // heading rather than a contents entry ("Nemesis Games" after "Copyright").
-            const unit = (useBookUnits && typeof bookUnitOfBlock === 'function') ? bookUnitOfBlock(bi) : null;
+            const unit = useBookUnits ? bookUnitOfBlock(bi) : null;
             if (unit && unit.title) {
                 title = unit.title;
                 chapterBi = unit.start;
@@ -904,10 +875,9 @@
             // ticks, so there is no second repaintMarkSurface.
             if (tab === 'marks') {
                 try {
-                    if (typeof anyMarkUnresolved === 'function' && anyMarkUnresolved()
-                        && typeof resolveMarksAgainstModel === 'function') {
+                    if (anyMarkUnresolved()) {
                         resolveMarksAgainstModel(true);
-                        if (typeof sortMarks === 'function') sortMarks();
+                        sortMarks();
                     }
                 } catch (eRe) {}
                 try { wireMarksPane(); renderMarks(); } catch (eMk) {}
@@ -927,12 +897,12 @@
                         if (noFocus) return;
                         input.focus({preventScroll:true});
                         input.select();
-                        if (typeof armSidebarSearchIdle === 'function') armSidebarSearchIdle();
+                        armSidebarSearchIdle();
                     }, 10);
                 }
                 wireSidebarSearch();
                 wireSearchResultKeys();
-                if (typeof updateSearchSidebar === 'function') updateSearchSidebar();
+                updateSearchSidebar();
             } else {
                 try {
                     if (typeof commitSearchFocus === 'function') commitSearchFocus();
@@ -945,7 +915,7 @@
                 p.classList.toggle('active', p.id === 'tab-' + tab);
             });
             // Remember Outline vs Search across restarts (global pref, not per tab).
-            try { if (typeof scheduleSavePreferences === 'function') scheduleSavePreferences(); } catch (eSp) {}
+            try { scheduleSavePreferences(); } catch (eSp) {}
         };
         // Wired here rather than as onclick="" in the template: the page's
         // Content-Security-Policy allows no inline script, handlers included.
@@ -960,17 +930,17 @@
             // In Source the text is the Source editor's, and the model catches up only when it
             // is read for a save or a switch to Preview: an export from Source left out
             // everything typed there since (2026-11-22). Read it the way Save does.
-            if (state.mode === 'source' && typeof sourceEditor !== 'undefined' && sourceEditor) {
+            if (state.mode === 'source' && sourceEditor) {
                 try { DocumentModel.fromMarkdown(sourceEditor.value); } catch (eSrc) {
                     try { window.tzLogException('export from source', eSrc); } catch (eL) {}
                 }
             } else {
-                try { if (typeof DocumentModel !== 'undefined') DocumentModel.syncMountedToModel(); } catch (eS) {}
+                try { DocumentModel.syncMountedToModel(); } catch (eS) {}
             }
             const holder = document.createElement('div');
-            const blocks = (typeof DocumentModel !== 'undefined' && DocumentModel.blocks)
+            const blocks = DocumentModel.blocks
                 ? DocumentModel.blocks : [];
-            if (blocks.length && typeof createPreviewBlockEl === 'function') {
+            if (blocks.length) {
                 for (let i = 0; i < blocks.length; i++) {
                     const raw = blocks[i] ? blocks[i].raw : '';
                     try { holder.appendChild(createPreviewBlockEl(raw, false, i)); }

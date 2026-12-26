@@ -58,11 +58,10 @@ const names = [
     'isThematicBreakLine',
     'clearListIndentClasses', 'setBlockListIndentAttr', 'parseListLine', 'formatListLine',
     'listIndentPad', 'coerceBlockRaw', 'normalizeBlockRaw', 'isMultilineBlockRaw', 'isInlineUnmarkableRaw',
-    'blockHtmlToMarkdown', 'isListLine', 'getListIndentLevel',
-    'plainRangeToRawOffsets', 'plainAndMarksFromMarkdown',
+    'blockHtmlToMarkdown', 'isListLine', 'plainRangeToRawOffsets', 'plainAndMarksFromMarkdown',
     'emitInlineMarkdownFromMarks', 'applyInlineFormatToRaw', 'applyMarksModelToBody', 'applyInlineFormatRest',
     'splitInlineFormatPrefix', 'stripListMarkerKeepBody', 'stripBlockPrefix', 'wholeLineInlineFormat',
-    'transformRawForFormat', 'markRangeInLine', 'inlineMarksForSelectedLines',
+    'transformRawForFormat', 'lineParts', 'markRangeInLine', 'rangeIsMarked', 'markedBody', 'lineKind',
     'boldAcrossLines', 'boldMarkersIn', 'withBoldAcross', 'splitLinkTitle', 'keptSourceAttr', 'blockDomToMarkdown', 'blockDomRebuild', 'applyEditToRaw', 'calloutTypeOfRaw',
     'parseTableMarkdown', 'splitTableRow', 'formatTableKeeping', 'formatTableMarkdown', 'tableAlignToSep'
 ];
@@ -71,14 +70,14 @@ const names = [
 let src = 'const LIST_MAX_INDENT = 6; const LIST_INDENT_SPACES = 2;\n'
     + 'const _tzImageData = {};\n'
     + 'let _pendingLink = null;\n'
-    + 'let _mbSelFreeze = null;\n'
+    + 'const DocumentModel = { kind: "markdown", blocks: [] };\n'
     + 'function tzRequestPendingImages() {}\n'
     + 'function queueCalloutRestyle() {}\n'
     + 'const ALERT_ICONS = {};\n'
     + 'const BOLD_LOOK_LINES = 12;\n'
     + 'const CALLOUT_RE = /^>\\s*\\[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION)\\]/i;\n';
 for (const n of names) src += extractFunction(n) + '\n';
-src += 'return {' + names.join(',') + ', setPendingLink: function (v) { _pendingLink = v; }, setMbFreeze: function (v) { _mbSelFreeze = v; }};';
+src += 'return {' + names.join(',') + ', setPendingLink: function (v) { _pendingLink = v; }};';
 const api = new Function('window', 'document', 'Node', src)(window, window.document, window.Node);
 
 let passed = 0;
@@ -157,13 +156,7 @@ console.log('--- formatting a list line keeps the list line ---');
     // Bolding indented numbered rows used to yield "**6. g**": indentation trimmed away
     // and the marker swallowed by the bold, so the line stopped being a list item —
     // nesting lost, numbering restarted, body destroyed by the next re-parse.
-    const names2 = ['parseListLine', 'formatListLine', 'listIndentPad', 'isListLine', 'getListIndentLevel',
-        'stripListMarkerKeepBody', 'stripBlockPrefix', 'normalizeBlockRaw', 'coerceBlockRaw',
-        'isMultilineBlockRaw', 'isInlineUnmarkableRaw', 'splitInlineFormatPrefix', 'transformRawForFormat'];
-    let s2 = 'const LIST_MAX_INDENT = 6; const LIST_INDENT_SPACES = 2;\n';
-    for (const n of names2) s2 += extractFunction(n) + '\n';
-    s2 += 'return {' + names2.join(',') + '};';
-    const fmt = new Function(s2)();
+    const fmt = api;
     const eqv = (got, want, msg) => assert(got === want, msg + (got === want ? '' : '  -> got ' + JSON.stringify(got)));
 
     const cases = [
@@ -195,9 +188,9 @@ console.log('--- formatting a list line keeps the list line ---');
     eqv(fmt.transformRawForFormat('  6. **g**', 'bold', {}), '  6. g', 'bold toggles back off');
     // multi-span does not strip outer markers leaving broken middle markers
     eqv(fmt.transformRawForFormat('`a` and `b`', 'code', {}), '`a and b`', 'code merges multi-code-span line');
-    eqv(fmt.transformRawForFormat('**a** and **b**', 'bold', {}), '****a** and **b****', 'bold does not unwrap multi-span');
-    eqv(fmt.transformRawForFormat('*a* and *b*', 'italic', {}), '**a* and *b**', 'italic does not unwrap multi-span');
-    eqv(fmt.transformRawForFormat('~~a~~ and ~~b~~', 'strike', {}), '~~~~a~~ and ~~b~~~~', 'strike does not unwrap multi-span');
+    eqv(fmt.transformRawForFormat('**a** and **b**', 'bold', {}), '**a and b**', 'bold over a partly bold line makes one mark');
+    eqv(fmt.transformRawForFormat('*a* and *b*', 'italic', {}), '*a and b*', 'italic the same');
+    eqv(fmt.transformRawForFormat('~~a~~ and ~~b~~', 'strike', {}), '~~a and b~~', 'strike the same');
 }
 
 console.log('--- render -> serialize round trip (the path that writes to disk) ---');
@@ -421,21 +414,8 @@ console.log('--- link boundaries, raw emphasis fallback, block split, multi-line
     eq(api.applyInlineFormatToRaw('[link](https://x.com) **word**', 5, 9, 'italic'), '[link](https://x.com) ***word***', 'italic on bold word next to link keeps bold');
     eq(api.applyInlineFormatToRaw('[link](https://x.com) **word**', 5, 9, 'bold'), '[link](https://x.com) word', 'bold toggle off next to link unwraps **');
     eq(api.applyInlineFormatToRaw('`hello world` [u](https://x.com)', 6, 11, 'bold'), null, 'partial bold inside code span refused cleanly');
-
-    // inlineMarksForSelectedLines for partial & mixed multi-block code
-    api.setMbFreeze({ fromIdx: 0, toIdx: 1, prefix: 'Intro ', suffix: ' tail' });
-    const plan1 = api.inlineMarksForSelectedLines(['Intro **bold** rest', 'second line tail'], { 0: true, 1: true }, 'code');
-    eq(plan1[0], 'Intro `**bold** rest`', 'multi-block partial code accepts newly visible ** markers');
-    eq(plan1[1], '`second line` tail', 'multi-block partial code formats second line end');
-
-    api.setMbFreeze(null);
-    const planMixed = api.inlineMarksForSelectedLines(['`already`', 'plain line'], { 0: true, 1: true }, 'code');
-    eq(planMixed[0], undefined, 'mixed multi-block code leaves already-coded line alone');
-    eq(planMixed[1], '`plain line`', 'mixed multi-block code codes plain line');
-
-    const planAllCode = api.inlineMarksForSelectedLines(['`one`', '`two`'], { 0: true, 1: true }, 'code');
-    eq(planAllCode[0], 'one', 'all-code multi-block toggles line 0 off');
-    eq(planAllCode[1], 'two', 'all-code multi-block toggles line 1 off');
+    eq(api.markRangeInLine('a **b c** and `d` e', 4, 11, 'bold', true), 'a **b c and `d`** e', 'bold from inside a bold phrase makes that one longer');
+    eq(api.markRangeInLine('a **b** c', 4, 5, 'bold', true), 'a **b** **c**', 'bold on the word after a bold word leaves that one as written');
 }
 
 console.log('\npassed=' + passed + ' failed=' + failed);

@@ -84,7 +84,6 @@ console.log('\n=== DocumentModel (end-game A/B/C) ===');
     assert(mainScript.includes('prefixHeight') || mainScript.includes('blockHeights'),
         'Stage D per-block virt heights');
     assert(mainScript.includes('DocumentModel.toMarkdown()'), 'serialize uses model.toMarkdown');
-    assert(mainScript.includes('function removeBlockEl'), 'removeBlockEl hardens merges');
     assert(mainScript.includes('removeBlockRange'), 'removeBlockRange for multi-block delete');
     assert(mainScript.includes('DocumentModel.blocks'), 'outline can use model blocks');
 

@@ -27,6 +27,38 @@ because a package's Run entry is private to it.
 waiting copy is running. If so the update goes in at the next restart. Watch the first one after 0.32.1.
 **To look at on the main PC:** sign-in with it on, and memory there.
 
+## 0.33.7 -- in `bin`, not released
+
+One path for every edit (Ed, 2026-12-25), and the editor split into files with one job each: `architecture.md`, "Design
+principles" and "Editing: one path". `modules-selftest` fails a second path. Behaviour that changed with it:
+- Undo of bold and the other marks puts the selection back as it was, as it already did for headings and lists.
+- Bold over a line that is partly bold makes one bold (`**a and b**`), not `****a** and **b****`.
+- Undo, and deleting or cutting across lines, redraw only the lines that changed. In 2 columns on a 4,582-line file: undo
+  about 360 ms to 160 or less, a delete across lines about 360 to 110.
+- A selection that has scrolled off the page is still deleted, cut or typed over; the key did nothing.
+- A second Backspace pressed quickly at the start of a list item joins the line above; it was ignored.
+- Blank lines at the very end of a document stay on the page after an undo.
+- Known and left: 13 functions still set the browser's selection for one key or click each (0.33.6 had 49).
+
+Read Aloud on one path as well: `architecture.md`, "Read Aloud: one path"; faults it fixed: `known-issues.md`. Behaviour that changed:
+- With no cursor in a Markdown file, every voice starts at what is on screen. The Windows and Kokoro voices went back to the top of the file.
+- The Voice Sampler lists Kokoro's voices only when Kokoro is installed.
+
+Files, tabs, books and PDFs on one path too: `architecture.md`, "Files and tabs: one path"; faults it fixed: `known-issues.md`. Behaviour that changed:
+- Switching tabs no longer changes the order of Open Recent. Opening a file does.
+- Changing between scrolling and Pages keeps the line at the top of the view, not one a quarter of the way down.
+
+The Word reader on one path as well: `architecture.md`, "The Word reader: one path". 3,628 lines to 3,234, with the same output for every
+Word file tried and the same speed. One fault fixed: a page number inside a content control in a header or footer showed the number saved
+in the file on every page.
+
+Settings, saving, themes, Clear Stored Data, PDF export and every window on one path each: `architecture.md`, "Settings: one list", "Writing
+files: one path" and "Windows: one builder"; faults it fixed: `known-issues.md`. The self-tests inside the app are gone: `tests/` has them.
+The page lost 443 checks for things that are always there. Since 0.33.6 the page went from 41,416 lines to about 33,000, the app from 42,809
+to about 37,500, and `TypoZen_App.cs` from 22,300 to 13,600.
+
+**Left:** `tests/one-path-known.json` lists 25 smaller copies. Each goes when its code is next worked on.
+
 ## 0.33.6 -- **released** 2026-12-25
 
 Typing after switching tabs, Find and Replace, ticked tasks lost in Pages, typing after a panel or a jump, links and pictures with brackets, the
@@ -241,8 +273,7 @@ The following behaviors are hardcoded per media type for *newly opened* files an
 
 **How (sketch):**
 - The host already owns all of these (theme, `_lineSpacing`, `_paraSpacing`, margin,
-  justified, `_fontSize`, `_wordWrap`) and every tab switch and open goes through `ApplyTabToEditor` / `OpenBook` /
-  `OpenPdf`, which know the kind. Store one set per type in `settings.json`; apply the
+  justified, `_fontSize`, `_wordWrap`) and every tab switch and open goes through `ShowTab`, which knows the kind. Store one set per type in `settings.json`; apply the
   tab's type set before its text loads, with the View menu ticks following; on a change,
   write it to the current type.
 - **Upgrade:** an existing install's current global values become **Documents**; Code, ePub

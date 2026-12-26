@@ -3,7 +3,6 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Text;
-using System.Web.Script.Serialization;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Documents;
@@ -46,21 +45,14 @@ namespace TypoZen
         public static void Open(Window owner, Action closed, Func<string, string> logFor)
         {
             if (_win != null) { _win.Activate(); return; }
-            var w = new Window
+            var w = Dialogs.Make(owner, "Narration Monitor", 600, 560, 420, 320);
+            if (w.Owner != null)
             {
-                Title = "Narration Monitor", Width = 600, Height = 560, MinWidth = 420, MinHeight = 320,
-                ShowInTaskbar = false, ResizeMode = ResizeMode.CanResizeWithGrip,
-                WindowStartupLocation = WindowStartupLocation.Manual,
-                Background = owner != null ? owner.Background : null, Foreground = owner != null ? owner.Foreground : null
-            };
-            try
-            {
-                w.Owner = owner;
-                if (owner != null) { w.Left = owner.Left + Math.Max(0, owner.ActualWidth - 620); w.Top = owner.Top + 80; }
+                // Beside the text, not over it.
+                w.WindowStartupLocation = WindowStartupLocation.Manual;
+                w.Left = owner.Left + Math.Max(0, owner.ActualWidth - 620);
+                w.Top = owner.Top + 80;
             }
-            catch { }
-            DialogTheme.Apply(w, owner);
-            Func<string, TextBlock> heading = t => new TextBlock { Text = t, FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 10, 0, 4) };
             _settings = new TextBlock { TextWrapping = TextWrapping.Wrap, Opacity = 0.85, Text = "Nothing has been read yet." };
             // One text, newest first, so Ctrl+A and Copy take all of it; entries wrap to the width.
             // While the reader has a selection, new pieces wait, so it is not lost under them.
@@ -72,7 +64,7 @@ namespace TypoZen
             };
             _before.SelectionChanged += (s, e) => { if (_stale && _before.SelectionLength == 0) ShowEntries(); };
             var top = new StackPanel { Margin = new Thickness(14, 4, 14, 8) };
-            top.Children.Add(heading("Settings for every piece"));
+            top.Children.Add(Dialogs.Heading("Settings for every piece"));
             top.Children.Add(_settings);
             var copy = new Button { Content = "Copy all", Padding = new Thickness(10, 2, 10, 2), Margin = new Thickness(0, 0, 8, 0),
                                     ToolTip = "Copy every run" };
@@ -130,13 +122,13 @@ namespace TypoZen
             if (_win == null) return;
             try
             {
-                var d = new JavaScriptSerializer().Deserialize<Dictionary<string, object>>(json);
+                var d = Json.Read(json);
                 object o;
                 var st = d.TryGetValue("settings", out o) ? o as Dictionary<string, object> ?? new Dictionary<string, object>() : new Dictionary<string, object>();
                 // A Windows, online or Kokoro voice: no instruction, cues, cast or rendering --
                 // what it is given, and the words its respellings changed.
                 if (Str(st, "engine") == "voice") { SpokenPiece(d, st); return; }
-                string engine = Str(st, "engine") == "breeze" ? "Breeze" : "Qwen";
+                string engine = NarratorEngine.Named(Str(st, "engine")).Name;
                 bool breeze = engine == "Breeze";
 
                 var sb = new StringBuilder();
@@ -286,19 +278,8 @@ namespace TypoZen
         /// <summary>Selects narration.log in File Explorer, or opens its folder if there is none yet.</summary>
         private static void RevealLog()
         {
-            try
-            {
-                string path = _logFor != null ? _logFor(_engine ?? "qwen") : null;
-                if (string.IsNullOrEmpty(path)) return;
-                if (File.Exists(path))
-                    Process.Start(new ProcessStartInfo { FileName = "explorer.exe", Arguments = "/select,\"" + path + "\"", UseShellExecute = true });
-                else if (Directory.Exists(Path.GetDirectoryName(path)))
-                    Process.Start(new ProcessStartInfo { FileName = "explorer.exe", Arguments = "\"" + Path.GetDirectoryName(path) + "\"", UseShellExecute = true });
-            }
-            catch (Exception ex)
-            {
-                ThemedPrompt.Show(null, "Could not open File Explorer:\n" + ex.Message, "TypoZen", MessageBoxButton.OK, MessageBoxImage.Information);
-            }
+            string path = _logFor != null ? _logFor(_engine ?? "qwen") : null;
+            if (!string.IsNullOrEmpty(path)) Folders.Show(path);
         }
 
         private static int CountParts(System.Collections.IEnumerable parts)

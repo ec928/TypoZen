@@ -108,19 +108,18 @@ async function openAndCheck(app, book, deep, opts) {
         await cmd(app, 'view_set:scroll:scroll');
         await evalPatiently(app, (p) => postMsg('open_file_path:' + p),
             path.join(appDir, 'tests', book), { perTry: 20000, timeout: 60000 });
-        await waitIdle(app, 60000);
-    } else {
-        const t0 = Date.now();
-        while (Date.now() - t0 < 90000) {
-            const k = await evalPatiently(app, () => ({
-                kind: (typeof DocumentModel !== 'undefined' && DocumentModel.kind) || '',
-                n: (DocumentModel && DocumentModel.blocks) ? DocumentModel.blocks.length : 0
-            }), undefined, { perTry: 5000, timeout: 20000 });
-            if (k && k.kind === 'epub' && k.n > 1000) break;
-            await sleep(250);
-        }
-        await waitIdle(app, 60000);
     }
+    // The document before it is on the page, and still, until the book has been read.
+    const t0 = Date.now();
+    while (Date.now() - t0 < 90000) {
+        const k = await evalPatiently(app, () => ({
+            kind: (typeof DocumentModel !== 'undefined' && DocumentModel.kind) || '',
+            n: (DocumentModel && DocumentModel.blocks) ? DocumentModel.blocks.length : 0
+        }), undefined, { perTry: 5000, timeout: 20000 });
+        if (k && k.kind === 'epub' && k.n > 1000) break;
+        await sleep(250);
+    }
+    await waitIdle(app, 60000);
 
     const st = await app.eval(() => ({
         kind: DocumentModel.kind,
@@ -852,21 +851,21 @@ async function openAndCheck(app, book, deep, opts) {
             const edFs = () => parseFloat(getComputedStyle(document.getElementById('editor')).fontSize);
             const was = await evalPatiently(app, edFs);
             const before = await evalPatiently(app, proseFs);
-            // Changed the way the setting does (set_font_size, through applySpacing): 4 is
+            // Changed the way the setting does (view_profile, through applySpacing): 4 is
             // Extra large, 22px.
-            await evalPatiently(app, () => handleCommand('set_font_size:4'));
+            await evalPatiently(app, () => handleCommand('view_profile:{"fs":4}'));
             await waitIdle(app);
             const after = await evalPatiently(app, proseFs);
             const afterRoot = await evalPatiently(app, edFs);
             // On the default size the theme's base governs, and the book follows that.
-            await evalPatiently(app, () => { handleCommand('set_font_size:2'); applySpacing({ '--fs': '28px' }); });
+            await evalPatiently(app, () => { handleCommand('view_profile:{"fs":2}'); applySpacing({ '--fs': '28px' }); });
             await waitIdle(app);
             const themed = await evalPatiently(app, proseFs);
             const themedEd = await evalPatiently(app, edFs);
             await evalPatiently(app, (px) => {
                 const i = ['12px', '14px', '', '18px', '22px'].indexOf(px + 'px');
                 applySpacing({ '--fs': '16px' });
-                handleCommand('set_font_size:' + (i >= 0 ? i : 2));
+                handleCommand('view_profile:' + JSON.stringify({ fs: i >= 0 ? i : 2 }));
             }, was);
             const bs = {
                 remLeft: bsSheet.remLeft,

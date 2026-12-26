@@ -496,7 +496,6 @@
             host.addEventListener('beforeinput', (e) => {
                 if (e.inputType !== 'historyUndo' && e.inputType !== 'historyRedo') return;
                 e.preventDefault();
-                if (typeof HistoryManager === 'undefined') return;
                 if (e.inputType === 'historyUndo') HistoryManager.undo(); else HistoryManager.redo();
             }, true);
 
@@ -746,7 +745,7 @@
          * highlighting from it when the text arrives.
          */
         function setSourceDocExt(ext) {
-            if (typeof state !== 'undefined' && state) state.docExt = String(ext == null ? '' : ext).toLowerCase();
+            if (state) state.docExt = String(ext == null ? '' : ext).toLowerCase();
             // Code documents keep their indentation in Preview too (css: body.tz-code-doc).
             try {
                 const code = typeof window.codeLanguageForPath === 'function'
@@ -769,7 +768,7 @@
 
         /** True for Source's editing surface and anything inside it. */
         function isSourceNode(node) {
-            if (!node || typeof sourceEditor === 'undefined' || !sourceEditor) return false;
+            if (!node || !sourceEditor) return false;
             if (node === sourceEditor) return true;
             return !!(sourceEditor.contains && sourceEditor.contains(node));
         }

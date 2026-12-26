@@ -231,8 +231,8 @@ try {
         const wantBlock = loc ? loc.blockIndex : -1;
         const wantRaw = (wantBlock >= 0 && DocumentModel.blocks[wantBlock])
             ? DocumentModel.blocks[wantBlock].raw : '';
-        const el = (typeof elementForModelIndex === 'function')
-            ? elementForModelIndex(wantBlock) : null;
+        const el = (typeof lineOnPage === 'function')
+            ? lineOnPage(wantBlock) : null;
         let onScreen = false;
         if (el) {
             const r = el.getBoundingClientRect();
@@ -242,12 +242,15 @@ try {
 
         // And a text row from the same place still travels somewhere else, so "it went to
         // the image" is not just "every click lands in the same spot".
+        // The reading place first: the next click moves it.
+        const anchor = _readingAnchor;
         rows[5].click();
         await sleep(2000);
+        const textBlock = modelLocationFromDocumentLine(documentLineForModelOffset(findState.matches[findState.index].start)).blockIndex;
         return {
-            imageRow, textRow, parked, afterImage, wantBlock, onScreen,
+            imageRow, textRow, parked, afterImage, wantBlock, onScreen, textBlock, anchorAfterText: _readingAnchor,
             isImageLine: /^!\[[^\]]*\]\(/.test(String(wantRaw).trim()),
-            anchor: (typeof _readingAnchor !== 'undefined') ? _readingAnchor : -1,
+            anchor,
             badgeText: rows[imageRow].textContent.trim().slice(0, 40),
             afterText: Math.round(mc.scrollTop),
         };
@@ -255,6 +258,7 @@ try {
     info('image row ' + nowhere.imageRow + ': ' + JSON.stringify(nowhere.badgeText));
     info('parked at ' + nowhere.parked + ' -> image ' + nowhere.afterImage +
          ' -> text ' + nowhere.afterText);
+    info('then the text result: block ' + nowhere.textBlock + ', anchor ' + nowhere.anchorAfterText);
     info('image lives at block ' + nowhere.wantBlock + ', anchor ' + nowhere.anchor +
          ', on screen ' + nowhere.onScreen);
     assert(nowhere.imageRow >= 0, 'control: an image result is rendered as a badge');

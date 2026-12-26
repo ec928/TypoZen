@@ -7,7 +7,6 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
-using System.Web.Script.Serialization;
 
 namespace TypoZen
 {
@@ -26,36 +25,19 @@ namespace TypoZen
     /// </summary>
     internal static class QwenNarrator
     {
-        public const int Port = 8765;
-        /// <summary>The narrator's id in the reading-voice list, beside the Kokoro and Windows voices.</summary>
-        public const string VoiceId = "qwen_narrator";
-        public const string HostName = "localnarration";
-        /// <summary>Serves PrivateCacheDir: audio rendered while Privacy Mode is on.</summary>
-        public const string PrivateHostName = "localnarrationp";
-
-        /// <summary>
-        /// This session's folder for audio rendered in Privacy Mode, inside the private load
-        /// folder, so it goes wherever that goes: emptied when Privacy Mode ends, deleted at
-        /// exit, swept at the next launch after a crash. Set once at start-up, before the
-        /// narrator is started, and handed to it as --private-cache.
-        /// </summary>
-        public static string PrivateCacheDir
-        {
-            get { return Engine.PrivateCacheDir; }
-            set { Engine.PrivateCacheDir = value; }
-        }
-        public static string BaseUrl { get { return Engine.BaseUrl; } }
-
         /// <summary>The process itself: started, waited for, stopped (NarratorEngine, shared with Breeze).</summary>
         public static readonly NarratorEngine Engine = new NarratorEngine
         {
             Name = "Qwen",
-            Port = Port,
-            RootDir = RootDir,
-            CacheDir = CacheDir,
-            PythonPath = PythonPath,
-            ScriptPath = ScriptPath,
-            EnvironmentReady = EnvironmentReady,
+            Port = 8765,
+            Folder = "QwenTTS",
+            HostName = "localnarration",
+            UsualStartSeconds = 25,
+            SavedVoices = SavedVoices,
+            CurrentVoice = CurrentVoice,
+            SetVoice = SetVoice,
+            VoiceDescription = VoiceDescription,
+            PageSettingsJson = PageSettingsJson,
             // Cold, a start has taken about a minute: the weights are several gigabytes and the
             // first CUDA context in a fresh process is not quick. Warm, it is seconds.
             StartingMessage = waited => "Starting the narrator: loading the voice model onto the graphics card, " + waited + "s" +
@@ -64,13 +46,7 @@ namespace TypoZen
 
         public static string RootDir(string cacheDir)
         {
-            return Path.Combine(ExtensionCatalog.ExtensionsDir(cacheDir), "QwenTTS");
-        }
-
-        /// <summary>Where the rendered audio and the group manifests live.</summary>
-        public static string CacheDir(string cacheDir)
-        {
-            return Path.Combine(RootDir(cacheDir), "narration");
+            return Engine.RootDir(cacheDir);
         }
 
         // ---- Narrator Manager and each book's cast ---------------------------------------
@@ -228,7 +204,7 @@ namespace TypoZen
             try
             {
                 if (File.Exists(path))
-                    return new JavaScriptSerializer().Deserialize<Dictionary<string, object>>(File.ReadAllText(path, Encoding.UTF8));
+                    return Json.Read(File.ReadAllText(path, Encoding.UTF8)) ?? new Dictionary<string, object>();
             }
             catch { }
             return new Dictionary<string, object>();
@@ -368,7 +344,7 @@ namespace TypoZen
             {
                 { "voice", s.Voice ?? "" }, { "breezeVoice", s.BreezeVoice ?? "" }, { "breezeStrength", s.BreezeStrength }, { "monitor", s.Monitor }, { "sampleText", s.SampleText ?? "" }, { "sampleInstruction", s.SampleInstruction ?? "" }, { "instruction", s.Instruction ?? "" }, { "cue", s.Cue ?? "" }, { "direct", s.Direct }, { "autoSmartCast", s.AutoSmartCast }
             };
-            File.WriteAllText(SettingsPath(cacheDir), FormatJson(new JavaScriptSerializer().Serialize(d)), Encoding.UTF8);
+            SafeFile.Write(SettingsPath(cacheDir), FormatJson(Json.Text(d)), Encoding.UTF8);
         }
 
         private static string PresetsPath(string cacheDir) { return Path.Combine(RootDir(cacheDir), "presets.json"); }
@@ -385,9 +361,7 @@ namespace TypoZen
         {
             var map = new Dictionary<string, object>();
             foreach (var kv in presets) map[kv.Key] = kv.Value;
-            string path = PresetsPath(cacheDir), part = path + ".part";
-            File.WriteAllText(part, FormatJson(new JavaScriptSerializer().Serialize(new Dictionary<string, object> { { "presets", map } })), Encoding.UTF8);
-            if (File.Exists(path)) File.Replace(part, path, null); else File.Move(part, path);
+            SafeFile.Write(PresetsPath(cacheDir), FormatJson(Json.Text(new Dictionary<string, object> { { "presets", map } })), Encoding.UTF8);
         }
 
         /// <summary>
@@ -402,12 +376,6 @@ namespace TypoZen
             set { NarratorEngine.PrivateMode = value; }
         }
 
-        /// <summary>
-        /// Tells a running narrator whether to write narration.log: off in Privacy Mode. A
-        /// narrator not running yet is started with --quiet instead (EnsureRunning). Quick and
-        /// silent when nothing is listening.
-        /// </summary>
-        public static void SetLogging(bool on) { Engine.SetLogging(on); }
         private static readonly Dictionary<string, Cast> SessionCasts =
             new Dictionary<string, Cast>(StringComparer.OrdinalIgnoreCase);
 
@@ -473,7 +441,7 @@ namespace TypoZen
                 { "cues", c.QuoteCues },
                 { "aliases", c.Aliases }
             };
-            File.WriteAllText(path, FormatJson(new JavaScriptSerializer().Serialize(d)), Encoding.UTF8);
+            SafeFile.Write(path, FormatJson(Json.Text(d)), Encoding.UTF8);
         }
 
         /// <summary>The built-in voice's id and name, as the narrator lists it.</summary>
@@ -535,6 +503,13 @@ namespace TypoZen
             return string.IsNullOrEmpty(v) ? DefaultVoiceId : v;
         }
 
+        public static void SetVoice(string cacheDir, string voiceId)
+        {
+            var s = LoadSettings(cacheDir);
+            s.Voice = voiceId ?? "";
+            SaveSettings(cacheDir, s);
+        }
+
         /// <summary>The built-in voice as sidecar.py describes it (BUILTIN_VOICES).</summary>
         public const string DefaultVoiceDescription =
             "A British woman with a soft northern English accent, gentle and grounded, with a low steady delivery.";
@@ -563,11 +538,9 @@ namespace TypoZen
         {
             var s = LoadSettings(cacheDir);
             var cast = LoadCast(cacheDir, book);
-            string current = CurrentVoice(cacheDir), name = current;
-            foreach (var v in SavedVoices(cacheDir)) if (v.Key == current) name = v.Value;
             var d = new Dictionary<string, object>
             {
-                { "voice", s.Voice }, { "voiceName", name }, { "instruction", s.Instruction }, { "cue", s.Cue },
+                { "voice", s.Voice }, { "voiceName", Engine.VoiceName(cacheDir) }, { "instruction", s.Instruction }, { "cue", s.Cue },
                 { "direct", s.Direct }, { "autoSmartCast", s.AutoSmartCast }, { "speed", speed },
                 { "cast", cast.Voices },
                 { "castSay", cast.Instructions },
@@ -578,66 +551,10 @@ namespace TypoZen
                 // Render into this session's private folder, not the lasting cache.
                 { "private", privateMode },
                 // Where the page fetches this narrator's audio from (BreezeNarrator has its own).
-                { "audioHost", HostName }, { "audioHostPrivate", PrivateHostName },
+                { "audioHost", Engine.HostName }, { "audioHostPrivate", Engine.PrivateHostName },
                 { "engine", "qwen" }
             };
-            return new JavaScriptSerializer().Serialize(d);
+            return Json.Text(d);
         }
-
-        /// <summary>
-        /// One request to the narrator, returning its JSON reply. A reply with an error status
-        /// throws with the narrator's own error text rather than a bare "500".
-        /// </summary>
-        public static string Call(string method, string path, string json, int timeoutMs)
-        {
-            return Engine.Call(method, path, json, timeoutMs);
-        }
-
-        private static string PythonPath(string cacheDir)
-        {
-            return Path.Combine(RootDir(cacheDir), "venv", "Scripts", "python.exe");
-        }
-
-        private static string ScriptPath(string appDir)
-        {
-            return Path.Combine(appDir, "tools", "qwen-narrator", "sidecar.py");
-        }
-
-        /// <summary>
-        /// Installed means both halves are present: the environment in the data folder and
-        /// the script that ships with the app. Either one alone narrates nothing.
-        /// </summary>
-        public static bool Installed(string cacheDir, string appDir) { return Engine.Installed(cacheDir, appDir); }
-
-        /// <summary>
-        /// The environment in the data folder is there and finished: an install still under way,
-        /// or stopped part-way, leaves install.part behind (QwenInstaller) and does not count.
-        /// </summary>
-        public static bool EnvironmentReady(string cacheDir)
-        {
-            try { return File.Exists(PythonPath(cacheDir)) && !File.Exists(QwenInstaller.InstallFlag(cacheDir)); }
-            catch { return false; }
-        }
-
-        public static bool Running { get { return Engine.Running; } }
-
-        /// <summary>True once the model answers, not merely once the process exists.</summary>
-        public static bool Ready() { return Engine.Ready(); }
-
-        /// <summary>The narrator's own report that its model failed to load; null when it has none.</summary>
-        public static string LoadError() { return Engine.LoadError(); }
-
-        /// <summary>
-        /// Start it if it is not already up, and wait for the weights. Reports progress so
-        /// the reader is told what a thirty second wait is for rather than left guessing.
-        /// </summary>
-        public static Task<bool> EnsureRunning(string cacheDir, string appDir,
-                                               Action<string> say, CancellationToken cancel)
-        {
-            return Engine.EnsureRunning(cacheDir, appDir, say, cancel);
-        }
-
-        /// <summary>Asks it to stop, then makes sure. Called when TypoZen closes.</summary>
-        public static void Stop() { Engine.Stop(); }
     }
 }

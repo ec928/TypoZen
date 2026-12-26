@@ -165,6 +165,9 @@ async function main() {
         await new Promise(r => setTimeout(r, 900));
         const after = await lastStats(page);
         assert(after.line > 1 && after.line !== before, 'Ln moved with the scroll (' + before + ' -> ' + after.line + ')');
+        // Read at the scroll itself, before the lines there are drawn.
+        const atOnce = await page.evaluate(() => { const c = document.getElementById('main-container'); return [2, 7, 4].map(k => { c.scrollTop = k * c.scrollHeight / 10; return getCaretLineNumber(); }); });
+        assert(atOnce.every(n => n > 100), 'and is never 1 on the way (' + atOnce.join(', ') + ')');
         assert(await page.evaluate(() => _contentCache === 'cached'), 'content cache kept while scrolling');
         await page.evaluate(() => { _contentCache = null; });
     } finally {

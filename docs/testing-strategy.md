@@ -15,7 +15,7 @@ Two fast entry points:
   - `parse-check.mjs` & `modules-selftest.mjs` (syntax + no cross-module function shadowing)
   - `real-files-roundtrip-browser.mjs` & `source-roundtrip-browser.mjs` (corpus & Source-mode serialization integrity)
   - `keyboard-editing-preview-browser.mjs` & `keyboard-editing-large-browser.mjs`
-  - `edit-keeps-source-browser.mjs`, `format-keeps-source-browser.mjs`, `clipboard-roundtrip-browser.mjs`, `callout-edit-browser.mjs`, `undo-selftest.mjs`
+  - `edit-keeps-source-browser.mjs`, `format-keeps-source-browser.mjs`, `clipboard-roundtrip-browser.mjs`, `callout-edit-browser.mjs`
   - `basic-features-browser.mjs` (each common feature used the ordinary way) & `controls-browser.mjs` (every control pressed once)
 
 **When to run:** Every release (`Build_TypoZen.ps1` runs it) and after any editor/parser/formatter change. Add areas with `--also "table|source"`. What else a release needs is chosen by what changed: `releasing.md`, "What to test".

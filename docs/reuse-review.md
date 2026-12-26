@@ -1,0 +1,73 @@
+# Reuse review
+
+What each release added, looked at one by one before it is built: is there already a function for this job? `docs/releasing.md`,
+"What to test". The newest is first. `node tests/reuse-review.mjs` lists what is new and prints the heading.
+
+## 0.33.7 since v0.33.6: 426 new, code 6339b784
+
+New code is what replaced the old paths, so most of this is one new function in the place of several. The page went from
+41,416 lines to about 33,000, and the app from 42,809 to about 37,500.
+
+**Found to repeat something, and deleted in this review:**
+
+| Was new | Already done by |
+| --- | --- |
+| `tellHost` (`09-speech.js`), 13 uses | `postMsg` (`03-shell.js`) |
+| `caretToJumpTarget` (`02b-search-panel.js`) | `placeCaret` (`05a-edit.js`) |
+| `clearFindPaint` (`10-pdf.js`) | `clearFindHighlights` (`02a-find.js`) |
+| the loop in `renumberMovedItem` (`04-lists.js`) | now `numberAbove`, shared with `renumberOrderedLinesBelow` |
+| saving the folder in the Open window (`TypoZen_App.cs`) | `RememberOpenFolder` (`TypoZen_Documents.cs`) |
+| `JsonStr` twice, `JsonEscape`, `EscapeJsonString`, an unescape inside `ExtractJsonStringArray` | `Json.cs` |
+| `MapDocumentFolder`, `MapNativeFolder` | `MapFolderOf` |
+| the end of `ReadToPayload` in `EpubReader` and `DocxReader`, and their cache clearing | `EpubReader.Payload`, `EpubReader.PruneOldBooks` |
+| in `DocxReader`: the same walk through an element about 30 times, opening a part 8 times, what a line can hold 3 times, what a page or cell can hold twice, pictures, colours, list markers and background jobs twice each | `Inside`, `ReadPart`, `ReadInline`, `ReadBlock`, `AddImage`, `ColourInside`, `MarkerClass`, `InBackground` |
+| `modelIndexAtViewportCenter`, `currentReadingBlockIndex`, and a third inside the view switch | `currentReadingBlock` (`02-layout.js`) |
+| `SizeOfDir` (`TypoZen_Clear.cs`), `SizeOf` (`Extensions.cs`), and the same loop in `TypoZen_App.cs` and `QwenInstaller.cs` | `Folders.Size` |
+| showing a file or folder in File Explorer, eleven times | `Folders.Show` |
+| two ways to delete a file quietly | `SafeFile.Delete` |
+| in the Extensions window: a card for downloads, one for narrators and one for online voices, and two ways to install | `Add`, `AddFrame`, `Install` (`ExtensionsDialog.cs`) |
+| in Narrator Manager: playing a rendered piece, selecting a voice, the cast's rows, starting Smart Cast, a shaded box, twice or three times each | `PlayRendered`, `SelectVoice`, `TakeCastRows`, one `press`, `Card` |
+| about 30 JSON readers of their own | `Json.Read`, `Json.Text` |
+| four allow-lists written as ladders of `if` | `StartsWithAny` and a list each |
+| the theme drop-down the window no longer has | `_currentThemeIndex` |
+
+**Kept, and why.** Each group is one job with one owner; `one-path-selftest` holds most of them to it.
+
+- **`TypoZen_Documents.cs`** (all): one way to open, leave, show and close a tab. Replaces about 30 routines of `TypoZen_App.cs`.
+  `ShowText`, `ShowBook`, `ShowPdf` and `ShowNative` are what differs by kind, called by `ShowTab` only. `TellOpenFailed` is the
+  message of a file that will not open, silent under test; the other message boxes ask something.
+- **`TypoZen_Surfaces.cs`** (all): which view is on screen. `ActiveSurfaceView` is the view seen and `CoreOnScreen` the page messages go to,
+  which differ behind the Library and a picture.
+- **`TypoZen_Library.cs`**: `UncoverActiveTab` takes the Library away without showing anything, for a switch about to show another tab;
+  `ShowActiveTabAgain` is that and the tab behind it.
+- **`DocxReader.cs`**: `ParaLook` is what a style and a paragraph can both say, read once for both; `ReadFmt` picks between the two property
+  groups. `ReadPart` finds a part by name and forgives a damaged one, or takes the main document, whose damage must show.
+- **`TypoZen_ReadAloud.cs`, `TypoZen_Voices.cs`, `TypoZen_VoiceSampler.cs`, `NarratorEngine.cs`**: moved out of the window's file and made one
+  per job. Two narrators had a class each; `NarratorEngine` holds what differs. `Later` is `Dispatcher.BeginInvoke` that survives the window
+  closing.
+- **`DialogTheme.OkCancel`**: the two buttons four windows each built. **`DebugPress`**: a real key press, for the app tests.
+- **`02-layout.js`**: `lineOnPage` (a line's element) and `lineInView` (is it on screen) replace dozens of queries.
+- **`03-shell.js`**: `documentLeaving`, `loadSpec` and `fetchDocument` replace a copy for text and one for books.
+- **`04c-history.js`, `04d-selection.js`, `05a-edit.js`, `05b-keys.js`**: editing (`architecture.md`, "Editing: one path"). Looked at for overlap:
+  `placeCaret` takes a line number and draws the line if it has to, `putCaretInLine` takes its element and is called by `placeCaret` and
+  `stepOffRule`; `drawSelection` selects between two points on the page, `placeSelection` does it after the text has changed, in Preview or
+  Source, through the other two. `currentSelection` is the record, `multiLineSelection` what a delete needs of it.
+- **`04-lists.js`**: `renumberOrderedLinesBelow` closes a gap and `renumberFrom` pushes numbers on past an item put in. They stop on
+  opposite conditions, and one with a switch for that reads worse than two of eight lines.
+- **`04a-lines.js`, `05c-tables.js`, `05d-paste.js`, `05e-marks.js`, `05f-format.js`**: the rules. Each works out lines and hands them to `applyEdit`.
+  `pasteInLine` is a paste of words, `pasteLines` of whole lines. `rangeIsMarked` asks, `markedBody` does.
+- **`05-model.js`** `partIsOnPage`: the end of loading a long document, written twice before. **`05-page-keys.js`**: the overwrite key's listeners,
+  moved with it.
+- **`06-render-epub.js`**: `showBookView` and `mountBook`, for opening a book and for laying it out again.
+- **`09-speech.js` to `09f-narrator.js`**: Read Aloud (`architecture.md`, "Read Aloud: one path"). `silence` ends the sound and
+  `stopReading` the reading; `silenceKokoro`, `stopNarrating` and `cancelRender` are the parts of those that belong to one kind of voice.
+- **`10-pdf.js`**: `openDocument` for three copies, and `showBand`, `bandRange` and `drawBand` for the two bands (reading, and a place jumped to).
+
+- **`SettingsFile.cs`, `TypoZen_Prefs.cs`, `TypoZen_Themes.cs`, `TypoZen_Clear.cs`, `TypoZen_PdfExport.cs`** (all): one list each for settings, themes,
+  what can be cleared and an export's choices. `ShowThemes` fills the menu, `WearFrom` also tells the pages and keeps the choice.
+- **`SafeFile.cs`**: `Write`, `Copy` and `Make` differ in where the new file comes from, and end in the same `Swap`.
+- **`Dialogs.cs`** (all): the pieces of a window. **`NarratorDialog*.cs`**: one function of 3,000 lines cut into its steps. `Build…` makes what is seen
+  and `Watch…` says what it does, in the order they always ran.
+- **`WavFile.cs`, `SoundRecorder.cs`, `Folders.cs`**: moved out of `NarratorDialog.cs` and `Extensions.cs`.
+
+**Not done here:** `tests/one-path-known.json` lists 25 smaller copies older than this release.

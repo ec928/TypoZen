@@ -39,7 +39,7 @@ for (let i = src.indexOf('{', start); i < src.length; i++) {
     if (src[i] === '{') depth++;
     else if (src[i] === '}') { depth--; if (depth === 0) { end = i + 1; break; } }
 }
-const PageChunks = new Function(src.slice(start, end) + '; return PageChunks;')();
+const PageChunks = new Function('const DocumentModel = {};' + src.slice(start, end) + '; return PageChunks;')();
 
 const N = 3767;   // the mixed fixture
 

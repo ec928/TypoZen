@@ -56,7 +56,7 @@ try {
                 await page.evaluate((x) => { sourceEditor.focus(); sourceEditor.setSelectionRange(x, x); }, a);
             } else {
                 // Clicked by place: under load the line can be drawn again between finding it and clicking.
-                const at = await page.evaluate(() => { const r = elementForModelIndex(0).getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; });
+                const at = await page.evaluate(() => { const r = lineOnPage(0).getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; });
                 await page.mouse.click(at[0], at[1]); await page.keyboard.press('Home');
                 for (let i = 0; i < a; i++) await page.keyboard.press('ArrowRight');
             }
@@ -64,7 +64,7 @@ try {
             if (b > a) for (let i = a; i < b; i++) await page.keyboard.press('ArrowRight');
             if (b < 0) await page.keyboard.press('ArrowDown');
             await page.keyboard.up('Shift');
-            await page.evaluate((c) => { freezeFormatSelection(); applyFormatting(c); }, cmd);
+            await page.evaluate((c) => { applyFormatting(c); }, cmd);
             await settled(page);
             const out = await saved();
             await page.keyboard.type('Z');

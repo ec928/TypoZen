@@ -130,8 +130,8 @@ try {
                     else if (edit === 'over-2-lines') { await right(k); await page.keyboard.down('Shift'); await key('ArrowDown'); await page.keyboard.up('Shift'); await page.keyboard.type(TOK); }
                     else if (edit === 'paste-plain-2') { await right(k); await page.evaluate((t) => pasteLikeCtrlV('', t + ' one\n' + t + ' two', false), TOK); }
                     else if (edit === 'paste-rich') { await right(k); await page.evaluate((t) => pasteLikeCtrlV('<b>' + t + '</b> and <i>it</i>', t + ' and it', false), TOK); }
-                    else if (edit === 'bold-word') { await right(k); await page.keyboard.down('Shift'); await right(4); await page.keyboard.up('Shift'); await page.evaluate(() => { freezeFormatSelection(); applyFormatting('bold'); }); }
-                    else await page.evaluate((c) => { freezeFormatSelection(); applyFormatting(c); }, edit);
+                    else if (edit === 'bold-word') { await right(k); await page.keyboard.down('Shift'); await right(4); await page.keyboard.up('Shift'); await page.evaluate(() => { applyFormatting('bold'); }); }
+                    else await page.evaluate((c) => { applyFormatting(c); }, edit);
                     await quiet();
                     const after = await doc();
                     if (after === orig) { if (/^(type|over|paste)/.test(edit)) fail(tag + ': the edit did nothing'); else passed++; continue; }
@@ -148,7 +148,7 @@ try {
                             loadMarkdownContent(a.orig); handleCommand('view_set:mode:source'); await wait(150);
                             const off = sourceEditor.value.split('\n').slice(0, a.line).reduce((s, l) => s + l.length + 1, 0);
                             sourceEditor.focus(); sourceEditor.setSelectionRange(off, off);
-                            freezeFormatSelection(); applyFormatting(a.cmd); await wait(80);
+                            applyFormatting(a.cmd); await wait(80);
                             const v = sourceEditor.value.replace(/\n+$/, '');
                             handleCommand('view_set:mode:wysiwyg'); await wait(150);
                             return v;

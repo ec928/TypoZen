@@ -47,14 +47,14 @@
                 const active = document.activeElement;
                 const activeStr = active ? (active.id || active.tagName) : 'null';
                 
-                let layoutStr = `Paginated: ${typeof isPaginatedLayout === 'function' ? isPaginatedLayout() : '?'}`;
-                let scrollStr = `ScrollLeft: ${typeof editor !== 'undefined' && editor ? editor.scrollLeft : '?'}`;
-                let pageWStr = `PageW: ${typeof twoColPageWidth === 'function' ? twoColPageWidth() : '?'}`;
-                let anchorStr = `ReadingAnchor: ${typeof _readingAnchor !== 'undefined' ? _readingAnchor : '?'}`;
+                let layoutStr = `Paginated: ${isPaginatedLayout()}`;
+                let scrollStr = `ScrollLeft: ${editor ? editor.scrollLeft : '?'}`;
+                let pageWStr = `PageW: ${twoColPageWidth()}`;
+                let anchorStr = `ReadingAnchor: ${_readingAnchor}`;
                 
                 let searchStr = `ExtSearchActive: ${typeof window.__tzExternalSearchActive !== 'undefined' ? window.__tzExternalSearchActive : '?'}`;
-                let matchStr = `FindIndex: ${typeof findState !== 'undefined' ? findState.index : '?'} / ${typeof findState !== 'undefined' && findState.matches ? findState.matches.length : '?'}`;
-                let lineStr = `StickyLine: ${typeof _stickyLineCache !== 'undefined' ? _stickyLineCache : '?'} | CaretLine: ${typeof _lastCaretLine !== 'undefined' ? _lastCaretLine : '?'}`;
+                let matchStr = `FindIndex: ${findState.index} / ${findState.matches ? findState.matches.length : '?'}`;
+                let lineStr = `StickyLine: ${_stickyLineCache} | CaretLine: ${_lastCaretLine}`;
 
                 _debugHudEl.textContent = `hasFocus: ${document.hasFocus()}\nactive: ${activeStr}\n\n[Layout]\n${layoutStr}\n${scrollStr}\n${pageWStr}\n${anchorStr}\n${lineStr}\n\n[Search]\n${searchStr}\n${matchStr}\n\n-- Log --\n${debugLog.join('\n')}`;
             }, 100);
@@ -113,15 +113,14 @@
                 try {
                     // Search handoff wins over last-read restore.
                     if (Date.now() < _externalFindActiveUntil) return;
-                    if (typeof DocumentModel === 'undefined') return;
                     if (tabCaretOvertaken()) return;       // already typing: the view is at the caret
                     if (resumeAt >= DocumentModel.blocks.length) {
                         if (++tries < 12) { _resumeAtTimer = setTimeout(attempt, 400); }
                         return;
                     }
-                    if (typeof goToModelBlock === 'function') {
-                        applyTabCaret();
-                        goToModelBlock(resumeAt);
+                    applyTabCaret();
+                    goToModelBlock(resumeAt);
+                    {
                         // Once more when the layout has settled. The first jump happens
                         // while most block heights are still estimates, and on a 3,767-block
                         // document that landed 42 blocks -- most of a screen -- above the
@@ -207,7 +206,7 @@
                     try {
                         const sb = document.getElementById('sidebar');
                         if (sb) sb.classList.add('collapsed');
-                        if (typeof postMsg === 'function') postMsg('sidebar_state:0');
+                        postMsg('sidebar_state:0');
                     } catch(eSb) {}
                     
                     const side = document.getElementById('sidebarSearchInput');
@@ -217,37 +216,29 @@
                         if (fi) fi.value = query;
                     } catch (eFi) {}
                     if (typeof window.rememberSearchQuery === 'function') window.rememberSearchQuery(query);
-                    if (typeof hideFindBarChrome === 'function') hideFindBarChrome();
-                    else {
-                        try {
-                            const barEl = document.getElementById('findBar');
-                            if (barEl) barEl.classList.remove('open');
-                        } catch (eBar) {}
-                    }
+                    hideFindBarChrome();
 
-                    if (typeof runFind === 'function') {
-                        runFind(query, false, { navigate: false });
-                    }
-                    if (typeof hideFindBarChrome === 'function') hideFindBarChrome();
-                    if (typeof findState !== 'undefined' && findState.matches && findState.matches.length) {
+                    runFind(query, false, { navigate: false });
+                    hideFindBarChrome();
+                    if (findState.matches && findState.matches.length) {
                         _externalFindGen++; // cancel remaining retries once matches are found
                         const idx = Math.min(matchIndex, findState.matches.length - 1);
                         if (typeof window.findJumpTo === 'function') window.findJumpTo(idx);
-                        else if (typeof runFind === 'function') {
+                        else {
                             findState.index = idx;
                             runFind(query, true, { navigate: true });
                         }
-                        if (typeof hideFindBarChrome === 'function') hideFindBarChrome();
+                        hideFindBarChrome();
                         window.__tzExternalSearchActive = false;
                     }
                     try {
-                        if (typeof updateSearchSidebar === 'function') updateSearchSidebar();
-                        if (typeof updateSidebarSearchCount === 'function') updateSidebarSearchCount();
-                        if (typeof wireSidebarSearch === 'function') wireSidebarSearch();
-                        if (typeof wireSearchResultKeys === 'function') wireSearchResultKeys();
+                        updateSearchSidebar();
+                        updateSidebarSearchCount();
+                        wireSidebarSearch();
+                        wireSearchResultKeys();
                         
                         // Hand focus to the editor so bindReaderFindKeys catches ArrowUp/ArrowDown
-                        if (typeof focusEditorNoScroll === 'function') focusEditorNoScroll();
+                        focusEditorNoScroll();
                     } catch (eS) {}
                 } catch (e) {
                     try { window.showDebugTelemetry('external_find: ' + e.message); } catch (e2) {}
@@ -267,16 +258,7 @@
             const line = Math.max(1, line1Based | 0);
             const go = function () {
                 try {
-                    if (typeof DocumentModel !== 'undefined' && DocumentModel.blocks
-                        && DocumentModel.blocks.length > 0) {
-                        // Prefer block index when lines ≈ blocks (plain text / simple md).
-                        const bi = Math.min(line - 1, DocumentModel.blocks.length - 1);
-                        if (typeof goToModelBlock === 'function') goToModelBlock(bi);
-                        else if (typeof restoreStickyDocumentLine === 'function')
-                            restoreStickyDocumentLine(line);
-                    } else if (typeof restoreStickyDocumentLine === 'function') {
-                        restoreStickyDocumentLine(line);
-                    }
+                    goToModelBlock(modelLocationFromDocumentLine(line).blockIndex, { line: line });
                 } catch (e) {}
             };
             setTimeout(go, 80);
@@ -291,6 +273,8 @@
             try {
                 const p = localStorage.getItem('typozen_prefs');
                 if (p) savedPrefs = JSON.parse(p);
+                // Until 0.33.7 a copy of the open document could be in here.
+                if (savedPrefs.lastContent) localStorage.removeItem('typozen_prefs');
             } catch(e) {}
 
             // Only seed from localStorage if the host has NOT already restored a theme.
@@ -307,7 +291,7 @@
 
             const hosted = window.chrome && window.chrome.webview
                 && !(navigator.userAgent || '').includes('jsdom');
-            const initialContent = savedPrefs.lastContent || "# Welcome to TypoZen\n\nA modern, distraction-free **WYSIWYG** markdown and text editor.\n\n### Key Features\n- **True Live Preview**: Markdown formatting conceals when you step away, and reveals when focused.\n- **Bulletproof Engine**: Custom snapshot Undo/Redo stack, IME composition protection, and smart clipboard sanitization.\n- **Precision Editing**: 2-stage Backspace formatting clearing and cross-boundary selection merging.\n- **Multiple Themes**: Try switching themes from the menu or toolbar!\n- **Document Outline**: Click any heading in the sidebar to jump directly to it.\n- **Distraction-Free**: Toggle Focus Mode (F8) or Typewriter Scrolling (F9).";
+            const initialContent = "# Welcome to TypoZen\n\nA modern, distraction-free **WYSIWYG** markdown and text editor.\n\n### Key Features\n- **True Live Preview**: Markdown formatting conceals when you step away, and reveals when focused.\n- **Bulletproof Engine**: Custom snapshot Undo/Redo stack, IME composition protection, and smart clipboard sanitization.\n- **Precision Editing**: 2-stage Backspace formatting clearing and cross-boundary selection merging.\n- **Multiple Themes**: Try switching themes from the menu or toolbar!\n- **Document Outline**: Click any heading in the sidebar to jump directly to it.\n- **Distraction-Free**: Toggle Focus Mode (F8) or Typewriter Scrolling (F9).";
 
             tzMark('(page) prefs read from localStorage');
             // In the app the host owns the document (session / file / new_document).
@@ -317,8 +301,7 @@
                 loadMarkdownContent(initialContent, { replaceBook: true });
                 tzMark('(page) initial content rendered');
                 try {
-                    state.lastSavedContent = (typeof DocumentModel !== 'undefined')
-                        ? DocumentModel.toMarkdown() : initialContent;
+                    state.lastSavedContent = DocumentModel.toMarkdown();
                 } catch (eLs) { state.lastSavedContent = initialContent; }
             }
             tzMark('(page) baseline set');
@@ -339,9 +322,9 @@
                 try { DocumentModel.fromMarkdown(sourceEditor.value); } catch (eM) {
                     try { window.tzLogException('fromMarkdown source input', eM); } catch (eL) {}
                 }
-                if (typeof HistoryManager !== 'undefined') HistoryManager.snapshot();
+                HistoryManager.snapshot();
                 updateStatsNow();
-                try { if (typeof scheduleSpellCheck === 'function') scheduleSpellCheck(); } catch (eSp) {}
+                try { scheduleSpellCheck(); } catch (eSp) {}
                 if (isFindBarOpen()) {
                     runFind(document.getElementById('findInput').value, true, { navigate: false });
                 } else {
@@ -349,21 +332,16 @@
                     // the search -- but the mirror still holds the pre-edit text.
                     invalidateSourceHighlights();
                 }
-                rememberSourceFormatSelection();
             });
             sourceEditor.addEventListener('keyup', function () {
                 rememberStickyFromSourceIfFocused();
-                rememberSourceFormatSelection();
             });
             sourceEditor.addEventListener('click', function () {
                 rememberStickyFromSourceIfFocused();
-                rememberSourceFormatSelection();
             });
             sourceEditor.addEventListener('mouseup', function () {
                 rememberStickyFromSourceIfFocused();
-                rememberSourceFormatSelection();
             });
-            sourceEditor.addEventListener('select', rememberSourceFormatSelection);
             // Scroll without caret move: freeze sticky to viewport so Source→Preview
             // does not land on a stale caret line hundreds of rows away.
             sourceEditor.addEventListener('scroll', function () {
@@ -373,209 +351,13 @@
                     if (viewLine >= 1) rememberStickyLine(viewLine);
                 } catch (eScr) {}
             }, { passive: true });
-            // Each paste is its own undo step (input debounce would merge rapid pastes)
-            // Nested lists in Source: Tab / Shift+Tab on selected lines
-            sourceEditor.addEventListener('keydown', (e) => {
-                if (e.key !== 'Tab') return;
-                const start = sourceEditor.selectionStart || 0;
-                const end = sourceEditor.selectionEnd || 0;
-                const full = sourceEditor.value;
-                let s = start;
-                let en = end;
-                while (s > 0 && full.charAt(s - 1) !== '\n') s--;
-                while (en < full.length && full.charAt(en) !== '\n') en++;
-                const chunk = full.substring(s, en);
-                const lines = chunk.split('\n');
-                const anyList = lines.some(l => isListLine(l));
-                if (!anyList) return; // allow normal Tab if no list lines
-                e.preventDefault();
-                const delta = e.shiftKey ? -1 : 1;
-                const out = lines.map(l => (isListLine(l) ? indentListLine(l, delta) : l)).join('\n');
-                if (out === chunk) return;
-                HistoryManager.beginEdit();
-                if (start === end && lines.length === 1) {
-                    const nextPos = Math.max(s, Math.min(s + out.length, start + (out.length - chunk.length)));
-                    sourceEditor.setRangeText(out, s, en, 'end');
-                    sourceEditor.setSelectionRange(nextPos, nextPos);
-                    resizeSourceEditor();
-                    updateStats();
-                    HistoryManager.commitEdit();
-                    if (typeof HistoryManager.setTopCarets === 'function') {
-                        HistoryManager.setTopCarets(
-                            { mode: 'source', start: nextPos, end: nextPos, exact: true },
-                            { mode: 'source', start: start, end: start, exact: true }
-                        );
-                    }
-                    if (typeof rememberEditorCaret === 'function') rememberEditorCaret();
-                } else {
-                    sourceEditor.setRangeText(out, s, en, 'select');
-                    resizeSourceEditor();
-                    updateStats();
-                    HistoryManager.commitEdit();
-                    if (typeof HistoryManager.setTopCarets === 'function') {
-                        HistoryManager.setTopCarets(
-                            { mode: 'source', start: s + out.length, end: s + out.length, endOfBlock: true, exact: true },
-                            { mode: 'source', start: en, end: en, endOfBlock: true, exact: true }
-                        );
-                    }
-                    if (typeof rememberEditorCaret === 'function') rememberEditorCaret();
-                }
-            });
+            sourceEditor.addEventListener('keydown', onSourceKey);
 
-            /**
-             * Enter keeps the indentation of the line it left.
-             *
-             * Source is a plain textarea, so Enter puts the caret at column zero and every
-             * indented structure -- a code fence, a YAML block, a nested list, anything
-             * pasted from a file -- has to be re-indented by hand on every line. This is
-             * the "help with aligning" half of the developer-editor request, and it needs
-             * no new surface: it is a keystroke in the surface that already exists.
-             *
-             * A list line continues its MARKER as well as its indent, which is what
-             * Preview already does. An empty list item ends the list instead, because a
-             * reader pressing Enter twice means "I am finished", not "another bullet".
-             *
-             * Deliberately not touched: brackets and quotes. Auto-closing them is a matter
-             * of taste that turns hostile the moment it guesses wrong, and prose is full of
-             * apostrophes.
-             */
-            sourceEditor.addEventListener('keydown', (e) => {
-                if (e.key !== 'Enter' || e.shiftKey || e.ctrlKey || e.metaKey || e.altKey) return;
-                if (window.isComposing || e.isComposing) return;
-                const start = sourceEditor.selectionStart;
-                const end = sourceEditor.selectionEnd;
-                if (start == null || start !== end) return;   // a selection: let Enter replace it
-                const full = sourceEditor.value;
-                let ls = start;
-                while (ls > 0 && full.charAt(ls - 1) !== '\n') ls--;
-                const line = full.substring(ls, start);
-                const indent = (/^[ \t]*/.exec(line) || [''])[0];
-
-                // A list item carries its marker too, so a list continues rather than
-                // collapsing to a bare indented line.
-                const m = /^([ \t]*)([-*+]|\d+[.)])(\s+)(.*)$/.exec(line);
-                let insert = '\n' + indent;
-                // A task item goes on as a task item, box and all, as in Preview; one whose
-                // box has nothing after it is empty and ends the list (2026-11-22).
-                const task = m ? /^\[[ xX]\]([ \t]+|$)(.*)$/.exec(m[4]) : null;
-                if (m) {
-                    if (!(task ? task[2] : m[4]).trim()) {
-                        // "- " with nothing after it: end the list, and take the empty
-                        // marker away rather than leaving a stray bullet behind.
-                        e.preventDefault();
-                        HistoryManager.beginEdit();
-                        sourceEditor.setRangeText('\n', ls, start, 'end');
-                        resizeSourceEditor();
-                        updateStats();
-                        HistoryManager.commitEdit();
-                        return;
-                    }
-                    const marker = /^\d/.test(m[2])
-                        ? (parseInt(m[2], 10) + 1) + m[2].slice(-1)   // 3. -> 4.
-                        : m[2];
-                    insert = '\n' + m[1] + marker + m[3] + (task ? '[ ] ' : '');
-                }
-                // A quote or callout line goes on in the quote, and an empty one (">" or
-                // "> ") ends it, as a list does (Ed, 2026-11-21). Not inside a code fence,
-                // where ">" is a prompt or an operator: only then is the text above scanned.
-                const q = !m ? /^([ \t]*)((?:>[ \t]?)+)(.*)$/.exec(line) : null;
-                if (q) {
-                    const inFence = tzFenceAt(full, ls);
-                    let le = start;
-                    while (le < full.length && full.charAt(le) !== '\n') le++;
-                    if (!inFence) {
-                        // Empty means the whole line, not only the part left of the caret.
-                        if (!q[3].trim() && !full.substring(start, le).trim()) {
-                            e.preventDefault();
-                            HistoryManager.beginEdit();
-                            sourceEditor.setRangeText('\n', ls, start, 'end');
-                            resizeSourceEditor();
-                            updateStats();
-                            HistoryManager.commitEdit();
-                            return;
-                        }
-                        insert = '\n' + q[1] + quoteContinuation(q[2]);
-                    }
-                }
-                if (insert === '\n') return;                  // nothing to carry: leave Enter alone
-
-                e.preventDefault();
-                HistoryManager.beginEdit();
-                sourceEditor.setRangeText(insert, start, end, 'end');
-                resizeSourceEditor();
-                updateStats();
-                HistoryManager.commitEdit();
-            });
-
-            /**
-             * Backspace on a line that holds only a list or quote marker removes the whole
-             * marker, as Preview does (Ed, 2026-11-22). Enter writes "- " or "> " for you;
-             * one Backspace takes it back instead of leaving a lone "-" or ">" behind. Only
-             * when nothing else is on the line and the caret is at its end: everywhere else
-             * Backspace deletes one character, as it does in raw Markdown. Not in a code
-             * fence, where "- " or ">" is code.
-             */
-            sourceEditor.addEventListener('keydown', (e) => {
-                if (e.key !== 'Backspace' || e.shiftKey || e.ctrlKey || e.metaKey || e.altKey) return;
-                if (window.isComposing || e.isComposing) return;
-                const start = sourceEditor.selectionStart;
-                if (start == null || start !== sourceEditor.selectionEnd) return;
-                const full = sourceEditor.value;
-                let ls = start;
-                while (ls > 0 && full.charAt(ls - 1) !== '\n') ls--;
-                let le = start;
-                while (le < full.length && full.charAt(le) !== '\n') le++;
-                if (le !== start) return;                     // text after the caret
-                const line = full.substring(ls, start);
-                const markerOnly = /^[ \t]*(?:(?:[-*+]|\d+[.)])[ \t]+(?:\[[ xX]\][ \t]+)?|(?:>[ \t]?)*>[ \t]+)$/;
-                if (!markerOnly.test(line)) return;
-                if (tzFenceAt(full, ls)) return;
-                e.preventDefault();
-                HistoryManager.beginEdit();
-                sourceEditor.setRangeText('', ls, start, 'end');
-                resizeSourceEditor();
-                updateStats();
-                HistoryManager.commitEdit();
-            });
-
-            sourceEditor.addEventListener('paste', (e) => {
-                const dt = e.clipboardData || window.clipboardData;
-                const img = firstImageFile(dt);
-                if (img) {
-                    e.preventDefault();
-                    sendImageToHost(img);
-                    return;
-                }
-                // Same HTML path as Preview. Firefox Ctrl+A puts extras outside
-                // StartFragment; native text/plain can carry them too, but the HTML
-                // fragment is the selection. TypoZen's own copies stay text/plain
-                // (marked data-source="typozen") and fall through.
-                try {
-                    const html = dt ? dt.getData('text/html') : '';
-                    const plain = dt ? dt.getData('text/plain') : '';
-                    const allowMd = typeof takesMarkdownFormatting !== 'function' || takesMarkdownFormatting();
-                    if (allowMd && html && html.indexOf('data-source="typozen"') === -1
-                        && typeof htmlToMarkdownForPaste === 'function') {
-                        const md = htmlToMarkdownForPaste(html, plain);
-                        if (md) {
-                            e.preventDefault();
-                            insertPastedPlainText(md, true);
-                            return;
-                        }
-                    }
-                } catch (eH) {}
-                HistoryManager.beginEdit();
-                setTimeout(() => {
-                    resizeSourceEditor();
-                    updateStats();
-                    HistoryManager.commitEdit();
-                }, 0);
-            });
             window.addEventListener('resize', () => {
                 if (state.mode === 'source') resizeSourceEditor();
                 // Page breaks depend on the viewport, so a resize retires the map -- the counts,
                 // not the range on screen (PageChunks.invalidateCounts).
-                PageMap.invalidate(); try { if (typeof PageChunks !== 'undefined') PageChunks.invalidateCounts(); } catch (e) {}
+                PageMap.invalidate(); try { PageChunks.invalidateCounts(); } catch (e) {}
             });
 
             // Anything that changes the editor's width changes the page width, and every
@@ -605,7 +387,7 @@
                     if (w === _lastPageW) return;
                     const first = !_lastPageW;
                     _lastPageW = w;
-                    try { if (typeof checkWideTables === 'function') checkWideTables(); } catch (eW) {}
+                    try { checkWideTables(); } catch (eW) {}
                     if (first) return;
                     // Pane width changed (sidebar, zoom, host resize): re-lock geometry and
                     // re-anchor so we do not keep an old scrollLeft against a new stride.
@@ -656,7 +438,7 @@
                         return;
                     }
                     _heldW = 0;
-                    try { if (typeof checkWideTables === 'function') checkWideTables(); } catch (e) {}
+                    try { checkWideTables(); } catch (e) {}
                     if (_roPending) return;
                     _roPending = true;
                     requestAnimationFrame(applyGeometry);
@@ -696,8 +478,7 @@
                     // lives on the textarea -- so this would hide the popover the instant
                     // it appeared. Ask the surface that actually holds the selection.
                     if (state.mode === 'source') {
-                        if (typeof currentSelectionText === 'function'
-                            && currentSelectionText().trim()) return;
+                        if (currentSelectionText().trim()) return;
                     } else {
                         const s = window.getSelection();
                         if (s && !s.isCollapsed) return;
@@ -706,7 +487,7 @@
                     // button can collapse the selection, and hiding on that would be the
                     // same self-erasure by another route. Escape, a click outside, or a new
                     // selection still dismiss it.
-                    if (typeof selPopHoldsResult === 'function' && selPopHoldsResult()) return;
+                    if (selPopHoldsResult()) return;
                     try { hideSelPop(); } catch (e3) {}
                 });
             } catch (eSp2) {}
@@ -714,11 +495,10 @@
             // restores an old caret far from what was on screen.
             if (mainContainer) {
                 mainContainer.addEventListener('scroll', function () {
-                    if (typeof scheduleSpellCheck === 'function' && state.mode !== 'source') scheduleSpellCheck();
+                    if (state.mode !== 'source') scheduleSpellCheck();
                     try {
                         if (window.getProgScrollUntil && Date.now() <= window.getProgScrollUntil()) return;
-                        if (typeof rememberStickyFromPreviewScroll === 'function')
-                            rememberStickyFromPreviewScroll();
+                        rememberStickyFromPreviewScroll();
                     } catch (eSt) {}
                 }, { passive: true });
             }
@@ -728,8 +508,7 @@
                 editor.addEventListener('scroll', function () {
                     try {
                         if (window.getProgScrollUntil && Date.now() <= window.getProgScrollUntil()) return;
-                        if (typeof rememberStickyFromPreviewScroll === 'function')
-                            rememberStickyFromPreviewScroll();
+                        rememberStickyFromPreviewScroll();
                     } catch (eSt2) {}
                 }, { passive: true });
 
@@ -873,42 +652,13 @@
                         _snapTimer = null;
                         if (!isPaginatedLayout()) return;
                         try {
-                            if (typeof PageGeometry !== 'undefined' && PageGeometry.snap) {
+                            if (PageGeometry.snap) {
                                 PageGeometry.snap();
                                 updatePageIndicator();
                             }
                         } catch (eS) {}
                     }, 80);
                 }, { passive: true });
-                // Typing in multi-column contenteditable reflows the page flow in the
-                // browser — that cost is inherent. Stats flush lives on the other input
-                // listener.
-                editor.addEventListener('input', function () {
-                    // The one place that knows the document was actually edited. The host's
-                    // "is this tab unsaved" flag hangs off this, and updateStats() -- which
-                    // used to raise it -- runs on programmatic changes too.
-                    window.__tzLastUserEditAt = Date.now();
-                    // And the one place that knows to remember it.
-                    //
-                    // Typing in Preview recorded no undo frames at all. The only snapshots
-                    // came from compositionend (IME only), the Source textarea, and the
-                    // explicit beginEdit/commitEdit pairs around formatting commands -- so
-                    // a session of ordinary typing left the stack exactly as the document
-                    // had loaded. One Ctrl+Z then reverted EVERYTHING, because undo() falls
-                    // back to pushing the live state when it differs from the top, and a
-                    // second press did nothing at all.
-                    //
-                    // The existing suites all pressed Ctrl+Z once, which is the one case
-                    // that works, so none of them saw it.
-                    //
-                    // snapshot() is debounced 350ms and skips frames whose content matches
-                    // the top, so a burst of typing becomes one step rather than one per
-                    // keystroke, and the formatting paths that push their own frames are
-                    // not doubled.
-                    try {
-                        if (typeof HistoryManager !== 'undefined') HistoryManager.snapshot();
-                    } catch (eH) {}
-                });
             }
             initFindBar();
             // ',' and '.' step through search results while reading, sidebar or no sidebar.
@@ -921,8 +671,7 @@
                 if (e.target === mainContainer || e.target === document.getElementById('editor-wrapper') || e.target === editor) {
                     const blocks = editor.querySelectorAll('.block');
                     if (blocks.length === 0) {
-                        const newBlock = createBlock("");
-                        focusBlock(newBlock, 0);
+                        focusBlock(firstLine(), 0);
                         return;
                     }
                     // A click outside the text's own box -- the margins, or the pane under a
@@ -987,9 +736,7 @@
                             range.selectNodeContents(hit.block);
                             range.collapse(!(e.clientY > r.bottom || e.clientX > r.right));   // true = start
                         }
-                        const s = window.getSelection();
-                        s.removeAllRanges();
-                        s.addRange(range);
+                        selectRange(range);
                         updateActiveBlock();
                     } catch (eAt) {}
                 }
@@ -1016,12 +763,10 @@
                             const placed = window.getSelection();
                             if (placed && placed.anchorNode && editor.contains(placed.anchorNode)) return;
                             const first = editor.querySelector('.block');
-                            if (first && typeof focusBlock === 'function') {
+                            if (first) {
                                 focusBlock(first, 0);
-                            } else if (typeof focusEditorNoScroll === 'function') {
-                                focusEditorNoScroll();
                             } else {
-                                editor.focus();
+                                focusEditorNoScroll();
                             }
                         }
                     } else if (state.mode === 'source') {
@@ -1076,6 +821,53 @@
         }
         window.handleSaveNoted = handleSaveNoted;
 
+        // ---- A document from the host ------------------------------------------------------
+
+        /** The document on the page is being replaced: nothing armed for it may reach the next one. */
+        function documentLeaving() {
+            cancelPositionReport();
+            cancelResumeAt();
+        }
+
+        /** "<url>|at=12|dirty=1" as { url, at, dirty }: the address, and what goes with it, as text. */
+        function loadSpec(text) {
+            const parts = text.split('|'), spec = { url: parts[0] };
+            for (const p of parts.slice(1)) spec[p.split('=')[0]] = p.substring(p.indexOf('=') + 1);
+            return spec;
+        }
+
+        /**
+         * A document or a book staged by the host, fetched rather than sent: an omnibus is tens
+         * of megabytes. `put(text, spec)` puts it on the page. Then the reader's place in it.
+         */
+        function fetchDocument(text, put) {
+            documentLeaving();
+            const spec = loadSpec(text), gen = window.__docGen;
+            window._isFetching = true;
+            fetch(spec.url, { cache: 'no-store' })
+                .then(function (r) {
+                    if (!r.ok) throw new Error('fetch ' + r.status);
+                    return r.text();
+                })
+                .then(function (got) {
+                    window._isFetching = false;
+                    // Another document was sent while this one was on its way: it is not what
+                    // the tab shows any more.
+                    if (window.__docGen !== gen) return;
+                    put(got, spec);
+                    scheduleResumeAtBlock(parseInt(spec.at, 10));
+                    applyTabCaret();
+                    postMsg('load_done');
+                })
+                .catch(function (err) {
+                    window._isFetching = false;
+                    // It is not coming; its look still belongs to this tab.
+                    try { takePendingViewProfile(true); } catch (eVp) {}
+                    console.error('TypoZen: a document did not load', err);
+                    postMsg('load_failed:' + String(err && err.message ? err.message : err));
+                });
+        }
+
         if (window.chrome && window.chrome.webview) {
             window.chrome.webview.addEventListener('message', (event) => {
                 const msg = event.data;
@@ -1107,9 +899,7 @@
                     // Which document the host is putting on the page. Echoed back with
                     // every position report so a late one cannot be misattributed.
                     window.__docGen = parseInt(msg.substring(8), 10) || 0;
-                    // A different document is arriving: anything armed for the last one is
-                    // meaningless now. Belt and braces alongside the arm-time stamp.
-                    try { cancelPositionReport(); } catch (e) {}
+                    cancelPositionReport();
                 }
                 else if (msg.startsWith("restore_prefs:")) {
                     try {
@@ -1134,17 +924,12 @@
                     } catch (e) {}
                 }
                 else if (msg.startsWith("load_content_plain:")) {
-                    try { cancelPositionReport(); } catch (eCP) {}
-                    try { cancelResumeAt(); } catch (eCR) {}
+                    documentLeaving();
                     finishLoadContent(msg.substring(19), false, true);
                 }
                 else if (msg.startsWith("load_content:")) {
-                    // This document is being replaced; a position report armed by the
-                    // one on screen must not be attributed to the one arriving.
-                    try { cancelPositionReport(); } catch (eCP) {}
-                    try { cancelResumeAt(); } catch (eCR) {}
-                    const content = msg.substring(13);
-                    finishLoadContent(content, false, false);
+                    documentLeaving();
+                    finishLoadContent(msg.substring(13), false, false);
                 }
                 else if (msg.startsWith("docx_print_layout:")) {
                     // Settings > Word documents in print layout (11-print-layout.js).
@@ -1198,124 +983,22 @@
                     // "<url>[|page=<n>][|cols=<1|2>][|scroll=<scroll|pagination>][|zoom=<scale>]": where the
                     // reader was, the tab's own layout (host DocTab.Columns / .Scroll), and a zoom
                     // set by hand on this PDF, 0 for the fit.
-                    try { cancelPositionReport(); } catch (eCP) {}
-                    try { cancelResumeAt(); } catch (eCR) {}
-                    const parts = msg.substring(9).split('|');
-                    const spec = parts.shift();
-                    let page = 1;
-                    const view = {};
-                    parts.forEach(function (p) {
-                        const eq = p.indexOf('=');
-                        const k = p.substring(0, eq), v = p.substring(eq + 1);
-                        if (k === 'page') page = parseInt(v, 10) || 1;
-                        else if (k === 'cols') view.cols = parseInt(v, 10) === 2 ? 2 : 1;
-                        else if (k === 'scroll') view.scroll = v === 'pagination' ? 'pagination' : 'scroll';
-                        else if (k === 'zoom') view.zoom = parseFloat(v) || 0;
-                    });
-                    if (typeof window.tzOpenPdf === 'function') window.tzOpenPdf(spec, page, view);
-                    return;
+                    documentLeaving();
+                    const spec = loadSpec(msg.substring(9));
+                    window.tzOpenPdf(spec.url, parseInt(spec.page, 10) || 1,
+                        { cols: +spec.cols, scroll: spec.scroll, zoom: parseFloat(spec.zoom) || 0 });
                 }
                 else if (msg.startsWith("fetch_and_load_book:")) {
-                    // This document is being replaced; a position report armed by the
-                    // one on screen must not be attributed to the one arriving.
-                    try { cancelPositionReport(); } catch (eCP) {}
-                    try { cancelResumeAt(); } catch (eCR) {}
-                    // A book arrives as a staged JSON payload rather than through the
-                    // message channel: an omnibus is tens of megabytes of markup.
-                    // "<url>" or "<url>|at=<block>", the latter being where this reader was
-                    // when the book was last closed.
-                    let spec = msg.substring(20);
-                    let resumeAt = -1;
-                    const atPos = spec.indexOf('|at=');
-                    if (atPos >= 0) {
-                        resumeAt = parseInt(spec.substring(atPos + 4), 10);
-                        spec = spec.substring(0, atPos);
-                        if (!isFinite(resumeAt)) resumeAt = -1;
-                    }
-                    const url = spec;
-                    const bookGen = window.__docGen;
-                    window._isFetching = true;
-                    fetch(url, { cache: 'no-store' })
-                        .then(function (r) {
-                            if (!r.ok) throw new Error('fetch ' + r.status);
-                            return r.text();
-                        })
-                        .then(function (json) {
-                            window._isFetching = false;
-                            // Another document was sent while this one was on its way: it
-                            // is not what the tab shows any more.
-                            if (window.__docGen !== bookGen) return;
-                            const ok = loadBookPayload(json, resumeAt);
-                            if (!ok) { try { takePendingViewProfile(true); } catch (eVp) {} }
-                            if (ok && resumeAt > 0 && resumeAt < DocumentModel.blocks.length) {
-                                // After the layout, not with it: the book has to be
-                                // paginated before a block can be put on a page, and
-                                // windowing may still be mounting the chunk it lands in.
-                                scheduleResumeAtBlock(resumeAt);
-                            }
-                            try { postMsg(ok ? 'load_done' : 'load_failed:book'); } catch (e0) {}
-                        })
-                        .catch(function (err) {
-                            window._isFetching = false;
-                            // The book is not coming; its look still belongs to this tab.
-                            try { takePendingViewProfile(true); } catch (eVp) {}
-                            try { console.error('TypoZen fetch_and_load_book failed', err); } catch (e) {}
-                            try { postMsg('load_failed:' + String(err && err.message ? err.message : err)); } catch (e2) {}
-                        });
-                    return;
+                    // "<url>[|at=<block>]": where this reader was when the book was last closed.
+                    fetchDocument(msg.substring(20), function (json, spec) {
+                        if (!loadBookPayload(json, parseInt(spec.at, 10))) throw new Error('book');
+                    });
                 }
                 else if (msg.startsWith("fetch_and_load:")) {
-                    // This document is being replaced; a position report armed by the
-                    // one on screen must not be attributed to the one arriving.
-                    try { cancelPositionReport(); } catch (eCP) {}
-                    try { cancelResumeAt(); } catch (eCR) {}
-                    // Optional trailing |at=<block>, |plain=1 and |dirty=1 (unsaved text).
-                    let spec = msg.substring(15);
-                    let resumeAt = -1;
-                    let forcePlain = false;
-                    let markDirty = false;
-                    // Parse flags from the end (order flexible).
-                    for (;;) {
-                        const cut = Math.max(spec.lastIndexOf('|at='), spec.lastIndexOf('|plain='), spec.lastIndexOf('|dirty='));
-                        if (cut < 0) break;
-                        const flag = spec.substring(cut + 1);
-                        spec = spec.substring(0, cut);
-                        if (flag.indexOf('at=') === 0) {
-                            resumeAt = parseInt(flag.substring(3), 10);
-                            if (!isFinite(resumeAt)) resumeAt = -1;
-                        } else if (flag.indexOf('plain=') === 0) {
-                            forcePlain = flag.substring(6) === '1';
-                        } else if (flag.indexOf('dirty=') === 0) {
-                            markDirty = flag.substring(6) === '1';
-                        } else break;
-                    }
-                    const url = spec;
-                    const loadGen = window.__docGen;
-                    window._isFetching = true;
-                    fetch(url, { cache: 'no-store' })
-                        .then(function (r) {
-                            if (!r.ok) throw new Error('fetch ' + r.status);
-                            return r.text();
-                        })
-                        .then(function (content) {
-                            window._isFetching = false;
-                            // As for a book above: another document was sent meanwhile.
-                            if (window.__docGen !== loadGen) return;
-                            finishLoadContent(content, markDirty, forcePlain);
-                            if (resumeAt > 0) scheduleResumeAtBlock(resumeAt);
-                            applyTabCaret();
-                            try { postMsg('load_done'); } catch (e0) {}
-                        })
-                        .catch(function (err) {
-                            window._isFetching = false;
-                            try { takePendingViewProfile(true); } catch (eVp) {}
-                            try {
-                                console.error('TypoZen fetch_and_load failed', err);
-                            } catch (e) {}
-                            try {
-                                postMsg('load_failed:' + String(err && err.message ? err.message : err));
-                            } catch (e2) {}
-                        });
+                    // "<url>[|at=<block>][|plain=1][|dirty=1]": plain opens in Source, dirty is unsaved text.
+                    fetchDocument(msg.substring(15), function (text, spec) {
+                        finishLoadContent(text, spec.dirty === '1', spec.plain === '1');
+                    });
                 }
                 else if (msg.startsWith("resume_at:")) {
                     // After an inline load_content: host already has the path; jump when laid out.
@@ -1338,7 +1021,7 @@
                 }
                 else if (msg.startsWith("spell_hits:")) {
                     // Both views' checks, by request id (spellCheckTexts in 02-layout.js).
-                    try { if (typeof applySpellHits === 'function') applySpellHits(msg.substring(11)); }
+                    try { applySpellHits(msg.substring(11)); }
                     catch (eSp) {}
                 }
                 else if (msg.startsWith("spell_suggestions:")) {
@@ -1367,7 +1050,15 @@
                 else if (msg == "tts_finished") {
                     // Native speech reached the end: put Play/Stop back to Play, the same
                     // state the toolbar button is given by the host.
-                    try { if (typeof nativeTTSFinished === 'function') nativeTTSFinished(); } catch (eT) {}
+                    try { nativeTTSFinished(); } catch (eT) {}
+                }
+                else if (msg === "cmd:read_aloud_stop") {
+                    // The host cannot go on with this reading: another page is on screen, or the voice failed.
+                    try { if (readingUnderway()) stopReading(); } catch (eR) {}
+                }
+                else if (msg.startsWith("cmd:read_aloud_hold:")) {
+                    // The Voice Sampler opened (on) or closed (off).
+                    try { window.holdReading(msg.endsWith("on")); } catch (eH) {}
                 }
                 else if (msg.startsWith("cmd:narrate_failed")) {
                     try { if (window.narrateFailed) window.narrateFailed(msg.substring(19)); } catch (eF) {}
@@ -1435,12 +1126,12 @@
                     try {
                         const text = msg.substring(20);
                         if (!text) {
-                            document.getElementById('kokoro-status')?.remove();
+                            hideSpeechNotice();
                             if (window.setNarratorStarting) window.setNarratorStarting(null);
                         }
                         // While reading, the bar's caption says it (cmd:narrator_starting).
                         else if (window.tzReadBarLive && window.tzReadBarLive()) { }
-                        else if (typeof showKokoroStatus === 'function') showKokoroStatus(text);
+                        else showSpeechNotice(text);
                     } catch (eS) {}
                 }
                 else if (msg.startsWith("cmd:kokoro_extension:")) {
@@ -1478,7 +1169,7 @@
                     // blanked the counts for the native surface and cannot refill them
                     // itself -- word count, line and characters are the page's to know.
                     updateStatsNow();
-                    try { if (typeof updateOutline === 'function') updateOutline(); } catch (eO) {}
+                    try { updateOutline(); } catch (eO) {}
                 }
                 else if (msg == "mark_dirty") {
                     // Host restored an unsaved session buffer — force dirty without changing text.
@@ -1498,46 +1189,7 @@
                 }
                 else if (msg.startsWith("insert_image:")) {
                     // Host saved the image beside the document and gave us a relative path.
-                    const rel = msg.substring(13);
-                    if (rel) {
-                        // The round trip through the host can leave the caret nowhere (a
-                        // dialog, or WPF chrome taking focus). Land it somewhere real
-                        // rather than dropping the image on the floor.
-                        try {
-                            const sel = window.getSelection();
-                            const inEditor = sel && sel.anchorNode && editor.contains(sel.anchorNode);
-                            if (!inEditor && state.mode !== 'source') {
-                                const blocks = editor.querySelectorAll('.block');
-                                const last = blocks.length ? blocks[blocks.length - 1] : createBlock('');
-                                focusBlock(last, (last.getAttribute('data-raw') || '').length);
-                            }
-                        } catch (e) {}
-                        // ONE atomic history step whose committed state is what you end up
-                        // looking at. Previously the text insert was committed and the
-                        // re-render happened afterwards in a setTimeout, so undo restored a
-                        // state that disagreed with the screen and the image appeared to
-                        // survive being undone.
-                        const sel2 = window.getSelection();
-                        const blk = (sel2 && sel2.anchorNode ? getAncestorBlock(sel2.anchorNode) : null)
-                            || currentActiveBlock
-                            || editor.querySelector('.block');
-                        if (blk) {
-                            HistoryManager.beginEdit();
-                            const before = getBlockRaw(blk) || '';
-                            writeBlockRaw(blk, before + '![](' + rel + ')');
-                            window.isProgrammaticFocus = true;
-                            focusBlock(blk, (blk.getAttribute('data-raw') || '').length);
-                            updateStatsNow();
-                            updateOutline();
-                            HistoryManager.commitEdit();
-                        }
-                    }
-                }
-                else if (msg === "doc_folder_mapped") {
-                    // No-op. This used to re-render the WHOLE document so relative images
-                    // could resolve through the newly mapped host — a full reload on every
-                    // file open, for nothing. Images are fetched as bytes now, so there is
-                    // nothing to re-resolve.
+                    if (msg.length > 13) insertPicture(msg.substring(13));
                 }
                 else if (msg.startsWith("paste_text:")) {
                     // Paste as Plain Text (Edit menu, right-click, Ctrl+Shift+V): the words only.
@@ -1552,29 +1204,11 @@
                     } catch (eP) {}
                 }
                 else if (msg == "new_document") {
-                    // This document is being replaced; a position report armed by the
-                    // one on screen must not be attributed to the one arriving.
-                    try { cancelPositionReport(); } catch (eCP) {}
-                    try { cancelResumeAt(); } catch (eCR) {}
-                    try { takePendingViewProfile(); } catch (eVp) {}
-                    try { recoveryDocumentLoaded(); } catch (eRc) {}
                     // Empty on purpose. Fake "Untitled Document" / "Start typing here..."
                     // was real markdown: deleting it still left a CSS ::before on the
                     // block (the 10px gutter rail) that innerText then saved as the file.
-                    loadMarkdownContent('', { replaceBook: true });
-                    try {
-                        state.lastSavedContent = (typeof DocumentModel !== 'undefined')
-                            ? DocumentModel.toMarkdown() : '';
-                    } catch (eU) { state.lastSavedContent = ''; }
-                    if (state.mode === 'source') {
-                        sourceEditor.value = state.lastSavedContent;
-                        requestAnimationFrame(resizeSourceEditor);
-                    }
-                    try {
-                        if (typeof invalidateSearchForDocumentChange === 'function')
-                            invalidateSearchForDocumentChange();
-                    } catch (eInv) {}
-                    updateStatsNow();
+                    documentLeaving();
+                    finishLoadContent('', false, false);
                 }
                 else if (msg.startsWith("rewrite_image_links:")) {
                     // The first save moved images pasted while untitled beside the document:
@@ -1589,7 +1223,7 @@
                             const next = swap(raw);
                             if (next === raw) continue;
                             DocumentModel.setBlockRaw(i, next);
-                            const el = document.querySelector('#editor .block[data-model-index="' + i + '"]');
+                            const el = lineOnPage(i);
                             if (el) { el.setAttribute('data-raw', next); renderBlockPreview(el, next); }
                         }
                     } catch (eR) {}
@@ -1615,8 +1249,6 @@
                     handleCommand(msg.substring(4));
                 }
                 else if (msg.startsWith("fmt:")) {
-                    // WPF already stole focus — do not re-read live selection
-                    freezeFormatSelection();
                     applyFormatting(msg.substring(4));
                 }
             });
@@ -1738,7 +1370,7 @@
             if (root.getPropertyValue('--fs') !== fs + 'px') metrics['--fs'] = fs + 'px';
             const firstApply = !root.getPropertyValue('--fs');
             const direct = !!(opts && opts.direct);
-            if (Object.keys(metrics).length && !firstApply && !direct && typeof applySpacing === 'function') {
+            if (Object.keys(metrics).length && !firstApply && !direct) {
                 applySpacing(metrics);
             } else {
                 Object.keys(metrics).forEach(function (k) { root.setProperty(k, metrics[k]); });
@@ -1858,7 +1490,7 @@
             // the mounted window is measured first, held on this block.
             if (DocumentModel.virtEnabled && mi >= 0)
                 mountVirtWindow(false, { anchorIndex: mi, anchorOffset: Math.round(was.edge - was.top) });
-            const el = was.el.isConnected ? was.el : editor.querySelector('.block[data-model-index="' + mi + '"]');
+            const el = was.el.isConnected ? was.el : lineOnPage(mi);
             const moved = el ? el.getBoundingClientRect().top - was.top : 0;
             if (Math.abs(moved) >= 1) mainContainer.scrollTop += moved;
         }
@@ -1941,7 +1573,7 @@
                     // A full invalidate here, deliberately: the seek below remounts the range at
                     // once, and the remount re-runs the book text-size correction a new theme
                     // size needs. (It never leaves a stale range, unlike the resize handler.)
-                    PageMap.invalidate(); try { if (typeof PageChunks !== 'undefined') PageChunks.invalidate(); } catch (e) {}
+                    PageMap.invalidate(); try { PageChunks.invalidate(); } catch (e) {}
                     // The block holding the character, so windowing mounts the range the
                     // text is in; then the character itself, for this jump only.
                     const target = (textAt && textAt.block >= 0) ? textAt.block : anchor;
@@ -1955,7 +1587,7 @@
                 } catch (e) {}
             };
             seek();
-            if (typeof scheduleColumnSettle === 'function') scheduleColumnSettle(seek);
+            scheduleColumnSettle(seek);
             // A theme can change the font FAMILY, and a face not yet used is loaded
             // asynchronously; the layout it produces can arrive after the chain has looked.
             // One more seek once it has.
@@ -1977,6 +1609,13 @@
         // it and applies it inside that load, just before the new document is laid out, so
         // its first paint is final and it is laid out once. Otherwise it applies at once with
         // a single re-anchor. Properties already in force are skipped, so a repeat is free.
+        // One choice in the View menu comes the same way, and a profile may name only some of
+        // them ({"lh":1.6}): the rest stay as they are.
+        //
+        // Justified and hyphenation are one switch: the browser justifies by stretching word
+        // spaces and nothing else, so justified without hyphens is rivers of white, and ragged
+        // right with them breaks words to close a gap that is not there. #editor reads
+        // --tz-align and so does every book rule that asked to justify (applyBookStyles).
 
         const FONT_SIZE_STEPS = ['12px', '14px', '', '18px', '22px'];
 
@@ -2039,7 +1678,7 @@
             if (isFinite(p.lh) && p.lh > 0.5 && p.lh < 4 && root.getPropertyValue('--lh') !== String(p.lh))
                 d.props['--lh'] = String(p.lh);
             if (isFinite(p.para) && p.para >= 0 && p.para < 200) {
-                const ps = paraSpacingProps(p.para, !!p.code);
+                const ps = paraSpacingProps(p.para, p.code === undefined ? _profileIsCode || isCodeDocument() : !!p.code);
                 Object.keys(ps).forEach(function (k) {
                     if (root.getPropertyValue(k) !== ps[k]) d.props[k] = ps[k];
                 });
@@ -2059,7 +1698,7 @@
          */
         function applyViewProfile(p, reanchor) {
             if (!p) return;
-            _profileIsCode = !!p.code;
+            if (p.code !== undefined) _profileIsCode = !!p.code;
             const d = viewProfileDiff(p);
             if (d.any) {
                 const change = function () {
@@ -2182,7 +1821,7 @@
         // the editor's whole text in a <pre>, shown only in print (typozen.css).
         const PRINT_MAX_SOURCE_CHARS = 8 * 1024 * 1024;
         function tzPrepareSourcePrint() {
-            const text = (typeof sourceEditor !== 'undefined' && sourceEditor) ? String(sourceEditor.value || '') : '';
+            const text = sourceEditor ? String(sourceEditor.value || '') : '';
             if (text.length > PRINT_MAX_SOURCE_CHARS) return 'too-large:' + text.split('\n').length;   // host: "(N blocks)"
             const pre = document.createElement('pre');
             pre.id = 'tzPrintSource';
@@ -2201,7 +1840,7 @@
             try {
                 if (state.mode === 'source') return tzPrepareSourcePrint();
                 if (!editor) return '';
-                if (typeof DocumentModel === 'undefined' || !DocumentModel.blocks) return '';
+                if (!DocumentModel.blocks) return '';
                 const n = DocumentModel.blocks.length;
                 if (editor.querySelectorAll('.block').length >= n) return '';   // already whole
                 if (n > PRINT_MAX_BLOCKS) return 'too-large:' + n;
@@ -2249,23 +1888,18 @@
             // The host sends this when a menu closes. Alt+F, S (File, Save) leaves keyboard
             // focus on the menu bar and the Preview caret gone; this puts both back.
             if (cmd === "restore_editor_focus") {
-                if (typeof restoreEditorFocusAfterChrome === 'function') restoreEditorFocusAfterChrome();
+                restoreEditorFocusAfterChrome();
                 return;
             }
             if (cmd.startsWith("word_voice:")) { window.__tzWordVoice = cmd.substring(11); return; }   // tests
             if (cmd.startsWith("speak_word_kokoro:")) {
                 // Look up's speaker, when the closest quick voice is a Kokoro one (09-speech.js).
                 const rest = cmd.substring(18), bar = rest.indexOf('|');
-                if (bar > 0 && typeof speakWordKokoro === 'function') speakWordKokoro(rest.substring(0, bar), rest.substring(bar + 1));
+                if (bar > 0) speakWordKokoro(rest.substring(0, bar), rest.substring(bar + 1));
                 return;
             }
             if (cmd === "read_aloud_doc") {
-                // The toolbar's Stop while a narrator is still loading stops too.
-                if ((typeof isPlaying !== 'undefined' && isPlaying) || (window.tzNarrStarting && window.tzNarrStarting())) {
-                    if (typeof stopReading === 'function') stopReading();
-                } else {
-                    if (typeof speakSelection === 'function') speakSelection();
-                }
+                toggleReading();
                 return;
             }
             if (cmd.startsWith("read_bar:")) {
@@ -2273,15 +1907,15 @@
                 return;
             }
             if (cmd === "read_aloud_pause") {
-                if (typeof readAloudPause === 'function') readAloudPause();
+                readAloudPause();
                 return;
             }
             if (cmd === "read_aloud_prev") {
-                if (typeof readAloudSkip === 'function') readAloudSkip(-1);
+                readAloudSkip(-1);
                 return;
             }
             if (cmd === "read_aloud_next") {
-                if (typeof readAloudSkip === 'function') readAloudSkip(1);
+                readAloudSkip(1);
                 return;
             }
             if (cmd.startsWith("stop_at_chapter:")) {
@@ -2295,7 +1929,7 @@
             // shell, so hiding it has to come through here. A class, because
             // updatePageScrubber writes display on every page turn and would undo anything
             // set directly.
-            if (cmd === "scrubber_on") { document.body.classList.remove("tz-no-scrubber"); requestAnimationFrame(() => { if (typeof updatePageScrubber === 'function') updatePageScrubber(); }); return; }
+            if (cmd === "scrubber_on") { document.body.classList.remove("tz-no-scrubber"); requestAnimationFrame(() => { updatePageScrubber(); }); return; }
             if (cmd === "scrubber_off") { document.body.classList.add("tz-no-scrubber"); return; }
 
             // Search mode is shown in the host's status bar; the page's own notice only
@@ -2303,59 +1937,14 @@
             // way out of search mode, the same as the notice's button.
             if (cmd.startsWith("statusbar_shown:")) {
                 window.__tzStatusBarShown = cmd.endsWith(":1");
-                try { if (typeof syncSearchModeNotice === 'function') syncSearchModeNotice(); } catch (eS) {}
+                try { syncSearchModeNotice(); } catch (eS) {}
                 return;
             }
             if (cmd === "clear_search") {
-                try { if (typeof exitSearchMode === 'function') exitSearchMode(); } catch (eX) {}
+                try { exitSearchMode(); } catch (eX) {}
                 return;
             }
 
-            // Reading comfort. Both are plain CSS custom properties on the root: line-height
-            // is inherited so it reaches a book's text as well as a Markdown file's, and the
-            // paragraph gap is the block's own margin, and a block is one paragraph in both
-            // kinds of document.
-            if (cmd.startsWith("set_line_spacing:")) {
-                const v = parseFloat(cmd.substring(17));
-                if (isFinite(v) && v > 0.5 && v < 4) {
-                    applySpacing({ '--lh': String(v) });
-                }
-                return;
-            }
-            // Whether hovering a paragraph offers its bookmark gutter: off | gutter.
-            // Never affects an existing bookmark — only the hover preview (see typozen.css).
-            if (cmd.startsWith("set_block_hover:")) {
-                const mode = String(cmd.substring(16) || 'gutter').toLowerCase();
-                const ok = (mode === 'off') ? 'off' : 'gutter';
-                try { document.documentElement.setAttribute('data-block-hover', ok); } catch (eH) {}
-                return;
-            }
-            if (cmd.startsWith("set_para_spacing:")) {
-                const v = parseFloat(cmd.substring(17));
-                if (isFinite(v) && v >= 0 && v < 200) {
-                    applySpacing(paraSpacingProps(v, _profileIsCode || isCodeDocument()));
-                }
-                return;
-            }
-            // Justification is the third part of the same decision, and it re-breaks every
-            // line exactly as leading does -- so it goes through the same path, which sets
-            // the property and then puts the reader back on the block they were reading.
-            // #editor reads --tz-align, and so does every book rule that asked to justify
-            // (applyBookStyles), so one property covers Markdown and books alike.
-            //
-            // Hyphenation is set with it, not beside it. On a screen they are one
-            // decision: the browser justifies by stretching word spaces and nothing else,
-            // so justified-without-hyphens is the rivers-of-white setting this feature
-            // defaults away from, and ragged-right-with-hyphens breaks words to close a
-            // gap that is not there. One switch, both properties, one re-anchor.
-            if (cmd.startsWith("set_justify:")) {
-                const on = cmd.substring(12) === '1';
-                applySpacing({
-                    '--tz-align': on ? 'justify' : 'left',
-                    '--tz-hyphens': on ? 'auto' : 'manual'
-                });
-                return;
-            }
             if (cmd.startsWith("set_font_family:")) {
                 const family = cmd.substring(16);
                 let style = document.getElementById("tz-font-family-override");
@@ -2370,13 +1959,6 @@
                     style.textContent = "";
                 }
                 applySpacing({}); 
-                return;
-            }
-            if (cmd.startsWith("set_font_size:")) {
-                const sizeIndex = parseInt(cmd.substring(14));
-                // The anchor is read before the size changes (it was read after, from a page
-                // already re-broken at the new size).
-                applySpacing({}, function () { setFontSizeOverrideCss(fontSizeOverrideCss(sizeIndex)); });
                 return;
             }
             if (cmd.startsWith("view_profile:")) {
@@ -2414,13 +1996,13 @@
                     if (window.tzPdfActive && typeof window.tzClosePdf === 'function') {
                         try { window.tzClosePdf(); } catch(e) {}
                     }
-                    if (typeof DocumentModel !== 'undefined' && DocumentModel.kind === 'epub' && value !== 'reader') {
+                    if (DocumentModel.kind === 'epub' && value !== 'reader') {
                         // OPTIMIZATION: Host is switching from an epub tab to a text tab.
                         // It sends view_set commands (mode, columns, scroll) BEFORE load_content.
                         // Tear down the DOM immediately, then strip the layout classes on the empty DOM,
                         // so upcoming view_set commands don't force massive layout reflows.
-                        try { if (typeof editor !== 'undefined' && editor) editor.innerHTML = ''; } catch(e) {}
-                        try { if (typeof leaveBookViewForMarkdown === 'function') leaveBookViewForMarkdown(); } catch(e) {}
+                        try { if (editor) editor.innerHTML = ''; } catch(e) {}
+                        leaveBookViewForMarkdown();
                         // The page is empty until the text arrives: show it in the incoming
                         // tab's look (held by view_profile), not the book's.
                         try { takePendingViewProfile(); } catch (eVp) {}
@@ -2433,7 +2015,7 @@
                 else if (which === 'scroll') change.scroll = value;
                 else return;
                 applyViewState(resolveViewState(currentViewState(), change));
-                try { if (typeof syncScratchEmpty === 'function') syncScratchEmpty(); } catch (eSc) {}
+                try { syncScratchEmpty(); } catch (eSc) {}
                 return;
             }
             if (cmd === "view_sync") { postViewState(currentViewState()); return; }
@@ -2456,11 +2038,9 @@
                 const twoCol = cmd.substring(16) === "2";
                 
                 let stickyLine = 1;
-                if (typeof DocumentModel !== 'undefined') {
-                    let idx = modelIndexAtViewportCenter();
-                    stickyLine = modelBlockStartLine(idx);
-                    window.showDebugTelemetry('set_column_mode: computed idx=' + idx + ' stickyLine=' + stickyLine);
-                }
+                let idx = Math.max(0, currentReadingBlock());
+                stickyLine = modelBlockStartLine(idx);
+                window.showDebugTelemetry('set_column_mode: computed idx=' + idx + ' stickyLine=' + stickyLine);
 
                 // Use the reading anchor if we have one. Only fall back to measuring the
                 // current view when there is none -- measuring it on every switch is what
@@ -2496,7 +2076,7 @@
                 // One column's page counts say nothing about two. Without this the totals
                 // after a switch were part measurement of the layout just left, which is
                 // why the same book reported a different length in each.
-                try { if (typeof PageChunks !== 'undefined') PageChunks.invalidate(); } catch (ePC) {}
+                try { PageChunks.invalidate(); } catch (ePC) {}
                 syncPaginationClass();
                 applyEditorChromeForMode();
 
@@ -2512,22 +2092,20 @@
 
                 // In Source there is nothing laid out to put back: going there turns two columns
                 // off after the switch has placed the view and the caret.
-                if (typeof DocumentModel !== 'undefined' && state.mode !== 'source') {
+                if (state.mode !== 'source') {
                     if (DocumentModel.kind === 'epub') {
                         // Never loadMarkdownContent(toMarkdown()) for a book (HTML → source dump).
-                        if (typeof remountBookSurface === 'function') {
-                            remountBookSurface({ anchorBlock: _anchorBlock });
-                        }
+                        remountBookSurface(_anchorBlock);
                     } else {
                         const shouldVirt = DocumentModel.shouldVirtualize();
                         if (DocumentModel.virtEnabled !== shouldVirt) {
-                            const restoreHistory = typeof HistoryManager !== 'undefined' ? HistoryManager.isRestoring : false;
-                            if (typeof HistoryManager !== 'undefined') HistoryManager.isRestoring = true;
+                            const restoreHistory = HistoryManager.isRestoring;
+                            HistoryManager.isRestoring = true;
                             const md = DocumentModel.toMarkdown();
                             loadMarkdownContent(md, _pagedTarget
                                 ? { deferPaint: true }
                                 : { deferPaint: true, stickyLine: stickyLine });
-                            if (typeof HistoryManager !== 'undefined') HistoryManager.isRestoring = restoreHistory;
+                            HistoryManager.isRestoring = restoreHistory;
                         } else if (!_pagedTarget) {
                             requestAnimationFrame(function () {
                                 restoreStickyDocumentLine(stickyLine);
@@ -2549,13 +2127,9 @@
                 // Column remount replaces every text node; CSS Highlight ranges die with them.
                 // goToPageHoldingBlock repaints when it lands, but keep painting while the
                 // multi-column flow finishes so search marks do not vanish after 1↔2-col.
-                if (typeof scheduleColumnSettle === 'function') {
-                    scheduleColumnSettle(function () {
-                        try { if (typeof repaintFindHighlights === 'function') repaintFindHighlights(); } catch (eRf) {}
-                    });
-                } else {
-                    try { if (typeof repaintFindHighlights === 'function') repaintFindHighlights(); } catch (eRf2) {}
-                }
+                scheduleColumnSettle(function () {
+                    try { repaintFindHighlights(); } catch (eRf) {}
+                });
 
                 // Report it: the selectors must follow the view however it was changed.
                 // The host restores 2-column on startup through this command, and without
@@ -2582,7 +2156,7 @@
                 // view's line, the caret's line and two cached lines, so any stale number
                 // ahead of the view won: Source showing line 1 with the caret on line 4000
                 // opened Preview at line 4000 (2026-09-27). The caret goes across separately, to
-                // the character it was at (holdViewCaret, 04b-format.js).
+                // the character it was at (holdViewCaret, 04e-view-caret.js).
                 let stickyLine = 1;
                 try {
                     stickyLine = state.mode === 'source'
@@ -2600,12 +2174,12 @@
                 } else if (state.mode === 'reader' || directToSource) {
                     // A book stays in Reader: there is nothing to edit and nothing to
                     // serialise to Source, so leaving would only produce an empty editor.
-                    if (typeof DocumentModel !== 'undefined' && DocumentModel.kind === 'epub') {
+                    if (DocumentModel.kind === 'epub') {
                         postMsg("mode_changed:reader");
                         return;
                     }
                     // Splitting a line below can drop the selection in it: note the caret first.
-                    const caretPts = previewCaretPoints();
+                    const caretPts = currentSelection();
                     setEditorEditable(true);
                     // Expand soft-breaks → real blocks BEFORE Source serialize
                     try { expandAllFragmentedBlocks(); } catch (e0) {}
@@ -2621,8 +2195,7 @@
                     } catch (eRecap) {}
                     const md = getMarkdownContent(false, { flushActive: false });
                     try {
-                        const total = (typeof countHardLines === 'function')
-                            ? countHardLines(md) : String(md || '').split('\n').length;
+                        const total = countHardLines(md);
                         if (stickyLine > total) stickyLine = Math.max(1, total);
                         rememberStickyLine(stickyLine);
                     } catch (eClamp) {}
@@ -2631,16 +2204,7 @@
                     // Keep undo stack: mode switch must not wipe history. Align stack top
                     // with the flushed document so the next edit/undo is coherent.
                     try {
-                        if (typeof HistoryManager !== 'undefined') {
-                            const top = HistoryManager.undoStack.length
-                                ? HistoryManager._contentOf(HistoryManager.undoStack[HistoryManager.undoStack.length - 1])
-                                : '';
-                            if (!HistoryManager.undoStack.length) {
-                                HistoryManager.resetToCurrent();
-                            } else if (!HistoryManager._sameContent(md, top)) {
-                                HistoryManager._push(HistoryManager._stateFromContent(md), false);
-                            }
-                        }
+                        HistoryManager.catchUp(md);
                     } catch (eHist) {}
                     editor.style.display = 'none';
                     sourceEditor.style.display = 'block';
@@ -2679,29 +2243,20 @@
                     // that wiped the entire undo stack on every Source → Preview switch.
                     let wasRestoring = false;
                     try {
-                        if (typeof HistoryManager !== 'undefined') {
-                            wasRestoring = HistoryManager.isRestoring;
-                            HistoryManager.isRestoring = true;
-                        }
+                        wasRestoring = HistoryManager.isRestoring;
+                        HistoryManager.isRestoring = true;
                         // Always full markdown render (lists, headings, …). Large docs paint
                         // progressively inside loadMarkdownContent — never leave plain "-" text.
                         // Pass stickyLine so load does not leave you on block 0 / Ln 1.
                         loadMarkdownContent(src, { stickyLine: stickyLine, stickyAtTop: true });
                     } finally {
                         try {
-                            if (typeof HistoryManager !== 'undefined') {
+                            {
                                 HistoryManager.isRestoring = wasRestoring;
                                 // If the user edited in Source, record that as a stack frame
                                 // so Ctrl+Z can still step back after returning to Preview.
                                 const live = src;
-                                const top = HistoryManager.undoStack.length
-                                    ? HistoryManager._contentOf(HistoryManager.undoStack[HistoryManager.undoStack.length - 1])
-                                    : '';
-                                if (!HistoryManager.undoStack.length) {
-                                    HistoryManager.resetToCurrent();
-                                } else if (!HistoryManager._sameContent(live, top)) {
-                                    HistoryManager._push(HistoryManager._stateFromContent(live), true);
-                                }
+                                HistoryManager.catchUp(live);
                             }
                         } catch (eHist2) {}
                     }
@@ -2763,7 +2318,7 @@
                 // Reader/Preview/Source changes whether pages apply at all.
                 syncPaginationClass();
                 applyEditorChromeForMode();
-                scheduleColumnSettle(function () { ensurePageWindow(); PageMap.invalidate(); try { if (typeof PageChunks !== 'undefined') PageChunks.invalidateCounts(); } catch (e) {} updatePageIndicator(); });
+                scheduleColumnSettle(function () { ensurePageWindow(); PageMap.invalidate(); try { PageChunks.invalidateCounts(); } catch (e) {} updatePageIndicator(); });
                 // The other view's text is now on screen: check its spelling.
                 try { scheduleSpellCheck(); } catch (eSp) {}
                 // Mode changes from the toolbar selector (and host view_set), not a shortcut.
@@ -2786,7 +2341,7 @@
                     try { uiInput.focus(); uiInput.select(); } catch (eUi) {}
                 } else if (state.mode === 'source' && sourceEditor) {
                     try { sourceEditor.focus(); sourceEditor.select(); } catch (eSa) {}
-                } else if (typeof selectAllDocument === 'function') {
+                } else {
                     try { if (editor) editor.focus(); } catch (eF) {}
                     selectAllDocument();
                 }
@@ -2836,13 +2391,12 @@
                 }
             }
             else if (cmd === "goto_page") {
-                try { if (typeof openGoToPageDialog === 'function') openGoToPageDialog(); } catch (eGp) {}
+                try { openGoToPageDialog(); } catch (eGp) {}
             }
             else if (cmd === "goto_chapter") {
                 try {
-                    if (typeof _currentChapterBi === 'number' && _currentChapterBi >= 0
-                        && typeof goToReadingBlock === 'function') {
-                        if (typeof captureReturnJump === 'function') captureReturnJump();
+                    if (typeof _currentChapterBi === 'number' && _currentChapterBi >= 0) {
+                        captureReturnJump();
                         goToReadingBlock(_currentChapterBi);
                     }
                 } catch (eCh) {}
@@ -2879,7 +2433,7 @@
                 return;
             }
             else if (cmd === "return_jump") {
-                try { if (typeof returnFromJump === 'function') returnFromJump(); } catch (eRj) {}
+                try { returnFromJump(); } catch (eRj) {}
             }
             else if (cmd === "toggle_search_sidebar") {
                 // Alt+S, the ZenSeek gesture. Closed, or open on another tab, means the
@@ -2888,9 +2442,9 @@
                 const searchPane = document.getElementById('tab-search');
                 const showingSearch = searchPane && searchPane.classList.contains('active');
                 if (sidebar.classList.contains('collapsed') || !showingSearch) {
-                    let savedSticky = (typeof _stickyLineCache !== 'undefined') ? (_stickyLineCache | 0) : null;
+                    let savedSticky = (_stickyLineCache | 0);
                     try {
-                        if (state.mode === 'wysiwyg' && typeof getCaretLineNumber === 'function') {
+                        if (state.mode === 'wysiwyg') {
                             const liveCaret = getCaretLineNumber();
                             if (liveCaret >= 1) savedSticky = liveCaret;
                         }
@@ -2898,11 +2452,11 @@
                     if (window.markProgrammaticScroll) window.markProgrammaticScroll(800);
                     sidebar.classList.remove('collapsed');
                     postSidebarState();
-                    if (savedSticky !== null && savedSticky >= 1 && typeof rememberStickyLine === 'function') {
+                    if (savedSticky !== null && savedSticky >= 1) {
                         rememberStickyLine(savedSticky);
                     }
                     if (typeof switchTab === 'function') switchTab('search');
-                    if (typeof wireSidebarSearch === 'function') wireSidebarSearch();
+                    wireSidebarSearch();
                     // Seed from the selection, else restore the last Search query.
                     const input = document.getElementById('sidebarSearchInput');
                     if (input) {
@@ -2928,61 +2482,46 @@
                             }
                         }
                         updateSidebarSearchCount();
-                        if (typeof updateSearchSidebar === 'function') updateSearchSidebar();
+                        updateSearchSidebar();
                         
                         focusSidebarSearchInput(true);
-                        if (typeof armSidebarSearchIdle === 'function') armSidebarSearchIdle();
+                        armSidebarSearchIdle();
                     } else {
                         focusSidebarSearchInput(true);
-                        if (typeof armSidebarSearchIdle === 'function') armSidebarSearchIdle();
+                        armSidebarSearchIdle();
                     }
                 } else {
-                    const savedStickyClose = (typeof _stickyLineCache !== 'undefined') ? (_stickyLineCache | 0) : null;
+                    const savedStickyClose = (_stickyLineCache | 0);
                     if (window.markProgrammaticScroll) window.markProgrammaticScroll(800);
                     sidebar.classList.add('collapsed');
                     postSidebarState();
-                    if (savedStickyClose !== null && savedStickyClose >= 1 && typeof rememberStickyLine === 'function') {
+                    if (savedStickyClose !== null && savedStickyClose >= 1) {
                         rememberStickyLine(savedStickyClose);
                     }
                     cancelSidebarSearchIdle();
                     try {
                         const input = document.getElementById('sidebarSearchInput');
                         if (input) input.value = '';
-                        if (typeof runFind === 'function') runFind('', false, { navigate: false });
-                        if (typeof updateSidebarSearchCount === 'function') updateSidebarSearchCount();
-                        if (typeof updateSearchSidebar === 'function') updateSearchSidebar();
+                        runFind('', false, { navigate: false });
+                        updateSidebarSearchCount();
+                        updateSearchSidebar();
                         if (typeof commitSearchFocus === 'function') commitSearchFocus();
                     } catch (e) {}
                 }
                 scheduleSavePreferences();
-            }
-            else if (cmd === "persist_content_on" || cmd === "persist_content_off") {
-                state.persistContent = (cmd === "persist_content_on");
-                if (!state.persistContent) {
-                    // Drop the copy already sitting in localStorage rather than waiting
-                    // for the next prefs write to overwrite it.
-                    try {
-                        const p = localStorage.getItem('typozen_prefs');
-                        if (p) {
-                            const o = JSON.parse(p);
-                            o.lastContent = '';
-                            localStorage.setItem('typozen_prefs', JSON.stringify(o));
-                        }
-                    } catch (e) {}
-                }
             }
             else if (cmd === "clear_local_storage") {
                 // Host-driven purge. This drops the live values; the backing LevelDB keeps
                 // superseded copies until it compacts, so the host also deletes the store
                 // itself at next launch.
                 try { localStorage.clear(); } catch (e) {}
-                try { if (typeof clearSearchHistoryOnly === 'function') clearSearchHistoryOnly(); } catch (eH) {}
+                try { clearSearchHistoryOnly(); } catch (eH) {}
                 try {
                     const mc = document.getElementById('findMatchCase');
                     const ww = document.getElementById('findWholeWord');
                     if (mc) mc.checked = false;
                     if (ww) ww.checked = false;
-                    if (typeof syncSearchOptionButtons === 'function') syncSearchOptionButtons();
+                    syncSearchOptionButtons();
                 } catch (eFo) {}
             }
             else if (cmd === "view_defaults") {
@@ -3003,17 +2542,14 @@
                 // Immediate feedback when turning on — scroll active line/block to vertical center
                 if (state.typewriterMode) applyTypewriterScroll(true);
             }
-            else if (cmd === "set_margin_narrow") { setMargin("narrow"); }
-            else if (cmd === "set_margin_regular") { setMargin("regular"); }
-            else if (cmd === "set_margin_wide") { setMargin("wide"); }
             if (cmd.startsWith("toggle_")) {
                 postViewFlags();
                 scheduleSavePreferences();
             }
             // On a PDF, Undo and Redo are the annotation editor's (10-pdf.js).
             if ((cmd === "undo" || cmd === "redo") && window.tzPdfActive && typeof window.tzPdfEditAction === 'function') window.tzPdfEditAction(cmd);
-            else if (cmd === "undo") { if (typeof HistoryManager !== 'undefined') HistoryManager.undo(); else document.execCommand('undo'); }
-            else if (cmd === "redo") { if (typeof HistoryManager !== 'undefined') HistoryManager.redo(); else document.execCommand('redo'); }
+            else if (cmd === "undo") { HistoryManager.undo(); }
+            else if (cmd === "redo") { HistoryManager.redo(); }
             else if (cmd === "cut") { if (typeof window.tzMenuCopyOrCut === 'function') window.tzMenuCopyOrCut(true); else document.execCommand('cut'); }
             else if (cmd === "copy") { if (typeof window.tzMenuCopyOrCut === 'function') window.tzMenuCopyOrCut(false); else document.execCommand('copy'); }
             else if (cmd === "find") {
@@ -3134,9 +2670,6 @@
 
         /** Open grid picker (default for Ctrl+T / Table button). */
         function openTableSizePicker() {
-            if (state.mode === 'wysiwyg') {
-                try { state.targetTableBlock = getFormatTargetBlock(); } catch (e) {}
-            }
             ensureTableSizePicker();
             const picker = document.getElementById('tableSizePicker');
             if (!picker) {
@@ -3154,19 +2687,11 @@
                 picker.classList.remove('open');
                 picker.style.display = 'none';
             }
-            if (refocus === false) return;
-            if (state.mode === 'wysiwyg' && state.targetTableBlock) {
-                try { state.targetTableBlock.focus(); } catch (e) {}
-            } else if (state.mode === 'source' && sourceEditor) {
-                try { sourceEditor.focus(); } catch (e2) {}
-            }
+            if (refocus !== false) returnFocusToText(picker);
         }
 
         /** Number fields for sizes beyond the 10×8 grid. */
         function openTableCustomModal() {
-            if (state.mode === 'wysiwyg') {
-                try { state.targetTableBlock = getFormatTargetBlock(); } catch (e) {}
-            }
             const modal = document.getElementById('tableModal');
             if (modal) {
                 modal.style.display = 'flex';
@@ -3180,12 +2705,8 @@
 
         function closeTableModal() {
             const modal = document.getElementById('tableModal');
-            if (modal) modal.style.display = 'none';
-            if (state.mode === 'wysiwyg' && state.targetTableBlock) {
-                try { state.targetTableBlock.focus(); } catch (e) {}
-            } else if (state.mode === 'source' && sourceEditor) {
-                try { sourceEditor.focus(); } catch (e2) {}
-            }
+            modal.style.display = 'none';
+            returnFocusToText(modal);
         }
 
         /**
@@ -3438,100 +2959,12 @@
             }).join('\n');
             const tableMd = headerRow + '\n' + sepRow + '\n' + bodyRows;
 
-            const pre = (typeof getMarkdownContent === 'function') ? getMarkdownContent(false) : '';
-
-            if (state.mode === 'source') {
-                const start = sourceEditor.selectionStart || 0;
-                const end = sourceEditor.selectionEnd || 0;
-                // As in Preview: the table goes after the caret's line, or takes its place if
-                // the line is empty, and replaces no text. Inserting at the caret split the
-                // line and glued its rest onto the table's last row ("| Cell 2,2 |two three"),
-                // and with a selection the selected words were deleted.
-                const val = sourceEditor.value || '';
-                let ls = end; while (ls > 0 && val.charAt(ls - 1) !== '\n') ls--;
-                let le = end; while (le < val.length && val.charAt(le) !== '\n') le++;
-                const lineEmpty = !val.slice(ls, le).trim();
-                const at = lineEmpty ? ls : le;
-                const text = lineEmpty ? tableMd : '\n' + tableMd;
-                const h1Rel = text.indexOf('Header 1');
-                const caretPos = at + (h1Rel >= 0 ? h1Rel : 0);
-                sourceEditor.setRangeText(text, at, le, 'end');
-                sourceEditor.setSelectionRange(caretPos, caretPos);
-                sourceEditor.focus();
-                resizeSourceEditor();
-                if (typeof HistoryManager !== 'undefined') {
-                    try {
-                        HistoryManager.recordEditPair(pre, sourceEditor.value);
-                        if (typeof HistoryManager.setTopCarets === 'function') {
-                            HistoryManager.setTopCarets(
-                                { mode: 'source', start: caretPos, end: caretPos, exact: true },
-                                { mode: 'source', start: start, end: start, exact: true }
-                            );
-                        }
-                    } catch (e) {}
-                }
-                if (typeof _sourceFormatSel !== 'undefined') _sourceFormatSel = null;
-                if (typeof rememberEditorCaret === 'function') rememberEditorCaret();
-                savePreferences();
-                updateStats();
-                return;
-            }
-
-            let active = state.targetTableBlock;
-            if (!active || !active.classList || !active.classList.contains('block')) {
-                const blocks = editor.querySelectorAll('.block');
-                if (blocks.length > 0) active = blocks[blocks.length - 1];
-            }
-            const preBi = (active && typeof formatBlockIndex === 'function') ? formatBlockIndex(active) : 0;
-            let preOff = 0;
-            try {
-                const po = (active && typeof getPlainOffsetsInBlock === 'function') ? getPlainOffsetsInBlock(active) : null;
-                if (po && po.start != null) preOff = po.start | 0;
-            } catch (ePo) {}
-            let targetBlock = null;
-            if (active && active.classList.contains('block')) {
-                let raw = active.getAttribute('data-raw') || active.innerText;
-                if (!String(raw || '').trim()) {
-                    writeBlockRaw(active, tableMd);
-                    targetBlock = active;
-                } else {
-                    targetBlock = createBlock(tableMd, active);
-                }
-            } else {
-                targetBlock = createBlock(tableMd);
-            }
-            if (targetBlock) {
-                focusBlock(targetBlock, 0);
-                // Into the first header cell, at its start, as Source does. Offset 0 of the
-                // table's block is outside the grid, so the first key typed left the table and
-                // landed on a new line below it (before 0.21.12 too).
-                try {
-                    const th = typeof tableCellAt === 'function' ? tableCellAt(targetBlock, -1, 0) : null;
-                    if (th) {
-                        const r = document.createRange();
-                        r.selectNodeContents(th);
-                        r.collapse(true);
-                        const s = window.getSelection();
-                        s.removeAllRanges();
-                        s.addRange(r);
-                    }
-                } catch (eCell) {}
-                if (typeof rememberEditorCaret === 'function') rememberEditorCaret();
-            }
-            if (typeof HistoryManager !== 'undefined') {
-                try {
-                    HistoryManager.recordEditPair(pre, getMarkdownContent(false));
-                    const postBi = (targetBlock && typeof formatBlockIndex === 'function') ? formatBlockIndex(targetBlock) : -1;
-                    if (postBi >= 0 && typeof HistoryManager.setTopCarets === 'function') {
-                        HistoryManager.setTopCarets(
-                            { mode: 'wysiwyg', blockIndex: postBi, offset: 0, exact: true },
-                            { mode: 'wysiwyg', blockIndex: preBi >= 0 ? preBi : 0, offset: preOff, exact: true }
-                        );
-                    }
-                } catch (e2) {}
-            }
-            updateStats();
-            updateOutline();
+            // After the caret's line, or in its place when it is empty: no text is split or replaced.
+            const at = commandPlace(), lines = at ? at.lines : documentLines(), i = at ? at.hi.index : lines.length - 1;
+            const blank = !lines[i].trim(), line = blank ? i : i + 1;
+            applyEdit(state.mode === 'source'
+                ? { from: line, to: i, lines: tableMd.split('\n'), caret: { line: line, offset: 2 } }
+                : { from: line, to: i, lines: [tableMd], caret: { line: line, cell: 0 } });
             savePreferences();
         }
 

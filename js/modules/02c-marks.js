@@ -1,0 +1,1271 @@
+// TypoZen module: 02c-marks.js
+// Classic script; shares page globals. Load order: js/modules/load-order.json.
+//
+// Bookmarks, highlights and notes: where they are kept, found again and drawn.
+
+        /** Enough text to identify a paragraph, not so much that an edit inside it breaks the match. */
+        const MARK_FP_CHARS = 80;
+        /** How long the amber arrival wash sits on a jumped-to block. */
+        const MARK_FLASH_MS = 900;
+        /** Field and record separators for the stored payload; not text a document contains. */
+        const MARK_FS = '\u001f';
+        const MARK_RS = '\u001e';
+
+        /**
+         * What the reader sees at a block, normalised for comparison.
+         *
+         * A book's block is the publisher's HTML and a Markdown block is its source, so
+         * both are reduced to their text, and case is dropped: neither changes which
+         * paragraph this is.
+         *
+         * Whitespace is removed outright rather than collapsed, which looks excessive and
+         * is not. Reducing markup to text does not agree with itself about spacing:
+         * textContent gives "the <i>Tower</i>, and" as "the Tower, and", while the regex
+         * fallback that runs where DOMParser is unavailable substitutes a space per tag
+         * and gives "the Tower , and". The same sentence would then fingerprint two ways
+         * depending on which path ran, and a mark set under one would not resolve under
+         * the other. Whitespace is not part of a paragraph's identity, so it is not part
+         * of its fingerprint -- which also makes a mark survive a publisher's inline
+         * markup being different from the one it was set on. Caught by
+         * bookmark-anchor-selftest, which is the only reason it is written down here.
+         */
+        function markFingerprint(raw) {
+            let s = String(raw == null ? '' : raw);
+            if (s.indexOf('<') >= 0) {
+                try { s = htmlFragmentToText(s); } catch (e) {}
+            }
+            return s.replace(/\s+/g, '').toLowerCase().slice(0, MARK_FP_CHARS);
+        }
+
+        /**
+         * The block a mark should actually land on, given the one the reader is at.
+         *
+         * A blank line is a block, and the block at the top of the viewport is very often
+         * one: marking the page put the mark on nothing, which named itself "(untitled
+         * mark)" and — worse, because it is invisible — fingerprinted as the empty string,
+         * so it had no anchor and could not survive the document being edited. Both faults
+         * from the same cause.
+         *
+         * Forward first, because the reader's eye is on the text below the gap rather than
+         * above it, and this is the same rule the book loader already applies when it
+         * anchors a chapter break on the first block that renders something rather than on
+         * the spacer in front of it. Bounded: a run of blanks longer than this is the end
+         * of the document, and then backward, and then wherever we started.
+         */
+        function markSnapToInk(block, raws) {
+            const n = raws ? raws.length : 0;
+            if (!(block >= 0) || !n) return block;
+            const LOOK = 8;
+            for (let i = block; i < n && i < block + LOOK; i++) {
+                if (markFingerprint(raws[i])) return i;
+            }
+            for (let i = block - 1; i >= 0 && i > block - LOOK; i--) {
+                if (markFingerprint(raws[i])) return i;
+            }
+            return block;
+        }
+
+        /** A mark names itself from its text, so a new one is legible without being typed. */
+        function markNameFromRaw(raw) {
+            let s = String(raw == null ? '' : raw);
+            if (s.indexOf('<') >= 0) {
+                try { s = htmlFragmentToText(s); } catch (e) {}
+            }
+            s = s.replace(/^[#>\-*+\s]+/, '').replace(/\s+/g, ' ').trim();
+            if (s.length <= 48) return s;
+            // Cut at a word so the name does not end mid-syllable.
+            const cut = s.slice(0, 48);
+            const sp = cut.lastIndexOf(' ');
+            return (sp > 24 ? cut.slice(0, sp) : cut) + '…';
+        }
+
+        /** text → every block index holding that text, plus the block count it was built for. */
+        function buildMarkFingerprintIndex(raws) {
+            const n = raws ? raws.length : 0;
+            const byFp = Object.create(null);
+            for (let i = 0; i < n; i++) {
+                const fp = markFingerprint(raws[i]);
+                if (!fp) continue;
+                if (!byFp[fp]) byFp[fp] = [];
+                byFp[fp].push(i);
+            }
+            return { n: n, byFp: byFp };
+        }
+
+        /** The occurrence nearest `hint`; forward wins a tie. */
+        function nearestOccurrence(hits, hint) {
+            if (!hits || !hits.length) return -1;
+            let best = hits[0];
+            let bestDist = Math.abs(best - hint);
+            for (let i = 1; i < hits.length; i++) {
+                const d = Math.abs(hits[i] - hint);
+                if (d < bestDist || (d === bestDist && hits[i] >= hint && best < hint)) {
+                    best = hits[i];
+                    bestDist = d;
+                }
+            }
+            return best;
+        }
+
+        /**
+         * Point every mark in `marks` at the block its text is in. Pure: no model, no DOM.
+         *
+         * One fingerprint pass builds an index from text to the blocks holding it, then each
+         * mark takes the occurrence nearest its hint — forward on a tie, because text is far
+         * more often inserted above a mark than removed.
+         *
+         * Whole-document rather than a bounded radius around the hint: an epub re-split can
+         * move a paragraph thousands of blocks, and "your bookmark is gone" while the
+         * sentence is still in the book is the one answer a bookmark may never give. What
+         * makes that affordable is that the index is built once for ALL marks instead of
+         * walking outward per mark — and markFingerprintIndex caches it so a document pays
+         * for it once rather than once per resolve.
+         *
+         *   opts.index           prebuilt { n, byFp }; otherwise built from raws
+         *   opts.onlyUnresolved  rescue pass — never move a mark that already found a block
+         *
+         * Returns how many marks changed block.
+         */
+        function resolveMarksAgainstRaws(marks, raws, opts) {
+            const idx = (opts && opts.index) ? opts.index : buildMarkFingerprintIndex(raws);
+            const n = idx.n;
+            if (!n || !marks || !marks.length) return 0;
+            const onlyUnresolved = !!(opts && opts.onlyUnresolved);
+            let changed = 0;
+            for (let i = 0; i < marks.length; i++) {
+                const m = marks[i];
+                const was = m.block | 0;
+                if (onlyUnresolved && was >= 0) continue;
+
+                // The hint is the last index this mark was actually seen at. Kept current
+                // while it is resolved, so a resolve that finds nothing still has somewhere
+                // sensible to start from -- and so the store has a position to write down
+                // instead of -1, which used to make one failed resolve unrecoverable.
+                if (was >= 0) m.hint = was;
+                let hint = was;
+                if (hint < 0) hint = ((m.hint | 0) >= 0) ? (m.hint | 0) : 0;
+
+                const want = m.fp ? String(m.fp) : '';
+                // No fingerprint: a mark stored before they existed. The index is all it has.
+                const next = want ? nearestOccurrence(idx.byFp[want], hint)
+                                  : (hint < n ? hint : -1);
+                m.block = next;
+                if (next >= 0) m.hint = next;
+                if (next !== was) changed++;
+            }
+            return changed;
+        }
+
+        /**
+         * Where one mark is now, or -1 if its text is gone.
+         *
+         * A thin wrapper over resolveMarksAgainstRaws rather than a second implementation:
+         * this is the surface tests/bookmark-anchor-selftest.mjs drives, and that suite is
+         * the entire safety net for "a bookmark survives the document being edited". Two
+         * copies of the matcher tuned separately is exactly how a mark starts resolving one
+         * way in the app and another way in the test that is supposed to be guarding it.
+         */
+        function resolveMarkIndex(mark, raws) {
+            const one = {
+                block: mark ? (mark.block | 0) : 0,
+                hint: (mark && (mark.hint | 0) >= 0) ? (mark.hint | 0) : -1,
+                fp: (mark && mark.fp) ? String(mark.fp) : ''
+            };
+            resolveMarksAgainstRaws([one], raws);
+            return one.block;
+        }
+
+        /* The marks for the document currently open, in document order. Kept resolved:
+           every entry's .block is where its text is now, not where it was when stored. */
+        let _marks = [];
+
+        /* One raw-text array and one fingerprint index per document.
+           A book block is the publisher's HTML, so a fingerprint costs an HTML parse -- and
+           the twelve-book Xeelee omnibus is 45,390 blocks. Marks resolve more than once
+           during a single open (payload and document are independent messages, and the
+           settle watcher confirms afterwards), and markTargetBlock wants the raws on every
+           scroll tick. Recomputing either from scratch each time was the whole cost.
+
+           Valid until the blocks change, which is two things: a different document (the
+           length/kind stamp catches it, and load paths invalidate outright), and an edit
+           (invalidateMarkCaches, from the edit funnels in 04-lists.js). Handed out shared
+           rather than copied -- every caller reads. */
+        let _markRawsCache = null;
+        let _markFpIndexCache = null;
+        let _markCacheLen = -1;
+        let _markCacheKind = '';
+
+        function invalidateMarkCaches() {
+            _markRawsCache = null;
+            _markFpIndexCache = null;
+            _markCacheLen = -1;
+            _markCacheKind = '';
+            _markCacheSrc = null;
+        }
+
+        /** How many blocks the model holds, without copying anything out of it. */
+        /* A PDF's marks are made on its paragraphs (10-pdf.js), which stand in for blocks:
+           the same fingerprints and offsets, a different source of text. */
+        function pdfMarks() {
+            return !!(window.tzPdfActive && typeof window.tzPdfBlockRaws === 'function');
+        }
+
+        function modelBlockCount() {
+            // Zero until the PDF's text is all in, so marks resolve against the whole of it.
+            if (pdfMarks()) return (typeof window.tzPdfTextReady === 'function' && window.tzPdfTextReady())
+                ? window.tzPdfBlocks().length : 0;
+            try {
+                return DocumentModel.blocks
+                    ? DocumentModel.blocks.length : 0;
+            } catch (e) { return 0; }
+        }
+
+        /** Raw text of every block, for fingerprinting. Cached; treat as read-only. */
+        let _markCacheSrc = null;
+        function markBlockRaws() {
+            if (pdfMarks()) {
+                // Keyed by the paragraph list itself: two PDFs can have the same count.
+                const src = window.tzPdfBlocks();
+                if (_markRawsCache && _markCacheKind === 'pdf' && _markCacheSrc === src) return _markRawsCache;
+                _markRawsCache = window.tzPdfBlockRaws();
+                _markFpIndexCache = null;
+                _markCacheLen = _markRawsCache.length;
+                _markCacheKind = 'pdf';
+                _markCacheSrc = src;
+                return _markRawsCache;
+            }
+            if (_markCacheKind === 'pdf') invalidateMarkCaches();
+            let n, kind;
+            try {
+                if (!DocumentModel.blocks) return [];
+                n = DocumentModel.blocks.length;
+                kind = String(DocumentModel.kind || '');
+            } catch (e) { return []; }
+            if (_markRawsCache && _markCacheLen === n && _markCacheKind === kind) {
+                return _markRawsCache;
+            }
+            let raws;
+            try {
+                raws = DocumentModel.blocks.map(function (b) { return b ? b.raw : ''; });
+            } catch (e) { return []; }
+            _markRawsCache = raws;
+            _markFpIndexCache = null;
+            _markCacheLen = n;
+            _markCacheKind = kind;
+            return raws;
+        }
+
+        /** The fingerprint index for the document on screen, built at most once per document. */
+        function markFingerprintIndex() {
+            const raws = markBlockRaws();
+            if (!raws.length) return { n: 0, byFp: Object.create(null) };
+            if (!_markFpIndexCache) _markFpIndexCache = buildMarkFingerprintIndex(raws);
+            return _markFpIndexCache;
+        }
+
+        /** Marks in the order a reader meets them, which is the only order worth showing. */
+        function sortMarks() {
+            _marks.sort(function (a, b) { return (a.block | 0) - (b.block | 0); });
+        }
+
+        /**
+         * Take the host's stored payload and work out where each mark is in THIS document.
+         *
+         * Resolution happens once, here, rather than every time the list is drawn: it costs
+         * a fingerprint per block examined, and the answer cannot change until the document
+         * does. A mark whose text has gone keeps its place in the list with block -1, so it
+         * can be shown as unresolved and removed deliberately rather than vanishing on open
+         * and taking the reader's note with it.
+         */
+        function loadMarksPayload(payload) {
+            // The gutter must work whether or not the pane has ever been opened, so it
+            // is wired on every document rather than when the tab is first shown.
+            try { wireMarkGutter(); } catch (eG) {}
+            _marks = parseMarks(payload);
+            sortMarks();
+            try { renderMarks(); } catch (e) {}
+
+            // Deliberately NOT resolved here.
+            //
+            // The payload and the document are independent messages and either can win, so
+            // "whatever model is mounted right now" is very often the PREVIOUS tab's -- the
+            // host sends marks_load in the same breath as fetch_and_load_book. Resolving
+            // against it marked every mark lost, and worse, wrote that document's index
+            // into mark.hint, which serializeMarks then persists: a bookmark could come
+            // back next session pointing at a position it never had.
+            //
+            // Until the document settles the marks show at their stored index, which is the
+            // last place they were actually seen and so right far more often than it is
+            // wrong. resolveMarksAfterDocumentLoad does the real work; the watcher below is
+            // the safety net for the ordering where that has already been and gone.
+            if (_marks.length) armMarkSettleWatch();
+        }
+
+        /**
+         * Resolve once the model has stopped changing shape.
+         *
+         * For the ordering where the document finished loading before the marks arrived, so
+         * resolveMarksAfterDocumentLoad already ran against an empty list. Waits for the
+         * block count to hold steady across two ticks rather than resolving against the
+         * first model it happens to see, which is how marks got matched to the wrong tab.
+         */
+        let _markSettleTimer = null;
+        function armMarkSettleWatch() {
+            if (_markSettleTimer) { try { clearTimeout(_markSettleTimer); } catch (eC) {} }
+            let tries = 0;
+            // Seeded, not -1: when the document was already up and stable before the marks
+            // arrived (an ordinary tab switch), there is no reason to spend a tick learning
+            // a count we can read right now.
+            let lastLen = modelBlockCount();
+            let stable = 0;
+            const tick = function () {
+                _markSettleTimer = null;
+                if (++tries > 40) return;
+                const n = modelBlockCount();
+                if (!n || n !== lastLen) {
+                    lastLen = n;
+                    stable = 0;
+                    _markSettleTimer = setTimeout(tick, 150);
+                    return;
+                }
+                if (++stable < 2) {
+                    _markSettleTimer = setTimeout(tick, 150);
+                    return;
+                }
+                resolveMarksAfterDocumentLoad();
+            };
+            _markSettleTimer = setTimeout(tick, 150);
+        }
+
+        /**
+         * Point every mark at the block its text is in, in THIS document.
+         *
+         * onlyUnresolved: rescue path that will not move a mark which already found a block
+         * (the same sentence can legitimately appear twice). A full re-resolve is for a
+         * document that has just finished loading and settled.
+         */
+        function resolveMarksAgainstModel(onlyUnresolved) {
+            const idx = markFingerprintIndex();
+            if (!idx.n) return 0;
+            return resolveMarksAgainstRaws(_marks, null, {
+                index: idx,
+                onlyUnresolved: !!onlyUnresolved
+            });
+        }
+
+        /**
+         * A document finished loading and settled: resolve every mark against THIS model.
+         *
+         * The one place a full re-resolve is correct, and the only place allowed to write
+         * mark.hint, because it is the only moment we know which document we are looking
+         * at. Must run for books as well as Markdown -- books never called it, so marks
+         * that failed one early resolve stayed lost for the whole session.
+         */
+        function resolveMarksAfterDocumentLoad() {
+            try {
+                if (!_marks || !_marks.length) return;
+                if (!modelBlockCount()) return;
+                resolveMarksAgainstModel(false);
+                sortMarks();
+                try { renderMarks(); } catch (eR) {}
+            } catch (e) {}
+        }
+
+        /** True if any mark still has no block (Marks tab can skip a full fingerprint pass). */
+        function anyMarkUnresolved() {
+            if (!_marks || !_marks.length) return false;
+            for (let i = 0; i < _marks.length; i++) {
+                if (!(_marks[i].block >= 0)) return true;
+            }
+            return false;
+        }
+
+        /** Hand the whole list back to the host, which keys it by the document's path. */
+        function persistMarks() {
+            try { postMsg('marks_set:' + serializeMarks(_marks)); } catch (e) {}
+        }
+
+        function markIndexAtBlock(block) {
+            for (let i = 0; i < _marks.length; i++) {
+                if (_marks[i].block === block) return i;
+            }
+            return -1;
+        }
+
+        /**
+         * Mark this block, or unmark it if it is already marked.
+         *
+         * One operation rather than add and delete, because the affordances are all
+         * toggles -- the gutter ribbon, the toolbar button and the shortcut are the same
+         * gesture in three places, and each shows which state it is in.
+         */
+        function toggleMarkAtBlock(block) {
+            if (!(block >= 0)) return false;
+            const raws0 = markBlockRaws();
+            block = markSnapToInk(block, raws0);
+            const at = markIndexAtBlock(block);
+            if (at >= 0) {
+                _marks.splice(at, 1);
+                persistMarks();
+                try { renderMarks(); } catch (e) {}
+                return false;
+            }
+            const raws = raws0;
+            const raw = (block < raws.length) ? raws[block] : '';
+            _marks.push({
+                block: block,
+                named: false,
+                fp: markFingerprint(raw),
+                name: markNameFromRaw(raw)
+            });
+            sortMarks();
+            persistMarks();
+            try { renderMarks(); } catch (e) {}
+            return true;
+        }
+
+        /** Where a mark sits, said in whatever unit this document has: page, or line. */
+        function markWhereText(bi) {
+            if (pdfMarks()) { const p = window.tzPdfBlockPage(bi); return p ? 'p ' + p : ''; }
+            try {
+                if (isPaginatedLayout() && PageMap.pageOfBlock) {
+                    const p = PageMap.pageOfBlock(bi);
+                    if (p >= 0) return 'p ' + (p + 1);
+                }
+            } catch (e) {}
+            try {
+                if (typeof documentLineForBlock === 'function') {
+                    const ln = documentLineForBlock(bi);
+                    if (ln >= 1) return 'ln ' + ln;
+                }
+            } catch (e2) {}
+            return '';
+        }
+
+        /**
+         * Draw the pane.
+         *
+         * Ordered by position, never by when they were made: you read forwards, and a list
+         * in creation order has to be translated every time you look at it. The mark you
+         * are nearest is highlighted -- in a 600-page novel "which of these is behind me"
+         * is the first question, and it is the same signal the search list already gives
+         * for the current match.
+         */
+        /**
+         * Ticks across the scrubber: the only view that spans the whole book.
+         *
+         * Five marks over 604 pages is a shape you read at a glance; five rows in a list
+         * is not. Drawn as a background gradient on the track rather than as elements, so
+         * there is nothing to keep in step with the thumb and nothing to clean up.
+         *
+         * Positions come from PageMap.pageOfBlock, which measures the mounted range and
+         * interpolates unmounted ones. They still drift as page-count estimates refine
+         * (same budget as the scrubber thumb itself) — but they no longer all collapse
+         * onto chunk boundaries, which is what made the track look like a deliberate lie.
+         */
+        let _scrubTickTimer = null;
+        /** Coalesce mark ticks across rapid page turns (same visual, less style churn). */
+        function schedulePaintScrubberTicks() {
+            if (_scrubTickTimer) return;
+            _scrubTickTimer = setTimeout(function () {
+                _scrubTickTimer = null;
+                try { paintScrubberTicks(); } catch (e) {}
+            }, 48);
+        }
+
+        function paintScrubberTicks() {
+            const host = document.getElementById('page-scrubber');
+            if (!host) return;
+            // No marks, no work. This runs from updatePageScrubber, which runs on every page
+            // turn, and PageMap.ensure/count can force a measurement -- not something to do
+            // on behalf of a list that is empty.
+            if (!_marks.length) { host.style.removeProperty('--tick-image'); return; }
+            let stops = [];
+            try {
+                if (scrubberIsBookProgress()) {
+                    // Same coordinate as the thumb: position in the text.
+                    for (let i = 0; i < _marks.length; i++) {
+                        if (_marks[i].block >= 0) stops.push(Math.max(0, Math.min(100, bookProgressOfBlock(_marks[i].block) * 100)));
+                    }
+                } else if (isPaginatedLayout() && PageMap.ensure
+                    && PageMap.ensure() && PageMap.pageOfBlock) {
+                    const total = Math.max(1, PageMap.count());
+                    const den = Math.max(1, total - 1);
+                    for (let i = 0; i < _marks.length; i++) {
+                        if (!(_marks[i].block >= 0)) continue;
+                        const p = PageMap.pageOfBlock(_marks[i].block);
+                        if (!(p >= 0)) continue;
+                        const pct = Math.max(0, Math.min(100, (p / den) * 100));
+                        stops.push(pct);
+                    }
+                }
+            } catch (e) { stops = []; }
+            if (!stops.length) { host.style.removeProperty('--tick-image'); return; }
+            // Dedup exact-pixel stacks so two marks on the same estimated page stay one
+            // sliver rather than painting the same gradient twice (no visual change, less
+            // CSS noise when many marks land in one unmeasured range).
+            stops.sort(function (a, b) { return a - b; });
+            const uniq = [];
+            for (let s = 0; s < stops.length; s++) {
+                if (!uniq.length || Math.abs(uniq[uniq.length - 1] - stops[s]) > 0.15) {
+                    uniq.push(stops[s]);
+                }
+            }
+            const c = 'var(--mark-ink, #E8A33D)';
+            const img = uniq.map(function (pct) {
+                return 'linear-gradient(' + c + ', ' + c + ') no-repeat calc(' + pct +
+                    '% - 1.5px) calc(50% + 2px) / 3px 12px';
+            }).join(', ');
+            host.style.setProperty('--tick-image', img);
+        }
+
+        /**
+         * Brief amber wash on a model block after a jump (marks list, search hit, etc.).
+         * Same paint as mark jump: .tz-mark-focus, then clear. Marked blocks keep their
+         * inset edge; plain search targets go back to unmarked.
+         * Clears stray .focused on reader so gray band cannot disagree with the flash
+         * (common in 2-col: focus on one column, target on the other).
+         */
+        /** A reading surface has no caret, so it must never show the caret band. */
+        function isReadingSurface() {
+            try {
+                if (editor && (editor.classList.contains('reader-mode')
+                    || editor.classList.contains('book-mode'))) return true;
+                if (DocumentModel.kind === 'epub')
+                    return true;
+            } catch (eR) {}
+            return false;
+        }
+
+        let _markFocusTimer = null;
+        let _markFocusGen = 0;
+        function flashMarkFocus(bi) {
+            bi = bi | 0;
+            if (bi < 0 || !editor) return;
+            const gen = ++_markFocusGen;
+            if (_markFocusTimer) {
+                try { clearTimeout(_markFocusTimer); } catch (eT) {}
+                _markFocusTimer = null;
+            }
+            try {
+                const prev = editor.querySelectorAll('.block.tz-mark-focus');
+                for (let i = 0; i < prev.length; i++) prev[i].classList.remove('tz-mark-focus');
+            } catch (eC) {}
+
+            let tries = 0;
+            const paint = function (el) {
+                if (isReadingSurface()) {
+                    // No gray caret band at all while reading: it disagrees with the flash,
+                    // and in a two-column spread it lands in the other column.
+                    try {
+                        const lit = editor.querySelectorAll('.block.focused');
+                        for (let j = 0; j < lit.length; j++) lit[j].classList.remove('focused');
+                    } catch (eL) {}
+                } else {
+                    // Preview: caret band and flash target must be the same block.
+                    try { setFocusedBlock(el); } catch (eF) {}
+                }
+                try { el.classList.add('tz-mark-focus'); } catch (eA) {}
+            };
+
+            const apply = function () {
+                if (gen !== _markFocusGen) return;
+                let el = null;
+                try { el = lineOnPage(bi); } catch (eQ) {}
+                if (!el) {
+                    // Still mounting (virt window, page turn, book remount).
+                    if (++tries < 12) setTimeout(apply, 90);
+                    return;
+                }
+                paint(el);
+                // The clock starts at first paint and is never restarted, so the wash lasts
+                // exactly MARK_FLASH_MS however long the block took to arrive.
+                _markFocusTimer = setTimeout(function () {
+                    _markFocusTimer = null;
+                    if (gen !== _markFocusGen) return;
+                    try {
+                        const now = editor.querySelector('.block.tz-mark-focus');
+                        if (now) now.classList.remove('tz-mark-focus');
+                    } catch (eR) {}
+                }, MARK_FLASH_MS);
+                // One confirm: a remount between here and there can replace the element
+                // and take the class with it. Does not restart the clock.
+                setTimeout(function () {
+                    if (gen !== _markFocusGen) return;
+                    try {
+                        const live = lineOnPage(bi);
+                        if (live && !live.classList.contains('tz-mark-focus')) paint(live);
+                    } catch (eV) {}
+                }, 260);
+            };
+            apply();
+        }
+
+        /**
+         * Keep status "Ln N" and sticky aligned after a programmatic jump (search / mark).
+         * A following stats pass often re-reads caret as 1 and overwrites the status bar.
+         */
+        function pinStatusLineAfterJump(line1Based) {
+            const line = Math.max(1, line1Based | 0);
+            try { rememberStickyLine(line); } catch (e0) {}
+            try { _lastCaretLine = line; } catch (e1) {}
+            try { updateStatsNow({ forceCaretLine: line }); } catch (e2) {}
+            setTimeout(function () {
+                try {
+                    rememberStickyLine(line);
+                    _lastCaretLine = line;
+                    updateStatsNow({ forceCaretLine: line });
+                } catch (e3) {}
+            }, 180);
+        }
+
+        /**
+         * The block "Mark this page" would act on, right now.
+         *
+         * The single source of truth for both the action and every control that describes
+         * it. They were computed separately at first -- the button asked whether
+         * currentReadingBlock() was marked, while the toggle acted on that block *snapped
+         * to one with ink* -- and where the top of the viewport was a blank line the two
+         * answered about different blocks. The button then described one thing and did
+         * another.
+         */
+        function markTargetBlock() {
+            // A PDF: the first paragraph on screen.
+            if (pdfMarks()) return window.tzPdfReadStart(true);
+            let here = -1;
+            try { here = currentReadingBlock(); } catch (e) { return -1; }
+            if (!(here >= 0)) return -1;
+            try { return markSnapToInk(here, markBlockRaws()); } catch (e2) { return here; }
+        }
+
+        /**
+         * Which mark row should show .active.
+         *
+         * Old rule: last mark with block <= reading top-left. In 2-col that is the left
+         * column's "here", so a mark on the right of the same spread (amber edge on
+         * screen) stayed deselected while an earlier mark lit in the list — p152 on
+         * page, p45 active; p323 on page, p241 active.
+         *
+         * New rule:
+         *   1) Mark the user just jumped to (pin), while still on that spread
+         *   2) Any mark whose block is currently visible — closest to reading block
+         *   3) Else last mark at or before reading block (original)
+         */
+        /* Pinned by BLOCK, not by list position: sortMarks reorders _marks, so an index
+           pinned before a resolve named a different mark afterwards. */
+        let _pinnedMarkBlock = -1;
+
+        /** The reading surface's box. Read once per sweep — it is a forced layout read. */
+        function markSurfaceRect() {
+            try {
+                const host = isPaginatedLayout()
+                    ? editor : (mainContainer || editor);
+                return host ? host.getBoundingClientRect() : null;
+            } catch (e) { return null; }
+        }
+
+        function markBlockVisibleOnScreen(blockIndex, hostRect) {
+            if (!(blockIndex >= 0) || !editor) return false;
+            const hr = hostRect || markSurfaceRect();
+            if (!hr) return false;
+            try {
+                const el = lineOnPage(blockIndex);
+                if (!el) return false;
+                const r = el.getBoundingClientRect();
+                if (r.width === 0 && r.height === 0) return false;
+                // Any overlap with the reading surface (left or right column).
+                if (r.bottom <= hr.top + 1 || r.top >= hr.bottom - 1) return false;
+                if (r.right <= hr.left + 1 || r.left >= hr.right - 1) return false;
+                return true;
+            } catch (e) { return false; }
+        }
+        function nearestMarkIndex(here) {
+            if (!_marks.length) return -1;
+            // One host rect for the whole sweep; this runs on the scroll path.
+            const hr = markSurfaceRect();
+            // 1) Pin from list click / jump, while still on that spread (or close).
+            if (_pinnedMarkBlock >= 0) {
+                let pinnedRow = -1;
+                for (let i = 0; i < _marks.length; i++) {
+                    if (_marks[i].block === _pinnedMarkBlock) { pinnedRow = i; break; }
+                }
+                if (pinnedRow >= 0) {
+                    if (markBlockVisibleOnScreen(_pinnedMarkBlock, hr)) return pinnedRow;
+                    if (here >= 0 && Math.abs(_pinnedMarkBlock - here) <= 80) return pinnedRow;
+                }
+                _pinnedMarkBlock = -1;
+            }
+            // 2) Marks currently on screen — prefer closest to reading position.
+            let bestVis = -1;
+            let bestDist = 1e15;
+            for (let i = 0; i < _marks.length; i++) {
+                const b = _marks[i].block;
+                if (!(b >= 0)) continue;
+                if (!markBlockVisibleOnScreen(b, hr)) continue;
+                const d = (here >= 0) ? Math.abs(b - here) : i;
+                if (d < bestDist) { bestDist = d; bestVis = i; }
+            }
+            if (bestVis >= 0) return bestVis;
+            // 3) Last mark at or before here (document-order progress).
+            let nearest = -1;
+            if (here >= 0) {
+                for (let i = 0; i < _marks.length; i++) {
+                    const b = _marks[i].block;
+                    if (b >= 0 && b <= here) nearest = i;
+                }
+            }
+            if (nearest >= 0) return nearest;
+            // 4) First resolved mark.
+            for (let i = 0; i < _marks.length; i++) {
+                if (_marks[i].block >= 0) return i;
+            }
+            return 0;
+        }
+
+        /**
+         * What the Mark button says and how it looks. The only place that decides.
+         *
+         * Written twice at first -- once in renderMarks and once in refreshMarkState --
+         * and the two promptly disagreed: only one of them knew that a selection turns the
+         * button into Highlight selection, so selecting text and letting the other one run
+         * put the label back to "Mark this page" over highlighted words, which it would
+         * then have highlighted. That is the same lie this button was just fixed for, and
+         * it came back the moment the answer had two authors.
+         */
+        function updateMarkButton() {
+            const btn = document.getElementById('markAddBtn');
+            if (!btn) return;
+            const sel = selectionInsideOneBlock();
+            const here = markTargetBlock();
+            const on = !sel && here >= 0 && markIndexAtBlock(here) >= 0;
+            btn.classList.toggle('on', on);
+            btn.lastElementChild.textContent = sel ? 'Highlight selection'
+                : (on ? 'Remove this mark' : 'Mark this paragraph');
+        }
+
+        /**
+         * Follow the reader.
+         *
+         * Everything that describes "the page you are on" has to be recomputed when the
+         * page you are on changes, and nothing was: renderMarks ran when the list changed
+         * or the pane opened, so the toolbar kept saying Marked from wherever the last mark
+         * was set, however far away the reader had since gone. Clicking it then added a
+         * mark, because the button was stale and the action was not.
+         *
+         * Deliberately not a full renderMarks: that rebuilds every row, and this runs on
+         * scroll. Only the two things that depend on position are touched.
+         */
+        let _markStateTimer = null;
+        function refreshMarkState() {
+            if (_markStateTimer) return;
+            _markStateTimer = setTimeout(function () {
+                _markStateTimer = null;
+                const here = markTargetBlock();
+                // The chapter label answers the same question -- "where am I now" -- and
+                // scanning the mounted blocks twice per scroll to ask it separately would be
+                // wasteful. One read, both answers.
+                try {
+                    postChapterLabel(here);
+                } catch (eCh) {}
+                updateMarkButton();
+                // The row that matches what's on screen / nearest — without full rebuild.
+                const rows = document.querySelectorAll('#marks-list .mark-item');
+                if (rows.length) {
+                    const nearest = nearestMarkIndex(here);
+                    for (let i = 0; i < rows.length; i++) {
+                        rows[i].classList.toggle('active',
+                            i === nearest && !rows[i].classList.contains('lost'));
+                    }
+                }
+            }, 120);
+        }
+
+        function renderMarks() {
+            try { paintMarkRibbons(); } catch (e) {}
+            try { paintAnnotations(); } catch (e) {}
+            try { if (typeof paintCodeFences === 'function') paintCodeFences(); } catch (e) {}
+            // Coalesced, same as the page indicator's: renderMarks runs on every resolve
+            // and every list change, and the ticks only need to be right once per frame.
+            try { schedulePaintScrubberTicks(); } catch (e) {}
+            const list = document.getElementById('marks-list');
+            if (!list) return;
+            const count = document.getElementById('marksCount');
+            if (count) count.textContent = _marks.length + (_marks.length === 1 ? ' mark' : ' marks');
+
+            const here = markTargetBlock();
+            updateMarkButton();
+
+            if (!_marks.length) {
+                list.innerHTML = '';
+                const empty = document.createElement('div');
+                empty.className = 'mark-empty';
+                empty.textContent = 'No bookmarks in this document yet.';
+                list.appendChild(empty);
+                return;
+            }
+
+            // Prefer mark visible on this spread (2-col right column), not only "last before top-left".
+            const nearest = nearestMarkIndex(here);
+
+            const frag = document.createDocumentFragment();
+            for (let i = 0; i < _marks.length; i++) {
+                const m = _marks[i];
+                const lost = !(m.block >= 0);
+                const row = document.createElement('div');
+                row.className = 'mark-item' + (i === nearest && !lost ? ' active' : '') +
+                    (lost ? ' lost' : '');
+                row.setAttribute('role', 'option');
+                row.setAttribute('data-mark', String(i));
+
+                const rib = document.createElement('span');
+                rib.className = 'mark-rib';
+                rib.setAttribute('aria-hidden', 'true');
+
+                const body = document.createElement('span');
+                body.className = 'mark-body';
+                const name = document.createElement('span');
+                name.className = 'mark-name';
+                name.textContent = m.name || '(untitled mark)';
+                body.appendChild(name);
+                const where = document.createElement('span');
+                where.className = 'mark-where';
+                let chapter = '';
+                try {
+                    if (!lost && !pdfMarks()) {
+                        chapter = chapterTitleForBlock(m.block) || '';
+                    }
+                } catch (e) {}
+                const isNote = m.e > m.s;
+                // Same badge for a highlight and a place: both are marks, and the page
+                // shows one ribbon for either.
+                if (isNote) row.classList.add('annot');
+                where.textContent = lost
+                    ? 'the text this marked is no longer here'
+                    : (isNote && m.note ? m.note : chapter);
+                if (isNote && m.note) where.classList.add('mark-note');
+                if (where.textContent) body.appendChild(where);
+
+                const page = document.createElement('span');
+                page.className = 'mark-page';
+                page.textContent = lost ? '' : markWhereText(m.block);
+
+                const del = document.createElement('button');
+                del.type = 'button';
+                del.className = 'mark-del';
+                del.textContent = '×';
+                del.title = 'Remove this bookmark';
+                del.setAttribute('aria-label', 'Remove bookmark: ' + (m.name || ''));
+
+                row.appendChild(rib);
+                row.appendChild(body);
+                row.appendChild(page);
+                row.appendChild(del);
+                frag.appendChild(row);
+            }
+            list.innerHTML = '';
+            list.appendChild(frag);
+        }
+
+        /**
+         * Paint tz-marked onto whichever blocks are mounted right now.
+         *
+         * By model index, never by DOM position: under virtualization the first mounted
+         * block is not block 0, and the whole engine already resolves through
+         * data-model-index for exactly this reason. Called after any change to the list and
+         * after a remount, because a remount replaces every element and takes the classes
+         * with it.
+         */
+        function paintMarkRibbons() {
+            if (!editor) return;
+            const want = Object.create(null);
+            for (let i = 0; i < _marks.length; i++) {
+                if (_marks[i].block >= 0) want[_marks[i].block] = 1;
+            }
+            const nodes = editor.querySelectorAll('.block[data-model-index]');
+            for (let i = 0; i < nodes.length; i++) {
+                const mi = parseInt(nodes[i].getAttribute('data-model-index'), 10);
+                nodes[i].classList.toggle('tz-marked', !!want[mi]);
+            }
+        }
+
+        /**
+         * Ribbons + annotation highlights for the mounted surface only.
+         * Page-window remounts replace every .block (and kill CSS Highlight ranges on
+         * detached nodes). Relying only on the MutationObserver left marks invisible
+         * until the next renderMarks() (e.g. clicking a mark in the list).
+         */
+        function repaintMarkSurface() {
+            try { paintMarkRibbons(); } catch (eR) {}
+            try { paintAnnotations(); } catch (eA) {}
+        }
+
+        /**
+         * A click in the ribbon strip marks the block; a click in the text does not.
+         *
+         * The strip is the block's own left padding, which is empty. Hit-testing by
+         * coordinate rather than by element because the ribbon is a pseudo-element -- see
+         * the CSS for why it has to be one. Guarded on a collapsed selection so that
+         * finishing a drag-select near the left edge does not also drop a bookmark.
+         */
+        function wireMarkGutter() {
+            if (!editor || editor.__tzMarkGutter) return;
+            editor.__tzMarkGutter = true;
+
+            /* Repaint when blocks arrive.
+               An observer rather than a call at each mount site: blocks are created by
+               virtualization, by progressive paint, by a book remount and by ordinary
+               editing, and a ribbon missing from one of those paths would be a bug nobody
+               reports because the mark is still in the list. Debounced, and only when
+               elements were actually added, so typing costs nothing. */
+            let pending = null;
+            try {
+                new MutationObserver(function (recs) {
+                    let added = false;
+                    for (let i = 0; i < recs.length && !added; i++) {
+                        added = recs[i].addedNodes && recs[i].addedNodes.length > 0;
+                    }
+                    if (!added || pending) return;
+                    pending = setTimeout(function () {
+                        pending = null;
+                        try { paintMarkRibbons(); } catch (e) {}
+                        try { paintAnnotations(); } catch (e) {}
+                        // Fenced code is painted from here too: blocks mount and unmount
+                        // under virtualisation, and a Highlight range over a detached node
+                        // paints nothing, so it has to be rebuilt on the same signal.
+                        try { if (typeof paintCodeFences === 'function') paintCodeFences(); } catch (e) {}
+                        try { checkWideTables(); } catch (e) {}
+                    }, 60);
+                }).observe(editor, { childList: true, subtree: true });
+            } catch (eObs) {}
+
+            const STRIP = 16;
+        }
+
+        /** One delegated listener on the pane, so a redraw cannot leave stale ones behind. */
+        function wireMarksPane() {
+            const list = document.getElementById('marks-list');
+            if (list && !list.__tzWired) {
+                list.__tzWired = true;
+                list.addEventListener('click', function (e) {
+                    const row = e.target.closest ? e.target.closest('.mark-item') : null;
+                    if (!row) return;
+                    const i = parseInt(row.getAttribute('data-mark'), 10);
+                    if (!isFinite(i) || !_marks[i]) return;
+                    if (e.target.classList && e.target.classList.contains('mark-del')) {
+                        _marks.splice(i, 1);
+                        persistMarks();
+                        renderMarks();
+                        return;
+                    }
+                    const bi = _marks[i].block;
+                    if (!(bi >= 0)) return;   // unresolved: nowhere to go
+                    // Same courtesy search and the outline give: leave a breadcrumb so
+                    // Ctrl+Shift+J comes back to where the reader was.
+                    try { captureReturnJump(); } catch (e2) {}
+                    _pinnedMarkBlock = bi; // list ↔ page agree after jump (2-col especially)
+                    goToReadingBlock(bi);
+                    try { flashMarkFocus(bi); } catch (eF) {}
+                    renderMarks();
+                });
+                // Rename in place. Double-click rather than a button: renaming is the rare
+                // case -- a mark names itself from its text and that is usually right --
+                // so it should not cost a control on every row.
+                list.addEventListener('dblclick', function (e) {
+                    const row = e.target.closest ? e.target.closest('.mark-item') : null;
+                    if (!row || row.classList.contains('lost')) return;
+                    const i = parseInt(row.getAttribute('data-mark'), 10);
+                    if (!isFinite(i) || !_marks[i]) return;
+                    e.preventDefault();
+                    e.stopPropagation();
+                    // A highlight is named by the words it quotes, so renaming it
+                    // would be rewriting the book. The second line -- the note -- is
+                    // the part that is the reader's to write.
+                    const annot = _marks[i].e > _marks[i].s;
+                    const nameEl = annot
+                        ? (row.querySelector('.mark-where') || row.querySelector('.mark-name'))
+                        : row.querySelector('.mark-name');
+                    if (!nameEl) return;
+                    nameEl.setAttribute('contenteditable', 'plaintext-only');
+                    nameEl.focus();
+                    try {
+                        const r = document.createRange();
+                        r.selectNodeContents(nameEl);
+                        selectRange(r);
+                    } catch (e3) {}
+                    const commit = function (keep) {
+                        nameEl.removeAttribute('contenteditable');
+                        if (keep) {
+                            const v = (nameEl.textContent || '').replace(/\s+/g, ' ').trim();
+                            // Emptying the name asks for the text back, rather than leaving
+                            // a row with nothing written on it.
+                            if (annot) {
+                                _marks[i].note = v;
+                            } else if (v) { _marks[i].name = v; _marks[i].named = true; }
+                            else {
+                                const raws = markBlockRaws();
+                                _marks[i].name = markNameFromRaw(raws[_marks[i].block] || '');
+                                _marks[i].named = false;
+                            }
+                            persistMarks();
+                        }
+                        renderMarks();
+                    };
+                    nameEl.addEventListener('blur', function () { commit(true); }, { once: true });
+                    nameEl.addEventListener('keydown', function (ev) {
+                        if (ev.key === 'Enter') { ev.preventDefault(); nameEl.blur(); }
+                        else if (ev.key === 'Escape') { ev.preventDefault(); commit(false); }
+                        ev.stopPropagation();
+                    });
+                });
+            }
+            try { wireMarkGutter(); } catch (eG) {}
+
+            const add = document.getElementById('markAddBtn');
+            if (add && !add.__tzWired) {
+                add.__tzWired = true;
+                // mousedown, not click: the button taking focus collapses the
+                // selection before a click handler ever runs, so by then there is
+                // nothing left to highlight.
+                // The click that follows a mousedown which already highlighted belongs to
+                // that highlight. By then the selection is gone, so without this it fell
+                // through to "Mark this paragraph" and bookmarked whatever paragraph was at
+                // the top of the view as well -- two marks for one press.
+                // Time-limited, so a press released off the button cannot swallow a later
+                // keyboard activation.
+                let highlightedOnDownAt = 0;
+                add.addEventListener('mousedown', function (ev) {
+                    highlightedOnDownAt = 0;
+                    if (annotateSelection()) { highlightedOnDownAt = Date.now(); ev.preventDefault(); }
+                });
+                add.addEventListener('click', function () {
+                    const fromDown = highlightedOnDownAt && Date.now() - highlightedOnDownAt < 2000;
+                    highlightedOnDownAt = 0;
+                    if (fromDown) return;
+                    if (annotateSelection()) return;
+                    toggleMarkAtBlock(markTargetBlock());
+                });
+            }
+            const clear = document.getElementById('marksClearBtn');
+            if (clear && !clear.__tzWired) {
+                clear.__tzWired = true;
+                clear.addEventListener('click', function () {
+                    if (!_marks.length) return;
+                    _marks = [];
+                    persistMarks();
+                    renderMarks();
+                });
+            }
+        }
+
+        /* ---- Annotations -------------------------------------------------------
+           A highlight is a mark with a range, and a note is a highlight with text
+           attached -- which is why bookmarks were built first: the anchoring is the
+           whole problem, and this reuses it unchanged. A mark carries s and e, two
+           character offsets into its block's text; absent, it is a plain bookmark.
+
+           Drawn with the CSS Custom Highlight API, the same mechanism search already
+           uses for its matches, and for the same reason the gutter ribbon is a
+           pseudo-element: a .block round-trips into data-raw, so a <mark> element
+           wrapped round the words would become part of the document the moment
+           anything serialised. A custom highlight paints over text without being in
+           it. */
+
+        /** DOM point -> character offset within a block, counting a BR as one. */
+        function blockOffsetOfPoint(blockEl, node, nodeOffset) {
+            if (!blockEl || !node) return -1;
+            let seen = 0, found = -1;
+            (function walk(n) {
+                if (found >= 0) return;
+                if (n.nodeType === 3) {
+                    if (n === node) { found = seen + nodeOffset; return; }
+                    seen += n.nodeValue.length;
+                } else if (n.nodeName === 'BR') {
+                    if (n === node) { found = seen; return; }
+                    seen += 1;
+                } else {
+                    for (let i = 0; i < n.childNodes.length; i++) {
+                        if (n === node && i === nodeOffset) { found = seen; return; }
+                        walk(n.childNodes[i]);
+                        if (found >= 0) return;
+                    }
+                    if (n === node && nodeOffset >= n.childNodes.length) found = seen;
+                }
+            })(blockEl);
+            return found;
+        }
+
+        /** Character offsets -> a live Range inside a mounted block, or null. */
+        function rangeForBlockOffsets(blockEl, s, e) {
+            if (!blockEl || !(e > s)) return null;
+            let seen = 0, startNode = null, startOff = 0, endNode = null, endOff = 0;
+            (function walk(n) {
+                if (endNode) return;
+                if (n.nodeType === 3) {
+                    const len = n.nodeValue.length;
+                    if (!startNode && seen + len >= s) { startNode = n; startOff = s - seen; }
+                    if (startNode && seen + len >= e) { endNode = n; endOff = e - seen; }
+                    seen += len;
+                } else if (n.nodeName === 'BR') {
+                    seen += 1;
+                } else {
+                    for (let i = 0; i < n.childNodes.length && !endNode; i++) walk(n.childNodes[i]);
+                }
+            })(blockEl);
+            if (!startNode || !endNode) return null;
+            try {
+                const r = document.createRange();
+                r.setStart(startNode, Math.max(0, Math.min(startOff, startNode.nodeValue.length)));
+                r.setEnd(endNode, Math.max(0, Math.min(endOff, endNode.nodeValue.length)));
+                return r;
+            } catch (err) { return null; }
+        }
+
+        /** True when there is text selected inside one block -- the thing to annotate. */
+        function selectionInsideOneBlock() {
+            if (pdfMarks()) { try { return window.tzPdfSelectionSpan(); } catch (e) { return null; } }
+            try {
+                const sel = window.getSelection();
+                if (!sel || sel.isCollapsed || !sel.rangeCount) return null;
+                const r = sel.getRangeAt(0);
+                const a = r.startContainer.nodeType === 1 ? r.startContainer : r.startContainer.parentElement;
+                const b = r.endContainer.nodeType === 1 ? r.endContainer : r.endContainer.parentElement;
+                if (!a || !b) return null;
+                const ba = a.closest('.block'), bb = b.closest('.block');
+                if (!ba || ba !== bb || !editor.contains(ba)) return null;
+                const mi = parseInt(ba.getAttribute('data-model-index'), 10);
+                if (!isFinite(mi) || mi < 0) return null;
+                const s = blockOffsetOfPoint(ba, r.startContainer, r.startOffset);
+                const e = blockOffsetOfPoint(ba, r.endContainer, r.endOffset);
+                if (!(e > s) || s < 0) return null;
+                return { block: mi, s: s, e: e, text: r.toString() };
+            } catch (err) { return null; }
+        }
+
+        /** Highlight what is selected. Returns false when nothing usable is selected. */
+        function annotateSelection() {
+            const pick = selectionInsideOneBlock();
+            if (!pick) return false;
+            // An identical range twice is a request to remove it, the same toggle the
+            // gutter and the button already use.
+            for (let i = 0; i < _marks.length; i++) {
+                if (_marks[i].block === pick.block && _marks[i].s === pick.s && _marks[i].e === pick.e) {
+                    _marks.splice(i, 1);
+                    persistMarks(); renderMarks();
+                    return true;
+                }
+            }
+            const raws = markBlockRaws();
+            const raw = raws[pick.block] || '';
+            _marks.push({
+                block: pick.block, named: false,
+                fp: markFingerprint(raw),
+                // The quoted words name it, which is what a highlight is for.
+                name: markNameFromRaw(pick.text),
+                s: pick.s, e: pick.e, note: ''
+            });
+            sortMarks(); persistMarks(); renderMarks();
+            try { window.getSelection().removeAllRanges(); } catch (e) {}
+            return true;
+        }
+
+        /** Paint every annotation whose block is mounted. */
+        function paintAnnotations() {
+            let CSSH = null;
+            try { CSSH = (window.CSS && CSS.highlights) ? CSS.highlights : null; } catch (e) {}
+            if (!CSSH || typeof Highlight === 'undefined') return;
+            const ranges = [];
+            if (pdfMarks()) {
+                // On the text layers of the pages that are drawn; a page drawn later calls
+                // back through tzPdfMarksRepaint. Its own highlight name: the document's
+                // style would show the text layer's invisible text.
+                for (let i = 0; i < _marks.length; i++) {
+                    const m = _marks[i];
+                    if (!(m.block >= 0) || !(m.e > m.s)) continue;
+                    const r = window.tzPdfBlockRange(m.block, m.s, m.e);
+                    if (r) ranges.push(r);
+                }
+                try {
+                    CSSH.delete('typozen-mark');
+                    if (ranges.length) CSSH.set('typozen-pdf-mark', new Highlight(...ranges));
+                    else CSSH.delete('typozen-pdf-mark');
+                } catch (e3) {}
+                return;
+            }
+            try { CSSH.delete('typozen-pdf-mark'); } catch (e4) {}
+            for (let i = 0; i < _marks.length; i++) {
+                const m = _marks[i];
+                if (!(m.block >= 0) || !(m.e > m.s)) continue;
+                const el = lineOnPage(m.block);
+                if (!el) continue;
+                const r = rangeForBlockOffsets(el, m.s, m.e);
+                if (r) ranges.push(r);
+            }
+            try {
+                if (ranges.length) CSSH.set('typozen-mark', new Highlight(...ranges));
+                else CSSH.delete('typozen-mark');
+            } catch (e2) {}
+        }
+
+        /** 10-pdf.js: a page's text layer was drawn, or the PDF's text is all in. */
+        window.tzPdfMarksRepaint = function () { try { paintAnnotations(); } catch (e) {} };
+        window.tzPdfMarksResolve = function () { try { resolveMarksAfterDocumentLoad(); } catch (e) {} };
+
+        /* ---- Selection popover and dictionary lookup ---------------------------
+           Reading a novel and not being able to ask what a word means is a real gap,
+           and the gesture belongs beside the sentence rather than in a panel you have
+           to look away to. It carries Highlight too, which is what finally makes
+           annotating discoverable without the Marks pane open.
+
+           Definitions come from the host, not from here: a dictionary worth having is
+           tens of megabytes, and pushing that across the bridge to sit in the page
+           would cost more than the feature. */
+
+        /** Marks -> one line for the host, which stores it against the document's path. */
+        function serializeMarks(marks) {
+            const out = [];
+            for (let i = 0; i < (marks ? marks.length : 0); i++) {
+                const m = marks[i];
+                if (!m) continue;
+                const clean = function (s) {
+                    return String(s == null ? '' : s).split(MARK_FS).join(' ').split(MARK_RS).join(' ');
+                };
+                // Never write -1 into the store. parseMarks used to drop those rows, and
+                // even when they survived, the next open had no position hint — so a mark
+                // that failed one resolve was unrecoverable mid-book. Prefer the live
+                // block, then the last good hint, then 0 (fingerprint still finds it).
+                let bi = m.block | 0;
+                if (bi < 0) bi = ((m.hint | 0) >= 0) ? (m.hint | 0) : 0;
+                out.push([bi, m.named ? '1' : '0', clean(m.fp), clean(m.name),
+                          (m.s == null ? '' : m.s | 0), (m.e == null ? '' : m.e | 0),
+                          clean(m.note)].join(MARK_FS));
+            }
+            return out.join(MARK_RS);
+        }
+
+        /** The host's line back into marks. Anything malformed is dropped, never guessed at. */
+        function parseMarks(payload) {
+            const out = [];
+            const s = String(payload == null ? '' : payload);
+            if (!s) return out;
+            const recs = s.split(MARK_RS);
+            for (let i = 0; i < recs.length; i++) {
+                if (!recs[i]) continue;
+                const f = recs[i].split(MARK_FS);
+                if (f.length < 4) continue;
+                const block = parseInt(f[0], 10);
+                if (!isFinite(block) || block < -1) continue;
+                // -1 with a fingerprint: still a mark, just unresolved — keep it so the
+                // next document resolve can find the text. -1 with no fp is nothing.
+                if (block < 0 && !f[2]) continue;
+                const rec = { block: block < 0 ? -1 : block, named: f[1] === '1', fp: f[2],
+                              name: f[3], note: f.length > 6 ? f[6] : '',
+                              hint: block >= 0 ? block : -1 };
+                // Fields added after the first release: a record without them is a
+                // plain bookmark, which is what parseMarks tolerating a short record
+                // was for.
+                const s0 = parseInt(f[4], 10), e0 = parseInt(f[5], 10);
+                if (isFinite(s0) && isFinite(e0) && e0 > s0) { rec.s = s0; rec.e = e0; }
+                out.push(rec);
+            }
+            return out;
+        }

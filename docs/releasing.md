@@ -35,7 +35,7 @@ it, look at the app itself in a narrow and a wide window, on a document, a book,
 switching between them -- that is where all of 0.33.0's faults were, behind a green gate. `Build-Msix.ps1`
 refuses unless `bin\` is the committed, tagged release.
 
-**Every build also runs `tests/version-smoke.mjs`:** `Build_TypoZen_NoTest.ps1` after compiling, `tools/hooks/pre-commit` when `AppVersion` changes, and `Build-Installer.ps1` before it packages. The exe's version, the real-files checks, the worst keys pressed for real, and the real app on a hidden desktop, all at once. 20 seconds, and going over is a failure: make it faster rather than raise the number.
+**Every build also runs `tests/version-smoke.mjs`:** `Build_TypoZen_NoTest.ps1` after compiling, `tools/hooks/pre-commit` when `AppVersion` changes, and `Build-Installer.ps1` before it packages. The exe's version, no job done in a second place (`one-path-selftest`), the real-files checks, the worst keys pressed for real, and the real app on a hidden desktop, all at once. 20 seconds, and going over is a failure: make it faster rather than raise the number.
 On a laptop on battery Windows runs windowless programs at about a third of full speed, so
 `version-smoke` and `run-gate` start `tools/Full-Speed.ps1`, which asks for full speed for the
 run's own processes only and changes no setting.
@@ -51,7 +51,12 @@ Proportionate to the change, not everything every time (Ed, 2026-12-24). The ful
    ordinary writing keys, undo, each common feature used once, every control pressed once.
 2. `node tests\edit-fuzz-all.mjs`: 5 minutes of random editing with new seeds.
 3. Look at the app: a narrow and a wide window; a document, a book, a PDF and an image; switch between them.
-4. `core-smoke` on the installed copy: 10 seconds.
+4. `core-smoke` on the installed copy: 10 seconds. It also fails if the app logged a fault of its own while it ran.
+5. **Review the code for reuse** (Ed, 2026-12-25). `node tests\reuse-review.mjs` lists every function and listener that
+   is new since the last release. For each: does something already do this job? If so, use that and delete the new
+   one. Write up what was found in `docs/reuse-review.md` under the heading it prints. `Build-Installer.ps1` refuses
+   without it, and refuses again if code is added afterwards. Tests find what a change broke; this finds what
+   will break next, when one of two copies is fixed and the other is not.
 
 **Then add what the change could have broken:**
 
@@ -215,7 +220,8 @@ twenty minutes and tells you nothing.
 - **WPF submenus populate when opened**, so a menu read that lands early returns a partial
   list — an item simply missing, which reads as "disabled" and is neither. Ask again until
   the count stops growing.
-- **A modal dialog blocks the harness.** `_e2eMode` suppresses some, not all.
+- **A modal dialog blocks the harness.** `TYPOZEN_DISK_PROMPT` answers the
+  save and disk questions; nothing answers the rest.
 - **Assert on the mechanism, not a proxy.** A suite that deletes a staged file and reopens
   a document proves nothing, because opening re-stages a fresh one and takes the ordinary
   path.

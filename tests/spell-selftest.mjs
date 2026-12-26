@@ -32,7 +32,7 @@ const xaml = fs.readFileSync(path.join(root, 'TypoZen.xaml'), 'utf8');
 // screen is underlined, and nobody used the walk.
 assert(!/mSpellCheck|mSpellNext|menuSpelling/.test(xaml), 'no Edit > Spelling submenu');
 
-const layout = fs.readFileSync(path.join(root, 'js', 'modules', '02-layout.js'), 'utf8');
+const layout = fs.readFileSync(path.join(root, 'js', 'modules', '02e-spelling.js'), 'utf8');
 assert(/function scheduleSpellCheck/.test(layout), 'page schedules a check after typing');
 assert(/typozen-spell/.test(layout), 'page paints CSS highlight typozen-spell');
 assert(/applySpellFix/.test(layout), 'replacement is applied into the document');

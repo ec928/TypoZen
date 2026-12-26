@@ -80,7 +80,7 @@ for (const c of cases) {
         }, !!c.pdf);
         if (r.error) { ok(false, c.name + ': ' + r.error); continue; }
         ok(r.spoken.trim().startsWith(r.word), c.name + ': the voice starts at "' + r.word + '"', JSON.stringify(r.spoken));
-        ok(r.narrator.trim().startsWith(r.word), c.name + ': so does the narrator', JSON.stringify(r.narrator));
+        ok(r.narrator.trim().replace(/^[“‘"']/, '').startsWith(r.word), c.name + ': so does the narrator', JSON.stringify(r.narrator));
     } finally { clearTimeout(deadline); await app.close(); await sleep(1000); }
 }
 console.log('');

@@ -262,6 +262,17 @@ namespace TypoZen
             }
         }
 
+        /// <summary>
+        /// The reader has cleared the words they added. From memory too: the file is written from
+        /// there, so clearing the file alone brought them all back with the next word added.
+        /// </summary>
+        public static void ForgetUserWords()
+        {
+            _userWords.Clear();
+            try { if (!string.IsNullOrEmpty(_userWordsPath)) File.Delete(_userWordsPath); } catch { }
+            RebuildLexicon();
+        }
+
         static void RebuildLexicon()
         {
             Ensure();

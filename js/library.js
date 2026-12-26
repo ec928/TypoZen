@@ -33,19 +33,15 @@
     applyTileSize(tileSize);
 
     // Per-view Sort choices (key + dir: 1 asc / -1 desc)
+    const SORT_GROUPS = [
+        { id: 'name',   label: 'Name',           defDir: 1 },
+        { id: 'count',  label: 'Most books',     defDir: -1 },
+        { id: 'recent', label: 'Recently read',  defDir: 1 },
+        { id: 'added',  label: 'Recently added', defDir: -1 }
+    ];
     const SORT_OPTIONS = {
-        authors: [
-            { id: 'name',   label: 'Name',           defDir: 1 },
-            { id: 'count',  label: 'Most books',     defDir: -1 },
-            { id: 'recent', label: 'Recently read',  defDir: 1 },
-            { id: 'added',  label: 'Recently added', defDir: -1 }
-        ],
-        series: [
-            { id: 'name',   label: 'Name',           defDir: 1 },
-            { id: 'count',  label: 'Most books',     defDir: -1 },
-            { id: 'recent', label: 'Recently read',  defDir: 1 },
-            { id: 'added',  label: 'Recently added', defDir: -1 }
-        ],
+        authors: SORT_GROUPS,
+        series: SORT_GROUPS,
         books: [
             { id: 'title',  label: 'Title',          defDir: 1 },
             { id: 'author', label: 'Author',         defDir: 1 },

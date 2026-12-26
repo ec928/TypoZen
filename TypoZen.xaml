@@ -609,7 +609,7 @@
                                 <MenuItem x:Name="mKokoroMenu" Header="_Kokoro Voices" Visibility="Collapsed"/>
                                 <MenuItem x:Name="mWindowsVoices" Header="Windows _Installed Voices"/>
                                 <MenuItem x:Name="mOnlineVoices" Header="Microsoft _Online Voices" Visibility="Collapsed"/>
-                                <MenuItem x:Name="mConfigureSpeed" Header="_Configure Speed..."/>
+                                <MenuItem x:Name="mConfigureSpeed" Header="_Voice Sampler..."/>
                                 <!-- What applies whatever the voice: Speed, Stop at end of chapter and Narration Monitor
                                      (every voice reports to it). Speed's steps are built in code (RebuildSpeedMenu). -->
                                 <Separator/>
@@ -759,7 +759,7 @@
                    <StackPanel x:Name="commandRow" Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center" HorizontalAlignment="Right">
                     <!-- One control: the speaker, Read Aloud, and Stop while reading. The other
                          controls of a reading are on the reading bar, at the bottom of the page
-                         (09-speech.js, setReadBar). -->
+                         (09a-read-bar.js, setReadBar). -->
                     <Border x:Name="grpReadAloud" Style="{StaticResource SegmentGroup}" Margin="0">
                         <StackPanel Orientation="Horizontal">
                             <Button x:Name="btnReadAloud" Style="{StaticResource SegmentButton}"

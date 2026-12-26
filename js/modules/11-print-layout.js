@@ -43,8 +43,7 @@
             let keyBound = false;
 
             function isOn() {
-                return wanted && !!book && !!book.print
-                    && typeof DocumentModel !== 'undefined' && DocumentModel.kind === 'epub'
+                return wanted && !!book && !!book.print && DocumentModel.kind === 'epub'
                     && !window.tzPdfActive;
             }
 
@@ -103,7 +102,7 @@
                 try { bi = firstVisibleBlock(); } catch (e) {}
                 active = false;
                 root.classList.remove('on');
-                if (returnReader && bi >= 0 && typeof DocumentModel !== 'undefined' && DocumentModel.kind === 'epub') {
+                if (returnReader && bi >= 0 && DocumentModel.kind === 'epub') {
                     try { goToModelBlock(bi); } catch (eGo) {}
                 }
             }
@@ -240,7 +239,7 @@
                 w.dataset.bi = String(i);
                 const raw = (curBlocks && curBlocks[i] != null) ? curBlocks[i]
                     : (DocumentModel.blocks[i] ? DocumentModel.blocks[i].raw : '');
-                w.innerHTML = (typeof sanitizeBookHtml === 'function') ? sanitizeBookHtml(raw) : '';
+                w.innerHTML = sanitizeBookHtml(raw);
                 resolveImages(w);
                 return w;
             }
@@ -918,7 +917,7 @@
                 band.style[edge] = (dist * PX) + 'px';
                 band.style.left = (p.ml * PX) + 'px';
                 band.style.width = ((p.w - p.ml - p.mr) * PX) + 'px';
-                band.innerHTML = (typeof sanitizeBookHtml === 'function') ? sanitizeBookHtml(html) : '';
+                band.innerHTML = sanitizeBookHtml(html);
                 resolveImages(band);
                 const f = band.querySelectorAll('.w-fld');
                 for (let i = 0; i < f.length; i++)

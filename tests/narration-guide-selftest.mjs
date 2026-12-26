@@ -14,12 +14,13 @@
  *   node tests/narration-guide-selftest.mjs
  */
 import fs from 'fs';
+import { readSpeechSource } from './engine-source.mjs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.join(here, '..');
-const src = fs.readFileSync(path.join(root, 'js', 'modules', '09-speech.js'), 'utf8');
+const src = readSpeechSource();
 const readme = fs.readFileSync(path.join(root, 'README.md'), 'utf8').replace(/\r\n/g, '\n');
 const template = fs.readFileSync(path.join(root, 'TypoZen_Template.html'), 'utf8').replace(/\r\n/g, '\n');
 const guide = readme.slice(readme.indexOf('### Characters, voices and directing a line'), readme.indexOf('## Keyboard shortcuts'));
@@ -32,7 +33,7 @@ let i = src.indexOf('{', at), depth = 0, end = -1;
 for (; i < src.length; i++) { if (src[i] === '{') depth++; else if (src[i] === '}' && --depth === 0) { end = i; break; } }
 const box = { model: null };
 const api = new Function('document', 'window', 'box', [
-    'let DocumentModel = box.model; let _narrCast = {}; let _narrCastSay = {}; const NARRATION_BATCH = 8; function narrLog() {}',
+    'let DocumentModel = box.model; let _narrCast = {}; let _narrCastSay = {}; const _narrCastAliases = {}, _narrCastScript = {}, _narrCastCues = {}, _bookUnits = [], _chapterEntries = []; const NARRATION_BATCH = 8; function narrLog() {}',
     src.slice(start, end + 1),
     'return { narrationBatches, setCast: c => { _narrCast = c; }, setSay: c => { _narrCastSay = c; }, setModel: m => { DocumentModel = m; } };'
 ].join('\n'))({ querySelectorAll() { return []; } }, { chrome: { webview: { postMessage() {} } } }, box);
@@ -53,7 +54,7 @@ function read(paras, { cast = CAST, epub = false, say = {}, box = '' } = {}) {
     api.setCast(cast);
     api.setSay(say);
     api.setModel({ kind: epub ? 'epub' : 'markdown', blocks: [] });
-    const els = paras.map(t => ({ innerText: t, getAttribute: () => null }));
+    const els = paras.map(t => ({ text: t }));
     return api.narrationBatches(els, 0, 4).flat().map(p => {
         const c = cueInstruction(p, true, box);
         // The narrator's box is what the narrator process uses when a piece brings no instruction.

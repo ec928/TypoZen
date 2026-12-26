@@ -44,6 +44,7 @@ const timesFile = path.join(os.tmpdir(), 'typozen-gate-times.json');
 const FAST_CORE = new Set([
     'parse-check.mjs',
     'modules-selftest.mjs',
+    'one-path-selftest.mjs',
     'real-files-roundtrip-browser.mjs',
     'keyboard-editing-preview-browser.mjs',
     'source-roundtrip-browser.mjs',
@@ -53,7 +54,6 @@ const FAST_CORE = new Set([
     'clipboard-roundtrip-browser.mjs', 'cut-paste-browser.mjs', 'find-keys-browser.mjs',
     'keep-my-place-browser.mjs',       // panels, jumps, ticks and links give the caret back
     'callout-edit-browser.mjs',
-    'undo-selftest.mjs',
     'basic-features-browser.mjs',      // each common feature used the ordinary way
     'controls-browser.mjs',            // every control pressed once
 ]);

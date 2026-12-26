@@ -1,0 +1,189 @@
+using System;
+using System.Threading.Tasks;
+using System.Windows;
+using System.Windows.Threading;
+using Microsoft.Web.WebView2.Core;
+using Microsoft.Web.WebView2.WinForms;
+
+namespace TypoZen
+{
+    /// <summary>
+    /// The four pages the window can show, one at a time: the editor (documents and books), the
+    /// PDF reader, Chromium's own viewer (images, media, web pages) and the Library, which covers
+    /// the active tab without being one. ShowSurface is the one way to change which.
+    /// </summary>
+    public partial class TypoZenWindow
+    {
+        private enum Surface { Editor, Pdf, Native, Library }
+
+        private void ShowSurface(Surface to)
+        {
+            if (to == Surface.Editor) TakeFocusFromOtherViews();
+            // The Library covers a reading; anything else ends it.
+            if (to == Surface.Library) HidePdfSurface();
+            else if (to != Surface.Pdf) LeavePdfSurface();
+            else if (!_pdfSurfaceVisible && !_librarySurfaceVisible) EndReadingOn(_webView);
+            if (to != Surface.Library) HideLibrarySurface();
+
+            _pdfSurfaceVisible = to == Surface.Pdf;
+            _librarySurfaceVisible = to == Surface.Library;
+            // The Library is native as far as every guard is concerned: SendMsg keeps editor
+            // commands off the hidden document, the Ctrl shortcuts that edit stand down.
+            _nativeSurfaceVisible = to == Surface.Native || to == Surface.Library;
+            if (to == Surface.Editor) FollowPageSidebar(_editorPageSidebar);
+            if (to == Surface.Pdf) FollowPageSidebar(_pdfPageSidebar);
+            UpdateSearchModeStatus();
+
+            var show = to == Surface.Pdf ? _pdfWebView : to == Surface.Native ? _nativeWebView
+                : to == Surface.Library ? _libraryWebView : _webView;
+            try
+            {
+                if (show != null)
+                {
+                    show.Visible = true;
+                    show.BringToFront();
+                    if (to == Surface.Pdf || to == Surface.Library) show.Focus();
+                }
+            }
+            catch { }
+            // After it, never before: hiding the one with the keyboard while no other is up made Windows
+            // give the keyboard to the outline, and what was typed was lost (2026-12-25).
+            foreach (var view in new[] { _webView, _pdfWebView, _nativeWebView, _libraryWebView })
+                try { if (view != null && view != show) view.Visible = false; } catch { }
+            if (to == Surface.Pdf) TellPdfShown(true);
+            try { ApplyZoomToWebView(); } catch { }
+            if (to != Surface.Editor && to != Surface.Pdf) return;      // PaintNativeChrome locks theirs
+
+            // Undo what PaintNativeChrome did: the native kind in lblChapter ("Image"), blank
+            // counts and locked menus, none of which the page behind puts back by itself.
+            try
+            {
+                SetDocumentMenusEnabled(true, NativeRole.None);
+                SetZoomMenusEnabled(true, NativeRole.None);
+                UnlockSidebarButton();
+                if (to == Surface.Pdf) return;
+                if (_lblChapter != null) _lblChapter.Text = "";
+                // A turn later, deliberately: this runs as part of the switch, before the page has
+                // finished becoming the document again -- asking now gets the outgoing tab's
+                // numbers, or nothing.
+                Dispatcher.BeginInvoke(new Action(() =>
+                {
+                    try { SendMsg("stats_refresh"); } catch { }
+                }), DispatcherPriority.Background);
+            }
+            catch { }
+        }
+
+        /// <summary>The page a tab is shown on. A PDF whose page is not up yet has the editor's.</summary>
+        private Surface SurfaceOf(DocTab tab)
+        {
+            return tab != null && IsPdfTab(tab) && _pdfWebView != null ? Surface.Pdf
+                : tab != null && IsNativeTab(tab) ? Surface.Native : Surface.Editor;
+        }
+
+        private WebView2 ActiveSurfaceView()
+        {
+            if (_pdfSurfaceVisible && _pdfWebView != null) return _pdfWebView;
+            if (_librarySurfaceVisible && _libraryWebView != null) return _libraryWebView;
+            if (_nativeSurfaceVisible && _nativeWebView != null) return _nativeWebView;
+            return _webView;
+        }
+
+        /// <summary>
+        /// The page messages go to: the PDF reader's while it is on screen, else the editor's, which is
+        /// loaded behind the library and image tabs (ActiveSurfaceView is what is seen). Null before it is up.
+        /// </summary>
+        private CoreWebView2 CoreOnScreen()
+        {
+            if (_pdfSurfaceVisible && _pdfWebView != null && _pdfWebView.CoreWebView2 != null) return _pdfWebView.CoreWebView2;
+            return _webView != null ? _webView.CoreWebView2 : null;
+        }
+
+        /// <summary>
+        /// The keyboard goes to the editor before the view holding it is hidden. Hiding a view that
+        /// has the focus makes Windows pass it on as Tab would: out of a web page it landed beside
+        /// Source or on the outline, out of a PDF nowhere, and typing was lost until a click.
+        /// </summary>
+        private void TakeFocusFromOtherViews()
+        {
+            try
+            {
+                if (_webView == null) return;
+                bool other = false;
+                foreach (WebView2 v in new[] { _pdfWebView, _nativeWebView, _libraryWebView })
+                    if (v != null && v.Visible && v.ContainsFocus) other = true;
+                if (!other) return;
+                _webView.Visible = true;
+                _webView.BringToFront();
+                _webView.Focus();
+            }
+            catch { }
+        }
+
+        // ---- The PDF reader's page -------------------------------------------------------
+
+        /// <summary>
+        /// The reader left the PDF. Position and edits were already stashed by the
+        /// switch that called this. The renderer itself stays until the fifth open.
+        /// </summary>
+        private void LeavePdfSurface()
+        {
+            if (_pdfWebView == null && !_pdfSurfaceVisible) return;
+            if (_pdfSurfaceVisible) EndReadingOn(_pdfWebView);
+            if (_pdfOpens >= PdfRendererRefreshOpens && _pdfWebView != null)
+                RetirePdfSurface();
+            else
+                HidePdfSurface();
+        }
+
+        private void HidePdfSurface()
+        {
+            _pdfSurfaceVisible = false;
+            TellPdfShown(false);
+            try { if (_pdfWebView != null) _pdfWebView.Visible = false; } catch { }
+        }
+
+        private void TellPdfShown(bool shown)
+        {
+            try
+            {
+                if (_pdfWebView != null && _pdfWebView.CoreWebView2 != null)
+                    _pdfWebView.CoreWebView2.ExecuteScriptAsync("window.__tzPdfShown=" + (shown ? "true" : "false") + ";");
+            }
+            catch { }
+        }
+
+        /// <summary>Drop the PDF renderer. The editor's renderer, and the GPU process, stay.</summary>
+        private void RetirePdfSurface()
+        {
+            _pdfOpens = 0;
+            DiscardPdfView();
+            Program.PerfMark("pdf surface: retired");
+        }
+
+        private void DiscardPdfView()
+        {
+            _pdfSurfaceVisible = false;
+            _searchModePdf = "";            // its search went with it
+            UpdateSearchModeStatus();
+            _pdfPageReady = false;
+            _pdfGen++;
+            var tcs = _pdfReadyTcs;
+            _pdfReadyTcs = null;
+            if (tcs != null) tcs.TrySetResult(false);
+            try { if (_pdfWebView != null && _pdfWebView.CoreWebView2 != null) _pdfCoreDying = _pdfWebView.CoreWebView2; } catch { }
+            DiscardView(ref _pdfWebView);
+        }
+
+        /// <summary>A view taken out of the window, and its renderer ended.</summary>
+        private void DiscardView(ref WebView2 view)
+        {
+            WebView2 wv = view;
+            view = null;
+            if (wv == null) return;
+            try { wv.Visible = false; } catch { }
+            try { if (_webViewPanel != null) _webViewPanel.Controls.Remove(wv); } catch { }
+            try { wv.Dispose(); } catch { }
+        }
+    }
+}

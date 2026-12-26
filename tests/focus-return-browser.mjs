@@ -31,7 +31,7 @@ try {
         const block = document.querySelector('#editor .block');
         editor.focus();
         setCaretAtOffset(block, 6);
-        rememberEditorCaret();
+        rememberSelection(true);
         editor.blur();
         getSelection().removeAllRanges();
         const gone = getSelection().rangeCount === 0;
@@ -58,7 +58,7 @@ try {
         const block = document.querySelector('#editor .block');
         editor.focus();
         setCaretAtOffset(block, 6);
-        rememberEditorCaret();
+        rememberSelection(true);
         editor.blur();
         getSelection().removeAllRanges();
         insertPastedPlainText('beautiful ');
@@ -96,9 +96,8 @@ try {
         handleCommand('mode_to_source');
         sourceEditor.focus();
         sourceEditor.setSelectionRange(4, 4);
-        rememberEditorCaret();
+        rememberSelection(true);
         sourceEditor.blur();
-        sourceEditor.setSelectionRange(0, 0);
         handleCommand('restore_editor_focus');
         return {
             focused: typeof isSourceFocused === 'function' && isSourceFocused(),

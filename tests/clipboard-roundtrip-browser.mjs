@@ -545,7 +545,7 @@ async function main() {
             inp.setSelectionRange(0, 1);
             sourceEditor.focus();
             sourceEditor.setSelectionRange(7, 7);
-            if (typeof rememberEditorCaret === 'function') rememberEditorCaret();
+            rememberSelection(true);
             pasteLikeCtrlV('', ' MENU', false);
             const docVal = sourceEditor.value;
             const findVal = inp.value;

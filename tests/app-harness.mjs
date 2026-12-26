@@ -68,9 +68,6 @@ const sleep = (ms) => new Promise(r => setTimeout(r, ms));
  * One directory per node process, so a suite that relaunches the app (session restore,
  * "it comes back on the next launch") still sees its own previous session -- that is the
  * thing those suites measure -- while the next suite starts from nothing.
- *
- * Not TYPOZEN_TAB_E2E: that also disables session restore and the single-instance server,
- * which several of these suites are specifically about.
  */
 export const profileDir = path.join(os.tmpdir(), 'typozen-e2e-' + process.pid);
 

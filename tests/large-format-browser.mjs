@@ -45,7 +45,7 @@ try {
             await quiet(); await quiet();
             const at = await page.evaluate(async () => {
                 const bi = DocumentModel.blocks.findIndex(b => String(b.raw).indexOf('Line 2002 of') >= 0);
-                goToModelBlock(bi); for (let i = 0; i < 12; i++) { await new Promise(r => setTimeout(r, 250)); if (elementForModelIndex(bi)) break; }
+                goToModelBlock(bi); for (let i = 0; i < 12; i++) { await new Promise(r => setTimeout(r, 250)); if (lineOnPage(bi)) break; }
                 const b = document.querySelector('#editor .block[data-model-index="' + bi + '"]'); if (!b) return null;
                 const r = b.getBoundingClientRect(); return { x: r.left + 4, y: r.top + Math.min(r.height / 2, 10) };
             });
@@ -60,7 +60,7 @@ try {
         const zLine = R[zAt];
         for (const f of FORMATS) {
             await selectBig();
-            await page.evaluate((type) => { freezeFormatSelection(); applyFormatting(type); }, f); await quiet(); await quiet();
+            await page.evaluate((type) => { applyFormatting(type); }, f); await quiet(); await quiet();
             const t = await doc(); const T = t.split('\n');
             const above = T.slice(0, top).join('\n') === O.slice(0, top).join('\n');
             const below = T.slice(T.length - tailN).join('\n') === O.slice(O.length - tailN).join('\n');

@@ -38,7 +38,7 @@ try {
     await app.eval(() => handleCommand('view_set:columns:2'));
     await pause(1500);
     const spans = await app.eval(() => {
-        const el = elementForModelIndex(DocumentModel.blocks.length - 1);
+        const el = lineOnPage(DocumentModel.blocks.length - 1);
         return el ? Math.round(el.getBoundingClientRect().width / twoColPageWidth()) : 0;
     });
     check(spans > 2, 'control: the book\'s last block spans several pages', spans);

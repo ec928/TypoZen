@@ -120,8 +120,8 @@ try {
         const r = document.createRange(); r.setStart(t, pos); r.setEnd(t, pos + w.length);
         const s = getSelection(); s.removeAllRanges(); s.addRange(r);
         if (editor.isContentEditable) focusEditorNoScroll();
-        snapshotFormatSelectionFromEditor();
-        rememberEditorCaret();
+        
+        rememberSelection(true);
         const box = r.getBoundingClientRect();
         return { x: box.left + box.width / 2, y: box.top + box.height / 2 };
     }, bi, word);
@@ -133,9 +133,9 @@ try {
         const r = document.createRange(); r.setStart(t0, 0); r.setEnd(t1, t1.nodeValue.length);
         const s = getSelection(); s.removeAllRanges(); s.addRange(r);
         focusEditorNoScroll();
-        snapshotFormatSelectionFromEditor();
-        rememberEditorCaret();
-        if (typeof snapshotMultiBlockSelectionFromLive === 'function') snapshotMultiBlockSelectionFromLive();
+        
+        rememberSelection(true);
+        
         const box = b0.getBoundingClientRect();
         return { x: box.left + 20, y: box.top + box.height / 2 };
     }, i0, i1);
@@ -267,7 +267,7 @@ try {
         const idx = sourceEditor.value.indexOf('Alpha');
         sourceEditor.focus();
         sourceEditor.setSelectionRange(idx, idx + 5);
-        rememberEditorCaret();
+        rememberSelection(true);
         const lines = document.querySelectorAll('.cm-line');
         const box = lines[2] ? lines[2].getBoundingClientRect() : document.querySelector('.cm-content').getBoundingClientRect();
         return { x: box.left + 15, y: box.top + box.height / 2 };
@@ -281,7 +281,7 @@ try {
         const idx = sourceEditor.value.indexOf('Alpha');
         sourceEditor.focus();
         sourceEditor.setSelectionRange(idx, idx + 5);
-        rememberEditorCaret();
+        rememberSelection(true);
     });
     await app.page.mouse.click(srcPt.x, srcPt.y, { button: 'right' }); await sleep(300);
     invokeMenuPath(['Cut']); await sleep(400);

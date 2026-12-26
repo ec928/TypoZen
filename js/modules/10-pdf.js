@@ -86,6 +86,22 @@
         return S.destroying;
     }
 
+    /**
+     * Have PDF.js read a PDF: the one on screen, or a copy of its own for an export or for reading
+     * scanned pages. `what` is { url } or { data }, and { password }. Returns its loading task.
+     */
+    function openDocument(what) {
+        return S.lib.getDocument(Object.assign({
+            worker: sharedWorker(),
+            cMapUrl: BASE + 'cmaps/', cMapPacked: true,
+            standardFontDataUrl: BASE + 'standard_fonts/',
+            wasmUrl: BASE + 'wasm/',
+            iccUrl: BASE + 'iccs/',
+            isEvalSupported: false,
+            enableXfa: false
+        }, what));
+    }
+
     async function ensureLib() {
         if (S.lib) return;
         const lib = await import(BASE + 'pdf.min.mjs');
@@ -126,7 +142,7 @@
         S.active = on;
         window.tzPdfActive = on;
         // The page numbers and scrubber follow: a PDF's in Pages mode, or back to the document's.
-        try { if (typeof updatePageIndicator === 'function') updatePageIndicator(); } catch (e) { }
+        try { updatePageIndicator(); } catch (e) { }
     }
 
     function teardown() {
@@ -135,9 +151,7 @@
         try { for (const k in exportJobs) exportJobs[k].cancelled = true; } catch (e) { }
         // Reading this PDF aloud ends with it: its paragraphs are about to stop existing.
         try {
-            if (typeof isPlaying !== 'undefined' && isPlaying && typeof _currentTTSBlockEl !== 'undefined'
-                && _currentTTSBlockEl && _currentTTSBlockEl.dataset && _currentTTSBlockEl.dataset.pdfPage != null
-                && typeof stopReading === 'function') stopReading();
+            if (_ttsCurrent && _ttsCurrent.el) stopReading();
         } catch (e) { }
         // The viewer is released first, then its document. Abort drops the scroll listener
         // and resize observer PDF.js put on #pdfView, which would otherwise pin the viewer
@@ -173,11 +187,11 @@
         S.haystack = '';
         S.findMatches = [];
         S.pendingReveal = false;
-        S.blocks = null; S.blocksKey = ''; S.readEl = null; S.flashEl = null; S.textReady = false;
+        S.blocks = null; S.blocksKey = ''; S.textReady = false;
         S.ocrRun++; S.ocrPages = {}; S.ocrBoxes = {}; S.ocrSize = {}; S.ocrStats = null;
         S.editMode = 'none'; window.tzPdfEditing = false; S.modified = false;
-        try { const h1=CSS.highlights.get('typozen-find'); if(h1)h1.clear(); const h2=CSS.highlights.get('typozen-find-current'); if(h2)h2.clear(); CSS.highlights.delete('typozen-find'); CSS.highlights.delete('typozen-find-current'); } catch(e){}
-        clearBand('read'); clearBand('arrive');
+        clearFindHighlights();
+        showBand('read', null); showBand('arrive', null);
         const host = document.getElementById('pdfView');
         if (host) host.innerHTML = '';
         return dropTask(task);
@@ -204,7 +218,7 @@
         if (S.statsFor !== S.haystack) {
             S.statsFor = S.haystack;
             let words = 0;
-            try { words = typeof countWordsForStats === 'function' ? countWordsForStats(S.haystack) : 0; } catch (e) { }
+            try { words = countWordsForStats(S.haystack); } catch (e) { }
             S.statsWords = words;
         }
         return {
@@ -218,7 +232,7 @@
         };
     };
     function refreshStats() {
-        try { if (typeof updateStats === 'function') updateStats(); } catch (e) { }
+        try { updateStats(); } catch (e) { }
     }
 
     /**
@@ -238,7 +252,7 @@
     };
     function refreshScrubber() {
         // updatePageIndicator refreshes the scrubber too, and numbers the pages in the corner.
-        try { if (typeof updatePageIndicator === 'function') updatePageIndicator(); } catch (e) { }
+        try { updatePageIndicator(); } catch (e) { }
     }
     /**
      * In Pages mode, fitted to the window, there is nothing to scroll to: the scroll bar
@@ -361,7 +375,7 @@
             if (seq !== S.seq) return;
             // The PDF look held for this PDF (view_profile, 03-shell.js), in force before
             // the viewer draws, as a book's is.
-            try { if (typeof takePendingViewProfile === 'function') takePendingViewProfile(); } catch (eVp) {}
+            try { takePendingViewProfile(); } catch (eVp) {}
             // Before the viewer exists, so pagesinit -> applyView lays it out this way first
             // time rather than drawing 1-column scroll and switching.
             if (view && (view.cols === 1 || view.cols === 2)) S.cols = view.cols;
@@ -374,7 +388,7 @@
             // Read Aloud or Bookmark This Page acted on text that was not on screen. From a
             // book, replaceBook also takes the book's styles and layout down.
             S.clearingModel = true;
-            try { if (typeof loadMarkdownContent === 'function') loadMarkdownContent('', { replaceBook: true }); }
+            try { loadMarkdownContent('', { replaceBook: true }); }
             catch (e) { }
             finally { S.clearingModel = false; }
             show(true);
@@ -434,18 +448,8 @@
                 onTextLayer();
             });
 
-            const task = lib.getDocument({
-                url: keepBytes ? undefined : url,
-                data: keepBytes || undefined,
-                worker: sharedWorker(),
-                password: knownPassword || undefined,
-                cMapUrl: BASE + 'cmaps/', cMapPacked: true,
-                standardFontDataUrl: BASE + 'standard_fonts/',
-                wasmUrl: BASE + 'wasm/',
-                iccUrl: BASE + 'iccs/',
-                isEvalSupported: false,
-                enableXfa: false
-            });
+            const task = openDocument(Object.assign(keepBytes ? { data: keepBytes } : { url },
+                { password: knownPassword || undefined }));
             S.task = task;
             // A password-protected PDF: ask, and ask again if it was wrong. Cancelling leaves
             // a note in the view with a way to try again (see the catch below).
@@ -489,7 +493,7 @@
             doc.getOutline().then((o) => {
                 if (seq !== S.seq) return;
                 S.outline = o || [];
-                try { if (typeof updateOutline === 'function') updateOutline(); } catch (e) { }
+                try { updateOutline(); } catch (e) { }
                 resolveOutlinePages(doc, seq);
             }).catch(() => { });
             extractText(doc, seq);
@@ -539,7 +543,7 @@
         S.password = null;                    // kept only while a PDF is open
         show(false);
         // The sidebar goes back to describing the editor's document.
-        try { if (typeof updateOutline === 'function') updateOutline(); } catch (e) { }
+        try { updateOutline(); } catch (e) { }
     };
 
     /** Settings > PDF pages in theme colours, from the host at start-up and on each toggle. */
@@ -548,14 +552,16 @@
         document.documentElement.classList.toggle('tz-pdf-themed', on);
         if (on === themed) return;
         themed = on;
-        if (S.active && S.url) window.tzOpenPdf(S.url, S.viewer ? S.viewer.currentPageNumber : 1);
+        redraw();
     };
+    /** The PDF on screen again, on the page it is on. */
+    function redraw() {
+        if (S.active && S.url) window.tzOpenPdf(S.url, S.viewer ? S.viewer.currentPageNumber : 1);
+    }
 
     /** The theme changed: draw the pages in the new colours, staying on the same page. */
     window.tzPdfThemeChanged = function () {
-        if (!S.active || !S.url || !themed) return;
-        const page = S.viewer ? S.viewer.currentPageNumber : 1;
-        window.tzOpenPdf(S.url, page);
+        if (themed) redraw();
     };
 
     // applyTheme writes --bg / --tx on the root element's style; watching that catches every
@@ -855,7 +861,7 @@
         if (seq === S.seq) startOcr();
         // A search typed while the text was still coming in is answered now it is all here.
         try {
-            if (typeof findState !== 'undefined' && findState.query && typeof runFind === 'function')
+            if (findState.query)
                 runFind(findState.query, true, { navigate: false });
         } catch (e) { }
     }
@@ -914,7 +920,7 @@
     function paintFind() {
         const m = S.findMatches || [];
         const idx = S.findIndex;
-        try { const h1=CSS.highlights.get('typozen-find'); if(h1)h1.clear(); const h2=CSS.highlights.get('typozen-find-current'); if(h2)h2.clear(); CSS.highlights.delete('typozen-find'); CSS.highlights.delete('typozen-find-current'); } catch(e){}
+        clearFindHighlights();
         if (!m.length || !window.Highlight || !CSS.highlights) return null;
         const all = [];
         let current = null;
@@ -960,8 +966,8 @@
     // Pages draw their text layers as they scroll into view: paint (and finish a pending
     // reveal) when one arrives.
     function onTextLayer() {
-        paintRead();
-        paintFlash();
+        paintBand('read');
+        paintBand('arrive');
         try { if (typeof window.tzPdfMarksRepaint === 'function') window.tzPdfMarksRepaint(); } catch (e) { }
         if (!S.findMatches || !S.findMatches.length) return;
         const cur = paintFind();
@@ -1072,6 +1078,7 @@
     function readable(raw) {
         return raw.replace(/(\p{L})-\n(\p{Ll})/gu, '$1$2').replace(/\s+/g, ' ').trim();
     }
+    window.tzPdfReadable = readable;      // a selection's lines, for Read Aloud
 
     /**
      * Page furniture in reading order: a running head first, a footer last.
@@ -1305,14 +1312,31 @@
      * A page redraw (zoom, scrolling back) removes it with the page's other children;
      * onTextLayer paints it again, as it did the highlight.
      */
-    function clearBand(kind) {
-        document.querySelectorAll('#pdfView .tzPdfBand.' + kind).forEach(n => n.remove());
+    S.bands = {};       // kind ('read', 'arrive') -> { el, reveal }: the paragraph under it, and whether it is still to be scrolled to
+
+    /**
+     * Put a band on a paragraph, or take it off (null), and turn to that paragraph. Its text
+     * layer may not be drawn yet: the band and the scroll finish when it is (onTextLayer).
+     */
+    function showBand(kind, el) {
+        S.bands[kind] = el ? { el, reveal: true } : null;
+        const v = S.viewer, want = el ? +el.dataset.pdfPage + 1 : 0;
+        if (v && el && v.currentPageNumber !== want
+            && (S.scroll === 'pagination' || !bandRange(el))) v.currentPageNumber = want;
+        paintBand(kind);
     }
-    function paintBand(kind, el) {
-        clearBand(kind);
-        if (!el) return null;
-        const p = +el.dataset.pdfPage;
-        const r = rangeOnPage(p, +el.dataset.pdfStart, +el.dataset.pdfEnd);
+    function bandRange(el) {
+        return rangeOnPage(+el.dataset.pdfPage, +el.dataset.pdfStart, +el.dataset.pdfEnd);
+    }
+    function paintBand(kind) {
+        document.querySelectorAll('#pdfView .tzPdfBand.' + kind).forEach(n => n.remove());
+        const band = S.bands[kind];
+        if (!band) return;
+        const r = drawBand(kind, band.el);
+        if (r && band.reveal) { band.reveal = false; revealRange(r); }
+    }
+    function drawBand(kind, el) {
+        const p = +el.dataset.pdfPage, r = bandRange(el);
         const page = document.querySelector('#pdfView .page[data-page-number="' + (p + 1) + '"]');
         if (!r || !page) return r;
         const pr = page.getBoundingClientRect(), rr = r.getBoundingClientRect();
@@ -1331,59 +1355,25 @@
     }
     /** Test hook: the text under a band ('read' or 'arrive'), or '' when none is shown. */
     window.tzPdfBandText = function (kind) {
-        const el = kind === 'arrive' ? S.flashEl : S.readEl;
-        if (!el || !document.querySelector('#pdfView .tzPdfBand.' + kind)) return '';
-        const r = rangeOnPage(+el.dataset.pdfPage, +el.dataset.pdfStart, +el.dataset.pdfEnd);
+        const band = S.bands[kind];
+        if (!band || !document.querySelector('#pdfView .tzPdfBand.' + kind)) return '';
+        const r = bandRange(band.el);
         return r ? r.toString() : '';
     };
 
     /** The paragraph being read: paint it, and bring it into view (09-speech.js). */
-    window.tzPdfReadFocus = function (el) {
-        S.readEl = el;
-        bringIntoView(el);
-        paintRead();
-    };
-    window.tzPdfReadClear = function () {
-        S.readEl = null;
-        clearBand('read');
-    };
-    function paintRead() {
-        const r = paintBand('read', S.readEl);
-        if (r && S.revealRead) { S.revealRead = false; revealRange(r); }
-    }
-
-    /**
-     * Turn to a block's page and scroll it into view. Its text layer may not be drawn yet,
-     * so the scroll into place finishes when it is (onTextLayer -> paintRead / paintFlash).
-     */
-    function bringIntoView(el) {
-        const v = S.viewer;
-        if (!v || !el) return;
-        const want = +el.dataset.pdfPage + 1;
-        const r = rangeOnPage(want - 1, +el.dataset.pdfStart, +el.dataset.pdfEnd);
-        if (S.scroll === 'pagination' || !r) {
-            if (v.currentPageNumber !== want) v.currentPageNumber = want;
-        }
-        if (r) revealRange(r); else S.revealRead = true;
-    }
+    window.tzPdfReadFocus = function (el) { showBand('read', el); };
+    window.tzPdfReadClear = function () { showBand('read', null); };
 
     /** Jump to a block (a mark in the Marks pane) and wash it briefly. */
     window.tzPdfGotoBlock = function (i) {
         const el = blocks()[i];
         if (!el) return false;
-        S.flashEl = el;
-        S.revealFlash = true;
-        bringIntoView(el);
-        paintFlash();
+        showBand('arrive', el);
         clearTimeout(S.flashTimer);
-        S.flashTimer = setTimeout(() => { S.flashEl = null; clearBand('arrive'); }, 1600);
+        S.flashTimer = setTimeout(() => showBand('arrive', null), 1600);
         return true;
     };
-    function paintFlash() {
-        if (!S.flashEl) return;
-        const r = paintBand('arrive', S.flashEl);
-        if (r && S.revealFlash) { S.revealFlash = false; revealRange(r); }
-    }
 
     /** A range over [s, e) of block i's raw text, if its page is drawn (marks' highlights). */
     window.tzPdfBlockRange = function (i, s, e) {
@@ -1578,11 +1568,7 @@
                     else if (res.status !== 404) throw new Error('status ' + res.status);
                     else {
                         if (!doc) {
-                            task = S.lib.getDocument({
-                                url, password: password || undefined, worker: sharedWorker(),
-                                cMapUrl: BASE + 'cmaps/', cMapPacked: true, standardFontDataUrl: BASE + 'standard_fonts/',
-                                wasmUrl: BASE + 'wasm/', iccUrl: BASE + 'iccs/', isEvalSupported: false, enableXfa: false
-                            });
+                            task = openDocument({ url, password: password || undefined });
                             doc = await task.promise;
                         }
                         // Upright first; a page that does not read as words is tried turned --
@@ -1616,7 +1602,7 @@
                     rebuildHaystack();
                     refreshStats();
                     try {
-                        if (typeof findState !== 'undefined' && findState.query && typeof runFind === 'function')
+                        if (findState.query)
                             runFind(findState.query, true, { navigate: false });
                     } catch (e) { }
                 } catch (e) {
@@ -1669,7 +1655,7 @@
         const mode = EDIT_MODES[name] != null ? EDIT_MODES[name] : 0;
         S.editMode = mode ? name : 'none';
         window.tzPdfEditing = !!mode;
-        try { if (typeof hideSelPop === 'function') hideSelPop(); } catch (e) { }
+        try { hideSelPop(); } catch (e) { }
         try { v.annotationEditorMode = { mode }; } catch (e) { }
         if (name === 'picture') {
             // A picture is placed at once: PDF.js asks for the image file itself.
@@ -1993,13 +1979,7 @@
         let task = null, doc = null;
         try {
             if (!S.active || !url) throw new Error('the PDF is no longer open');
-            task = S.lib.getDocument({
-                url, password: password || undefined, worker: sharedWorker(),
-                cMapUrl: BASE + 'cmaps/', cMapPacked: true,
-                standardFontDataUrl: BASE + 'standard_fonts/',
-                wasmUrl: BASE + 'wasm/', iccUrl: BASE + 'iccs/',
-                isEvalSupported: false, enableXfa: false
-            });
+            task = openDocument({ url, password: password || undefined });
             doc = await task.promise;
             const jpeg = job.format === 'jpeg';
             let jpegs = null;

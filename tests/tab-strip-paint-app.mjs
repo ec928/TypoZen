@@ -6,7 +6,7 @@
  * session file, and the session file is written from the model. Both agreed with each other
  * while the strip -- the only surface a person actually looks at -- disagreed with both.
  *
- * The defect: ApplyTabToEditor ended with
+ * The defect: ApplyTabToEditor (now ShowTab) ended with
  *
  *     if (!string.IsNullOrEmpty(tab.FilePath))
  *     RebuildTabStrip();
@@ -93,14 +93,14 @@ try {
 
     // And a new one shows up. File > New is the same NewTab() the + button calls.
     console.log('\n=== and a new tab appears when asked for ===');
-    execFileSync('powershell', [
+    const pressed = execFileSync('powershell', [
         '-NoProfile', '-ExecutionPolicy', 'Bypass',
         '-File', path.join(appDir, 'tests', 'shell-ui.ps1'),
         '-Command', 'invoke', '-Arg', 'File>New', '-Force'
     ], { encoding: 'utf8', cwd: appDir });
-    await sleep(2500);
-
-    const after = paintedTabs();
+    assert(/"invoked"/.test(pressed), 'control: File > New was pressed (' + pressed.trim() + ')');
+    let after;
+    for (let i = 0; i < 8; i++) { await sleep(700); after = paintedTabs(); if (after.total > N && sessionCount() > N) break; }
     // All the chips, not only those in view: on a small screen seven do not fit.
     info('after File > New: session ' + sessionCount() + ', strip ' + after.total + ', in view ' + after.count);
     assert(after.total === N + 1,

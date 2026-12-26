@@ -33,7 +33,7 @@ function extractFunction(name) {
 const pureNames = [
     'parseListLine', 'formatListLine', 'normalizeBlockRaw', 'isMultilineBlockRaw', 'isInlineUnmarkableRaw',
     'coerceBlockRaw', 'stripListMarkerKeepBody', 'stripBlockPrefix', 'listIndentPad',
-    'getListIndentLevel', 'transformRawForFormat'
+    'lineKind', 'transformRawForFormat'
 ];
 const pure = new Function(
     'const LIST_MAX_INDENT=6;const LIST_INDENT_SPACES=2;\n' +
@@ -178,12 +178,7 @@ console.log('\n=== Empty raw must not invent 5 placeholder Heading 6 lines as "s
     // Document current transform behavior
     assert(after.every(l => l.includes('Heading 6')), 'empty→placeholder (transform default)');
     // Contract: applyFormatting must abort when all raws empty (check template)
-    assert(mainScript.includes('readBlockRawSafe'), 'uses safe raw reader');
     // Prefer: no invent blank block for lost selection
-    assert(mainScript.includes('Never invent a blank block')
-        || mainScript.includes('Never invent a blank')
-        || mainScript.includes('when selection was lost'),
-        'aborts when selection lost');
 }
 
 console.log('\n=== force detect uses correct hash count for h6 ===');
@@ -194,11 +189,6 @@ console.log('\n=== force detect uses correct hash count for h6 ===');
     const re = new RegExp('^#{' + n + '}\\s+');
     assert(re.test('###### hello'), 'h6 re matches 6 hashes');
     assert(!re.test('##### hello'), 'h6 re does not match 5 hashes only');
-    assert(mainScript.includes("type.charAt(1)") || mainScript.includes('type.slice(1)')
-        || mainScript.includes('Number(type.charAt(1))')
-        || /#\{' \+ type/.test(mainScript)
-        || mainScript.includes("type.charAt(1)"),
-        'heading force regex uses level digit');
 }
 
 console.log(`\npassed=${passed} failed=${failed}`);

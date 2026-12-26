@@ -67,7 +67,7 @@ try {
     assert(after.terminated && !after.ready, 'choosing a narrator takes Kokoro off the card');
     assert(JSON.stringify(after.posts) === '["host_tts_stop","host_qwen_narrate"]',
         'the reading stops and asks the narrator to go on -- no Windows voice (' + JSON.stringify(after.posts) + ')');
-    const from = await page.evaluate(() => { const c = readingCaret(); return c && c.block.textContent.trim(); });
+    const from = await page.evaluate(() => _toNarrate && _toNarrate.list[_toNarrate.at].text);
     assert(from === 'Second paragraph here.', 'from the paragraph that was playing (' + from + ')');
 
     // One narrator voice to another is the narrator's own restart: no second request from here.
@@ -84,10 +84,8 @@ try {
         const wait = (ms) => new Promise(r => setTimeout(r, ms));
         window.setKokoroVoice('windows_voice', 'Microsoft Hazel');
         try { stopReading(); } catch (e) {}
-        const blocks = [...document.querySelectorAll('#editor .block')].filter(b => b.textContent.trim());
-        _readFrom = { el: blocks[1], until: Date.now() + 60000 };
-        try { window.getSelection().removeAllRanges(); } catch (e) {}
-        speakSelection();
+        const list = readingParagraphs(), at = list.findIndex(p => p.text.startsWith(['First', 'Second'][1]));
+        speakSelection({ list: list, at: at });
         await wait(100);
         const started = _currentTTSBlockEl && _currentTTSBlockEl.textContent.trim();
         window.__posts = [];
@@ -105,10 +103,8 @@ try {
     const next = await page.evaluate(async () => {
         const wait = (ms) => new Promise(r => setTimeout(r, ms));
         try { stopReading(); } catch (e) {}
-        const blocks = [...document.querySelectorAll('#editor .block')].filter(b => b.textContent.trim());
-        _readFrom = { el: blocks[0], until: Date.now() + 60000 };
-        try { window.getSelection().removeAllRanges(); } catch (e) {}
-        speakSelection();
+        const list = readingParagraphs(), at = list.findIndex(p => p.text.startsWith(['First', 'Second'][0]));
+        speakSelection({ list: list, at: at });
         await wait(100);
         _ttsChunks = [];                       // the rest not rendered yet
         window.__posts = [];
@@ -129,20 +125,18 @@ try {
         const out = {};
         window.setKokoroVoice('windows_voice', 'Microsoft Hazel');
         try { stopReading(); } catch (e) {}
-        const blocks = [...document.querySelectorAll('#editor .block')].filter(b => b.textContent.trim());
-        _readFrom = { el: blocks[1], until: Date.now() + 60000 };
-        try { window.getSelection().removeAllRanges(); } catch (e) {}
-        speakSelection();
+        const list = readingParagraphs(), at = list.findIndex(p => p.text.startsWith(['First', 'Second'][1]));
+        speakSelection({ list: list, at: at });
         await wait(100);
         window.__posts = []; readAloudSkip(-1); await wait(150);
         out.prev = { stops: stops(), restarts: restarts() };
         window.__posts = []; _ttsChunks = []; readAloudSkip(1); await wait(150);
         out.next = { stops: stops(), restarts: restarts() };
         window.__posts = []; window.setKokoroVoice('breeze_narrator', 'Mary (RP, Breeze)'); await wait(150);
-        out.voice = { stops: stops(), restarts: restarts(), narrate: window.__posts.includes('host_qwen_narrate'), starting: window.tzNarrStarting ? window.tzNarrStarting() : null };
+        out.voice = { stops: stops(), restarts: restarts(), narrate: window.__posts.includes('host_qwen_narrate'), starting: _narrStarting };
         // The toolbar's button while the narrator loads: a stop, not a second request.
         window.__posts = []; handleCommand('read_aloud_doc'); await wait(50);
-        out.stopWhileLoading = { stops: stops(), narrate: window.__posts.includes('host_qwen_narrate'), starting: window.tzNarrStarting ? window.tzNarrStarting() : null };
+        out.stopWhileLoading = { stops: stops(), narrate: window.__posts.includes('host_qwen_narrate'), starting: _narrStarting };
         return out;
     });
     assert(bar.prev.stops === 0 && bar.prev.restarts === 1, 'Previous past the start keeps the bar (' + JSON.stringify(bar.prev) + ')');
@@ -153,16 +147,15 @@ try {
         'Stop while the narrator loads stops it (' + JSON.stringify(bar.stopWhileLoading) + ')');
 
     // A narrator voice changed mid-narration: again from the paragraph playing, not the cursor.
-    const narr = await page.evaluate(() => {
-        const blocks = [...document.querySelectorAll('#editor .block')].filter(b => b.textContent.trim());
+    const narr = await page.evaluate(async () => {
         try { stopReading(); } catch (e) {}
-        isPlaying = true; _narrActive = true; _currentTTSBlockEl = blocks[2];
+        const list = readingParagraphs();
+        isPlaying = true; _narrActive = true; _readingList = list; _ttsCurrent = list.find(p => p.text.startsWith('Third'));
         window.__posts = [];
         window.setNarratorSettings({ voice: 'some-other-voice', engine: 'breeze' });
+        await new Promise(r => setTimeout(r, 100));
         const asked = window.__posts.some(p => p === 'host_qwen_narrate');
-        isPlaying = false; _narrActive = false;
-        const c = readingCaret();
-        return { asked, from: c && c.block.textContent.trim() };
+        return { asked, from: _toNarrate && _toNarrate.list[_toNarrate.at].text };
     });
     assert(narr.asked && narr.from === 'Third paragraph here.',
         'a narrator voice change goes on from the paragraph playing (' + JSON.stringify(narr) + ')');

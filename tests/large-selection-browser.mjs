@@ -46,13 +46,18 @@ try {
         const clickIn = async (marker) => {
             const at = await page.evaluate(async (m) => {
                 const bi = DocumentModel.blocks.findIndex(b => String(b.raw).indexOf(m) >= 0);
-                goToModelBlock(bi); for (let i = 0; i < 12; i++) { await new Promise(r => setTimeout(r, 250)); if (elementForModelIndex(bi)) break; }
-                const b = document.querySelector('#editor .block[data-model-index="' + bi + '"]'); if (!b) return null;
-                const r = b.getBoundingClientRect(); return { x: r.left + 4, y: r.top + Math.min(r.height / 2, 10) };
+                goToModelBlock(bi); for (let i = 0; i < 12; i++) { await new Promise(r => setTimeout(r, 250)); if (lineOnPage(bi)) break; }
+                // On a slow PC the page is still turning: wait until the line is in view and stays put.
+                const spot = () => { const b = document.querySelector('#editor .block[data-model-index="' + bi + '"]'), r = b && b.getBoundingClientRect(); return r && r.left >= 0 && r.left < innerWidth && r.top >= 0 && r.top < innerHeight ? { x: r.left + 4, y: r.top + Math.min(r.height / 2, 10) } : null; };
+                let was = null;
+                for (let i = 0; i < 40; i++) { const now = spot(); if (now && was && now.x === was.x && now.y === was.y) return now; was = now; await new Promise(r => setTimeout(r, 150)); }
+                return null;
             }, marker);
             // A line that is not there is a broken test, not a pass: stop here.
             if (!at) throw new Error(layout + ': could not put the cursor on "' + marker + '"');
-            await page.mouse.click(at.x, at.y); await page.keyboard.press('Home'); await quiet(); return true;
+            await page.mouse.click(at.x, at.y); await page.keyboard.press('Home'); await quiet();
+            if (await live()) throw new Error(layout + ': the click on "' + marker + '" did not put the cursor in the page');
+            return true;
         };
         await load();
         const orig = await doc();
@@ -140,6 +145,16 @@ try {
         ok(trunc.split('\n').length <= cutAt + 1 && trunc.split('\n').slice(0, cutAt).join('\n') === O.slice(0, cutAt).join('\n'), layout + ': Shift+Ctrl+End then Delete removes from the caret to the end, nothing before it (' + trunc.split('\n').length + ' lines left)');
         ok(!(await live()), layout + ': after deleting to the end, the cursor is in the page');
         ok(await undoAll(orig), layout + ': Undo gives the file back after deleting to the end');
+
+        // The same selection, then the view moves on so that neither end is drawn: Ctrl+X still takes all of it.
+        await load(); await clickIn('Line 3000 of');
+        await ctrl('End', true); await quiet();
+        if (layout === 'two pages') await page.evaluate(() => mountPageChunk(PageChunks.chunkOfBlock(3000)));
+        else { await page.mouse.move(600, 400); for (let i = 0; i < 25; i++) { await page.mouse.wheel({ deltaY: -500 }); await quiet(); } }
+        await quiet();
+        await ctrl('KeyX'); await quiet();
+        ok((await doc()).split('\n').length <= cutAt + 1, layout + ': Ctrl+X takes a selection that has left the page (' + (await doc()).split('\n').length + ' lines left)');
+        ok(await undoAll(orig), layout + ': Undo gives the file back after that cut');
         console.log('  ..   ' + layout + ': ' + passed + ' passed, ' + failed + ' failed so far');
     }
 } finally {

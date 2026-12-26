@@ -55,14 +55,14 @@ async function open(cmds, md) {
     for (const c of cmds) { await page.evaluate(x => handleCommand(x), c); await settled(page); }
     return page;
 }
-const set = async (page, v) => { await page.evaluate(x => handleCommand('set_para_spacing:' + x), v); await settled(page); };
+const set = async (page, v) => { await page.evaluate(x => handleCommand('view_profile:' + JSON.stringify({ para: +x })), v); await settled(page); };
 
 async function layout(name, cmds, selector) {
     const page = await open(cmds, text);
     const source = selector.includes('cm-line');
     if (!source) { await page.evaluate(() => goToModelBlock(1300)); await settled(page); }
     for (const lh of [1.2, 1.4, 1.8]) {
-        await page.evaluate(x => handleCommand('set_line_spacing:' + x), lh);
+        await page.evaluate(x => handleCommand('view_profile:' + JSON.stringify({ lh: +x })), lh);
         const gaps = [];
         for (const v of STEPS) { await set(page, v); gaps.push(await page.evaluate(gapInLines, selector)); }
         ok(gaps.every((g, i) => g != null && Math.abs(g - LINES[i]) < 0.04), name + ', line spacing ' + lh + ': ' + gaps.join(' / ') + ' lines', gaps);
@@ -89,7 +89,7 @@ async function staysPut(name, cmds, roundTrip) {
         return null;
     }, at);
     const before = await where(), after = [];
-    for (const c of ['set_para_spacing:12', 'set_para_spacing:1', 'set_line_spacing:2', 'set_font_size:4', 'set_font_size:2']) {
+    for (const c of ['{"para":12}', '{"para":1}', '{"lh":2}', '{"fs":4}', '{"fs":2}'].map(p => 'view_profile:' + p)) {
         await page.evaluate(x => handleCommand(x), c); await settled(page); await rest(); after.push(await where(before.at));
     }
     ok(before.at > 1200 && after.every(a => a && a.seen && (paged || Math.abs(a.y - before.y) <= 2)), name + ': the paragraph being read stays on screen', { before, after });
@@ -116,7 +116,7 @@ async function code() {
     for (const v of STEPS) {
         await set(page, v);
         for (const lh of [1.2, 1.8]) for (const [mode, sel] of [['wysiwyg', '#editor .block'], ['source', '#source-cm .cm-line']]) {
-            for (const c of ['set_line_spacing:' + lh, 'view_set:mode:' + mode]) { await page.evaluate(x => handleCommand(x), c); await settled(page); }
+            for (const c of ['view_profile:' + JSON.stringify({ lh: +lh }), 'view_set:mode:' + mode]) { await page.evaluate(x => handleCommand(x), c); await settled(page); }
             const step = await page.evaluate(s => {
                 const els = [...document.querySelectorAll(s)], t = els.map(b => b.getBoundingClientRect().top), fs = parseFloat(getComputedStyle(els[0]).fontSize);
                 return [(t[1] - t[0]) / fs, (t[2] - t[1]) / fs];

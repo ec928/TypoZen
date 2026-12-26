@@ -62,7 +62,7 @@ namespace TypoZen
             int bar = arg.IndexOf("|gen=", StringComparison.Ordinal), gen;
             if (bar < 0 || !int.TryParse(arg.Substring(bar + 5), out gen) || gen != _docGen) return;
             if (_tabOpInProgress || !ActiveIsPdf()) return;
-            var tab = _tabs[_activeTabIndex];
+            var tab = ActiveTab();
             double scale = ReadPdfScale(arg.Substring(0, bar));
             tab.PdfZoom = scale;
             if (SuppressDocumentTraces() || string.IsNullOrEmpty(tab.FilePath)) return;
@@ -92,7 +92,7 @@ namespace TypoZen
                 var sb = new StringBuilder();
                 foreach (string path in _pdfZoomsOrder.Newest(_pdfZooms.Keys, MaxRememberedBooks))
                     sb.AppendLine(_pdfZooms[path].ToString("0.####", CultureInfo.InvariantCulture) + "\t" + path);
-                WriteStateFileAtomic(PdfZoomsPath(), sb.ToString());
+                SafeFile.Write(PdfZoomsPath(), sb.ToString());
             }
             catch { }
         }

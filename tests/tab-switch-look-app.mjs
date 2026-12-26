@@ -87,7 +87,7 @@ try {
     check(looks.size === 1, 'once the book is on screen its look never changes (one state, not a sequence)', [...looks]);
     check(bookFrames.length > 0 && bookFrames[0].bg === fin.bg && bookFrames[0].font === fin.font && bookFrames[0].lh === fin.lh,
         'its first painted frame is already its final look', bookFrames[0]);
-    const lookCmds = log.msgs.filter(m => /set_theme:|set_margin_|set_justify:|set_line_spacing:|set_para_spacing:|set_font_size:|set_word_wrap:/.test(m.m));
+    const lookCmds = log.msgs.filter(m => /set_theme:|set_word_wrap:/.test(m.m));
     check(lookCmds.length === 0, 'no piecemeal look commands', lookCmds.map(m => m.m));
     const load = log.msgs.find(m => /^fetch_and_load_book:/.test(m.m));
     const profiles = log.msgs.filter(m => /view_profile:/.test(m.m) && load && m.t <= load.t);

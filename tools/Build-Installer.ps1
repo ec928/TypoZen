@@ -18,6 +18,9 @@ $root = Split-Path -Parent $PSScriptRoot
 # --- the build's own check, on what is about to be packaged: 20 seconds, over is a failure ---
 & node (Join-Path $root 'tests\version-smoke.mjs')
 if ($LASTEXITCODE -ne 0) { throw "Version smoke failed: no installer built." }
+# The review for code that should have reused what there was (docs/releasing.md, What to test).
+& node (Join-Path $root 'tests\reuse-review.mjs') --check
+if ($LASTEXITCODE -ne 0) { throw "The reuse review is missing or out of date: no installer built." }
 
 # --- the compiler -----------------------------------------------------------------
 $candidates = @(

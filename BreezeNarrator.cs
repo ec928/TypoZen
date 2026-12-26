@@ -3,7 +3,6 @@ using System.Collections.Generic;
 using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
-using System.Web.Script.Serialization;
 
 namespace TypoZen
 {
@@ -45,7 +44,6 @@ namespace TypoZen
             };
         }
 
-        public static string InstallFlag(string cacheDir) { return BreezeNarrator.InstallFlag(cacheDir); }
         public static string Preflight(string cacheDir) { return Create().Preflight(cacheDir); }
 
         /// <summary>
@@ -61,12 +59,6 @@ namespace TypoZen
 
     internal static class BreezeNarrator
     {
-        public const int Port = 8766;
-        /// <summary>The narrator's id in the reading-voice list, beside Qwen, Kokoro and Windows.</summary>
-        public const string VoiceId = "breeze_narrator";
-        public const string HostName = "localbreeze";
-        /// <summary>Serves PrivateCacheDir: audio rendered while Privacy Mode is on.</summary>
-        public const string PrivateHostName = "localbreezep";
         public const string ExtensionId = "BreezeTTS";
 
         public const string DefaultVoiceId = "northern-english";
@@ -82,12 +74,16 @@ namespace TypoZen
         public static readonly NarratorEngine Engine = new NarratorEngine
         {
             Name = "Breeze",
-            Port = Port,
-            RootDir = RootDir,
-            CacheDir = CacheDir,
-            PythonPath = PythonPath,
-            ScriptPath = ScriptPath,
-            EnvironmentReady = EnvironmentReady,
+            Port = 8766,
+            Folder = ExtensionId,
+            HostName = "localbreeze",
+            ModelFile = Path.Combine("model", "config.json"),
+            UsualStartSeconds = 40,
+            SavedVoices = SavedVoices,
+            CurrentVoice = CurrentVoice,
+            SetVoice = SetVoice,
+            VoiceDescription = VoiceDescription,
+            PageSettingsJson = PageSettingsJson,
             // Qwen's saved voices, read only: a voice designed there reads here too.
             ExtraArgs = cacheDir =>
             {
@@ -103,54 +99,8 @@ namespace TypoZen
 
         public static string RootDir(string cacheDir)
         {
-            return Path.Combine(ExtensionCatalog.ExtensionsDir(cacheDir), ExtensionId);
+            return Engine.RootDir(cacheDir);
         }
-
-        /// <summary>Where the rendered audio lives.</summary>
-        public static string CacheDir(string cacheDir)
-        {
-            return Path.Combine(RootDir(cacheDir), "narration");
-        }
-
-        public static string InstallFlag(string cacheDir)
-        {
-            return Path.Combine(RootDir(cacheDir), "install.part");
-        }
-
-        private static string PythonPath(string cacheDir)
-        {
-            return Path.Combine(RootDir(cacheDir), "venv", "Scripts", "python.exe");
-        }
-
-        private static string ScriptPath(string appDir)
-        {
-            return Path.Combine(appDir, "tools", "breeze-narrator", "sidecar.py");
-        }
-
-        /// <summary>The environment is there and its install finished (no install.part).</summary>
-        public static bool EnvironmentReady(string cacheDir)
-        {
-            try
-            {
-                return File.Exists(PythonPath(cacheDir)) && !File.Exists(InstallFlag(cacheDir))
-                    && File.Exists(Path.Combine(RootDir(cacheDir), "model", "config.json"));
-            }
-            catch { return false; }
-        }
-
-        public static string PrivateCacheDir
-        {
-            get { return Engine.PrivateCacheDir; }
-            set { Engine.PrivateCacheDir = value; }
-        }
-        public static string BaseUrl { get { return Engine.BaseUrl; } }
-        public static bool Installed(string cacheDir, string appDir) { return Engine.Installed(cacheDir, appDir); }
-        public static string Call(string method, string path, string json, int timeoutMs) { return Engine.Call(method, path, json, timeoutMs); }
-        public static Task<bool> EnsureRunning(string cacheDir, string appDir, Action<string> say, CancellationToken cancel)
-        {
-            return Engine.EnsureRunning(cacheDir, appDir, say, cancel);
-        }
-        public static void Stop() { Engine.Stop(); }
 
         /// <summary>
         /// Every voice Breeze can read in, (id, name): the built-in narrator, then the Qwen
@@ -204,20 +154,18 @@ namespace TypoZen
         /// </summary>
         public static string PageSettingsJson(string cacheDir, string book, double speed, bool privateMode)
         {
-            var d = new JavaScriptSerializer().Deserialize<Dictionary<string, object>>(
+            var d = Json.Read(
                 QwenNarrator.PageSettingsJson(cacheDir, book, speed, privateMode));
-            string current = CurrentVoice(cacheDir), name = current;
-            foreach (var v in SavedVoices(cacheDir)) if (v.Key == current) name = v.Value;
             d["voice"] = QwenNarrator.LoadSettings(cacheDir).BreezeVoice;
-            d["voiceName"] = name;
-            d["audioHost"] = HostName;
-            d["audioHostPrivate"] = PrivateHostName;
+            d["voiceName"] = Engine.VoiceName(cacheDir);
+            d["audioHost"] = Engine.HostName;
+            d["audioHostPrivate"] = Engine.PrivateHostName;
             // One piece per request: Breeze renders pieces one after another, so a batch only
             // delays the first sound until all of it is done.
             d["batch"] = 1;
             d["engine"] = "breeze";
             d["strength"] = QwenNarrator.LoadSettings(cacheDir).BreezeStrength;
-            return new JavaScriptSerializer().Serialize(d);
+            return Json.Text(d);
         }
 
         /// <summary>A voice's description and name, for Look up's choice of quick voice.</summary>

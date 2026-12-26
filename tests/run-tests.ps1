@@ -12,12 +12,4 @@ Set-Location $PSScriptRoot\..
 # *-pending.mjs with RUN_PENDING_E2E=1, the sandbox-crash retry. Build_TypoZen.ps1 uses
 # the same runner, so the two can no longer disagree about what the gate is.
 & node ".\tests\run-gate.mjs"
-if ($LASTEXITCODE -ne 0) { exit 1 }
-
-Write-Host ""
-Write-Host "Optional: tab content E2E (launches TypoZen.exe) -- set RUN_TAB_E2E=1" -ForegroundColor Gray
-if ($env:RUN_TAB_E2E -eq "1") {
-    python ".\tests\tabs-content-e2e.py"
-    exit $LASTEXITCODE
-}
-exit 0
+exit $LASTEXITCODE

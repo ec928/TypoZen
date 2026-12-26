@@ -60,7 +60,7 @@ try {
     }, bi, at);
     // Select whole lines a..b the way a drag does, frozen as mouseup freezes it.
     const select = (a, b) => page.evaluate((x, y) => {
-        _formatSelectionFrozen = false;
+        
         const A = editor.querySelector('.block[data-model-index="' + x + '"]');
         const B = editor.querySelector('.block[data-model-index="' + y + '"]');
         focusEditorNoScroll();
@@ -68,8 +68,8 @@ try {
         r.selectNodeContents(B);
         r.setStart(A, 0);
         const s = getSelection(); s.removeAllRanges(); s.addRange(r);
-        snapshotFormatSelectionFromEditor();
-        _formatSelectionFrozen = true;
+        
+        
     }, a, b);
 
     async function steady(label, bi, op) {

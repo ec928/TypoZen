@@ -53,7 +53,7 @@ try {
         await new Promise(r => setTimeout(r, 300));
         const first = posts.filter(p => p.startsWith('host_tts_play:')).map(p => JSON.parse(p.substring(14)).text);
         // The rest of the queue, as each will be given to the voice.
-        const rest = (_ttsChunks || []).map(c => chunkSpeechText(c));
+        const rest = (_ttsChunks || []).map(c => c.text);
         try { stopReading(); } catch (e) {}
         return first.concat(rest).filter(t => t && t.trim());
     }, doc);

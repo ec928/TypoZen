@@ -168,7 +168,7 @@ async function main() {
         console.log('\n--- line spacing reaches the book ---');
         const leading = [];
         for (const v of LINE) {
-            await page.evaluate((x) => handleCommand('set_line_spacing:' + x), v);
+            await page.evaluate((x) => handleCommand('view_profile:' + JSON.stringify({ lh: +x })), v);
             await settled(page);
             const px = await page.evaluate(measureLeading);
             leading.push(px);
@@ -193,11 +193,11 @@ async function main() {
         // Back to the default, and check that is what the stylesheet already shipped --
         // "take the current defaults as the defaults" is only true if Normal changes
         // nothing at all.
-        await page.evaluate(() => handleCommand('set_line_spacing:' + 999));
+        await page.evaluate(() => handleCommand('view_profile:{"lh":999}'));
         await settled(page);
         assert(await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--lh').trim() !== '999'),
             'a preset outside the sane range is refused rather than applied');
-        await page.evaluate((v) => handleCommand('set_line_spacing:' + v), LINE_DEFAULT);
+        await page.evaluate((v) => handleCommand('view_profile:' + JSON.stringify({ lh: +v })), LINE_DEFAULT);
         await settled(page);
         const atDefault = await page.evaluate(measureLeading);
         assert(atDefault != null && Math.abs(atDefault - leading[1]) < 0.51,
@@ -207,7 +207,7 @@ async function main() {
         console.log('\n--- paragraph spacing ---');
         const gaps = [];
         for (const v of PARA) {
-            await page.evaluate((x) => handleCommand('set_para_spacing:' + x), v);
+            await page.evaluate((x) => handleCommand('view_profile:' + JSON.stringify({ para: +x })), v);
             await settled(page);
             const px = await page.evaluate(measureParaGap);
             gaps.push(px);
@@ -228,7 +228,7 @@ async function main() {
                 'the gap grows by exactly what was asked (' + wantStep + 'px asked, ' +
                 gotStep.toFixed(2) + 'px drawn)');
         }
-        await page.evaluate((v) => handleCommand('set_para_spacing:' + v), PARA_DEFAULT);
+        await page.evaluate((v) => handleCommand('view_profile:' + JSON.stringify({ para: +v })), PARA_DEFAULT);
         await settled(page);
         const gapDefault = await page.evaluate(measureParaGap);
         assert(gapDefault != null && Math.abs(gapDefault - gaps[1]) < 0.51,
@@ -296,7 +296,7 @@ async function main() {
                 cols + '-col: the reader really is inside the book before the change (block ' +
                 (before[0] === undefined ? 'none' : before[0]) +
                 ', seeking 60% of ' + pageCount + ' pages)');
-            await page.evaluate(() => handleCommand('set_line_spacing:2.0'));
+            await page.evaluate(() => handleCommand('view_profile:{"lh":2}'));
             await settled(page);
             // applySpacing's settle chain keeps correcting for ~1.5 s; settled() can return
             // inside it under the full gate's load, and the read then catches a mid-course
@@ -312,7 +312,7 @@ async function main() {
                 ' — ' + drift + ' blocks away, about ' + pages.toFixed(2) + ' of a page');
             assert(pages <= 1.0,
                 cols + '-col: the reader lands within a page of the text they were reading');
-            await page.evaluate((v) => handleCommand('set_line_spacing:' + v), LINE_DEFAULT);
+            await page.evaluate((v) => handleCommand('view_profile:' + JSON.stringify({ lh: +v })), LINE_DEFAULT);
             await settled(page);
         }
 
