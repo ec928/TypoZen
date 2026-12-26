@@ -95,6 +95,7 @@ Every kind of document (text, Markdown, book, Word, PDF, picture, HTML) is opene
 | `SwitchToTab`, `NewTab`, `CloseTabAt`, `RemoveTab` | `TypoZen_Documents.cs` | Leave, choose the next tab, show it. `MayCloseTab` is the one question about unsaved text |
 | `BeginTabOp()`, `EndTabOp()` | `TypoZen_Documents.cs` | Around all of those. A file asked for meanwhile waits, and opens as the last one ends |
 | `ActiveTab()` | `TypoZen_Documents.cs` | The tab in front, or null |
+| `PageMessages`, `PAGE_COMMANDS` | `TypoZen_PageMessages.cs`, `03-shell.js` | What a page can tell the window, and what the window can ask of a page: a table each, one entry for a message |
 | `ShowSurface(to)` | `TypoZen_Surfaces.cs` | Which of the four views is on screen (editor, PDF, picture or HTML, Library), its focus and its buttons |
 | `EpubReader.Payload(…)` | `EpubReader.cs` | What the page is given for a book or a Word document |
 | `documentLeaving()`, `fetchDocument()` | `03-shell.js` | The page's side: the document before is cleared once, whatever comes next |
@@ -281,8 +282,8 @@ From the project folder:
 
 | Source | Holds |
 | --- | --- |
-| `TypoZen_App.cs` | `Program` (entry point, single-instance pipe, CLI, the fault log) and `TypoZenWindow`: the window, menus, saving, the session, and the messages to and from the page. About 12,800 lines |
-| `TypoZen_*.cs` | Parts of the same window class, one job each: `Documents` (opening, leaving and showing a tab), `Surfaces` (which view is on screen), `Layout`, `TabStrip`, `StatusBar`, `ViewMenu`, `Library`, `Settings`, `Prefs`, `Themes`, `Clear`, `Recovery`, `PdfExport`, `PdfZoom`, `ReadAloud`, `Voices`, `VoiceSampler`, `TTS`, and `DebugCapture` (what the app tests ask the window, with `--debug` only) |
+| `TypoZen_App.cs` | `Program` (entry point, single-instance pipe, CLI, the fault log) and `TypoZenWindow`: the window, menus, saving, the session, and the messages to the page. About 11,700 lines |
+| `TypoZen_*.cs` | Parts of the same window class, one job each: `Documents` (opening, leaving and showing a tab), `PageMessages` (what a page tells the window), `Surfaces` (which view is on screen), `Layout`, `TabStrip`, `StatusBar`, `ViewMenu`, `Library`, `Settings`, `Prefs`, `Themes`, `Clear`, `Recovery`, `PdfExport`, `PdfZoom`, `ReadAloud`, `Voices`, `VoiceSampler`, `TTS`, and `DebugCapture` (what the app tests ask the window, with `--debug` only) |
 | `Fault.cs` | What a `catch` does with its error ("Errors: one door") |
 | `Json.cs`, `SafeFile.cs`, `SettingsFile.cs`, `Folders.cs` | JSON read and written by hand (.NET's own reader stops at 2 MB); writing a file; the settings in one; the disk a folder uses, and showing it in File Explorer |
 | `Dialogs.cs`, `DialogTheme.cs`, `ThemedPrompt.cs` | Every window of TypoZen's own. The larger ones have files of their own: `TypoZen_ThemeWindow.cs`, `ExtensionsDialog.cs`, `NarratorDialog*.cs` (a file a tab) |

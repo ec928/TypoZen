@@ -118,6 +118,7 @@
     <Compile Include="TypoZen_Voices.cs" />
     <Compile Include="TypoZen_ReadAloud.cs" />
     <Compile Include="TypoZen_Documents.cs" />
+    <Compile Include="TypoZen_PageMessages.cs" />
     <Compile Include="TypoZen_Surfaces.cs" />
     <Compile Include="TypoZen_VoiceSampler.cs" />
     <Compile Include="TypoZen_Settings.cs" />

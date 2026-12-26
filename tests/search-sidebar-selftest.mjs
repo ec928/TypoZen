@@ -144,10 +144,10 @@ console.log('\n--- focus handoff is wired in the page script ---');
     assert(/keyboardTo\(input, \{[^}]*until: pageFocusBelongsElsewhere/.test(focusFn),
         'it asks again, and only takes the keyboard from the document, not from a control the user chose');
 
-    const appCs = fs.readFileSync(path.join(appDir, 'TypoZen_App.cs'), 'utf8');
-    assert(appCs.indexOf('"focus_webview"') !== -1, 'the host handles focus_webview');
-    const hostIdx = appCs.indexOf('msg == "focus_webview"');
-    assert(appCs.slice(hostIdx, hostIdx + 900).indexOf('KeyboardToPage()') !== -1,
+    const messages = fs.readFileSync(path.join(appDir, 'TypoZen_PageMessages.cs'), 'utf8');
+    assert(messages.indexOf('{ "focus_webview", MsgFocusWebview }') !== -1, 'the host handles focus_webview');
+    const hostIdx = messages.indexOf('void MsgFocusWebview(');
+    assert(messages.slice(hostIdx, hostIdx + 900).indexOf('KeyboardToPage()') !== -1,
         'the host actually focuses the WebView on that message');
 }
 

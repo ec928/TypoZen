@@ -1750,68 +1750,62 @@
         };
         window.addEventListener('afterprint', tzEndPrintCopy);
 
-        function handleCommand(cmd) {
+        /**
+         * What the window can ask of a page ("cmd:<name>" or "cmd:<name>:<value>"), one entry each. The
+         * page's own keys and buttons use them too. An entry gets the whole command.
+         */
+        const PAGE_COMMANDS = {
             // The host sends this when a menu closes. Alt+F, S (File, Save) leaves keyboard
             // focus on the menu bar and the Preview caret gone; this puts both back.
-            if (cmd === "restore_editor_focus") {
+            'restore_editor_focus': function () {
                 restoreEditorFocusAfterChrome();
-                return;
-            }
-            if (cmd.startsWith("word_voice:")) { window.__tzWordVoice = cmd.substring(11); return; }   // tests
-            if (cmd.startsWith("speak_word_kokoro:")) {
+            },
+            'word_voice:': function (cmd) { window.__tzWordVoice = cmd.substring(11); },   // tests
+            'speak_word_kokoro:': function (cmd) {
                 // Look up's speaker, when the closest quick voice is a Kokoro one (09-speech.js).
                 const rest = cmd.substring(18), bar = rest.indexOf('|');
                 if (bar > 0) speakWordKokoro(rest.substring(0, bar), rest.substring(bar + 1));
-                return;
-            }
-            if (cmd === "read_aloud_doc") {
+            },
+            'read_aloud_doc': function () {
                 toggleReading();
-                return;
-            }
-            if (cmd.startsWith("read_bar:")) {
+            },
+            'read_bar:': function (cmd) {
                 if (typeof window.setReadBar === 'function') window.setReadBar(cmd.substring(9));
-                return;
-            }
-            if (cmd === "read_aloud_pause") {
+            },
+            'read_aloud_pause': function () {
                 readAloudPause();
-                return;
-            }
-            if (cmd === "read_aloud_prev") {
+            },
+            'read_aloud_prev': function () {
                 readAloudSkip(-1);
-                return;
-            }
-            if (cmd === "read_aloud_next") {
+            },
+            'read_aloud_next': function () {
                 readAloudSkip(1);
-                return;
-            }
-            if (cmd.startsWith("stop_at_chapter:")) {
+            },
+            'stop_at_chapter:': function (cmd) {
                 if (typeof window.setStopAtChapter === 'function') window.setStopAtChapter(cmd.endsWith("on"));
-                return;
-            }
-            if (cmd === "wordwrap_on") { document.body.classList.remove("nowrap"); return; }
-            if (cmd === "wordwrap_off") { document.body.classList.add("nowrap"); return; }
+            },
+            'wordwrap_on': function () { document.body.classList.remove("nowrap"); },
+            'wordwrap_off': function () { document.body.classList.add("nowrap"); },
 
             // The scrubber is the one piece of reading chrome the page owns rather than the
             // shell, so hiding it has to come through here. A class, because
             // updatePageScrubber writes display on every page turn and would undo anything
             // set directly.
-            if (cmd === "scrubber_on") { document.body.classList.remove("tz-no-scrubber"); requestAnimationFrame(() => { updatePageScrubber(); }); return; }
-            if (cmd === "scrubber_off") { document.body.classList.add("tz-no-scrubber"); return; }
+            'scrubber_on': function () { document.body.classList.remove("tz-no-scrubber"); requestAnimationFrame(() => { updatePageScrubber(); }); },
+            'scrubber_off': function () { document.body.classList.add("tz-no-scrubber"); },
 
             // Search mode is shown in the host's status bar; the page's own notice only
             // stands in while that bar is not on screen. Clear search is the status bar's
             // way out of search mode, the same as the notice's button.
-            if (cmd.startsWith("statusbar_shown:")) {
+            'statusbar_shown:': function (cmd) {
                 window.__tzStatusBarShown = cmd.endsWith(":1");
                 syncSearchModeNotice();
-                return;
-            }
-            if (cmd === "clear_search") {
+            },
+            'clear_search': function () {
                 exitSearchMode();
-                return;
-            }
+            },
 
-            if (cmd.startsWith("set_font_family:")) {
+            'set_font_family:': function (cmd) {
                 const family = cmd.substring(16);
                 let style = document.getElementById("tz-font-family-override");
                 if (!style) {
@@ -1822,9 +1816,8 @@
                 applySpacing({}, function () {
                     style.textContent = family ? `body, #editor, #source-cm { font-family: ${family} !important; }` : '';
                 });
-                return;
-            }
-            if (cmd.startsWith("view_profile:")) {
+            },
+            'view_profile:': function (cmd) {
                 let p = null;
                 p = JSON.parse(cmd.substring(13));
                 if (!p) return;
@@ -1840,10 +1833,9 @@
                     _pendingViewProfile = null;
                     applyViewProfile(p, true);
                 }
-                return;
-            }
+            },
 
-            if (cmd.startsWith("view_set:")) {
+            'view_set:': function (cmd) {
                 setTimeout(focusSourceIfNothing, 50);     // once the page has drawn the new mode
                 // "view_set:<selector>:<value>" from one of the segmented controls.
                 const bits = cmd.substring(9).split(':');
@@ -1877,17 +1869,14 @@
                 else return;
                 applyViewState(resolveViewState(currentViewState(), change));
                 syncScratchEmpty();
-                return;
-            }
-            if (cmd === "view_sync") {
+            },
+            'view_sync': function () {
                 if (window.tzPdfActive) window.tzPdfViewSync(); else postViewState(currentViewState());
-                return;
-            }
-            if (cmd.startsWith("debug_log:")) {
+            },
+            'debug_log:': function (cmd) {
                 window.__tzDebugLog = (cmd.substring(10) === '1');
-                return;
-            }
-            if (cmd.startsWith("host_zoom:")) {
+            },
+            'host_zoom:': function (cmd) {
                 // WebView2's ZoomFactor scales the whole page. The sidebar is chrome and
                 // has to stay at menu size, so it divides the factor back out (see the
                 // zoom rule on #sidebar in typozen.css).
@@ -1895,9 +1884,8 @@
                 if (isFinite(z) && z > 0) {
                     document.documentElement.style.setProperty('--host-zoom', String(z));
                 }
-                return;
-            }
-            if (cmd.startsWith("set_column_mode:")) {
+            },
+            'set_column_mode:': function (cmd) {
                 window.showDebugTelemetry("set_column_mode called with: " + cmd);
                 const twoCol = cmd.substring(16) === "2";
                 
@@ -1995,8 +1983,7 @@
                 // The host restores 2-column on startup through this command, and without
                 // this the toolbar kept saying 1-Col over a two-column document.
                 postViewState(currentViewState());
-                return;
-            }
+            },
             // mode_to_source: Preview -> Source directly (applyViewState). toggle_mode cycles
             // Preview -> Reader -> Source, and the Reader step made the whole laid-out
             // document non-editable only for the next step to make it editable again --
@@ -2005,8 +1992,8 @@
             // there is one way into Source, not two to keep in step.
             // A PDF has one mode. Switching the editor underneath it left the PDF hidden
             // behind an empty document, with no way back but reopening (Ed, 2026-09-30).
-            if ((cmd === "toggle_mode" || cmd === "mode_to_source") && window.tzPdfActive) return;
-            if (cmd === "toggle_mode" || cmd === "mode_to_source") {
+            'toggle_mode': function (cmd) {
+                if (window.tzPdfActive) return;
                 const directToSource = cmd === "mode_to_source";
                 if (directToSource && state.mode === 'source') return;
                 // The line at the top of the view being left -- what the user is looking at.
@@ -2167,8 +2154,10 @@
                 scheduleSpellCheck();
                 // Mode changes from the toolbar selector (and host view_set), not a shortcut.
                 postViewState(currentViewState());
-            }
-            else if (cmd === "select_all") {
+                if (cmd === 'toggle_mode') viewFlagsChanged();
+            },
+            'mode_to_source': function (cmd) { PAGE_COMMANDS['toggle_mode'](cmd); },
+            'select_all': function () {
                 // Edit > Select All. Route to any active or recently-focused UI input (Find bar /
                 // Search sidebar) first, then Source or Preview.
                 let uiInput = document.activeElement;
@@ -2189,8 +2178,8 @@
                     keyboardToText();
                     selectAllDocument();
                 }
-            }
-            else if (cmd === "toggle_sidebar") {
+            },
+            'toggle_sidebar': function () {
                 // User pin: open if collapsed (or only edge-open), close if permanently open.
                 // Edge-hover leaves the bar open without pinning; a toolbar click in that
                 // state must pin it, not slam it shut.
@@ -2204,8 +2193,9 @@
                     sidebar.classList.add('collapsed');
                     postSidebarState();
                 }
-            }
-            else if (cmd === "sidebar_edge:1" || cmd === "sidebar_edge:0") {
+                viewFlagsChanged();
+            },
+            'sidebar_edge:': function (cmd) {
                 // Temporary left-edge hover. Never posts sidebar_state — that would pin.
                 if (!sidebar) return;
                 wireSidebarEdgePointerGuard();
@@ -2233,28 +2223,28 @@
                         _sidebarEdgeOnly = false;
                     }, 180);
                 }
-            }
-            else if (cmd === "goto_page") {
+            },
+            'goto_page': function () {
                 openGoToPageDialog();
-            }
-            else if (cmd === "goto_chapter") {
+            },
+            'goto_chapter': function () {
                 if (typeof _currentChapterBi === 'number' && _currentChapterBi >= 0) {
                     captureReturnJump();
                     goToReadingBlock(_currentChapterBi);
                 }
-            }
-            else if (cmd === "mark_toggle") {
+            },
+            'mark_toggle': function () {
                 if (!annotateSelection()) toggleMarkAtBlock(markTargetBlock());
-                return;
-            }
-            else if (/^show_(?:marks|outline|search)$/.test(cmd)) {
+            },
+            'show_marks': function (cmd) {
                 openSidebarOn(cmd.slice(5));
-                return;
-            }
-            else if (cmd === "return_jump") {
+            },
+            'show_outline': function (cmd) { PAGE_COMMANDS['show_marks'](cmd); },
+            'show_search': function (cmd) { PAGE_COMMANDS['show_marks'](cmd); },
+            'return_jump': function () {
                 returnFromJump();
-            }
-            else if (cmd === "toggle_search_sidebar") {
+            },
+            'toggle_search_sidebar': function () {
                 // Alt+S, the ZenSeek gesture. Closed, or open on another tab, means the
                 // user wants search: reveal it. Only a sidebar already showing Search
                 // collapses, so the key is a true toggle rather than an open-only.
@@ -2314,8 +2304,9 @@
                     if (typeof commitSearchFocus === 'function') commitSearchFocus();
                 }
                 scheduleSavePreferences();
-            }
-            else if (cmd === "clear_local_storage") {
+                viewFlagsChanged();
+            },
+            'clear_local_storage': function () {
                 // Host-driven purge. This drops the live values; the backing LevelDB keeps
                 // superseded copies until it compacts, so the host also deletes the store
                 // itself at next launch.
@@ -2326,42 +2317,38 @@
                 if (mc) mc.checked = false;
                 if (ww) ww.checked = false;
                 syncSearchOptionButtons();
-            }
-            else if (cmd === "view_defaults") {
+            },
+            'view_defaults': function () {
                 // Reset View Settings, sent to both pages: what each of them keeps for itself.
                 if (state.focusMode) handleCommand('toggle_focus');
                 if (state.typewriterMode) handleCommand('toggle_typewriter');
                 if (sidebar && !sidebar.classList.contains('collapsed') && !_sidebarEdgeOnly) handleCommand('toggle_sidebar');
                 handleCommand('set_font_family:');
                 if (typeof window.tzPdfViewDefaults === 'function') window.tzPdfViewDefaults();
-                return;
-            }
-            else if (cmd === "toggle_focus") {
+            },
+            'toggle_focus': function () {
                 state.focusMode = !state.focusMode;
                 editor.classList.toggle('focus-mode', state.focusMode);
-            }
-            else if (cmd === "toggle_typewriter") {
+                viewFlagsChanged();
+            },
+            'toggle_typewriter': function () {
                 state.typewriterMode = !state.typewriterMode;
                 // Immediate feedback when turning on — scroll active line/block to vertical center
                 if (state.typewriterMode) applyTypewriterScroll(true);
-            }
-            if (cmd.startsWith("toggle_")) {
-                postViewFlags();
-                scheduleSavePreferences();
-            }
+                viewFlagsChanged();
+            },
             // On a PDF, Undo and Redo are the annotation editor's (10-pdf.js).
-            if ((cmd === "undo" || cmd === "redo") && window.tzPdfActive && typeof window.tzPdfEditAction === 'function') window.tzPdfEditAction(cmd);
-            else if (cmd === "undo") { HistoryManager.undo(); }
-            else if (cmd === "redo") { HistoryManager.redo(); }
-            else if (cmd === "cut") { if (typeof window.tzMenuCopyOrCut === 'function') window.tzMenuCopyOrCut(true); else document.execCommand('cut'); }
-            else if (cmd === "copy") { if (typeof window.tzMenuCopyOrCut === 'function') window.tzMenuCopyOrCut(false); else document.execCommand('copy'); }
-            else if (cmd === "find") {
+            'undo': function () { if (window.tzPdfActive) window.tzPdfEditAction('undo'); else HistoryManager.undo(); },
+            'redo': function () { if (window.tzPdfActive) window.tzPdfEditAction('redo'); else HistoryManager.redo(); },
+            'cut': function () { if (typeof window.tzMenuCopyOrCut === 'function') window.tzMenuCopyOrCut(true); else document.execCommand('cut'); },
+            'copy': function () { if (typeof window.tzMenuCopyOrCut === 'function') window.tzMenuCopyOrCut(false); else document.execCommand('copy'); },
+            'find': function () {
                 openFindBar();
-            }
-            else if (cmd === "find_replace") {
+            },
+            'find_replace': function () {
                 openFindBar(null, true);
-            }
-            else if (cmd === "help_syntax") {
+            },
+            'help_syntax': function () {
                 // Open, do not toggle. F1 can arrive from page JS and from the host
                 // key filter for the same key; toggling made a working F1 look dead.
                 closeTzOverlay('aboutModal');
@@ -2370,8 +2357,8 @@
                 if (!isTzOverlayOpen('helpModal'))
                     openTzOverlay('helpModal', 'helpClose', 'helpOk');
                 keyboardTo(document.getElementById('helpFilter'));
-            }
-            else if (cmd.startsWith("help_narration")) {
+            },
+            'help_narration:': function (cmd) {
                 // Help > Narration: only what the installed narrators do (help_narration:qwen,breeze).
                 closeTzOverlay('helpModal');
                 closeTzOverlay('aboutModal');
@@ -2382,16 +2369,28 @@
                     el.hidden = !(k === 'qwen' ? q : k === 'breeze' ? b : k === 'both' ? (q && b) : k === 'qwen-only' ? (q && !b) : true);
                 });
                 if (!isTzOverlayOpen('narrHelpModal')) openTzOverlay('narrHelpModal', 'narrHelpClose', 'narrHelpOk');
-            }
-            else if (cmd === "help_about") {
+            },
+            'help_about': function () {
                 closeTzOverlay('helpModal');
                 closeTzOverlay('narrHelpModal');
                 if (!isTzOverlayOpen('aboutModal'))
                     openTzOverlay('aboutModal', 'aboutClose', 'aboutOk');
-            }
-            else if (cmd === "toggle_debug_hud") {
+            },
+            'toggle_debug_hud': function () {
                 if (typeof window.toggleDebugHUD === 'function') window.toggleDebugHUD();
-            }
+                viewFlagsChanged();
+            },
+        };
+
+        function viewFlagsChanged() {
+            postViewFlags();
+            scheduleSavePreferences();
+        }
+
+        function handleCommand(cmd) {
+            const colon = cmd.indexOf(':');
+            const run = PAGE_COMMANDS[colon < 0 ? cmd : cmd.slice(0, colon + 1)];
+            if (run) run(cmd);
         }
 
         // Table size picker: 10 columns × 8 data-rows (Notepad-style hover grid)

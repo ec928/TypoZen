@@ -12,7 +12,7 @@
  * (CVE-2024-4367).
  *
  * Messages: host -> page  load_pdf:<url>[|page=<n>]
- *           page -> host  pdf_loaded:<pages>, book_position:<page>|gen=<g>, load_failed:<why>
+ *           page -> host  book_position:<page>|gen=<g>, load_failed:<why>
  */
 (function () {
     const BASE = 'https://localapp/js/vendor/pdfjs/';
@@ -476,7 +476,6 @@
             viewer.setDocument(doc);
             linkService.setDocument(doc, null);
             keyboardTo(host);
-            postMsg('pdf_loaded:' + doc.numPages);
             // The sidebar: the PDF's own outline, and its text for Search.
             doc.getOutline().then((o) => {
                 if (seq !== S.seq) return;

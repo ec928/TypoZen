@@ -49,7 +49,7 @@ assert(!/Untitled Document\\n\\nStart typing here/.test(shell),
 const layout = fs.readFileSync(path.join(__dirname, '..', 'js', 'modules', '02a-find.js'), 'utf8');
 assert(/e\.key === 'F1'/.test(layout) && /help_syntax/.test(layout),
     'F1 in the page opens Syntax & Shortcuts (not only F7/F8/F9)');
-assert(/cmd === "help_syntax"/.test(shell) && /openTzOverlay\('helpModal'/.test(shell),
+assert(/'help_syntax': function/.test(shell) && /openTzOverlay\('helpModal'/.test(shell),
     'host cmd:help_syntax opens #helpModal');
 
 console.log('\npassed=' + passed + ' failed=' + failed);

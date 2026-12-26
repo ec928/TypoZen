@@ -6,7 +6,7 @@ defects live in `known-issues.md`; this file is what is still to do.
 Open: the code health plan (next), resuming Read Aloud, and two checks on the main PC (Fast Start, below). Everything else is built or decided,
 kept so it is not redone.
 
-## Code health plan (2026-12-26, revised the same day) -- **steps 1 and 2 done; 4 under way**
+## Code health plan (2026-12-26, revised the same day) -- **steps 1, 2 and 4 done; 3 next**
 
 Steps 2 and 4 follow step 1 without a release between them, so that the long test runs are done once; step 3 is then decided on what
 those runs show (Ed, 2026-12-26). **The aim (Ed): quality by design, not a look of quality from testing before a release.** Make a
@@ -46,8 +46,9 @@ the change touches. A release only when it holds something Ed would notice.
    - **No full run before a release.** `-Full` goes when the suites have been cut.
    - The suites that stay share one set-up and wait for a condition (`settle.mjs`), each changed when it is next worked on.
    - **Done when** the checks for a release take about 10 minutes, and each suite says at its top what it found or guards.
-4. **The largest functions, when work takes us there:** `OnPageMessage` (1,100 lines, `TypoZen_App.cs`) and `handleCommand` (680,
-   `03-shell.js`) become a list of messages, each with a function of its own.
+4. **The two largest functions. Done** (after 0.33.8). What a page tells the window is a table in `TypoZen_PageMessages.cs`, and what the window asks
+   of a page is `PAGE_COMMANDS` in `03-shell.js`: one entry for each message, each with its own function. They were one function of 1,064 lines
+   and one of 643. The code was moved, not rewritten. The other large functions wait until work takes us there.
 
 **Along the way:** unused styles (`.tts-player`, `.tts-btn`, `.tts-div`, `.tts-settings-pop`, `.tz-help-note`, `.tz-help-link`, `.tz-about-sub`,
 `.tz-glyph-text`, `.search-item-image`) and unused constants (`FontSizePresets`, `FallbackModel`, `STRIP`).

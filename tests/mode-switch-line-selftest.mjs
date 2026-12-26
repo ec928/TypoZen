@@ -42,11 +42,11 @@ assert(mainScript.includes('rememberStickyFromSourceIfFocused'), 'source focus c
 // Mode switch reads the top of the view it leaves -- never the caret, never a max with
 // cached lines (2026-09-27: Source on line 1, caret on 4000, Preview opened at 4000).
 {
-    const i = mainScript.indexOf('cmd === "toggle_mode" || cmd === "mode_to_source"');
+    const i = mainScript.indexOf("'toggle_mode': function");
     const head = i >= 0 ? mainScript.slice(i, mainScript.indexOf('rememberStickyLine(stickyLine)', i)) : '';
     assert(/hardLineFromSourceScrollTop\(\)\s*:\s*hardLineFromPreviewViewport\(\)/.test(head),
         'toggle_mode takes the top line of the view it leaves');
-    const handler = i >= 0 ? mainScript.slice(i, mainScript.indexOf('else if (cmd === "select_all")', i)) : '';
+    const handler = i >= 0 ? mainScript.slice(i, mainScript.indexOf("'select_all': function", i)) : '';
     assert(handler && !/_lastCaretLine|_stickyLineCache/.test(handler),
         'toggle_mode never folds in the caret or cached lines');
 }
