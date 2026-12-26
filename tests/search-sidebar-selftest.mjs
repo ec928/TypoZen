@@ -141,14 +141,13 @@ console.log('\n--- focus handoff is wired in the page script ---');
     const focusFn = focusSrc.slice(0, focusSrc.indexOf('\n        function '));
     assert(focusFn.indexOf("postMsg('focus_webview')") !== -1,
         'the page asks the host to return focus to the WebView');
-    assert(/setTimeout\(\s*reassert/.test(focusFn), 're-assertion is retried, not attempted once');
-    assert(focusFn.indexOf('stolenToDocument') !== -1,
-        'focus is only reclaimed from the document, not from a control the user chose');
+    assert(/keyboardTo\(input, \{[^}]*until: pageFocusBelongsElsewhere/.test(focusFn),
+        'it asks again, and only takes the keyboard from the document, not from a control the user chose');
 
     const appCs = fs.readFileSync(path.join(appDir, 'TypoZen_App.cs'), 'utf8');
     assert(appCs.indexOf('"focus_webview"') !== -1, 'the host handles focus_webview');
     const hostIdx = appCs.indexOf('msg == "focus_webview"');
-    assert(appCs.slice(hostIdx, hostIdx + 900).indexOf('FocusEditorView()') !== -1,
+    assert(appCs.slice(hostIdx, hostIdx + 900).indexOf('KeyboardToPage()') !== -1,
         'the host actually focuses the WebView on that message');
 }
 
@@ -292,9 +291,8 @@ console.log('\n--- the selected view segment follows the theme accent ---');
         && appCs.includes('this.Resources["TzSegmentChosenBrush"] ='), 'the chosen button is painted by its style, from the theme');
 
     // Repainting must not be mistaken for a layout change and resize the window.
-    const renderIdx = appCs.indexOf('private void RenderViewSelectors');
-    const renderBody = appCs.slice(renderIdx, renderIdx + 1500);
-    assert(/if \(columns != _viewColumns\) ApplyColumnWindowGeometry/.test(renderBody),
+    const layoutCs = fs.readFileSync(path.join(appDir, 'TypoZen_Layout.cs'), 'utf8');
+    assert(/if \(columns == _viewColumns\) return;\s*try \{ ApplyColumnWindowGeometry/.test(layoutCs),
         'window geometry only moves when the column count actually changed');
 }
 

@@ -315,7 +315,7 @@
                 if (!item) return;
                 if (item.classList.contains('search-more')) { drawMoreSearchRows(list, item !== list.firstElementChild); return; }
                 window.findJumpTo(parseInt(item.getAttribute('data-i'), 10));
-                list.focus({ preventScroll: true });
+                keyboardTo(list);
             });
             list.addEventListener('scroll', function () {
                 if (list.scrollTop + list.clientHeight >= list.scrollHeight - 200) drawMoreSearchRows(list, true);

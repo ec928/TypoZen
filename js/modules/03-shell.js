@@ -220,7 +220,7 @@
                     wireSearchResultKeys();
                     
                     // Hand focus to the editor so bindReaderFindKeys catches ArrowUp/ArrowDown
-                    focusEditorNoScroll();
+                    keyboardToText();
                 } catch (e) {
                     window.tzLogException('external_find', e);
                 }
@@ -707,8 +707,8 @@
             setTimeout(() => {
                 if (window.__tzPdfSurface) return;
                 if (_resumeAtTimer) return;
-                if (state.mode === 'source') sourceEditor.focus();
-                else { focusEditorNoScroll(); startCaret(); }   // a caret already put somewhere stays there
+                keyboardToText();
+                if (state.mode !== 'source') startCaret();      // a caret already put somewhere stays there
             }, 250);
         };
 
@@ -1869,7 +1869,7 @@
                         // tab's look (held by view_profile), not the book's.
                         takePendingViewProfile();
                         DocumentModel.kind = 'text';
-                        state.mode = 'wysiwyg'; // Fast-forward past slow toggle_mode cycles
+                        setLayout({ mode: 'wysiwyg' }); // Fast-forward past slow toggle_mode cycles
                     }
                     change.mode = value;
                 }
@@ -1928,11 +1928,9 @@
 
                 markProgrammaticScroll(1200);
 
-                if (twoCol) {
-                    editor.classList.add('two-col-layout');
-                } else {
-                    editor.classList.remove('two-col-layout');
-                    if (editor && !isPaginatedLayout()) editor.scrollLeft = 0;
+                setLayout({ columns: twoCol ? 2 : 1 });
+                if (!twoCol) {
+                    if (!isPaginatedLayout()) editor.scrollLeft = 0;
                     currentTwoColPage = 0;
                 }
                 // One column's page counts say nothing about two. Without this the totals
@@ -2026,16 +2024,15 @@
                 rememberStickyLine(stickyLine);
 
                 if (state.mode === 'wysiwyg' && !directToSource) {
-                    state.mode = 'reader';
+                    setLayout({ mode: 'reader' });
                     setEditorEditable(false);
                     applyEditorChromeForMode();
-                    postMsg("mode_changed:reader");
-                    state.pageAdvance = true;
+                    setLayout({ pages: true });
                 } else if (state.mode === 'reader' || directToSource) {
                     // A book stays in Reader: there is nothing to edit and nothing to
                     // serialise to Source, so leaving would only produce an empty editor.
                     if (DocumentModel.kind === 'epub') {
-                        postMsg("mode_changed:reader");
+                        postViewState(currentViewState());
                         return;
                     }
                     // Splitting a line below can drop the selection in it: note the caret first.
@@ -2062,13 +2059,12 @@
                     HistoryManager.catchUp(md);
                     editor.style.display = 'none';
                     sourceEditor.style.display = 'block';
-                    state.mode = 'source';
+                    setLayout({ mode: 'source' });
                     // Invalidate any pending Preview reload sticky timer so it cannot fire in Source.
                     window.__tzPaintGen = (window.__tzPaintGen || 0) + 1;
                     settleHeldViewCaret();
                     applyEditorChromeForMode();
                     resizeSourceEditor();
-                    postMsg("mode_changed:source");
                     // Restore immediately (not only next frame) so status/scroll match Source.
                     restoreStickyDocumentLine(stickyLine);
                     const genToSource = window.__tzPaintGen;   // see genToPreview below
@@ -2083,7 +2079,8 @@
                     });
                 } else {
                     setEditorEditable(true);
-                    editor.classList.remove('reader-mode', 'two-col-layout');
+                    editor.classList.remove('reader-mode');
+                    setLayout({ columns: 1 });
                     // Normalize source newlines so we do not create empty blocks from \r\n doubling
                     let src = sourceEditor ? sourceEditor.value : '';
                     src = String(src).replace(/\r\n/g, '\n').replace(/\r/g, '\n');
@@ -2114,9 +2111,8 @@
                     }
                     sourceEditor.style.display = 'none';
                     editor.style.display = 'block';
-                    state.mode = 'wysiwyg';
+                    setLayout({ mode: 'wysiwyg' });
                     applyEditorChromeForMode(); // restore page margins + main-container scroll
-                    postMsg("mode_changed:wysiwyg");
                     // Restore after layout: first paint may have zero rects while display flips.
                     // Hold stickyLine closed over rAF so a late paint cannot leave you mid-doc.
                     const stickyToPreview = stickyLine;
@@ -2186,11 +2182,11 @@
                     }
                 }
                 if (uiInput && typeof uiInput.select === 'function') {
-                    uiInput.focus(); uiInput.select();
+                    keyboardTo(uiInput, { select: true });
                 } else if (state.mode === 'source' && sourceEditor) {
-                    sourceEditor.focus(); sourceEditor.select();
+                    keyboardToText(); sourceEditor.select();
                 } else {
-                    if (editor) editor.focus();
+                    keyboardToText();
                     selectAllDocument();
                 }
             }
@@ -2373,8 +2369,7 @@
                 if (typeof window.tzResetHelpFilter === 'function') window.tzResetHelpFilter();
                 if (!isTzOverlayOpen('helpModal'))
                     openTzOverlay('helpModal', 'helpClose', 'helpOk');
-                const hf = document.getElementById('helpFilter');
-                if (hf) hf.focus();
+                keyboardTo(document.getElementById('helpFilter'));
             }
             else if (cmd.startsWith("help_narration")) {
                 // Help > Narration: only what the installed narrators do (help_narration:qwen,breeze).
@@ -2502,8 +2497,7 @@
                 modal.style.display = 'flex';
                 const colInput = document.getElementById('tblCols');
                 if (colInput) {
-                    colInput.focus();
-                    colInput.select();
+                    keyboardTo(colInput, { select: true });
                 }
             }
         }
@@ -2532,8 +2526,7 @@
             const panel = modal.querySelector('.tz-help-panel');
             const closeBtn = (closeId && document.getElementById(closeId))
                 || (okId && document.getElementById(okId));
-            if (closeBtn) closeBtn.focus();
-            else if (panel) panel.focus();
+            keyboardTo(closeBtn || panel);
         }
 
         function closeTzOverlay(id) {
@@ -2730,7 +2723,7 @@
                     if (hf && hf.value) {
                         hf.value = '';
                         hf.dispatchEvent(new Event('input'));
-                        hf.focus();
+                        keyboardTo(hf);
                         return;
                     }
                     closeTzOverlay('helpModal');

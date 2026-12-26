@@ -34,8 +34,13 @@ function extractConst(name) {
 export const SHARED_CONSTS = ['TZ_MARKER_PREFIX_RE', 'TZ_STARTS_WITH_MARKER_RE',
     'TZ_MD_DEST', 'TZ_MD_TEXT', 'TZ_MD_IMAGE', 'TZ_MD_LINK'];
 export const SHARED_RULES = ['tzFenceOpen', 'tzFenceClose', 'tzFenceRaw', 'tzFenceRawClosed', 'tzFenceLineStates', 'tzFenceAt',
-    'tzMarkerPrefix', 'tzStartsWithMarker'];
+    'tzMarkerPrefix', 'tzStartsWithMarker', 'tzDecodeUrl'];
 const all = SHARED_CONSTS.concat(SHARED_RULES);
 const made = new Function(SHARED_CONSTS.map(extractConst).join('\n') + '\n' + SHARED_RULES.map(extract).join('\n')
     + '\nreturn { ' + all.join(', ') + ' };')();
 for (const n of all) globalThis[n] = made[n];
+// And what a catch does with an error (00-faults.js): run whole, with nowhere to report to.
+const faults = { addEventListener() { } };
+new Function('window', 'tzMayFail', 'console', fs.readFileSync(path.join(here, '..', 'js', 'modules', '00-faults.js'), 'utf8'))(
+    faults, (why, fn, otherwise) => faults.tzMayFail(why, fn, otherwise), console);
+for (const k of ['tzLogException', 'tzDocumentSuspect', 'tzMayFail', 'tzKeep']) globalThis[k] = faults[k];

@@ -509,108 +509,14 @@
 
         // ---- The keyboard back in the text --------------------------------------------------
 
-        /**
-         * Focus the editor without letting the browser scroll it into view.
-         *
-         * #editor is the whole contenteditable document, so its top edge is above the
-         * viewport whenever you are not at the start. The default focus() behaviour is to
-         * scroll the focused element into view -- which scrolls that top edge into view,
-         * i.e. jumps to line 1. Every caller here positions the caret itself immediately
-         * afterwards, so the browser's idea of where to scroll is always the wrong one.
-         *
-         * This is what sent undo to the top of the document: _restoreCaret found the right
-         * block, then focusBlock scrolled away from it before setting the caret.
-         */
-        function focusEditorNoScroll() {
-            if (!editor || !editor.focus) return;
-            editor.focus({ preventScroll: true });
-        }
-
         function focusBlock(block, offset = null) {
             if (!block) return;
             if (!_inStickyRestore) window.__tzCaretGen = (window.__tzCaretGen || 0) + 1;
-            focusEditorNoScroll();
+            keyboardToText();
             if (offset !== null) {
                 setCaretAtOffset(block, offset);
             }
             updateActiveBlock();
-        }
-
-        function isTextUiInput(el) {
-            if (!el || el === sourceEditor || (editor && editor.contains(el))) return false;
-            if (el.tagName === 'TEXTAREA') return true;
-            if (el.tagName !== 'INPUT') return false;
-            const tp = String(el.type || 'text').toLowerCase();
-            return tp === 'text' || tp === 'search' || tp === 'url' || tp === 'email' || tp === 'tel' || tp === 'password';
-        }
-        if (typeof window !== 'undefined') window.tzIsTextUiInput = isTextUiInput;
-        if (typeof window !== 'undefined' && window.__tzLastUiInput == null) window.__tzLastUiInput = null;
-        if (typeof document !== 'undefined' && !window.__tzUiInputTrackers) {
-            window.__tzUiInputTrackers = true;
-            const trackUiInput = function (e) {
-                const t = e && e.target;
-                if (!t) return;
-                if (isTextUiInput(t)) {
-                    window.__tzLastUiInput = t;
-                } else if (e.type === 'mousedown' || e.type === 'pointerdown' || e.type === 'focusin'
-                    || (editor && (t === editor || editor.contains(t)))
-                    || t === sourceEditor
-                    || isSourceNode(t)) {
-                    window.__tzLastUiInput = null;
-                }
-            };
-            document.addEventListener('focusin', trackUiInput, true);
-            document.addEventListener('mousedown', trackUiInput, true);
-            document.addEventListener('pointerdown', trackUiInput, true);
-            document.addEventListener('mouseup', trackUiInput, true);
-            document.addEventListener('keyup', trackUiInput, true);
-            document.addEventListener('select', trackUiInput, true);
-        }
-
-        function pageFocusBelongsElsewhere() {
-            const a = document.activeElement;
-            if (!a || a === document.body || a === document.documentElement) return false;
-            if (editor && (a === editor || editor.contains(a))) return false;
-            if (isSourceNode(a)) return false;
-            return true;
-        }
-
-        /**
-         * Put the keyboard back in the editor, on the selection the menu (or a blur) took.
-         * A control that already has focus — Find, the sidebar, Help — keeps it.
-         * A caret the user has already placed again is left where they put it, unless the command needs
-         * the range there was (needRange).
-         */
-        function restoreEditorFocusAfterChrome(opts) {
-            if (pageFocusBelongsElsewhere()) return false;
-            if (state.mode === 'source') { sourceEditor.focus(); return true; }      // it keeps its own selection
-            const s = currentSelection(), lost = caretIsLost(), bare = window.getSelection().isCollapsed;
-            if (editor.isContentEditable && !editor.contains(document.activeElement)) focusEditorNoScroll();
-            if (!s) { startCaret(); return false; }
-            if (lost || (bare && !isCaret(s) && opts && opts.needRange)) placeSelection(s.a, s.f);
-            return true;
-        }
-        window.restoreEditorFocusAfterChrome = restoreEditorFocusAfterChrome;
-
-        /**
-         * A panel closed (Help, Find, Go to Page, Add Link): the keyboard goes back to the text,
-         * and the caret to where it was. Focusing the editor alone put the caret at the top of
-         * what is mounted, so in a long document the next letter went hundreds of lines away, or
-         * nowhere (0.33.6). A hidden field keeps the keyboard until the next frame: blur it first.
-         * The view does not move: a caret scrolled out of reach stays remembered, and the next
-         * key goes to it (onKeyAfterCaretScrolledAway).
-         */
-        function returnFocusToText(panel) {
-            if (panel && panel.contains(document.activeElement)) document.activeElement.blur();
-            if (pageFocusBelongsElsewhere()) return;
-            if (state.mode === 'source') { sourceEditor.focus(); return; }
-            if (!editor.isContentEditable) return;              // Reader has no caret to go back to
-            const s = currentSelection(), top = mainContainer.scrollTop, left = editor.scrollLeft;
-            focusEditorNoScroll();
-            if (s) drawSelection(s.a, s.f);
-            updateActiveBlock();
-            if (mainContainer.scrollTop !== top) mainContainer.scrollTop = top;
-            if (editor.scrollLeft !== left) editor.scrollLeft = left;
         }
 
         /**

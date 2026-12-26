@@ -6,7 +6,7 @@ defects live in `known-issues.md`; this file is what is still to do.
 Open: the code health plan (next), resuming Read Aloud, and two checks on the main PC (Fast Start, below). Everything else is built or decided,
 kept so it is not redone.
 
-## Code health plan (2026-12-26, revised the same day) -- **step 1 done; 2 and 4 under way**
+## Code health plan (2026-12-26, revised the same day) -- **steps 1 and 2 done; 4 under way**
 
 Steps 2 and 4 follow step 1 without a release between them, so that the long test runs are done once; step 3 is then decided on what
 those runs show (Ed, 2026-12-26). **The aim (Ed): quality by design, not a look of quality from testing before a release.** Make a
@@ -34,10 +34,9 @@ the change touches. A release only when it holds something Ed would notice.
    catches are gone, 30 report, and the few places where failing is normal say when. In the window all 620 or so report or say when: there an
    error that nothing catches turns automatic saving off, so they were not simply deleted. `one-path-selftest` refuses a new one. Two more
    faults they had hidden came to light and are put right (`known-issues.md`).
-2. **One owner for each fact.**
-   - **The keyboard:** one function gives it to the text, a box or a dialog, and gives it back. Nothing else calls `focus()`.
-   - **The layout:** the page holds it once and works the rest out from that. The window keeps one copy of what the page last told it.
-   - **Done when** both are in the owners list of `one-path-selftest`, and the other copies are deleted.
+2. **One owner for each fact. Done** (after 0.33.8): `architecture.md`, "The keyboard and the layout: one owner each". The 43 places in 16 files that
+   moved the keyboard call one of four functions; the layout's seven copies in the page and the window are gone, and so is one of the two messages
+   that told the window of it. In the window, calls that named the editor sent the keyboard behind a PDF. `one-path-selftest` refuses another owner.
 3. **Fewer tests: the ones that find things.**
    - **Kept:** the core suites, the checks that saving leaves a file as it was, random editing, and the real app's quick run.
      Any other suite stays only if it has found a real fault, or guards something these cannot reach (PDF, Read Aloud, the installer).

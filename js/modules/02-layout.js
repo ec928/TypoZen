@@ -73,7 +73,7 @@
             if (!_bookUnits || !_bookUnits.length) return null;
             if (!editor || !DocumentModel || DocumentModel.kind !== 'epub' || !DocumentModel.blocks) return null;
             const n = DocumentModel.blocks.length;
-            const twoCol = editor.classList.contains('two-col-layout');
+            const twoCol = state.columns === 2;
             const stride = PageGeometry.stride();
             if (!(stride > 1)) return null;
             const pitch = twoCol ? stride / 2 : stride;
@@ -225,7 +225,7 @@
             // Counted, not estimated (bookPagePosition).
             const bookPos = bookPagePosition();
             if (bookPos) {
-                const two = editor.classList.contains('two-col-layout');
+                const two = state.columns === 2;
                 host.style.display = 'flex';
                 host.classList.toggle('two-up', two);
                 host.classList.add('book-label');
@@ -264,7 +264,7 @@
             host.classList.remove('book-label', 'two-up');
             // count(), not pages.length. Under page windowing pages.length is the MOUNTED
             // range's page count while current() is the spread within the whole document.
-            const twoCol = editor.classList.contains('two-col-layout');
+            const twoCol = state.columns === 2;
             const d = pageDisplayFromSpread(PageMap.current(), PageMap.count(), twoCol);
             host.style.display = 'flex';
             // ~ while any range is still estimated. The page you are ON is always exact --
@@ -298,7 +298,7 @@
             // through it instead.
             if (bookPagePosition()) return;
             if (!isPaginatedLayout() || !PageMap.ensure()) return;
-            const twoCol = !!(editor && editor.classList.contains('two-col-layout'));
+            const twoCol = state.columns === 2;
             const d = pageDisplayFromSpread(PageMap.current(), PageMap.count(), twoCol);
             openPageNumberDialog({
                 total: d.totalLeaves, current: d.left, approx: pageTotalIsApproximate(),
@@ -392,7 +392,7 @@
             hideLinkPop();
             m.hidden = false;
             m.classList.add('open');
-            input.focus(); input.select();
+            keyboardTo(input, { select: true });
             return true;
         }
 
@@ -605,7 +605,7 @@
                 const total = Math.max(1, PageMap.count());
                 const v = parseInt(range.value, 10) || 0;
                 // Scrubber steps are spreads; the bubble shows leaf pages via the helper.
-                const twoCol = !!(editor && editor.classList.contains('two-col-layout'));
+                const twoCol = state.columns === 2;
                 const d = pageDisplayFromSpread(v, total, twoCol);
                 const approx = pageTotalIsApproximate();
                 bubble.textContent = approx
@@ -704,7 +704,7 @@
         /** Put the editor into or out of page layout to match the current view state. */
         function syncPaginationClass() {
             if (!editor) return;
-            const on = !!state.pageAdvance && state.mode !== 'source';
+            const on = state.pageAdvance && state.mode !== 'source';
             const was = editor.classList.contains('page-mode');
             if (on === was) {
                 document.body.classList.toggle('tz-pages', on);
@@ -759,7 +759,7 @@
                 // saving is. Turning virtualisation off by hand is what the remount was for.
                 //
                 // This is the only chokepoint that catches every route into pagination:
-                // applyViewState sets state.pageAdvance directly rather than through a
+                // applyViewState turns pages on itself rather than through a
                 // command, so hooking a command missed the selector entirely.
                 const windowing = PAGE_WINDOWING_ENABLED
                     && on
@@ -980,7 +980,7 @@
                 let paneW = measured;
                 setStyle('width', '100%');
                 setStyle('maxWidth', '100%');
-                const twoCol = editor.classList.contains('two-col-layout');
+                const twoCol = state.columns === 2;
                 const gap = twoCol ? getPageTwoColGap() : 0;
 
                 // The exact width the browser will use, not a floor of it: with column-count

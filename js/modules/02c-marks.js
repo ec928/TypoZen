@@ -972,7 +972,7 @@
                         : row.querySelector('.mark-name');
                     if (!nameEl) return;
                     nameEl.setAttribute('contenteditable', 'plaintext-only');
-                    nameEl.focus();
+                    keyboardTo(nameEl);
                     const r = document.createRange();
                     r.selectNodeContents(nameEl);
                     selectRange(r);
@@ -995,7 +995,7 @@
                     };
                     nameEl.addEventListener('blur', function () { commit(true); }, { once: true });
                     nameEl.addEventListener('keydown', function (ev) {
-                        if (ev.key === 'Enter') { ev.preventDefault(); nameEl.blur(); }
+                        if (ev.key === 'Enter') { ev.preventDefault(); keyboardOff(nameEl); }
                         else if (ev.key === 'Escape') { ev.preventDefault(); commit(false); }
                         ev.stopPropagation();
                     });

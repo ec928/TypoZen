@@ -309,7 +309,7 @@ function learnRenderRate(batch, seconds) {
     if (longest < 40 || !(seconds > 0)) return;
     const seen = Math.min(0.5, Math.max(0.005, (seconds - 1) / longest));
     _narrRenderRate = 0.5 * _narrRenderRate + 0.5 * seen;
-    localStorage.setItem(NARRATION_RATE_KEY, String(_narrRenderRate));
+    tzKeep(NARRATION_RATE_KEY, String(_narrRenderRate));
     narrLog('render rate: this batch ' + seen.toFixed(3) + 's per character of its longest piece; now using ' +
             _narrRenderRate.toFixed(3));
 }

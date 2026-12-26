@@ -166,7 +166,6 @@ function tzDecodeUrl(s, otherwise) {
 
         // --- CORE APPLICATION STATE ---
         let state = {
-            mode: 'wysiwyg',
             focusMode: false,
             typewriterMode: false,
             margin: 'narrow',
@@ -178,14 +177,10 @@ function tzDecodeUrl(s, otherwise) {
             // before the setting arrives.
             blocks: [],
 
-            // --- View selectors (Phase 3) ---
-            // Canonical names, deliberately independent of the older internals:
-            // state.mode still uses 'wysiwyg' for Preview, columns live on an editor CSS
-            // class, and pagination lives in state.pageAdvance. viewMode/viewColumns/
-            // viewScroll are the single truth the three segmented controls render from.
-            viewMode: 'preview',        // 'source' | 'preview' | 'reader'
-            viewColumns: 1,             // 1 | 2
-            viewScroll: 'scroll'        // 'scroll' | 'pagination'
+            // --- The layout: held here and nowhere else, and changed by setLayout alone ---
+            mode: 'wysiwyg',            // 'source' | 'wysiwyg' (Preview) | 'reader'
+            columns: 1,                 // 1 | 2
+            pageAdvance: false          // in pages, not scrolling
         };
 
         // Counts any listener still bound to an individual .block. Editing is routed
@@ -257,16 +252,28 @@ function tzDecodeUrl(s, otherwise) {
             return { mode: mode, columns: columns, scroll: scroll };
         }
 
+        /**
+         * Change the layout: any of { mode, columns, pages }. The columns are drawn at once; pages are
+         * drawn by syncPaginationClass (02-layout.js), which has the document to lay out again.
+         */
+        function setLayout(to) {
+            if (to.mode !== undefined) state.mode = to.mode;
+            if (to.pages !== undefined) state.pageAdvance = !!to.pages;
+            if (to.columns !== undefined) {
+                state.columns = to.columns === 2 ? 2 : 1;
+                editor.classList.toggle('two-col-layout', state.columns === 2);
+            }
+        }
+
         /** state.mode uses 'wysiwyg' for what the UI calls Preview. */
         function viewModeFromInternal(m) { return m === 'wysiwyg' ? 'preview' : (m || 'preview'); }
         function internalModeFromView(v) { return v === 'preview' ? 'wysiwyg' : v; }
 
-        /** Current selector state, read back from the live editor rather than assumed. */
+        /** The layout in the words the window uses. */
         function currentViewState() {
-            const twoCol = !!(editor && editor.classList.contains('two-col-layout'));
             return {
                 mode: viewModeFromInternal(state.mode),
-                columns: twoCol ? 2 : 1,
+                columns: state.columns,
                 scroll: state.pageAdvance ? 'pagination' : 'scroll'
             };
         }
@@ -286,14 +293,14 @@ function tzDecodeUrl(s, otherwise) {
                 const targetInternal = internalModeFromView(next.mode);
                 // Preview laid out again: the caret goes with it (04e-view-caret.js).
                 const relaid = targetInternal !== 'source' && DocumentModel.kind !== 'epub'
-                    && ((next.columns === 2) !== !!(editor && editor.classList.contains('two-col-layout'))
-                        || (next.scroll === 'pagination') !== !!state.pageAdvance);
+                    && (next.columns !== state.columns
+                        || (next.scroll === 'pagination') !== state.pageAdvance);
                 if (relaid && state.mode !== 'source') holdViewCaretForLayout();
                 // Where the reader is, before anything is drawn again. The switch to Reader turns
                 // Pages on by itself, so asking afterwards whether it changed said no, and a long
                 // scrolled document opened in Reader hundreds of lines back (2026-12-26).
                 const wantAdvance = next.scroll === 'pagination';
-                const readingAt = !!state.pageAdvance !== wantAdvance && state.mode !== 'source' && DocumentModel.kind !== 'epub'
+                const readingAt = state.pageAdvance !== wantAdvance && state.mode !== 'source' && DocumentModel.kind !== 'epub'
                     ? currentReadingBlock() : -1;
                 // Preview -> Source goes straight there; toggling would pass through Reader
                 // (see mode_to_source in 03-shell.js). Other changes still step the cycle.
@@ -302,12 +309,9 @@ function tzDecodeUrl(s, otherwise) {
                     handleCommand('toggle_mode');
                 }
 
-                const twoColNow = !!(editor && editor.classList.contains('two-col-layout'));
-                if ((next.columns === 2) !== twoColNow) {
-                    handleCommand('set_column_mode:' + next.columns);
-                }
+                if (next.columns !== state.columns) handleCommand('set_column_mode:' + next.columns);
 
-                if (readingAt >= 0 || !!state.pageAdvance !== wantAdvance) {
+                if (readingAt >= 0 || state.pageAdvance !== wantAdvance) {
                     let anchorBlockIndex = -1;
                     let anchorLineNumber = 1;
 
@@ -323,7 +327,7 @@ function tzDecodeUrl(s, otherwise) {
                         }
                     }
                     
-                    state.pageAdvance = wantAdvance;
+                    setLayout({ pages: wantAdvance });
                     syncPaginationClass();
                     
                     if (anchorBlockIndex >= 0) {
@@ -348,10 +352,7 @@ function tzDecodeUrl(s, otherwise) {
                 _applyingViewState = false;
             }
 
-            state.viewMode = next.mode;
-            state.viewColumns = next.columns;
-            state.viewScroll = next.scroll;
-            postViewState(next);
+            postViewState(currentViewState());
             scheduleSavePreferences();
         }
 
@@ -392,7 +393,6 @@ function tzDecodeUrl(s, otherwise) {
             // textarea does not hide it: leaving Source would strand a page of amber
             // boxes over the Preview editor.
             if (!isSource) clearSourceHighlights();
-            state.viewMode = viewModeFromInternal(state.mode);
             applyEditorChromeForMode();
             if (isSource) {
                 requestAnimationFrame(resizeSourceEditor);
@@ -583,7 +583,7 @@ function tzDecodeUrl(s, otherwise) {
             const total = countHardLines(text);
             let line = Math.max(1, Math.min(total, hardLine1Based | 0));
             const pos = sourceOffsetAtHardLine(text, line);
-            if (takeFocus) sourceEditor.focus();
+            if (takeFocus) keyboardToText();
             // keepCaret: scroll only. Typewriter mode used to come through here and put
             // the caret at the start of its line on every caret move.
             if (!keepCaret) sourceEditor.setSelectionRange(pos, pos);

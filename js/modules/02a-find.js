@@ -39,7 +39,7 @@
                 e.stopPropagation();
                 findStep(e.key === 'ArrowUp' ? -1 : 1);
                 updateSidebarSearchCount();
-                focusEditorNoScroll();
+                keyboardToText();
             }, true);
         }
 
@@ -67,25 +67,7 @@
         function focusFindInput(selectAll) {
             const input = document.getElementById('findInput');
             if (!input || !isFindBarOpen()) return false;
-            let again = false;
-            const attempt = () => {
-                if (again && typingReplacement()) return true;
-                again = true;
-                input.focus({ preventScroll: true });
-                if (selectAll) {
-                    input.select();
-                }
-                return document.activeElement === input;
-            };
-            if (attempt()) return true;
-            // Host/WebView often steals focus on the same turn as Ctrl+F — retry
-            requestAnimationFrame(() => {
-                if (attempt()) return;
-                setTimeout(attempt, 0);
-                setTimeout(attempt, 40);
-                setTimeout(attempt, 120);
-            });
-            return document.activeElement === input;
+            return keyboardTo(input, { select: selectAll, until: () => typingReplacement() || !isFindBarOpen() });
         }
 
         function openFindBar(prefill, focusReplace) {
@@ -101,9 +83,7 @@
             syncFindReplaceAvailability();
             if (focusReplace && input.value && replaceInput && !replaceInput.disabled) {
                 // Now, as Find does: a frame later, the first letters typed after Ctrl+H went elsewhere.
-                const go = () => { replaceInput.focus({ preventScroll: true }); replaceInput.select(); };
-                go();
-                if (document.activeElement !== replaceInput) requestAnimationFrame(go);
+                keyboardTo(replaceInput, { select: true, until: () => !isFindBarOpen() });
             } else {
                 focusFindInput(true);
             }
@@ -137,8 +117,7 @@
             // input still held it -- and showSelPop, which stands down while an input has
             // focus, refused to appear. Where no frames are drawn (a window on a hidden
             // desktop) that "until then" never ended. Blur now: the same end state, at once.
-            const ae = document.activeElement;
-            if (ae && bar.contains(ae) && typeof ae.blur === 'function') ae.blur();
+            keyboardOff(bar);
             // The bar going away is when the notice has to stand on its own.
             syncSearchModeNotice();
         }
@@ -167,13 +146,13 @@
             }
             closeFindBar();
             if (state.mode === 'source' && sourceEditor) {
-                sourceEditor.focus();
+                keyboardToText();
                 if (m && m.start != null && m.end != null && kind === 'source') sourceEditor.setSelectionRange(m.start | 0, m.end | 0);
                 else if (srcSel) sourceEditor.setSelectionRange(srcSel.a, srcSel.b);
                 return;
             }
             if (!range) { returnFocusToText(null); return; }   // nothing found: back to the caret
-            focusEditorNoScroll();
+            keyboardToText();
             if (range && range.startContainer && range.startContainer.isConnected) {
                 selectRange(range);
             }
@@ -285,9 +264,8 @@
             }
             hideFindBarChrome();
             syncSearchModeNotice();
-            if (state.mode === 'source') sourceEditor.focus();
-            else if (was) placeSelection(was.a, was.f);
-            else focusEditorNoScroll();
+            if (state.mode !== 'source' && was) placeSelection(was.a, was.f);
+            else keyboardToText();
         }
 
         function updateFindCount() {
@@ -612,7 +590,7 @@
 
         function scrollSourceMatchIntoView(start, end, takeFocus) {
             if (!sourceEditor) return;
-            if (takeFocus) sourceEditor.focus();
+            if (takeFocus) keyboardToText();
             window._tzSuppressSelPop = true;
             sourceEditor.setSelectionRange(start, end);
             setTimeout(() => { window._tzSuppressSelPop = false; }, 100);
@@ -943,7 +921,7 @@
         window.commitSearchFocus = function() {
             if (state.mode === 'source') {
                 if (sourceEditor && sourceEditor.style.display !== 'none') {
-                    sourceEditor.focus();
+                    keyboardToText();
                 }
             } else {
                 // Showing Outline or Marks, or leaving Search without going to a hit, is not
@@ -969,7 +947,7 @@
                     }
                 }
                 if (!handled) {
-                    focusEditorNoScroll();
+                    keyboardToText();
                 }
             }
         };

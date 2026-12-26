@@ -2,7 +2,8 @@
  * Going from another kind of view to a document leaves the keyboard on the document: what is typed
  * next, with no click, goes in. Until 0.33.0 it went nowhere, every time, out of a web page's
  * Reader (the page had the focus, on nothing) and out of a PDF or an image (nothing had it):
- * hiding a view that has the focus makes Windows pass it on as Tab would. Hidden desktop.
+ * hiding a view that has the focus makes Windows pass it on as Tab would. And the Edit menu acts on
+ * the page on screen: up to 0.33.8 Copy on a PDF asked the document behind it. Hidden desktop.
  *
  *   RUN_APP_E2E=1 node tests/focus-handover-app.mjs
  */
@@ -51,6 +52,18 @@ try {
         await press('mLibrary', 1500); await press('mLibrary'); await typed('Library to document, ' + round, 'Q');
         await ed.evaluate(() => postMsg('save_shortcut')); await sleep(500);
     }
+    // The Edit menu acts on the PDF while one is on screen, not on the document behind it.
+    await open(PDF, 1800);
+    const pdf = await app.surface();
+    ok(pdf !== ed, 'the PDF has a page of its own');
+    for (const p of [ed, pdf]) await p.evaluate(() => { window.__asked = 0; window.tzMenuCopyOrCut = () => { window.__asked++; return { text: '', html: '' }; }; });
+    await press('mCopy', 600);
+    const asked = [await ed.evaluate(() => window.__asked), await pdf.evaluate(() => window.__asked)];
+    ok(asked[0] === 0 && asked[1] === 1, 'Edit > Copy asks the PDF for its words', asked);
+    await press('mFind', 600);
+    const find = await pdf.evaluate(() => [document.hasFocus(), document.activeElement && document.activeElement.id]);
+    ok(find[0] && find[1] === 'findInput', 'Edit > Find on a PDF: the keyboard is in its box', find);
+    await open(doc);
     for (const round of [1, 2, 3]) {
         await open(web, 1200); await press('mViewReader');
         await press('mViewSource'); await typed('web page, Reader to Source, ' + round, 'Z');

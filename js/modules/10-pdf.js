@@ -475,7 +475,7 @@
             watchEdits(doc);
             viewer.setDocument(doc);
             linkService.setDocument(doc, null);
-            host.focus({ preventScroll: true });
+            keyboardTo(host);
             postMsg('pdf_loaded:' + doc.numPages);
             // The sidebar: the PDF's own outline, and its text for Search.
             doc.getOutline().then((o) => {
@@ -1681,7 +1681,7 @@
      * drawing session ends -- which is when the tool is put down.
      */
     async function commitEdits() {
-        const ae = document.activeElement; if (ae && document.getElementById('pdfView').contains(ae)) ae.blur();
+        keyboardOff(document.getElementById('pdfView'));
         if (S.editMode !== 'none' && S.viewer && S.eventBus) {
             await new Promise((resolve) => {
                 const t = setTimeout(done, 2000);

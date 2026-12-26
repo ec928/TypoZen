@@ -80,7 +80,7 @@
             const list = document.getElementById('search-results-list');
             if (!list) return;
             if (!findState.matches.length) return; // nothing to step through; stay in the box
-            list.focus({ preventScroll: true });
+            keyboardTo(list);
         }
 
         function focusSidebarSearchInput(selectAll) {
@@ -111,12 +111,6 @@
                 }
             }
 
-            const grab = () => {
-                input.focus({ preventScroll: true });
-                if (selectAll) input.select();
-            };
-            grab();
-
             // Alt+S arrives as an Alt chord, and WPF activates menu mode on the Alt key
             // *up* -- after this handler has already run. That pulls keyboard focus out of
             // the WebView and onto the menu bar, so everything typed next went to the menu
@@ -124,33 +118,11 @@
             // WebView's HWND belongs to the browser process and the host window handles
             // Alt itself.
             //
-            // So ask the host to hand focus back to the WebView, then re-assert the input
-            // over the next few frames. Each retry bails the moment the box already has
-            // focus, and stops outright if the user has moved to another field, so this
-            // never fights a deliberate click.
+            // So ask the host to hand focus back to the WebView, and ask again until the box has it.
+            // Only from where such a steal lands: nothing at all, or the document. Anything else -- the
+            // results, the find bar -- means the user went there on purpose.
+            keyboardTo(input, { select: selectAll, until: pageFocusBelongsElsewhere });
             postMsg('focus_webview');
-            let tries = 0;
-            const reassert = () => {
-                if (++tries > 6) return;
-                const active = document.activeElement;
-                if (active === input) return; // won
-
-                // Only reclaim from the places a steal actually lands: nothing focused, the
-                // body, or the document surfaces. Anything else -- the results list, the
-                // find bar, another sidebar control -- means the user went there on
-                // purpose, so leave it alone rather than yanking focus back.
-                const stolenToDocument = !active
-                    || active === document.body
-                    || active === document.documentElement
-                    || active === editor
-                    || isSourceNode(active)
-                    || (editor && editor.contains(active));
-                if (!stolenToDocument) return;
-
-                grab();
-                setTimeout(reassert, 40);
-            };
-            requestAnimationFrame(() => setTimeout(reassert, 0));
 
             // Whenever the box takes focus, not only when it is typed into.
             //
@@ -556,7 +528,7 @@
                     clearSidebarSearch();
                     // Leave the caret where a new query would go. Clearing is nearly always
                     // the first half of searching for something else.
-                    input.focus({ preventScroll: true });
+                    keyboardTo(input);
                 });
             }
 
@@ -748,6 +720,6 @@
                 updateSidebarSearchCount();
                 // findStep moves focus to the match in the document; keep it here so a
                 // run of , or . keeps stepping instead of typing into the editor.
-                list.focus({ preventScroll: true });
+                keyboardTo(list);
             });
         }

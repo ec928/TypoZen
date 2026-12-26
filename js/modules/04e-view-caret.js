@@ -51,7 +51,7 @@
             if (DocumentModel.kind === 'epub' || window.tzPdfActive) return;
             if (state.mode !== 'source' && !editor.isContentEditable) return;
             if (!t || t.tab == null) {
-                if (state.mode !== 'source') { focusEditorNoScroll(); startCaret(); }   // none of its own yet
+                if (state.mode !== 'source') { keyboardToText(); startCaret(); }   // none of its own yet
                 return;
             }
             if (tabCaretOvertaken()) return;
@@ -273,7 +273,7 @@
         /** Put the carried caret in the view now shown, scrolling nothing. Its line when it is in view's reach, or 0. */
         function placeHeldViewCaret(h, noFocus) {
             if (state.mode === 'source') {
-                if (!noFocus) sourceEditor.focus();
+                if (!noFocus) keyboardToText();
                 sourceEditor.setSelectionRange(Math.min(h.a, h.f), Math.max(h.a, h.f), h.f < h.a ? 'backward' : 'forward');
                 keepViewCaretShown(h);
                 return lineFromMarkdownOffset(h.md, h.f);
@@ -287,7 +287,7 @@
             };
             const a = point(h.a), f = h.a === h.f ? a : point(h.f);
             h.pts = { a: a, f: f };
-            if (!noFocus && editor.isContentEditable) focusEditorNoScroll();
+            if (!noFocus && editor.isContentEditable) keyboardToText();
             // Off the page it is remembered, and the next key brings it back (onKeyAfterCaretScrolledAway).
             if (!drawSelection(a, f)) return 0;
             currentActiveBlock = null;

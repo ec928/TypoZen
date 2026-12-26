@@ -68,8 +68,8 @@ list in `one-path-selftest.mjs`.
 
 **Two more rules for new code (Ed, 2026-12-26):**
 
-- **Store a fact once.** Before adding a variable or a flag, find what already holds that fact, and ask it. The layout and the keyboard's place are
-  still kept or moved in several places (`backlog.md`, "Code health plan", step 2): do not add another.
+- **Store a fact once.** Before adding a variable or a flag, find what already holds that fact, and ask it. The layout and the keyboard have one
+  owner each: `architecture.md`, "The keyboard and the layout".
 - **Never hide an error.** A `catch` that says nothing is refused at commit. Leave the error to end at the door, or report it, or say when failing
   is normal: `architecture.md`, "Errors: one door". Taking out 1,270 such catches showed three faults they had hidden: Ctrl+Z in a short
   Word file put another document on the page, copying part of a line with a picture copied nothing, and the caret was lost with a table's last row.

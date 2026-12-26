@@ -35,6 +35,11 @@ const OWNERS = [
     [page, 'sets the browser\'s selection', /\.(?:addRange|setBaseAndExtent)\(/,
         ['04d-selection.js', '04-lists.js' /* selectionIntoLines */, '05b-keys.js' /* a picture, a tab */]],
     [page, 'finds a line\'s element on the page', /querySelector\('[^']*\.block\[data-model-index="'/, ['02-layout.js']],
+    // The keyboard and the layout (docs/architecture.md, "The keyboard and the layout: one owner each")
+    [page, 'gives or takes the keyboard', /\.(?:focus|blur)\(/, ['04f-keyboard.js', '01a-source.js' /* Source's own editor */]],
+    [page, 'changes the layout', /\bstate\.(?:mode|columns|pageAdvance) = |'two-col-layout'/, ['01-core.js']],
+    [shell, 'gives a page the keyboard', /\b(?:\w*[vV]iew|show|wv)\.Focus\(\)/, ['TypoZen_Surfaces.cs']],
+    [shell, 'says which layout is on screen', /\b_view(?:Mode|Columns|Scroll) = /, ['TypoZen_Layout.cs', 'TypoZen_App.cs' /* RenderViewSelectors: the page's own word */]],
     // Read Aloud (docs/architecture.md, "Read Aloud: one path")
     [page, 'has the app speak, or stop speaking', /host_tts_(?:play|halt|stop|pause|resume)/, ['09-speech.js']],
     [page, 'marks what is being read', /classList\.add\('tts-active'\)/, ['09-speech.js']],

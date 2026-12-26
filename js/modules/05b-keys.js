@@ -509,7 +509,7 @@
                 && window.tzIsTextUiInput(last) && (!needSelection || last.selectionEnd > last.selectionStart) ? last : null;
         }
         function replaceInTextBox(box, text) {
-            box.focus();
+            keyboardTo(box);
             box.setRangeText(text, box.selectionStart, box.selectionEnd, 'end');
             box.dispatchEvent(new Event('input', { bubbles: true }));
         }
@@ -533,7 +533,7 @@
                 if (source) {
                     const s = sourceEditor.selectionStart, end = sourceEditor.selectionEnd;
                     const text = sourceEditor.value.slice(s, end);
-                    if (text && isCut) { sourceEditor.focus(); sourceEdit(s, end, ''); }
+                    if (text && isCut) { keyboardToText(); sourceEdit(s, end, ''); }
                     return { text: text, html: '' };
                 }
                 if (window.getSelection().isCollapsed && !multiLineSelection()) return nothing;

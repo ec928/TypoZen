@@ -42,7 +42,7 @@ namespace TypoZen
                 {
                     show.Visible = true;
                     show.BringToFront();
-                    if (to == Surface.Pdf || to == Surface.Library) show.Focus();
+                    if (to == Surface.Pdf || to == Surface.Library) KeyboardToPage();
                 }
             }
             catch (Exception fault) { Fault.Report(fault); }
@@ -115,9 +115,19 @@ namespace TypoZen
                 if (!other) return;
                 _webView.Visible = true;
                 _webView.BringToFront();
-                _webView.Focus();
+                KeyboardToPage(_webView);
             }
             catch (Exception fault) { Fault.Report(fault); }
+        }
+
+        /// <summary>
+        /// The keyboard to a page: the one on screen, unless told which. The page then gives it to its
+        /// text or a box (04f-keyboard.js). Nothing else does this: a call that named the editor sent it
+        /// behind a PDF.
+        /// </summary>
+        private void KeyboardToPage(WebView2 view = null)
+        {
+            try { view = view ?? ActiveSurfaceView(); if (view != null) view.Focus(); } catch (Exception fault) { Fault.Report(fault); }
         }
 
         // ---- The PDF reader's page -------------------------------------------------------

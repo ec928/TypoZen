@@ -22,6 +22,30 @@ namespace TypoZen
         /// <summary>The layout documents were last in: a document new to TypoZen opens in it, and has it from then on.</summary>
         private string _documentLayout = "scroll";
 
+        // What is on screen: what the page last told of its layout (view_state:), or "reader" for a
+        // tab or the Library that the window shows itself. One field for each fact, set below and in
+        // RenderViewSelectors. A tab's own layout, which comes back with it, is KeepLayout's.
+        private string _viewMode = "preview";       // "source", "preview" or "reader"
+        private int _viewColumns = 1;
+        private string _viewScroll = "scroll";      // or "pagination"
+        private bool ShownInPages { get { return _viewScroll == "pagination"; } }
+
+        private void ShowMode(string mode)
+        {
+            _viewMode = mode;
+            SelectSegment("btnModeSource", mode == "source");
+            SelectSegment("btnModePreview", mode == "preview");
+            SelectSegment("btnModeReader", mode == "reader");
+        }
+
+        /// <summary>The window has a size for each number of columns: the one left is noted, then the other's taken.</summary>
+        private void ShowColumns(int columns)
+        {
+            if (columns == _viewColumns) return;
+            try { ApplyColumnWindowGeometry(columns); } catch (Exception fault) { Fault.Report(fault); }
+            _viewColumns = columns;
+        }
+
         private static string LayoutOf(int columns, string scroll)
         {
             if (scroll == "pagination") return columns == 2 ? "pages" : "page";
@@ -56,7 +80,7 @@ namespace TypoZen
                 }
                 SendMsg("cmd:view_set:layout:" + layout);
             }
-            FocusEditorView();
+            KeyboardToPage();
         }
 
         /// <summary>With the session file, the only writer of a tab's own layout.</summary>

@@ -851,7 +851,7 @@ window.setKokoroVoice = function(voiceId, friendlyName) {
     const was = _kokoroVoice;
     _kokoroVoice = voiceId;
     _kokoroVoiceFriendly = friendlyName;
-    localStorage.setItem('kokoro_voice', voiceId);
+    tzKeep('kokoro_voice', voiceId);
     if (unchanged) return;
     // The page decides which engine reads, so the host's copy -- the menu ticks and the
     // status bar -- is told of every change, whoever made it.

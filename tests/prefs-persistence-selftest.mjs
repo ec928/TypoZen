@@ -7,6 +7,7 @@
  *
  *   node tests/prefs-persistence-selftest.mjs
  */
+import './shared-rules.mjs';
 import fs from 'fs';
 import path from 'path';
 import { appDir } from './engine-source.mjs';
@@ -31,7 +32,7 @@ function page(store) {
         sidebar: { classList: list([]) }, editor: { classList: list([]) }, sourceEditor: { value: '' },
         _searchHistory: [], SEARCH_HISTORY_MAX: 8, _lastSearchQuery: '',
         document: { getElementById: id => boxes[id] || null, querySelector: () => ({ getAttribute: () => w.tab }) },
-        localStorage: store, postMsg: m => posted.push(m),
+        tzKeep: (k, v) => tzMayFail('full', () => store.setItem(k, v)), setLayout: to => Object.assign(w.state, to), postMsg: m => posted.push(m),
         setSearchHistory: v => { w._searchHistory = v; }, getMarkdownContent: () => 'PRIVATE TEXT',
         setMargin: m => { w.state.margin = m || 'narrow'; }, applyTheme() {}, scheduleSavePreferences() {},
         syncSearchOptionButtons() {}, setEditorEditable() {}, syncModeSurface() {}, postViewState() {}, currentViewState() {},

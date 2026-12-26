@@ -35,8 +35,6 @@ Because the XAML, HTML template and theme JSON are all loaded at runtime, the sh
 - **Quality comes from the design (Ed, 2026-12-26).** When the same kind of fault comes twice, change the design so that it cannot come again, and have `one-path-selftest` refuse the old way. A test for each fault only finds the ones already known.
 - **The shared path is always the default, except where a separate one is genuinely faster (Ed, 2026-12-25).** Then build it, with as little logic as the job needs. Time both first, and record it in the table below: what it skips, why that is safe, and the time before and after. "Might be faster" is not a reason.
 
-**Not yet true everywhere:** the layout is stored in several places, and the keyboard has no owner. `backlog.md`, "Code health plan", is the work. New code keeps the rules now.
-
 Checked on 2026-12-26 against current published guidance, which says the same: [.NET, on catching every error](https://learn.microsoft.com/en-us/dotnet/fundamentals/code-analysis/quality-rules/ca1031); [React](https://react.dev/learn/choosing-the-state-structure.md) and [Flutter](https://docs.flutter.dev/app-architecture/concepts.html), on storing a fact once; [Google, on joining code too early](https://testing.googleblog.com/2024/05/dont-dry-your-code-prematurely.html).
 
 | Fast path | Skips | Why it is safe | Measured |
@@ -128,6 +126,11 @@ Every kind of document (text, Markdown, book, Word, PDF, picture, HTML) is opene
 
 `SafeFile` writes every file that matters: beside the old one, then swapped in, so a crash half-way leaves the old one whole. A file the
 reader could miss is never written any other way; what TypoZen can make again (a book's unpacked copy, a flag) may be. The formats a document can be saved in are chosen before it, in `ChooseSaveFormat`.
+
+### The keyboard and the layout: one owner each
+**The keyboard.** What is typed goes to one thing at a time. In the page, `04f-keyboard.js` gives it: `keyboardTo(box)`, `keyboardToText()`, `returnFocusToText(panel)` when a panel closes, `keyboardOff(panel)`. Nothing else calls `focus()` or `blur()`. Where in the text the caret then is, is another job: `placeCaret` and `placeSelection`. In the window, `KeyboardToPage()` gives it to the page on screen, whichever that is. The window's own menus and dialogs use WPF's focus.
+
+**The layout.** The page holds it, in `state.mode`, `state.columns` and `state.pageAdvance`, and only `setLayout()` (`01-core.js`) changes them. The class `two-col-layout` is drawn from it at once; `page-mode` says that pages have been laid out, which `syncPaginationClass` does. The page tells the window with one message, `view_state:`, once a change is complete. The window keeps what it was last told in `_viewMode`, `_viewColumns` and `_viewScroll` (`TypoZen_Layout.cs`), and works the rest out. A tab's own layout, to come back to, is `KeepLayout`'s.
 
 ### Errors: one door
 Every fault ends as a `FAULT` line in `debug.log`, with where it was; the same one is written once, and nothing in Privacy Mode. The action that failed stops, and the window goes on.
@@ -322,6 +325,7 @@ The engine is ordered modules sharing one global scope (not ES modules), loaded 
 | `04c-history.js` | Undo and redo |
 | `04d-selection.js` | The caret and selection: one record |
 | `04e-view-caret.js` | The caret carried to another view, layout or tab |
+| `04f-keyboard.js` | Who has the keyboard: the text, a box, a list or a dialog |
 | `05-model.js` | `DocumentModel`, virtualization, loading |
 | `05-images.js` | Pictures: loading, and what shows when one is missing |
 | `05-page-keys.js` | Keys and the wheel that move the page, not the text |

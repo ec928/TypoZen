@@ -135,7 +135,7 @@ try {
         }); await quiet();
         const replaced = await doc();
         ok(n === orig.split('scroll marker').length - 1 && replaced === orig.split('scroll marker').join('SCROLL MARKER'), layout + ': Replace All replaces every match and nothing else (' + n + ')');
-        await page.evaluate(() => { try { focusEditorNoScroll(); } catch (e) { } });
+        await page.evaluate(() => { try { keyboardToText(); } catch (e) { } });
         ok(await undoAll(orig), layout + ': Undo takes Replace All back');
         console.log('  ..   ' + layout + ': ' + passed + ' passed, ' + failed + ' failed so far');
     }

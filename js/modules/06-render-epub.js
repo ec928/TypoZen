@@ -232,10 +232,7 @@
             }
             if (sizeHold) holdPageSizeUntilResize(sizeHold.w, sizeHold.h);
             const vp = takePendingViewProfile();
-            if (vp && (vp.cols === 1 || vp.cols === 2) && editor) {
-                editor.classList.toggle('two-col-layout', vp.cols === 2);
-                state.viewColumns = vp.cols;
-            }
+            if (vp && (vp.cols === 1 || vp.cols === 2)) setLayout({ columns: vp.cols });
 
             // The last document off the page, and the last book's leavings with it, before anything
             // below restyles what is there.
@@ -1391,14 +1388,11 @@
          * is shown before the book is mounted, since a layout measured at width 0 poisons PageChunks.
          */
         function showBookView() {
-            state.mode = 'reader';
-            state.viewScroll = 'pagination';
-            state.pageAdvance = true;
+            setLayout({ mode: 'reader', pages: true });
             editor.classList.add('page-mode', 'reader-mode');
             setEditorEditable(false);
             PageMap.invalidate();
             syncModeSurface();
-            postMsg('mode_changed:reader');
             postViewState(currentViewState());
         }
 
@@ -1513,11 +1507,9 @@
             clearBookSession();
             try {
                 // Strip book layout always. Drop forced Pages; Preview/Source decide scroll.
-                state.pageAdvance = false;
+                setLayout({ pages: false, columns: 1 });       // two columns are only ever in pages
                 if (editor) {
                     editor.classList.remove('page-mode', 'reader-mode');
-                    // two-col without pagination is invalid for preview scroll
-                    editor.classList.remove('two-col-layout');
                     PageGeometry.clear();
                     editor.scrollLeft = 0;
                 }
@@ -1528,13 +1520,7 @@
                 // Destination mode FIRST, then editability. Calling setEditorEditable while
                 // state.mode was still 'reader' left contenteditable=false and re-applied
                 // .reader-mode after we stripped it — Preview chrome, dead typing.
-                if (state.mode === 'reader') {
-                    state.mode = 'wysiwyg';
-                    state.viewMode = 'preview';
-                    state.viewScroll = 'scroll';
-                    state.viewColumns = 1;
-                    postMsg('mode_changed:wysiwyg');
-                }
+                if (state.mode === 'reader') setLayout({ mode: 'wysiwyg' });
                 // Markdown/txt: Preview edits; Source uses the textarea; never Reader.
                 setEditorEditable(state.mode === 'wysiwyg');
 
@@ -2671,7 +2657,7 @@
                 r.selectNodeContents(line);
                 r.collapse(false);
                 selectRange(r);
-                focusEditorNoScroll();
+                keyboardToText();
                 updateActiveBlock();
                 rememberSelection(true);
             }, true);

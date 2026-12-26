@@ -197,7 +197,7 @@
             m.classList.add('open');
             // The half most likely to need typing gets the caret: a new link already has
             // its text from the selection, an edit usually needs neither or both.
-            (anchor ? hIn : (tIn.value ? hIn : tIn)).focus();
+            keyboardTo(anchor || tIn.value ? hIn : tIn);
         }
 
         (function wireLinkModal() {

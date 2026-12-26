@@ -47,6 +47,11 @@
         } catch (e) { return otherwise; }
     };
 
+    /** Kept in the page for the next start. The browser refuses when its store is full or off, and the app has its own copy. */
+    window.tzKeep = function (key, value) {
+        tzMayFail('the store may be full or off', function () { localStorage.setItem(key, value); });
+    };
+
     window.addEventListener('error', function (e) {
         // Not a fault: the browser put off telling an observer to the next frame. It carries no error.
         if (!e.error && /^ResizeObserver loop/.test(e.message || '')) return;

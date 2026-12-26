@@ -112,7 +112,7 @@
         function insertPastedPlainText(text, fromHtml) {
             text = cleanPastedText(text == null ? '' : String(text), fromHtml);
             if (!text) return;
-            if (state.mode === 'source') sourceEditor.focus(); else bringCaretBack();
+            if (state.mode === 'source') keyboardToText(); else bringCaretBack();
             if (state.mode === 'source') {
                 sourceEdit(sourceEditor.selectionStart, sourceEditor.selectionEnd, text);
             } else editStep(function () { pasteAtCaret(text, fromHtml); });

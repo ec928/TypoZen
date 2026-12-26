@@ -869,8 +869,7 @@
                 if (input) {
                     setTimeout(() => {
                         if (noFocus) return;
-                        input.focus({preventScroll:true});
-                        input.select();
+                        keyboardTo(input, { select: true });
                         armSidebarSearchIdle();
                     }, 10);
                 }

@@ -119,7 +119,7 @@ try {
         const pos = t.nodeValue.indexOf(w);
         const r = document.createRange(); r.setStart(t, pos); r.setEnd(t, pos + w.length);
         const s = getSelection(); s.removeAllRanges(); s.addRange(r);
-        if (editor.isContentEditable) focusEditorNoScroll();
+        if (editor.isContentEditable) keyboardToText();
         
         rememberSelection(true);
         const box = r.getBoundingClientRect();
@@ -132,7 +132,7 @@ try {
         const t1 = document.createTreeWalker(b1, NodeFilter.SHOW_TEXT).nextNode();
         const r = document.createRange(); r.setStart(t0, 0); r.setEnd(t1, t1.nodeValue.length);
         const s = getSelection(); s.removeAllRanges(); s.addRange(r);
-        focusEditorNoScroll();
+        keyboardToText();
         
         rememberSelection(true);
         

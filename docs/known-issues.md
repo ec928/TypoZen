@@ -83,6 +83,10 @@ the file was not touched. In 0.33.7 and 0.33.8, seen in the installed app with a
 `REDRAW_MOST`. Opening one clears the undo history with a function that 0.33.7 had taken out, and an empty `catch` hid the error. They now
 have no undo, as they are read-only. `basic-features-browser`
 
+### With a PDF on screen, Edit > Copy copied from the document behind it — **fixed** (after 0.33.8)
+
+Or nothing, if nothing was selected there. Ctrl+C was right. The window asked the editor's page, not the one on screen. `focus-handover-app`
+
 ### Two faults that empty catches hid — **fixed** (after 0.33.8)
 
 Both showed as soon as the page's errors were reported (`backlog.md`, "Code health plan", step 1).

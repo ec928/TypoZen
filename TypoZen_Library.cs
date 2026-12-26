@@ -99,11 +99,7 @@ namespace TypoZen
             Surface under = SurfaceOf(ActiveTab());
             _pdfSurfaceVisible = under == Surface.Pdf;
             _nativeSurfaceVisible = under == Surface.Native;
-            if (_libraryReturnCols == 2 && _viewColumns != 2)
-            {
-                try { ApplyColumnWindowGeometry(2); } catch (Exception fault) { Fault.Report(fault); }
-                _viewColumns = 2;
-            }
+            if (_libraryReturnCols == 2) ShowColumns(2);
         }
 
         /// <summary>The active tab back on screen, as it was: nothing is loaded again.</summary>
@@ -116,7 +112,7 @@ namespace TypoZen
             else SendMsg("cmd:view_sync");      // the Library locked the view controls; the page says how it is
             RefreshEditingAvailability();
             if (tab != null) try { ApplyStatusLayout(StatusTypeOf(tab)); } catch (Exception fault) { Fault.Report(fault); }
-            if (on == Surface.Editor) FocusEditorView();
+            if (on == Surface.Editor) KeyboardToPage();
             RebuildTabStrip();
         }
 
@@ -192,11 +188,7 @@ namespace TypoZen
             catch (Exception fault) { Fault.Report(fault); }
             Program.PerfMark("library chrome: cols=" + _viewColumns + " twoCol=" + _prefs.IsTwoCol
                 + " state=" + WindowState + " width=" + Width);
-            if (_viewColumns == 2)
-            {
-                try { ApplyColumnWindowGeometry(1); } catch (Exception fault) { Fault.Report(fault); }
-                _viewColumns = 1;
-            }
+            ShowColumns(1);
             int t = LibraryThemeIndex();
             if (t >= 0)
             {

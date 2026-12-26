@@ -361,7 +361,7 @@
                 if (state.mode === 'source') {
                     const n = sourceEditor.value.length;
                     const s = Math.min(Math.max(0, caret.start | 0), n), e = Math.min(Math.max(0, caret.end == null ? s : caret.end | 0), n);
-                    sourceEditor.focus();
+                    keyboardToText();
                     sourceEditor.setSelectionRange(s, e, caret.dir === 'backward' ? 'backward' : 'forward');
                     sourceEditor.reveal(e);             // undone off screen: show it, as Preview does
                     rememberSelection(true);

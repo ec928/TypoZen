@@ -46,13 +46,13 @@
             // Last, with everything above in place. One surface+chrome path so the host's mode
             // buttons match #editor vs Source.
             ['mode', () => state.mode || 'wysiwyg', v => {
-                state.mode = v === 'source' || v === 'reader' ? v : 'wysiwyg';
+                setLayout({ mode: v === 'source' || v === 'reader' ? v : 'wysiwyg' });
                 if (state.mode === 'source') {
                     const text = getMarkdownContent();
                     if (text && text.trim() !== '') sourceEditor.value = text;
                 } else setEditorEditable(state.mode === 'wysiwyg');
-                postMsg('mode_changed:' + state.mode);
                 syncModeSurface();
+                postViewState(currentViewState());
             }]
         ];
         function findOption(id) { return document.getElementById(id) || {}; }
@@ -74,7 +74,7 @@
             prefs.themeIndex = state.themeIndex || 0;
             prefs.themeName = state.themeName || '';
             prefs.margin = state.margin || 'narrow';
-            localStorage.setItem('typozen_prefs', JSON.stringify(prefs));   // storage off or full
+            tzKeep('typozen_prefs', JSON.stringify(prefs));
         }
 
         function applySavedPrefs(saved) {

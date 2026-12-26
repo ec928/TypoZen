@@ -19,6 +19,7 @@
     "04c-history.js",
     "04d-selection.js",
     "04e-view-caret.js",
+    "04f-keyboard.js",
     "05-model.js",
     "05-images.js",
     "05-page-keys.js",

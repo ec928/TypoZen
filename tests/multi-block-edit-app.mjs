@@ -87,7 +87,7 @@ try {
                 const sel = window.getSelection();
                 sel.removeAllRanges();
                 sel.addRange(range);
-                focusEditorNoScroll();
+                keyboardToText();
                 sel.removeAllRanges();
                 sel.addRange(range);
                 await s(300);

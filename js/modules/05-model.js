@@ -68,9 +68,8 @@
                 // Force Source mode so the user sees the full text immediately.
                 // Also apply view_set so host Mode chrome and state.mode stay aligned —
                 // otherwise Ctrl+F still searched the old model while Source showed the file.
-                state.mode = 'source';
+                setLayout({ mode: 'source' });
                 syncModeSurface();
-                postMsg('mode_changed:source');
                 postViewState(currentViewState());
                 handleCommand('view_set:mode:source');
                 if (mainContainer) mainContainer.scrollTop = 0;

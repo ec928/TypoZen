@@ -64,7 +64,7 @@ try {
         
         const A = editor.querySelector('.block[data-model-index="' + x + '"]');
         const B = editor.querySelector('.block[data-model-index="' + y + '"]');
-        focusEditorNoScroll();
+        keyboardToText();
         const r = document.createRange();
         r.selectNodeContents(B);
         r.setStart(A, 0);

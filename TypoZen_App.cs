@@ -911,11 +911,6 @@ namespace TypoZen
         // Phase 3A view selectors
         private Border _grpMode;
         private readonly Dictionary<string, Button> _segments = new Dictionary<string, Button>();
-        // Last state the page resolved. Cached only so a two-state button knows which
-        // value to ask for next and so a column change can swap the window geometry.
-        private int _viewColumns = 1;
-        private string _viewScroll = "scroll";
-        private string _viewMode = "preview";
         private bool _sidebarOpen = true;
         /// <summary>Each page has its own sidebar, and reports it only when it changes. Kept for
         /// both, or the button stayed lit over a document after a PDF with its outline open.</summary>
@@ -929,8 +924,6 @@ namespace TypoZen
             UpdateChromeWatch();
             SetToolbarActive(FindElement("btnToggleSidebar") as Button, _sidebarOpen);
         }
-        private string _editorMode = "wysiwyg"; // "wysiwyg", "reader", "source"
-        private bool _isPageAdvanceMode;
         private SolidColorBrush _modeSourceBorder = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#A855F7"));
         private SolidColorBrush _modeSourceBg = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#33A855F7"));
         private int _currentThemeIndex = 0;
@@ -1435,7 +1428,7 @@ namespace TypoZen
                 bool foreground = TryForceForeground();
                 
                 Focus();
-                if (foreground && _webView != null) _webView.Focus();
+                if (foreground) KeyboardToPage();
             }
             catch (Exception fault) { Fault.Report(fault); }
         }
@@ -1653,12 +1646,12 @@ namespace TypoZen
             BindClick("mSelectAll", (s, e) => SendMsg("cmd:select_all"));
             BindClick("mFind", (s, e) =>
             {
-                FocusEditorView();
+                KeyboardToPage();
                 SendMsg("cmd:find");
             });
             BindClick("mGoToPage", (s, e) =>
             {
-                FocusEditorView();
+                KeyboardToPage();
                 SendMsg("cmd:goto_page");
             });
             BindClick("mMarkToggle", (s, e) => SendMsg("cmd:mark_toggle"));
@@ -1737,7 +1730,7 @@ namespace TypoZen
                     _lblChapter.MouseLeftButtonUp += (s, e) =>
                     {
                         if (_librarySurfaceVisible || _chapterBlockIndex < 0) return;
-                        FocusEditorView();
+                        KeyboardToPage();
                         SendMsg("cmd:goto_chapter");
                     };
                 }
@@ -1756,7 +1749,7 @@ namespace TypoZen
                     clearSearch.MouseLeave += (s, e) => clearSearch.TextDecorations = null;
                     clearSearch.MouseLeftButtonUp += (s, e) =>
                     {
-                        try { var view = ActiveSurfaceView(); if (view != null) view.Focus(); } catch (Exception fault) { Fault.Report(fault); }
+                        KeyboardToPage();
                         SendMsg("cmd:clear_search");
                     };
                 }
@@ -2466,7 +2459,7 @@ namespace TypoZen
                 string c = cmd;
                 Dispatcher.BeginInvoke(new Action(() =>
                 {
-                    FocusEditorView();
+                    KeyboardToPage();
                     SendMsg(c);
                 }), DispatcherPriority.Send);
                 return;
@@ -2557,7 +2550,7 @@ namespace TypoZen
                 { ExportPdf(); e.Handled = true; }
                 else if (e.Key == Key.G)
                 {
-                    e.Handled = SendToFocusedEditor("cmd:goto_page");
+                    e.Handled = SendToPageWithKeyboard("cmd:goto_page");
                 }
                 else if (e.Key == Key.M && (Keyboard.Modifiers & ModifierKeys.Shift) == ModifierKeys.Shift)
                 {
@@ -2625,11 +2618,11 @@ namespace TypoZen
                 }
                 else if (e.Key == Key.F)
                 {
-                    e.Handled = SendToFocusedEditor("cmd:find");
+                    e.Handled = SendToPageWithKeyboard("cmd:find");
                 }
                 else if (e.Key == Key.H)
                 {
-                    e.Handled = SendToFocusedEditor("cmd:find_replace");
+                    e.Handled = SendToPageWithKeyboard("cmd:find_replace");
                 }
                 else if (e.Key == Key.W) { CloseActiveTab(); e.Handled = true; }
                 else if (e.Key == Key.Tab)
@@ -5434,7 +5427,7 @@ namespace TypoZen
                 // Source only scrolls and Reader is only ever in pages: the tab's own layout comes
                 // back with the mode that has it.
                 if (value != "source") RequestTabLayout(ActiveTab());
-                FocusEditorView();
+                KeyboardToPage();
             };
         }
 
@@ -5510,18 +5503,9 @@ namespace TypoZen
         /// </summary>
         private void RenderViewSelectors(string mode, int columns, string scroll)
         {
-            SelectSegment("btnModeSource", mode == "source");
-            SelectSegment("btnModePreview", mode == "preview");
-            SelectSegment("btnModeReader", mode == "reader");
-            // Window geometry is remembered per column count, so switching columns also
-            // restores the size the user last chose for that layout. Do this before the
-            // cached value moves on -- the outgoing rect belongs to the old column count.
-            if (columns != _viewColumns) ApplyColumnWindowGeometry(columns);
-
-            _viewColumns = columns;
+            ShowMode(mode);
+            ShowColumns(columns);
             _viewScroll = scroll;
-            _viewMode = mode;
-            _isPageAdvanceMode = (scroll == "pagination");
 
             // tab.Columns is NOT written here.
             //
@@ -5536,10 +5520,6 @@ namespace TypoZen
             // choosing a layout. RequestTabLayout / view_state only *apply* or
             // *paint* — they never overwrite memory.
 
-            // Keep legacy mode chrome in step for Word Wrap / toolbars that still read it.
-            if (mode == "source") _editorMode = "source";
-            else if (mode == "reader") _editorMode = "reader";
-            else _editorMode = "wysiwyg";
             RefreshEditingAvailability();
 
             // A book has no Source and no Preview. There is no markdown behind it to
@@ -6149,7 +6129,7 @@ namespace TypoZen
                     // Navigation can reset zoom on some runtimes — re-apply
                     ApplyZoomToWebView();
                     UpdateZoomLabel();
-                    if (!_waiting) _webView.Focus();
+                    if (!_waiting) KeyboardToPage();
 
                     // The page starts with no speech engine and is told here whether one is
                     // installed. It loads nothing until a Kokoro voice is actually chosen.
@@ -7081,10 +7061,7 @@ namespace TypoZen
             {
                 // "view_state:<mode>,<columns>,<scroll>"
                 //
-                // Paint synchronously. mode_changed: updates Mode pills on this same
-                // message thread. When view_state was deferred via BeginInvoke, a later
-                // mode_changed could run first and then a stale view_state repainted
-                // Source over a live WYSIWYG surface ("fake Source" on cold start).
+                // Paint synchronously: put off, one could arrive after the next and show the wrong mode.
                 //
                 // While a native tab is active the editor WebView still posts prefs
                 // echoes; those must not overwrite PaintNativeChrome (Reader).
@@ -7175,7 +7152,7 @@ namespace TypoZen
                 // page has already focused its own control -- typing then went to the menu.
                 Dispatcher.BeginInvoke(new Action(() =>
                 {
-                    FocusEditorView();
+                    KeyboardToPage();
                 }), DispatcherPriority.Input);
             }
             else if (msg == "save_shortcut" || msg == "save_as_shortcut")
@@ -7330,38 +7307,6 @@ namespace TypoZen
                 // priority as menu Open, or nested script/message pumps starve.
                 string path = msg.Substring(15);
                 Dispatcher.BeginInvoke(new Action(() => LoadFileFromPath(path)),
-                    DispatcherPriority.Normal);
-            }
-            else if (msg.StartsWith("mode_changed:", StringComparison.Ordinal))
-            {
-                // Word Wrap is enabled or greyed out by mode, so the field has to be
-                // current before the refresh runs. RenderViewSelectors sets it too, from
-                // view_state:, but a mode change is reported by both and whichever
-                // arrives first must leave the same answer behind.
-                //
-                // Native HTML/PDF/media: ignore the hidden editor's mode (prefs often
-                // restore "source") so Source does not light over Reader chrome.
-                if (ShouldIgnoreEditorModeChrome())
-                    return;
-                string m = msg.Substring(13);
-                if (string.IsNullOrEmpty(m)) m = "wysiwyg";
-                _editorMode = m;
-                // Keep Mode pillbox and _viewMode aligned (load_content_plain only posted
-                // mode_changed without a view_state, so Source lit Reader after HTML→Source).
-                if (string.Equals(m, "source", StringComparison.OrdinalIgnoreCase))
-                    _viewMode = "source";
-                else if (string.Equals(m, "reader", StringComparison.OrdinalIgnoreCase))
-                    _viewMode = "reader";
-                else
-                    _viewMode = "preview";
-                try
-                {
-                    SelectSegment("btnModeSource", _viewMode == "source");
-                    SelectSegment("btnModePreview", _viewMode == "preview");
-                    SelectSegment("btnModeReader", _viewMode == "reader");
-                }
-                catch (Exception fault) { Fault.Report(fault); }
-                Dispatcher.BeginInvoke(new Action(RefreshEditingAvailability),
                     DispatcherPriority.Normal);
             }
         }
@@ -8558,7 +8503,7 @@ namespace TypoZen
             // for the editor then would shut Edit as it opens, so a user could not run the
             // pointer along the bar (Ed, 2026-12-03). Edit's own close hands the caret back.
             if (AnyTopMenuOpen()) return;
-            FocusEditorView();
+            KeyboardToPage();
             SendMsg("cmd:restore_editor_focus");
         }
 
@@ -8730,10 +8675,9 @@ namespace TypoZen
         {
             if (!IsDocumentEditable()) return false;
             // Source always wraps via the textarea path.
-            if (string.Equals(_viewMode, "source", StringComparison.OrdinalIgnoreCase)) return true;
-            if (string.Equals(_editorMode, "source", StringComparison.OrdinalIgnoreCase)) return true;
+            if (_viewMode == "source") return true;
             // Preview: only when scrolling, not paginated.
-            return !_isPageAdvanceMode && !string.Equals(_viewScroll, "pagination", StringComparison.OrdinalIgnoreCase);
+            return !ShownInPages;
         }
 
         /// <summary>
@@ -8839,14 +8783,12 @@ namespace TypoZen
             if (ActiveTabIsNativeSurface()) return false;
             if (ActiveTab() != null && IsReadOnlyTab(ActiveTab()))
                 return false;
-            if (string.Equals(_viewMode, "reader", StringComparison.OrdinalIgnoreCase)) return false;
-            if (string.Equals(_editorMode, "reader", StringComparison.OrdinalIgnoreCase)) return false;
-            return true;
+            return _viewMode != "reader";
         }
 
         /// <summary>
         /// True when Mode pills must follow the native surface (Reader for HTML/PDF/…)
-        /// rather than the hidden editor WebView's mode_changed / view_state.
+        /// rather than the hidden editor WebView's view_state.
         /// </summary>
         private bool ShouldIgnoreEditorModeChrome()
         {
@@ -8865,18 +8807,7 @@ namespace TypoZen
         {
             if (string.IsNullOrEmpty(mode)) mode = "preview";
             mode = mode.ToLowerInvariant();
-            _viewMode = mode;
-            if (mode == "source") _editorMode = "source";
-            else if (mode == "reader") _editorMode = "reader";
-            else { _viewMode = "preview"; _editorMode = "wysiwyg"; mode = "preview"; }
-
-            try
-            {
-                SelectSegment("btnModeSource", mode == "source");
-                SelectSegment("btnModePreview", mode == "preview");
-                SelectSegment("btnModeReader", mode == "reader");
-            }
-            catch (Exception fault) { Fault.Report(fault); }
+            ShowMode(mode == "source" || mode == "reader" ? mode : "preview");
 
             try
             {
@@ -9004,7 +8935,7 @@ namespace TypoZen
                     "This document has not been saved to a file yet");
                 // Go to Page needs page numbers: a PDF's, or a document's in Pages. In Scroll and
                 // in a book it did nothing at all (a book moves by its Outline and scrubber).
-                LockWithTip("mGoToPage", !(pdfTab || (_isPageAdvanceMode && !book && !native)),
+                LockWithTip("mGoToPage", !(pdfTab || (ShownInPages && !book && !native)),
                     book || native ? "This document has no page numbers to go to" : "Only in Pages: View > Layout > Pages");
                 LockWithTip("mSavePdfPages", !pdfTab, "Only for a PDF");
                 LockWithTip("mSavePdfImages", !pdfTab, "Only for a PDF");
@@ -9676,16 +9607,11 @@ namespace TypoZen
             return SuppressDocumentTraces() ? "localbooksp" : "localbooks";
         }
 
-        private void FocusEditorView()
-        {
-            try { if (_webView != null) _webView.Focus(); } catch (Exception fault) { Fault.Report(fault); }
-        }
-
         /// <summary>A key whose answer is in the page (a box to type in, say): the page gets the keyboard, then the command.</summary>
-        private bool SendToFocusedEditor(string command)
+        private bool SendToPageWithKeyboard(string command)
         {
             if (_nativeSurfaceVisible) return false;
-            FocusEditorView();
+            KeyboardToPage();
             SendMsg(command);
             return true;
         }
@@ -9872,7 +9798,8 @@ namespace TypoZen
             if (_nativeSurfaceVisible && _webView != null && _webView.CoreWebView2 != null)
             {
                 _helpOverNative = true;
-                try { _webView.Visible = true; _webView.BringToFront(); _webView.Focus(); } catch (Exception fault) { Fault.Report(fault); }
+                try { _webView.Visible = true; _webView.BringToFront(); } catch (Exception fault) { Fault.Report(fault); }
+                KeyboardToPage(_webView);
                 try { _webView.CoreWebView2.PostWebMessageAsString(cmd); } catch (Exception fault) { Fault.Report(fault); }
                 return;
             }
@@ -10113,7 +10040,7 @@ namespace TypoZen
         {
             try
             {
-                FocusEditorView();
+                KeyboardToPage();
                 if (!plain)
                 {
                     byte[] png = null;
@@ -10189,10 +10116,10 @@ namespace TypoZen
         {
             try
             {
-                if (_webView == null || _webView.CoreWebView2 == null) return;
-                if (cut && !IsDocumentEditable()) return;
-                FocusEditorView();
-                string raw = await _webView.CoreWebView2.ExecuteScriptAsync(
+                var core = CoreOnScreen();
+                if (core == null || (cut && !IsDocumentEditable())) return;
+                KeyboardToPage();
+                string raw = await core.ExecuteScriptAsync(
                     "typeof tzMenuCopyOrCut === 'function' ? JSON.stringify(tzMenuCopyOrCut(" + (cut ? "true" : "false") + ")) : ''");
                 if (string.IsNullOrEmpty(raw)) return;
                 string json = Json.Read<string>(raw);
@@ -11742,15 +11669,7 @@ namespace TypoZen
         private void PaintNativeChrome(NativeRole role)
         {
             // Reader-like chrome. HTML: Source + Preview unlock (edit paths); Reader = render.
-            try
-            {
-                SelectSegment("btnModeSource", false);
-                SelectSegment("btnModePreview", false);
-                SelectSegment("btnModeReader", true);
-                _editorMode = "reader";
-                _viewMode = "reader";
-            }
-            catch (Exception fault) { Fault.Report(fault); }
+            ShowMode("reader");
             try
             {
                 bool html = (role == NativeRole.Page);
@@ -12005,7 +11924,7 @@ namespace TypoZen
                     }
                     if (_librarySurfaceVisible || tab != ActiveTab()) return;
                     ShowSurface(Surface.Native);
-                    try { _nativeWebView.Focus(); } catch (Exception fault) { Fault.Report(fault); }
+                    KeyboardToPage();
                 }
                 catch (Exception ex)
                 {
