@@ -327,7 +327,7 @@
             // The word count needs the whole book's text; built in slices when the page is
             // idle, so the reader can turn pages meanwhile. The count follows when it is done.
             buildBookTextInIdle();
-            try { HistoryManager.clear(); } catch (eH) {}
+            HistoryManager.clear();
             // Marks often arrive while the previous document is still in the model (host
             // sends marks_load with fetch_and_load_book). Markdown re-resolves at the end
             // of finishLoadContent; books never did, so every mark stayed "lost" for the

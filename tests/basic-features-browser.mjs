@@ -182,6 +182,36 @@ try {
     check(/<h1[^>]*>\s*Head\s*<\/h1>/.test(html) && /<strong>bold<\/strong>/.test(html) && /<a [^>]*href="https:\/\/example\.com"/.test(html)
         && /<li[^>]*>\s*one/.test(html) && /<table/.test(html) && /Last\./.test(html),
         'the heading, bold, link, list, table and last line are all in it', html.slice(0, 300));
+
+    console.log('\n=== undo in a book leaves the book alone ===');
+    // The history of the document before it was never cleared: Ctrl+Z put that document on the page (0.33.7, 0.33.8).
+    const undoAndRedo = async () => {
+        for (const k of ['KeyZ', 'KeyY']) {
+            await page.keyboard.down('Control'); await page.keyboard.press(k); await page.keyboard.up('Control');
+            await settled(page);
+        }
+        await page.evaluate(() => window.__host('cmd:undo'));
+        await settled(page);
+    };
+    await setup(DOC, false);
+    await page.keyboard.type('TYPED');
+    await settled(page);
+    const chapter = '<html xmlns="http://www.w3.org/1999/xhtml"><head><title>T</title></head><body>'
+        + Array.from({ length: 30 }, (_, i) => '<p>Book paragraph ' + i + '.</p>').join('') + '</body></html>';
+    await page.evaluate((j) => loadBookPayload(j, -1), JSON.stringify({ fmt: 2, title: 'A book', author: 'Test', source: 'a.epub',
+        assetsBase: 'https://localbooks/a/', css: [], cssDirs: [], toc: [], landmarks: [], docs: [{ href: 'c.xhtml', html: chapter }] }));
+    await settled(page);
+    const onPage = () => page.evaluate(() => ({ lines: DocumentModel.blocks.length, text: document.getElementById('editor').innerText.replace(/\s+/g, ' ').slice(0, 60) }));
+    const book = await onPage();
+    check(book.lines === 30 && /^Book paragraph 0\./.test(book.text), 'the book is on the page', book);
+    await undoAndRedo();
+    const after = await onPage();
+    check(after.lines === 30 && after.text === book.text, 'Ctrl+Z, Ctrl+Y and Edit > Undo leave it there', after);
+    await setup(DOC, false);
+    await page.keyboard.type('AGAIN');
+    await page.keyboard.down('Control'); await page.keyboard.press('KeyZ'); await page.keyboard.up('Control');
+    await settled(page);
+    check((await md()) === DOC, 'and a document opened after it has its undo', await md());
 } finally {
     await browser.close();
 }

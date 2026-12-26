@@ -89,11 +89,17 @@
                 this.timer = null;
             },
 
-            /** A document opened: its text is what undo stops at. */
-            startWith(content) {
+            /** Nothing to undo or redo: a book, which is read-only. */
+            clear() {
                 this._flushTimer();
                 this._extendTop = false;
                 this.undoStack = [];
+                this.redoStack = [];
+            },
+
+            /** A document opened: its text is what undo stops at. */
+            startWith(content) {
+                this.clear();
                 this._push(this._stateFromContent(content));
             },
             resetToCurrent() { this.startWith(getMarkdownContent(false)); },
@@ -101,6 +107,7 @@
             /** What was typed since the last step becomes one, or joins a step that is waiting for it. */
             catchUp(content) {
                 this._flushTimer();
+                if (DocumentModel.isBook()) return;
                 const now = this._stateFromContent(content == null ? getMarkdownContent(false) : content), top = this._top();
                 const joins = this._extendTop && this.undoStack.length > 1;
                 if (top && this._sameContent(now.content, top.content)) return;
