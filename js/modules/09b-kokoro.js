@@ -145,7 +145,6 @@ async function setupKokoro(silent = false, successMsg = "Kokoro is ready. Pick a
         _isKokoroReady = true;
         if (_readCaption.start) readCaption('start', null);
         _audioCtx = new (window.AudioContext || window.webkitAudioContext)();
-        postMsg("cmd:kokoro_ready");
 
         if (!silent) {
             showSpeechNotice(successMsg, 4000);

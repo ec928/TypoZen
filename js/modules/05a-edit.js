@@ -315,7 +315,6 @@
             const put = function () {
                 const b = at.anchor && lineOnPage(at.anchor.index) || showLine(at.line);
                 if (!b) return;
-                window.isProgrammaticFocus = true;
                 focusBlock(b);
                 if (at.anchor) drawSelection(at.anchor, { index: at.line, offset: at.offset | 0 });
                 else putCaretInLine(b, at);

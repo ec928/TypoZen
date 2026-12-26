@@ -373,19 +373,15 @@
                             currentTwoColPage = (pageWindowingActive() && PageChunks.mounted >= 0)
                                 ? PageChunks.prefixPages(PageChunks.mounted) + pageForBlock
                                 : pageForBlock;
-                            window.showDebugTelemetry('ensureVisible: 2col seed page=' + pageForBlock +
-                                ' scrollLeft=' + editor.scrollLeft);
                         }
                         return;
                     }
                     DocumentModel.ensureHeights();
                     const y = Math.max(0, DocumentModel.prefixHeight(bi) - pad);
-                    window.showDebugTelemetry('ensureVisible: seeding scroll to ' + y);
                     mainContainer.scrollTop = y;
                 } catch (eS) { window.tzLogException('ensureVisible', eS); }
                 if (DocumentModel.virtEnabled) {
                     // Lock pin to target block — do not re-anchor from noisy scrollTop
-                    window.showDebugTelemetry('ensureVisible: calling mountVirtWindow anchorIndex=' + bi);
                     mountVirtWindow(true, { anchorIndex: bi, anchorOffset: -pad });
                 }
             }
@@ -526,12 +522,10 @@
             rememberStickyLine(line);
             const loc = modelLocationFromDocumentLine(line);
             const bi = loc.blockIndex;
-            window.showDebugTelemetry('restoreSticky: line=' + line + ' maps to blockIndex=' + bi);
             const el = ensureModelBlockVisible(bi, { topPad: pad });
             const held = caretOffset == null ? heldViewCaretFor(line1Based) : null;
             let caretLine = 0;
             if (el) {
-                window.showDebugTelemetry('restoreSticky: ensureModelBlockVisible returned el, setting focus');
                 // An edit's reload (caretOffset given) already placed the caret -- a
                 // paste over the cut may have moved it lines on. Leave a live caret
                 // where it is; put one at the edit only if the remount lost it.

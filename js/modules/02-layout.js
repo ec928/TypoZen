@@ -1939,10 +1939,6 @@
                 if (_warmPageChunk && _warmPageChunk.index === c) _warmPageChunk = null;
             }
             PageChunks.mounted = c;
-            if (window.__tzDebugLog) {
-                window.showDebugTelemetry('mountPageChunk ' + c + ' blocks ' + start + '..' +
-                    (end - 1));
-            }
 
             // The book's text size before the range is laid out, so the one layout below is
             // the final one (normaliseBookTextSize: computed styles only).
@@ -2472,8 +2468,6 @@
                 // position. Recording it here means a later width change re-derives from
                 // it rather than from whatever happens to be on screen afterwards.
                 _readingAnchor = anchorBlock;
-                window.showDebugTelemetry('goToPage: block ' + anchorBlock + ' is on page ' +
-                    PageMap.current() + ' of ' + PageMap.count());
 
                 // Ranges are over live DOM; remount/page turn/column switch invalidates them.
                 // mountPageChunk already repaints, but goToPage without a remount does not.

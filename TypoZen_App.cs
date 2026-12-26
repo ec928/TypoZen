@@ -189,8 +189,7 @@ namespace TypoZen
         internal static readonly string WaitingEventName = @"Local\TypoZen_Waiting_v1_" + System.Security.Principal.WindowsIdentity.GetCurrent().User.Value + InstallDiscriminator;
 
         // Telemetry log. Off unless --debug is passed (or TYPOZEN_DEBUG is set), so an
-        // ordinary run never writes debug.log next to the executable. TypoZen_Debug.bat
-        // launches with the flag for column/pagination work.
+        // ordinary run writes only faults to debug.log. The app suites run with it.
         internal static bool DebugLogEnabled;
 
         /// <summary>
@@ -1786,14 +1785,6 @@ namespace TypoZen
             BindClick("mHelpSyntax", (s, e) => ShowHelpPanel("cmd:help_syntax"));
             BindClick("mHelpNarration", (s, e) => ShowNarrationHelp());
             BindClick("mHelpGuide", (s, e) => OpenUserGuide());
-            BindClick("mToggleDebug", (s, e) => SendMsg("cmd:toggle_debug_hud"));
-            // The Debug HUD is for diagnosing, so the menu offers it only in a --debug run
-            // (Ed, 2026-12-02). Ctrl+Shift+D still works in any run.
-            if (!Program.DebugLogEnabled)
-            {
-                var dbgItem = FindElement("mToggleDebug") as UIElement;
-                if (dbgItem != null) dbgItem.Visibility = Visibility.Collapsed;
-            }
             // About is an in-page themed panel (same shell as F1 help), not a system MessageBox.
             BindClick("mAbout", (s, e) => ShowHelpPanel("cmd:help_about"));
 
@@ -2633,13 +2624,6 @@ namespace TypoZen
                 else if (e.Key == Key.OemPlus || e.Key == Key.Add) { ZoomBy(+ZoomStep); e.Handled = true; }
                 else if (e.Key == Key.OemMinus || e.Key == Key.Subtract) { ZoomBy(-ZoomStep); e.Handled = true; }
                 else if (e.Key == Key.D0 || e.Key == Key.NumPad0) { ResetZoom(); e.Handled = true; }
-                // Inside the Ctrl branch: it sat on the else of `if (Ctrl held)`, so it could
-                // only run with Ctrl up and Ctrl+Shift+D never reached it.
-                else if (e.Key == Key.D && (Keyboard.Modifiers & ModifierKeys.Shift) == ModifierKeys.Shift)
-                {
-                    SendMsg("cmd:toggle_debug_hud");
-                    e.Handled = true;
-                }
             }
             else if (e.Key == Key.F1) { ShowHelpPanel("cmd:help_syntax"); e.Handled = true; }
             // F7 was Reveal Markdown on Focus (removed 0.21.30); swallowed so it does nothing.
@@ -8036,7 +8020,6 @@ namespace TypoZen
         // here has been looked at on a real page, which is not true of an open field.
         private static readonly double[] LineSpacingPresets = { 1.2, 1.4, 1.6, 1.8 };
         private static readonly int[] ParaSpacingPresets = { 1, 3, 7, 12 };
-        private static readonly int[] FontSizePresets = { 13, 16, 20, 24 };
 
         
         /// <summary>
@@ -10405,9 +10388,7 @@ namespace TypoZen
             {
                 yield return "menuEdit";
                 yield return "menuFormat";
-                // Help stays: ShowHelpPanel shows its panels over a native tab. Only the
-                // Debug HUD goes -- it overlays the editor page, which a native tab hides.
-                yield return "mToggleDebug";
+                // Help stays: ShowHelpPanel shows its panels over a native tab.
                 foreach (string n in NativeDeadViewItems) yield return n;
             }
         }

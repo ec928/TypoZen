@@ -183,12 +183,6 @@ function tzDecodeUrl(s, otherwise) {
             pageAdvance: false          // in pages, not scrolling
         };
 
-        // Counts any listener still bound to an individual .block. Editing is routed
-        // through #editor because only the editing host receives these events; anything
-        // registered per block is unreachable, which is how several handlers came to be
-        // silently dead. Stays at zero — the E2E asserts it.
-        window.__tzBlockFire = { keydown: 0, input: 0 };
-
         const editor = document.getElementById('editor');
         // CodeMirror, behaving like the textarea it replaced (01a-source.js).
         const sourceEditor = createSourceSurface(document.getElementById('source-cm'));

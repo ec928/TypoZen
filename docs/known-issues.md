@@ -353,7 +353,7 @@ copied into the profile before the browser starts (`SeedHyphenation`). `--disabl
 because it also stops Chromium reading a dictionary already there; `--component-updater=url-source=` a dead
 local address replaces it, and a network log shows nothing fetched. No slower on a novel or on one paragraph of
 120,000 characters, in any layout. This is not the soft-hyphen attempt that froze the app
-(`excellent_justification_plan.md`). `core-smoke-app` and `packaged-smoke-app` check that a word really breaks.
+(`archive/excellent_justification_plan.md`). `core-smoke-app` and `packaged-smoke-app` check that a word really breaks.
 
 **Limits:** other languages are not hyphenated. A page laid out before the browser has read the dictionary gets
 none until the next launch: 1 in 18 in a bare WebView2 with no delay, never seen in TypoZen, whose page takes
@@ -1226,7 +1226,7 @@ The bar was also redesigned into a 3x2 grid with new icons, a "Read from here" b
 
 ## If something still feels wrong
 
-1. Reproduce once with Debug HUD (Ctrl+Shift+D): sticky line, find index, mode.
+1. Reproduce once and look in `debug.log`.
 2. Prefer a new entry here over reopening a “fixed” section without evidence.
 3. Page-number drift on first pass through a huge book is the product limit above, not a
    regression of mark resolve or search jump.

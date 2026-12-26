@@ -50,8 +50,8 @@ the change touches. A release only when it holds something Ed would notice.
    of a page is `PAGE_COMMANDS` in `03-shell.js`: one entry for each message, each with its own function. They were one function of 1,064 lines
    and one of 643. The code was moved, not rewritten. The other large functions wait until work takes us there.
 
-**Along the way:** unused styles (`.tts-player`, `.tts-btn`, `.tts-div`, `.tts-settings-pop`, `.tz-help-note`, `.tz-help-link`, `.tz-about-sub`,
-`.tz-glyph-text`, `.search-item-image`) and unused constants (`FontSizePresets`, `FallbackModel`, `STRIP`).
+**Along the way. Done** (after 0.33.8). The Debug HUD (Ctrl+Shift+D, Help) and its launcher are gone, with nine unused styles, the traces only
+they showed, and names nothing used. `debug.log`, `--debug` and the test hooks stay: every fault is logged, and the app suites need them.
 
 **What to expect.** Fewer faults, and faults that say where they are; a shorter release. Less code mostly in the tests (48,000 lines):
 the app gets less than 2% smaller, as 0.33.7 already took out 14,000 lines. No faster app: in a 4,582-line file a letter takes

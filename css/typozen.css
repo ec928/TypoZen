@@ -221,9 +221,6 @@
             font-size: 0.95em;
             opacity: 0.9;
         }
-        .search-item-image {
-            cursor: pointer;
-        }
         /* Hover is a neutral wash, deliberately not the accent. Hover and the selected row
            both used var(--accent-bg) -- the differing fallbacks never applied, because that
            variable is always set -- so they rendered identically and a hovered row looked
@@ -1716,12 +1713,6 @@
             justify-content: center;
             flex: none;
         }
-        .tz-glyph-text {
-            font-family: var(--ui-font);
-            font-weight: 600;
-            font-size: 13px;
-            text-decoration: line-through;
-        }
         .tz-glyph .mark-rib { margin: 0; }
         #tablePop .tz-iconbar {
             color: var(--tx, #F4F4F5);
@@ -1985,15 +1976,6 @@
             box-shadow: 0 1px 0 rgba(0, 0, 0, 0.12);
             white-space: nowrap;
         }
-        .tz-help-note {
-            text-align: left !important;
-            white-space: normal !important;
-            font-size: 12px;
-            line-height: 1.5;
-            color: var(--tx-muted, #A1A1AA);
-            padding-top: 8px !important;
-            padding-bottom: 2px !important;
-        }
         .tz-help-foot {
             display: flex;
             align-items: center;
@@ -2199,26 +2181,6 @@
         /* A link, drawn as one, but a <button>: it performs an action (the host opens the
            browser) rather than navigating this page, and an <a href> in a WebView2 would
            try to navigate the editor away from itself. */
-        .tz-help-link {
-            appearance: none;
-            background: none;
-            border: none;
-            padding: 0;
-            font-family: inherit;
-            font-size: 12px;
-            color: var(--accent, #3B82F6);
-            text-decoration: underline;
-            text-underline-offset: 2px;
-            cursor: pointer;
-        }
-        .tz-help-link:hover {
-            color: var(--hi, var(--accent, #60A5FA));
-        }
-        .tz-help-link:focus-visible {
-            outline: 2px solid var(--accent, #3B82F6);
-            outline-offset: 2px;
-            border-radius: 3px;
-        }
         .tz-help-ok {
             appearance: none;
             border: none;
@@ -2301,12 +2263,6 @@
             line-height: 1.15;
         }
         /* The rest of the product name: part of the title, a step down from the brand. */
-        .tz-about-sub {
-            font-size: 16px;
-            font-weight: 600;
-            letter-spacing: 0;
-            color: var(--tx, #E4E4E7);
-        }
         .tz-about-version {
             margin: 5px 0 0;
             font-size: 12px;
@@ -3304,61 +3260,6 @@
         }
 
         /* --- TTS Player --- */
-        .tts-player {
-            position: absolute;
-            bottom: 40px;
-            left: 50%;
-            transform: translateX(-50%);
-            display: flex;
-            align-items: center;
-            background-color: color-mix(in srgb, var(--surface, #27272A) 88%, transparent);
-            backdrop-filter: blur(18px) saturate(1.25);
-            border: 1px solid var(--border);
-            border-radius: 24px;
-            padding: 4px 12px;
-            box-shadow: 0 8px 24px rgba(0,0,0,0.28);
-            z-index: 1000;
-            gap: 4px;
-            font-family: var(--ui-font);
-        }
-        .tts-btn {
-            background: none;
-            border: none;
-            color: var(--tx);
-            font-size: 16px;
-            cursor: pointer;
-            padding: 6px 10px;
-            border-radius: 4px;
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            opacity: 0.8;
-            transition: opacity 0.2s, background 0.2s;
-        }
-        .tts-btn:hover {
-            opacity: 1;
-            background-color: var(--tint-hover);
-        }
-        .tts-div {
-            width: 1px;
-            height: 20px;
-            background-color: var(--border);
-            margin: 0 8px;
-        }
-
-        .tts-settings-pop {
-            position: absolute;
-            background-color: var(--surface);
-            border: 1px solid var(--border);
-            border-radius: 8px;
-            padding: 12px;
-            box-shadow: 0 4px 12px rgba(0,0,0,0.3);
-            z-index: 1000;
-            width: 280px;
-            font-family: var(--ui-font);
-            color: var(--tx);
-        }
-
         /* ---- Print / Export PDF -------------------------------------------------------
            Chromium prints the layout on screen, and on screen the document lives inside a
            one-window box: a scroller in Scroll view, a sideways band of columns in Pages.

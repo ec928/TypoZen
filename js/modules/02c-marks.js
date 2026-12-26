@@ -924,7 +924,6 @@
                 }, 60);
             }).observe(editor, { childList: true, subtree: true });
 
-            const STRIP = 16;
         }
 
         /** One delegated listener on the pane, so a redraw cannot leave stale ones behind. */

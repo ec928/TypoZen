@@ -32,7 +32,6 @@ function readCaption(slot, c) {
     _readCaption[slot] = c || null;
     readBarPaint();
 }
-window.tzReadCaption = readCaption;
 
 /** "18 s of ~40 s", or "52 s" once past the estimate. */
 function readClock(s, estimate) {

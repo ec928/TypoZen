@@ -21,7 +21,6 @@ namespace TypoZen
     public static class GeminiDirector
     {
         public const string DefaultModel = "gemini-3.8-flash";
-        public const string FallbackModel = "gemini-3.5-flash-lite";
 
         public sealed class VoiceOption
         {

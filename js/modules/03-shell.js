@@ -2,74 +2,6 @@
 // Lines 3028-4154 of the former monolith. Classic script; shares page globals.
 // Load order is fixed -- see js/modules/load-order.json and TypoZen_Template.html.
 
-        // --- DEBUG OVERLAY ---
-        const debugLog = [];
-        window.addDebugLog = function(msg) {
-            const d = new Date();
-            const time = String(d.getMinutes()).padStart(2, '0') + ':' + 
-                         String(d.getSeconds()).padStart(2, '0') + '.' + 
-                         String(d.getMilliseconds()).padStart(3, '0');
-            debugLog.push(`[${time}] ${msg}`);
-            if (debugLog.length > 50) debugLog.shift();
-        };
-
-        let _debugHudTimer = null;
-        let _debugHudEl = null;
-
-        window.toggleDebugHUD = function() {
-            if (_debugHudTimer) {
-                clearInterval(_debugHudTimer);
-                _debugHudTimer = null;
-                if (_debugHudEl && _debugHudEl.parentNode) {
-                    _debugHudEl.parentNode.removeChild(_debugHudEl);
-                }
-                _debugHudEl = null;
-                return;
-            }
-
-            _debugHudEl = document.createElement('div');
-            _debugHudEl.style.position = 'fixed';
-            _debugHudEl.style.top = '10px';
-            _debugHudEl.style.right = '10px';
-            _debugHudEl.style.backgroundColor = 'rgba(0,0,0,0.85)';
-            _debugHudEl.style.color = 'lime';
-            _debugHudEl.style.padding = '10px';
-            _debugHudEl.style.zIndex = '999999';
-            _debugHudEl.style.fontFamily = 'monospace';
-            _debugHudEl.style.fontSize = '12px';
-            _debugHudEl.style.pointerEvents = 'none';
-            _debugHudEl.style.whiteSpace = 'pre';
-            _debugHudEl.style.maxWidth = '400px';
-            document.body.appendChild(_debugHudEl);
-
-            _debugHudTimer = setInterval(() => {
-                if (!document.body.contains(_debugHudEl)) document.body.appendChild(_debugHudEl);
-                const active = document.activeElement;
-                const activeStr = active ? (active.id || active.tagName) : 'null';
-                
-                let layoutStr = `Paginated: ${isPaginatedLayout()}`;
-                let scrollStr = `ScrollLeft: ${editor ? editor.scrollLeft : '?'}`;
-                let pageWStr = `PageW: ${twoColPageWidth()}`;
-                let anchorStr = `ReadingAnchor: ${_readingAnchor}`;
-                
-                let searchStr = `ExtSearchActive: ${typeof window.__tzExternalSearchActive !== 'undefined' ? window.__tzExternalSearchActive : '?'}`;
-                let matchStr = `FindIndex: ${findState.index} / ${findState.matches ? findState.matches.length : '?'}`;
-                let lineStr = `StickyLine: ${_stickyLineCache} | CaretLine: ${_lastCaretLine}`;
-
-                _debugHudEl.textContent = `hasFocus: ${document.hasFocus()}\nactive: ${activeStr}\n\n[Layout]\n${layoutStr}\n${scrollStr}\n${pageWStr}\n${anchorStr}\n${lineStr}\n\n[Search]\n${searchStr}\n${matchStr}\n\n-- Log --\n${debugLog.join('\n')}`;
-            }, 100);
-        };
-
-        if (window.chrome && window.chrome.webview && !navigator.userAgent.includes('jsdom')) {
-            window.addEventListener('focus', () => window.addDebugLog('window focus'));
-            window.addEventListener('blur', () => window.addDebugLog('window blur'));
-            document.addEventListener('focusin', (e) => {
-                const t = e.target;
-                window.addDebugLog(`focusin: ${t ? (t.id || t.tagName) : 'null'}`);
-            });
-        }
-        // ---------------------
-
         /**
          * Jump to a remembered block after a load has painted. Shared by books, large
          * fetch_and_load, and inline load_content + resume_at.
@@ -1886,13 +1818,11 @@
                 }
             },
             'set_column_mode:': function (cmd) {
-                window.showDebugTelemetry("set_column_mode called with: " + cmd);
                 const twoCol = cmd.substring(16) === "2";
                 
                 let stickyLine = 1;
                 let idx = Math.max(0, currentReadingBlock());
                 stickyLine = modelBlockStartLine(idx);
-                window.showDebugTelemetry('set_column_mode: computed idx=' + idx + ' stickyLine=' + stickyLine);
 
                 // Use the reading anchor if we have one. Only fall back to measuring the
                 // current view when there is none -- measuring it on every switch is what
@@ -2340,8 +2270,6 @@
             // On a PDF, Undo and Redo are the annotation editor's (10-pdf.js).
             'undo': function () { if (window.tzPdfActive) window.tzPdfEditAction('undo'); else HistoryManager.undo(); },
             'redo': function () { if (window.tzPdfActive) window.tzPdfEditAction('redo'); else HistoryManager.redo(); },
-            'cut': function () { if (typeof window.tzMenuCopyOrCut === 'function') window.tzMenuCopyOrCut(true); else document.execCommand('cut'); },
-            'copy': function () { if (typeof window.tzMenuCopyOrCut === 'function') window.tzMenuCopyOrCut(false); else document.execCommand('copy'); },
             'find': function () {
                 openFindBar();
             },
@@ -2375,10 +2303,6 @@
                 closeTzOverlay('narrHelpModal');
                 if (!isTzOverlayOpen('aboutModal'))
                     openTzOverlay('aboutModal', 'aboutClose', 'aboutOk');
-            },
-            'toggle_debug_hud': function () {
-                if (typeof window.toggleDebugHUD === 'function') window.toggleDebugHUD();
-                viewFlagsChanged();
             },
         };
 

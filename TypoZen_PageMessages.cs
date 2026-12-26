@@ -37,7 +37,6 @@ namespace TypoZen
                     { "debug_save", MsgDebugSave },
                     { "debug_persist_session", MsgDebugPersistSession },
                     { "format_menu:", MsgFormatMenu },
-                    { "cmd:kokoro_ready", MsgCmdKokoroReady },
                     // Page-side zoom chords (editor focused) — most reliable path for hosted WebView2
                     { "zoom:in", msg => ZoomBy(+ZoomStep) },
                     { "zoom:out", msg => ZoomBy(-ZoomStep) },
@@ -214,12 +213,6 @@ namespace TypoZen
         {
             string st = msg.Substring("format_menu:".Length);
             Dispatcher.BeginInvoke(new Action(() => ShowFormatMenuAtCursor(st)));
-        }
-
-        private void MsgCmdKokoroReady(string msg)
-        {
-            // The engine finished loading its model. Nothing to do -- the menu already
-            // reflects what is installed, not what has been loaded.
         }
 
         private void MsgPdfExportInfo(string msg)

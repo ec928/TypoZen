@@ -800,7 +800,7 @@ TypoZen is a hybrid native-web application: a **C# WPF host shell** wrapping a *
 $env:RUN_APP_E2E = '1'; .\tests\run-tests.ps1
 ```
 
-- **Diagnostics:** Press `Ctrl+Shift+D` (also **Help → Debug HUD** in a `--debug` run) for a zero-overhead live overlay of focus, pagination geometry, and search state. Launch via `.\TypoZen_Debug.bat` (`--debug`) to write detailed telemetry to `debug.log`, or set `$env:TYPOZEN_PERF = '1'` to profile cold-start milestones in `perf.log`.
+- **Diagnostics:** Errors are always written to `debug.log`. Start TypoZen with `--debug` for more detail there, or set `$env:TYPOZEN_PERF = '1'` to profile cold-start milestones in `perf.log`.
 - **Developer documentation:**
   - [docs/architecture.md](docs/architecture.md) — Document model invariants, page windowing benchmarks, virtualization thresholds, and file/cache layout.
   - [docs/for-agents.md](docs/for-agents.md) — Keyboard matrix, WebView2 virtual-host navigation rules, test harness conventions, and non-goals.

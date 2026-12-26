@@ -228,7 +228,6 @@
             bi = Math.max(0, bi | 0);
             if (pageWindowingActive()) {
                 window.__tzPaintGen = (window.__tzPaintGen || 0) + 1;
-                window.__tzPreviewPainting = false;
                 PageChunks.ensure(DocumentModel.blocks.length);
                 mountPageChunk(PageChunks.chunkOfBlock(bi));
             }

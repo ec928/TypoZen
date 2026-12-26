@@ -1101,7 +1101,6 @@
                 // 140" glowing at the top of the document.
                 if (!stickyWanted) setFocusedBlock(editor.querySelector('.block'));
                 seedHistoryAndCache();
-                window.__tzPreviewPainting = false;
                 syncScratchEmpty();
                 updateOutline();
                 // Marks may have arrived before this document did; rescue any that had
@@ -1167,7 +1166,6 @@
                 || blockRaws.length >= paintFloor;
             // Batch-create only in the high M band (still < virt floor).
             const windowedCreate = progressive && blockRaws.length >= createFloor;
-            window.__tzPreviewPainting = progressive;
 
             function finishLoadUi() {
                 // Stamp model indices on full mount
@@ -1181,7 +1179,6 @@
             }
 
             function afterPaint() {
-                window.__tzPreviewPainting = false;
                 updateOutline();
                 tzRequestPendingImages(editor); tzScheduleImageRescan();
                 // A document opened straight into Pages -- a restored session, which is the

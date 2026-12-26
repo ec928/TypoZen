@@ -1222,7 +1222,6 @@
             else repaintFindHighlights();
         }
 
-        window.findStepGlobal = findStep;
         function findStep(dir) {
             const input = document.getElementById('findInput');
             if (!findState.matches.length) {

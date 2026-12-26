@@ -21,7 +21,6 @@
             .map(l => l.trim().replace(/\(?https?:\/\/[^/]+\/|\(?file:\/\/\/\S*\/(?=js\/)/, '(').replace(/\?[^:)]*/, '')).join(' < ');
         const line = text + (at ? '  ' + at : '');
         console.error('TZ FAULT ' + line);
-        if (window.addDebugLog) window.addDebugLog(line);
         const host = window.chrome && window.chrome.webview;
         if (host) host.postMessage('fault:' + line.replace(/[\r\n]+/g, ' '));
     };
