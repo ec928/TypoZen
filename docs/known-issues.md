@@ -105,6 +105,8 @@ tabs: one path".
   plain text file, could bring back that file's text. After a picture, a PDF could leave the sidebar button grey.
 - **ZenSeek opened at the wrong line** below a code block or a table.
 - **Return from Jump in scrolling Preview** went back to the last heading jumped to, not to where the reader had scrolled.
+- **A document came back from a book in one column** when it had only taken on two columns, from the last session or the document
+  before it. Pressing 2 Columns in that tab was remembered. Test: `tabs-app`.
 
 ### Read Aloud: faults from a way of its own for each voice — **fixed** (0.33.7)
 

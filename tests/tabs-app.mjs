@@ -13,6 +13,7 @@
  */
 import fs from 'fs';
 import path from 'path';
+import { fileURLToPath } from 'url';
 import { launchApp, profileFile, sleep } from './app-harness.mjs';
 
 if (process.env.RUN_APP_E2E !== '1') { console.log('skipped (set RUN_APP_E2E=1)'); process.exit(0); }
@@ -24,6 +25,7 @@ function assert(cond, msg) {
     else { failed++; console.error('  FAIL ' + msg); }
 }
 
+const here = path.dirname(fileURLToPath(import.meta.url));
 const docs = { A: 'Alpha document text.', B: 'Bravo document text.', C: 'Charlie document text.' };
 const file = {};
 for (const k of Object.keys(docs)) { file[k] = profileFile('tab-' + k + '.md'); fs.writeFileSync(file[k], '# ' + k + '\n\n' + docs[k] + '\n', 'utf8'); }
@@ -104,6 +106,17 @@ try {
     console.log('\n=== follow a link to another file ===');
     await app.eval((p) => postMsg('open_doc:' + encodeURIComponent(p + '#part')), path.basename(file.C));
     assert(await showing('C'), 'a link in a document opens the file beside it');
+    await app.close();
+
+    console.log('\n=== two columns kept from the last time, then a book, then back ===');
+    fs.writeFileSync(profileFile('window_state.json'), JSON.stringify({ state: 'Normal', isTwoCol: true, w1: 900, h1: 800, l1: 10, t1: 10, w2: 1300, h2: 800, l2: 10, t2: 10 }));
+    app = await launchApp({ file: file.A, settleMs: 6000 });
+    const two = () => wait(() => app.eval(() => document.getElementById('editor').classList.contains('two-col-layout')), 5000);
+    assert(await two(), 'the document opens in two columns');
+    await app.eval((p) => postMsg('open_file_path:' + p), path.join(here, 'alices-adventures-in-wonderland3.epub'));
+    assert(await wait(() => app.eval(() => document.getElementById('editor').classList.contains('book-mode')), 8000), 'the book opens');
+    await app.eval((p) => postMsg('open_file_path:' + p), file.A);
+    assert(await showing('A') && await two(), 'and the document comes back in two columns');
 } catch (e) {
     failed++; console.error('  FAIL ' + e.message.split('\n')[0]);
 } finally {

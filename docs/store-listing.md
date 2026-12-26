@@ -52,7 +52,7 @@ Free, open-source, and yours to keep.
 
 ## What's new in this version
 
-_Limit 1,500 characters. For the 0.33.6 package, written against 0.28.1, the version live in the
+_Limit 1,500 characters. For the 0.33.7 package, written against 0.28.1, the version live in the
 Store on 2026-12-23. Replace it for each package; the older texts are in git._
 
 - Fast Start: after you close TypoZen, a fresh copy waits in memory, so your next file opens at once. Settings can turn it off.
@@ -64,14 +64,14 @@ Store on 2026-12-23. Replace it for each package; the older texts are in git._
 - Open Recent: remove one file with its x. Search matches in the text look like those in the sidebar.
 - Library: covers and titles are kept for online-only books, and Get missing covers fetches the rest.
 - Fixed: changes to a web page made in Source could not be saved.
-- Fixed: saving could send a picture the document still used to the Recycle Bin.
+- Fixed: saving could send a picture the document still used to the Recycle Bin, or miss a change made by another program.
 - PDFs fit the window, cannot be pushed off it, and keep their own zoom and theme.
 - Reset View Settings resets everything, in every tab.
 - Fixed: typing was lost after a PDF.
 - Books are justified by default, and justified English text is hyphenated.
 - Pasting from Word, Google Docs, Excel, mail and web pages keeps lists, tables and bold.
-- About 50 editing fixes: undo, lists, task boxes, links, pictures, bold, Find and Replace, and the cursor.
-- Kokoro voices: half the disk space, quicker to start, no silence or whispering.
+- About 60 fixes: undo, lists, links, bold, Find and Replace, tabs and Read Aloud. Undo is faster in long documents.
+- Kokoro voices: half the disk space, a quicker start, no whispering.
 
 ---
 
@@ -82,7 +82,7 @@ Every item is changed or confirmed before Submit; nothing is left for a second p
 | # | Where in Partner Center | What |
 | --- | --- | --- |
 | 1 | Product identity | "TypoZen: ePub & PDF Reader, Markdown Editor" reserved |
-| 2 | Packages | the newest MSIX (0.33.6.0); every other package removed from the submission |
+| 2 | Packages | the newest MSIX (0.33.7.0); every other package removed from the submission |
 | 3 | Store listing: Product name | the new name selected |
 | 4 | Store listing: Description, What's new, Features, Short descriptions, Search terms | this file, as it stands. Feature 20 changed for 0.32.0. Description, Features, Short descriptions and Search terms were last synced on 2026-09-30 |
 | 5 | Store listing: Screenshots | Ed's six, in the order of the captions, with the captions |

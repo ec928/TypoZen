@@ -27,7 +27,7 @@ because a package's Run entry is private to it.
 waiting copy is running. If so the update goes in at the next restart. Watch the first one after 0.32.1.
 **To look at on the main PC:** sign-in with it on, and memory there.
 
-## 0.33.7 -- in `bin`, not released
+## 0.33.7 -- **released** 2026-12-26
 
 One path for every edit (Ed, 2026-12-25), and the editor split into files with one job each: `architecture.md`, "Design
 principles" and "Editing: one path". `modules-selftest` fails a second path. Behaviour that changed with it:

@@ -917,6 +917,8 @@ namespace TypoZen
         // Last state the page resolved. Cached only so a two-state button knows which
         // value to ask for next and so a column change can swap the window geometry.
         private int _viewColumns = 1;
+        /// <summary>The columns documents are shown in: a document tab with no choice of its own takes these.</summary>
+        private int _documentColumns;
         private string _viewScroll = "scroll";
         private string _viewMode = "preview";
         private bool _viewColumnsLocked, _viewScrollLocked;
@@ -5643,6 +5645,7 @@ namespace TypoZen
                     tab.Columns = columns;
                     if (IsBookTab(tab))
                         ChangePrefs(p => p.For(DocType.EPub).Columns = columns);
+                    else if (!IsPdfTab(tab)) _documentColumns = columns;
                 }
                 SendMsg("cmd:view_set:columns:" + columns);
                 try { if (_webView != null) _webView.Focus(); } catch { }
@@ -10138,7 +10141,12 @@ namespace TypoZen
                     // marked as Scroll -- a combination the rules forbid, because two
                     // columns need a bottom boundary to flow into. view_set makes the
                     // resolver turn Pagination on as it would for a click.
-                    if (_prefs.IsTwoCol) SendMsg("cmd:view_set:columns:2");
+                    if (_prefs.IsTwoCol)
+                    {
+                        SendMsg("cmd:view_set:columns:2");
+                        var first = ActiveTab();
+                        if (first != null && !IsBookTab(first) && !IsPdfTab(first)) _documentColumns = 2;
+                    }
 
                     // Then ask the page what its state actually is and paint the selectors
                     // from the answer. Without this the toolbar kept the hardcoded defaults
@@ -11118,10 +11126,15 @@ namespace TypoZen
         /// </summary>
         private void RequestTabColumns(DocTab tab)
         {
-            if (tab == null || tab.Columns <= 0) return;
-            SendMsg("cmd:view_set:columns:" + (tab.Columns == 2 ? "2" : "1"));
+            if (tab == null) return;
+            bool document = !IsBookTab(tab) && !IsPdfTab(tab);
+            // Without this a document that only took on the two columns came back from a book in one.
+            int columns = tab.Columns > 0 ? tab.Columns : document ? _documentColumns : 0;
+            if (columns <= 0) return;
+            if (document) _documentColumns = columns;
+            SendMsg("cmd:view_set:columns:" + (columns == 2 ? "2" : "1"));
             // Scroll is the page's own for a document; ResetViewSettings asks for the default once.
-            if (tab.Scroll == "scroll" && !IsBookTab(tab) && !IsPdfTab(tab))
+            if (tab.Scroll == "scroll" && document)
             {
                 tab.Scroll = "";
                 SendMsg("cmd:view_set:scroll:scroll");
