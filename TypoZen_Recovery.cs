@@ -268,6 +268,7 @@ namespace TypoZen
             sb.Append("cols=").Append(tab.Columns).Append('\n');
             sb.Append("scroll=").Append(tab.Scroll ?? "").Append('\n');
             sb.Append("resume=").Append(tab.ResumeBlock).Append('\n');
+            sb.Append("caret=").Append(tab.Caret).Append('\n');
             // The file as it was when these edits began, so a change made to it since the crash
             // is noticed and asked about before a save writes over it.
             sb.Append("disktime=").Append(tab.DiskWriteTimeUtc.Ticks).Append('\n');
@@ -441,6 +442,7 @@ namespace TypoZen
             tab.Columns = HeadInt(head, "cols");
             tab.Scroll = HeadText(head, "scroll");
             tab.ResumeBlock = HeadInt(head, "resume");
+            tab.Caret = HeadText(head, "caret");
             long ticks, len;
             tab.DiskWriteTimeUtc = long.TryParse(HeadText(head, "disktime"), out ticks) && ticks > 0
                 ? new DateTime(ticks, DateTimeKind.Utc) : DateTime.MinValue;

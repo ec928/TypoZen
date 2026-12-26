@@ -133,13 +133,20 @@ namespace TypoZen
             bool library = _librarySurfaceVisible;
             if (library) UncoverActiveTab();
             EnsureAtLeastOneTab();
-            if (!SyncActiveTabFromEditor(allowStaleIfClean: true, timeoutMs: 3000))
+            if (!TakeActiveTab(3000))
             {
                 if (library) ShowActiveTabAgain();
                 NotifyEditorSyncFailedForTabOp();
                 return false;
             }
             Program.PerfMark("tab: left, its state pulled");
+            return true;
+        }
+
+        /// <summary>The active tab takes its text, its place and its caret from the page. False: its text could not be read.</summary>
+        private bool TakeActiveTab(int timeoutMs)
+        {
+            if (!SyncActiveTabFromEditor(allowStaleIfClean: true, timeoutMs: timeoutMs)) return false;
             SnapshotActiveTabView();
             return true;
         }
@@ -559,7 +566,7 @@ namespace TypoZen
                 RememberEnginePageLoad(tab, content);
             }
             RequestTabResume(tab);
-            if (tab.Caret.Length > 0) SendMsg("caret_at:" + tab.Caret);
+            SendMsg("caret_at:" + tab.Caret);      // none yet: the page starts one in the text on screen
         }
 
         /// <summary>A book's payload, or null when it cannot be read, and the reader has been told.</summary>

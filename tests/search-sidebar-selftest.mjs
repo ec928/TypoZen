@@ -222,7 +222,7 @@ console.log('\n--- sidebar is chrome, so it uses the menu font not the reading f
     assert(!/font-family:\s*var\(--font/.test(sidebarRule),
         '#sidebar does not take the reading font');
 
-    for (const sel of ['.sidebar-tab', '#sidebarSearchInput', '#sidebarSearchCount']) {
+    for (const sel of ['#sidebar', '#sidebarSearchInput', '#sidebarSearchCount']) {
         const start = css.indexOf(sel + ' {');
         assert(start !== -1, sel + ' has a rule');
         const rule = css.slice(start, css.indexOf('}', start));
@@ -285,14 +285,11 @@ console.log('\n--- the selected view segment follows the theme accent ---');
 {
     const appCs = fs.readFileSync(path.join(appDir, 'TypoZen_App.cs'), 'utf8');
 
-    // SelectSegment paints with _modeSourceBg at render time, so a theme change has to
-    // repaint. Without that the segment kept the brush it was first drawn with, which on
-    // startup is the hardcoded #33A855F7 purple -- it then sat there under every warm
-    // theme, the one thing on screen not using the theme accent.
-    const themeIdx = appCs.indexOf('_modeSourceBg = new SolidColorBrush(c)');
-    assert(themeIdx !== -1, 'the theme computes a selected-segment brush');
-    assert(appCs.slice(themeIdx, themeIdx + 1200).indexOf('RenderViewSelectors(') !== -1,
-        'applying a theme repaints the view selectors');
+    // A brush set on the button when it was drawn stayed behind when the theme changed: at startup
+    // that was a hardcoded purple, under every warm theme. The style takes the theme's own.
+    const xaml = fs.readFileSync(path.join(appDir, 'TypoZen.xaml'), 'utf8');
+    assert(/<Trigger Property="Tag" Value="active">\s*<Setter Property="Background" Value="\{DynamicResource TzSegmentChosenBrush\}"\/>/.test(xaml)
+        && appCs.includes('this.Resources["TzSegmentChosenBrush"] ='), 'the chosen button is painted by its style, from the theme');
 
     // Repainting must not be mistaken for a layout change and resize the window.
     const renderIdx = appCs.indexOf('private void RenderViewSelectors');

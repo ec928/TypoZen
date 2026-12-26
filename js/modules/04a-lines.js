@@ -406,7 +406,7 @@
             // Nothing of A is kept (the selection started at the start of its line): line F
             // keeps its own structure and marks, as deleting whole lines does in Source.
             if (!prefix.length) {
-                if (fOff === 0) return rawF;
+                if (fOff === 0) return rawF.trim() ? rawF : '';         // a line of only spaces shows none: they go too
                 const pf0 = pointForOffset(f, fOff);
                 if (!pf0) return null;
                 const head = document.createRange();
@@ -480,8 +480,9 @@
          */
         function joinAcrossLines(lines, spec) {
             const from = spec.fromIdx, to = spec.toIdx, suffix = String(spec.suffix || '');
-            // A line of only spaces is drawn with no-break ones: as the file has them.
-            const prefix = lines[from].trim() ? String(spec.prefix || '') : lines[from].slice(0, String(spec.prefix || '').length);
+            // Only spaces, or a bullet with only spaces, are drawn with no-break ones: as the file has them.
+            const words = lines[from].trim() ? lineParts(lines[from]).body : lines[from];
+            const prefix = words.trim() ? String(spec.prefix || '') : words.slice(0, String(spec.prefix || '').length);
             // Selected from before a picture, or to after one: the picture is part of it.
             const first = spec.headPic === false ? '' : lines[from], last = spec.tailPic === false ? '' : lines[to];
             let joined = joinLinesKeepingMarks(spec.headPic ? '' : first, prefix, last, suffix);
@@ -508,10 +509,12 @@
                 else joined = prefix + joined;
             }
             const pieces = piecesAcrossBlockEdge(first, prefix, last, suffix, spec.headPic);
+            const cols = splitRawTableRow(last.split('\n')[0]).length;
             return {
                 from: from, to: to, reload: true, lines: pieces || [joined],
-                // Nothing before the cut, and it ended in a table: the caret is in that cell.
+                // Nothing before the cut, and it ended in a table: the caret is in that cell. The rows
+                // between the header and the cell's own went with the cut.
                 caret: pieces && pieces.length === 1 && !prefix && !spec.headPic && spec.endCell >= 0
-                    ? { line: from, cell: spec.endCell, tail: suffix.length } : { line: from, offset: offset, pics: spec.headPic ? 1 : 0, cell: spec.startCell >= 0 ? spec.startCell : undefined }
+                    ? { line: from, cell: spec.endCell < cols ? spec.endCell : cols + spec.endCell % cols, tail: suffix.length } : { line: from, offset: offset, pics: spec.headPic ? 1 : 0, cell: spec.startCell >= 0 ? spec.startCell : undefined }
             };
         }

@@ -871,7 +871,7 @@
         if (cmd === 'lib_theme') {
             const t = JSON.parse(body);
             const r = document.documentElement.style;
-            r.setProperty('--bg', t.bg); r.setProperty('--tx', t.tx); r.setProperty('--hi', t.hi);
+            r.setProperty('--bg', t.bg); r.setProperty('--tx', t.tx); r.setProperty('--hi', t.hi); r.setProperty('--sel', t.sel);
             document.documentElement.classList.toggle('light', !!t.light);
         } else if (cmd === 'lib_state') {
             const was = state.folder, wasMissing = state.missing;

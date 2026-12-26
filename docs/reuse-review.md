@@ -3,6 +3,27 @@
 What each release added, looked at one by one before it is built: is there already a function for this job? `docs/releasing.md`,
 "What to test". The newest is first. `node tests/reuse-review.mjs` lists what is new and prints the heading.
 
+## 0.33.8 since v0.33.7: 61 new, code af66bed4
+
+The search results have a file of their own (`02g-search-results.js`), and so have the layouts (`TypoZen_Layout.cs`) and the tab
+strip (`TypoZen_TabStrip.cs`, moved out of `TypoZen_App.cs`, which went from 13,374 lines to about 12,790).
+
+**Found to repeat something, and joined in this review:**
+
+| Was twice | Now |
+| --- | --- |
+| sharing a width among names so that short ones stay whole: the status bar's and the tabs' | `ShareOfRoom` |
+| measuring a name before it is drawn: the status bar's and the tabs' | `WholeWidth` |
+
+**Joined while it was made:** the four layouts, their buttons and their menu rows are one table (`Layouts`), with one place that
+chooses, keeps and shows them; the colours of the menu bar's groups are one rule for every theme (`SegmentColours`); quiet text is
+one colour (`Quiet`), not an opacity set in eight places; the text of a line as Preview shows it is one function for search results
+and marks' names (`shownTextOfLine`).
+
+**And while looking for faults:** Source searched again after an edit and Preview did not; both use `searchAgainSoon` now.
+
+**Left:** `resolveViewState` still takes `columns` and `scroll`, which only the tests ask for: `backlog.md`, 0.33.8.
+
 ## 0.33.7 since v0.33.6: 464 new, code 89fa5c72
 
 New code is what replaced the old paths, so most of this is one new function in the place of several. The page went from

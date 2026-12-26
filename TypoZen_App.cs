@@ -45,7 +45,7 @@ namespace TypoZen
         /// with it when the template is prepared for navigation, so a bump here reaches
         /// the file properties and the UI together. Nothing else may hold a copy.
         /// </remarks>
-        internal const string AppVersion = "0.33.7";
+        internal const string AppVersion = "0.33.8";
 
         /// <summary>
         /// Where "Report a problem or suggest a feature" in About goes.
@@ -794,12 +794,8 @@ namespace TypoZen
             /// </summary>
             public int Columns = 0;
 
-            /// <summary>
-            /// "scroll" or "pagination" for THIS tab; "" = never chosen. PDFs only: the PDF
-            /// viewer's Pages setting was held in the page's memory, shared by every PDF tab
-            /// and lost on restart, so a PDF read in 2-column Pages reopened as 1-column
-            /// scroll. Books need no such field -- loadBookPayload always opens them in Pages.
-            /// </summary>
+            /// <summary>"scroll" or "pagination" for THIS tab; "" = never chosen. With Columns, its
+            /// layout (TypoZen_Layout.cs); a book is always in pages.</summary>
             public string Scroll = "";
 
             /// <summary>A PDF's zoom set by hand; 0 = the fit, -1 = not chosen in this tab (TypoZen_PdfZoom.cs).</summary>
@@ -912,16 +908,12 @@ namespace TypoZen
         private bool _zoomApplying; // suppress ZoomFactorChanged while we set ZoomFactor
         // Phase 3A view selectors
         private Border _grpMode;
-        private UIElement _btnColumnToggle, _btnScrollToggle;
         private readonly Dictionary<string, Button> _segments = new Dictionary<string, Button>();
         // Last state the page resolved. Cached only so a two-state button knows which
         // value to ask for next and so a column change can swap the window geometry.
         private int _viewColumns = 1;
-        /// <summary>The columns documents are shown in: a document tab with no choice of its own takes these.</summary>
-        private int _documentColumns;
         private string _viewScroll = "scroll";
         private string _viewMode = "preview";
-        private bool _viewColumnsLocked, _viewScrollLocked;
         private bool _sidebarOpen = true;
         /// <summary>Each page has its own sidebar, and reports it only when it changes. Kept for
         /// both, or the button stayed lit over a document after a PDF with its outline open.</summary>
@@ -935,15 +927,8 @@ namespace TypoZen
             UpdateChromeWatch();
             SetToolbarActive(FindElement("btnToggleSidebar") as Button, _sidebarOpen);
         }
-        /// <summary>Opacity of a selected control's fill, over the theme accent.
-        /// Smallest value at which all 27 themes stay visible; see the comment in
-        /// ApplyTheme and tests/theme-contrast-selftest.mjs.</summary>
-        private const byte SelectionFillAlpha = 0x48;
-
         private string _editorMode = "wysiwyg"; // "wysiwyg", "reader", "source"
         private bool _isPageAdvanceMode;
-        private SolidColorBrush _modeGhostBorder = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#667788"));
-        private SolidColorBrush _modeGhostFg = new SolidColorBrush(Colors.White);
         private SolidColorBrush _modeSourceBorder = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#A855F7"));
         private SolidColorBrush _modeSourceBg = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#33A855F7"));
         private int _currentThemeIndex = 0;
@@ -1287,6 +1272,7 @@ namespace TypoZen
         {
             _waiting = waiting;
             _prefs = new WindowPrefs(ReadIfThere(WindowStatePath()));
+            if (_prefs.IsTwoCol) _documentLayout = "pages";
 
             // Before the XAML, not after the window loads. See _envTask.
             _envTask = StartWebView2Environment();
@@ -1706,30 +1692,30 @@ namespace TypoZen
             // Chrome visibility, word wrap, status bar, print
             BindClick("mChromeAutoHide", (s, e) => SetChromeAutoHide(!_prefs.ChromeAutoHide));
             BindClick("mResetView", (s, e) => ResetViewSettings());
-            BindClick("mFontTheme",  (s, e) => SetFontType(0));
-            BindClick("mFontSerif",  (s, e) => SetFontType(1));
-            BindClick("mFontSans",   (s, e) => SetFontType(2));
-            BindClick("mFontCustom", (s, e) => 
+            for (int i = 0; i < FontOverrides.Length; i++)
+            {
+                int type = i;
+                if (type != FontCustom) BindClick(FontOverrides[i][0], (s, e) => SetFontType(type));
+            }
+            BindClick(FontOverrides[FontCustom][0], (s, e) => 
             {
                 string seed = _prefs.FontFamily;
                 if (string.IsNullOrWhiteSpace(seed))
                 {
                     if (_prefs.FontType == 0 && _currentThemeIndex >= 0 && _currentThemeIndex < _themesList.Count)
                         seed = _themesList[_currentThemeIndex].FN;
-                    else if (_prefs.FontType == 1) seed = "Georgia, serif";
-                    else if (_prefs.FontType == 2) seed = "'Segoe UI', sans-serif";
+                    else seed = FontOverrides[_prefs.FontType][2];
                 }
 
                 string font = ThemeWindow.PickFont(this, seed, FontPresets);
                 if (font != null)
                 {
                     _prefs.FontFamily = font;
-                    SetFontType(3);
+                    SetFontType(FontCustom);
                 }
                 else
                 {
-                    for (int i = 0; i < FontTypeItems.Length; i++)
-                        SetMenuChecked(FontTypeItems[i], i == _prefs.FontType);
+                    TickFontType();
                 }
             });
 
@@ -1860,23 +1846,14 @@ namespace TypoZen
             BindSegment("btnModeSource", "mode", "source");
             BindSegment("btnModePreview", "mode", "preview");
             BindSegment("btnModeReader", "mode", "reader");
-            // Column and Scroll are segments, same as Mode. A click asks for that value.
-            // The page's resolver still decides, and tab.Columns is still written only here
-            // (and by session restore).
-            _btnColumnToggle = FindElement("grpColumns") as UIElement;
-            BindColumnSegment("btnColumn1", 1);
-            BindColumnSegment("btnColumn2", 2);
-            _btnScrollToggle = FindElement("grpScroll") as UIElement;
-            BindScrollSegment("btnScrollScroll", "scroll");
-            BindScrollSegment("btnScrollPages", "pagination");
-
+            BindLayouts();
             _grpMode = FindElement("grpMode") as Border;
-            RenderViewSelectors("preview", 1, "scroll", false, false);
+            RenderViewSelectors("preview", 1, "scroll");
 
-            // View > Mode and Layout: the toolbar segments as menu items.
+            // View > Mode: the toolbar segments as menu items (Layout: TypoZen_Layout.cs).
             // Each presses its button, so every rule the segment keeps (a PDF's one mode, a
             // book's locks, HTML's Source) holds here without a second copy.
-            foreach (var pair in ViewLayoutMenuItems)
+            foreach (var pair in ViewModeMenuItems)
             {
                 string seg = pair.Value;
                 BindClick(pair.Key, (s, e) =>
@@ -2013,6 +1990,7 @@ namespace TypoZen
                 this.StateChanged += TypoZenWindow_StateChangedForCaption;
                 this.StateChanged -= TypoZenWindow_StateChangedForResizeInset;
                 this.StateChanged += TypoZenWindow_StateChangedForResizeInset;
+                this.Loaded += (s, e) => UpdateContentResizeInset();   // opened maximized: nothing to measure before
                 this.SizeChanged -= TypoZenWindow_SizeChangedForTabs;
                 this.SizeChanged += TypoZenWindow_SizeChangedForTabs;
             }
@@ -2025,9 +2003,9 @@ namespace TypoZen
         }
 
         /// <summary>
-        /// Keep a thin WPF margin around content so edges resize. When maximized, still
-        /// leave a couple of pixels — Margin 0 put the WebView scrollbar under the
-        /// monitor edge (Windows snap/hit-test zone), so it disappeared off-screen.
+        /// Keep a thin WPF margin around content so edges resize. A maximized window hangs over
+        /// the edges of the screen by its frame, so there the margin is that overhang, measured:
+        /// a guess of 4px put the scrollbar and the status bar's text over the edge.
         /// </summary>
         private void UpdateContentResizeInset()
         {
@@ -2035,21 +2013,18 @@ namespace TypoZen
             {
                 var root = FindElement("contentRoot") as FrameworkElement;
                 if (root == null) return;
-                if (this.WindowState == WindowState.Maximized)
+                bool max = this.WindowState == WindowState.Maximized;
+                double m = 6;
+                if (max)
                 {
-                    // Work-area edge still steals ~1–2px; keep scrollbar fully on-screen.
-                    double m = 2;
-                    try
-                    {
-                        var t = SystemParameters.WindowResizeBorderThickness;
-                        m = Math.Max(2, Math.Max(t.Left, t.Right));
-                        if (m > 8) m = 8; // don't leave a fat frame when maximized
-                    }
-                    catch { m = 2; }
-                    root.Margin = new Thickness(m);
+                    var on = WinForms.Screen.FromHandle(new System.Windows.Interop.WindowInteropHelper(this).Handle);
+                    var screen = WindowStyle == WindowStyle.None ? on.Bounds : on.WorkingArea;   // None: full screen
+                    m = Math.Max(0, (screen.Left - PointToScreen(new Point(0, 0)).X) / VisualTreeHelper.GetDpi(this).DpiScaleX);
                 }
-                else
-                    root.Margin = new Thickness(6);
+                root.Margin = new Thickness(m);
+                // The strip below the status bar is the bar's own colour, so it counts as the
+                // room under its text: 6 above, 7 below (Ed, 2026-12-26). Maximized, none of it shows.
+                ((Border)FindElement("statusBar")).Padding = new Thickness(10, 6, 10, max ? 7 : 1);
             }
             catch { }
         }
@@ -2077,6 +2052,7 @@ namespace TypoZen
                 try { WindowChrome.SetIsHitTestVisibleInChrome(left, true); } catch { }
                 left.Click -= TabScrollLeft_Click;
                 left.Click += TabScrollLeft_Click;
+                left.MouseLeave += (s, e) => UpdateTabScrollButtons();
             }
             if (right != null)
             {
@@ -2116,195 +2092,6 @@ namespace TypoZen
             if (_librarySurfaceVisible) return;
             var pin = sender as Border;
             if (pin != null) pin.Background = Brushes.Transparent;
-        }
-
-        private void UpdateLibraryPinVisibility()
-        {
-            var host = FindElement("libraryPinHost") as UIElement;
-            if (host != null)
-                host.Visibility = _chromeHidden ? Visibility.Collapsed : Visibility.Visible;
-
-            bool active = _librarySurfaceVisible;
-            var pin = FindElement("btnLibraryPin") as Border;
-            if (pin != null)
-            {
-                if (active)
-                {
-                    pin.ClearValue(FrameworkElement.HeightProperty);
-                    pin.VerticalAlignment = VerticalAlignment.Stretch;
-                    pin.Margin = new Thickness(0, 5, 0, 0);
-                    pin.CornerRadius = new CornerRadius(7, 7, 0, 0);
-                    pin.Background = _tabActiveBg ?? Brushes.Transparent;
-                    pin.BorderBrush = _tabActiveBorder ?? Brushes.Transparent;
-                    pin.BorderThickness = new Thickness(1, 1, 1, 0);
-                }
-                else
-                {
-                    pin.Height = 24;
-                    pin.VerticalAlignment = VerticalAlignment.Center;
-                    pin.Margin = new Thickness(0, 0, 0, 1);
-                    pin.CornerRadius = new CornerRadius(5);
-                    pin.Background = Brushes.Transparent;
-                    pin.BorderBrush = Brushes.Transparent;
-                    pin.BorderThickness = new Thickness(0);
-                }
-                pin.ToolTip = active ? "Back to document (Ctrl+L)" : "Library (Ctrl+L)";
-                Panel.SetZIndex(pin, active ? 2 : 0);
-            }
-            var accent = FindElement("libraryPinAccent") as Border;
-            if (accent != null)
-            {
-                accent.Visibility = active ? Visibility.Visible : Visibility.Collapsed;
-                if (_modeSourceBorder != null) accent.Background = _modeSourceBorder;
-            }
-            var ico = FindElement("libraryPinIcon") as TextBlock;
-            if (ico != null)
-            {
-                ico.Foreground = active ? (_tabText ?? Brushes.White) : (_tabTextMuted ?? Brushes.Gray);
-                ico.Opacity = active ? 0.95 : 0.72;
-                ico.Margin = active ? new Thickness(0, 0, 0, 2) : new Thickness(0);
-            }
-            var div = FindElement("libraryPinDiv") as Border;
-            if (div != null)
-            {
-                bool firstTabActive = !active && _activeTabIndex == 0;
-                div.Visibility = (active || firstTabActive) ? Visibility.Hidden : Visibility.Visible;
-                if (_tabTextMuted != null) div.Background = _tabTextMuted;
-            }
-        }
-
-        private void TabScrollLeft_Click(object sender, RoutedEventArgs e)
-        {
-            var scroller = FindElement("tabScroller") as ScrollViewer;
-            if (scroller == null) return;
-            scroller.ScrollToHorizontalOffset(Math.Max(0, scroller.HorizontalOffset - 120));
-            UpdateTabScrollButtons();
-        }
-
-        private void TabScrollRight_Click(object sender, RoutedEventArgs e)
-        {
-            var scroller = FindElement("tabScroller") as ScrollViewer;
-            if (scroller == null) return;
-            scroller.ScrollToHorizontalOffset(scroller.HorizontalOffset + 120);
-            UpdateTabScrollButtons();
-        }
-
-        private void TabScroller_PreviewMouseWheel(object sender, MouseWheelEventArgs e)
-        {
-            var scroller = sender as ScrollViewer;
-            if (scroller == null) return;
-            // Vertical wheel → horizontal tab scroll (Notepad-like when hovering the strip).
-            scroller.ScrollToHorizontalOffset(scroller.HorizontalOffset - e.Delta);
-            e.Handled = true;
-            UpdateTabScrollButtons();
-        }
-
-        private void TabScroller_ScrollChanged(object sender, ScrollChangedEventArgs e)
-        {
-            UpdateTabScrollButtons();
-        }
-
-        private void TypoZenWindow_SizeChangedForTabs(object sender, SizeChangedEventArgs e)
-        {
-            // Titles share the strip's width, so a resize changes how much each may show.
-            try
-            {
-                double w = ComputeTabTitleMaxWidth();
-                if (Math.Abs(w - _tabTitleWidthBuilt) > 4) RebuildTabStrip();
-            }
-            catch { }
-            try { UpdateTabScrollButtons(); } catch { }
-        }
-        private double _tabTitleWidthBuilt = -1;
-
-        /// <summary>
-        /// Show ‹ › only when tabs overflow; keep the title bar free of a fat H-scrollbar.
-        /// </summary>
-        private void UpdateTabScrollButtons()
-        {
-            var scroller = FindElement("tabScroller") as ScrollViewer;
-            var left = FindElement("btnTabScrollLeft") as UIElement;
-            var right = FindElement("btnTabScrollRight") as UIElement;
-            if (scroller == null) return;
-            bool overflow = scroller.ExtentWidth > scroller.ViewportWidth + 1;
-            
-            bool canScrollLeft = overflow && scroller.HorizontalOffset > 1;
-            bool canScrollRight = overflow && scroller.HorizontalOffset < scroller.ScrollableWidth - 1;
-
-            if (left != null)
-                left.Visibility = _chromeHidden ? Visibility.Collapsed : (overflow ? (canScrollLeft ? Visibility.Visible : Visibility.Hidden) : Visibility.Collapsed);
-            if (right != null)
-                right.Visibility = _chromeHidden ? Visibility.Collapsed : (overflow ? (canScrollRight ? Visibility.Visible : Visibility.Hidden) : Visibility.Collapsed);
-
-            var leftBtn = left as Button;
-            if (leftBtn != null)
-                leftBtn.IsEnabled = canScrollLeft;
-            var rightBtn = right as Button;
-            if (rightBtn != null)
-                rightBtn.IsEnabled = canScrollRight;
-        }
-
-        /// <summary>How wide each tab title may be: the strip shared out, or by tab count before it is measured.</summary>
-        private double ComputeTabTitleMaxWidth()
-        {
-            int n = Math.Max(1, _tabs.Count);
-            // The room the strip really has, shared out: a fixed 90px each for twelve tabs cut
-            // every title short while half the strip stood empty (Ed, 2026-10-01). Per chip,
-            // besides its title: padding, the type symbol and the divider (~37px); the active
-            // chip also keeps its close button (~62px in all), and the strip ends in +.
-            var scroller = FindElement("tabScroller") as FrameworkElement;
-            double avail = scroller != null ? scroller.ActualWidth : 0;
-            foreach (string b in new[] { "btnTabScrollLeft", "btnTabScrollRight" })
-            {
-                var el = FindElement(b) as FrameworkElement;
-                if (el != null && el.Visibility == Visibility.Visible) avail += el.ActualWidth;
-            }
-            if (avail > 200)
-            {
-                double share = (avail - 30 - 62 - (n - 1) * 37) / n;   // 30: the + button
-                return Math.Max(56, Math.Min(240, Math.Floor(share)));
-            }
-            // Fit more tabs before overflow; still readable.
-            if (n <= 5) return 160;
-            if (n <= 8) return 120;
-            if (n <= 12) return 90;
-            if (n <= 16) return 72;
-            return 56;
-        }
-
-        // The active tab, tab count and title width the strip was last scrolled for. The strip is
-        // also rebuilt when a save changes the dirty mark, and scrolling then would pull it back
-        // from under someone looking through their other tabs.
-        private object _tabShown;
-        private int _tabShownCount;
-        private double _tabShownWidth;
-
-        private void ScrollActiveTabIntoView()
-        {
-            try
-            {
-                var scroller = FindElement("tabScroller") as ScrollViewer;
-                if (scroller == null || _chromeHidden) return;
-                if (ActiveTab() == null || _activeTabIndex >= _tabChips.Count) return;
-                object tab = ActiveTab();
-                if (tab == _tabShown && _tabs.Count == _tabShownCount && _tabTitleWidthBuilt == _tabShownWidth) return;
-                // ‹ › may have just appeared and taken some of the strip's room.
-                scroller.UpdateLayout();
-                FrameworkElement chip = _tabChips[_activeTabIndex];
-                double left = chip.TransformToAncestor(scroller).Transform(new Point(0, 0)).X;
-                double right = left + chip.ActualWidth;
-                // After the last tab comes +, which should stay in reach too.
-                double after = _activeTabIndex == _tabs.Count - 1 ? 34 : 8;
-                if (left < 0)
-                    scroller.ScrollToHorizontalOffset(scroller.HorizontalOffset + left - 8);
-                else if (right + after > scroller.ViewportWidth)
-                    scroller.ScrollToHorizontalOffset(scroller.HorizontalOffset + (right - scroller.ViewportWidth) + after);
-                _tabShown = tab;
-                _tabShownCount = _tabs.Count;
-                _tabShownWidth = _tabTitleWidthBuilt;
-                UpdateTabScrollButtons();
-            }
-            catch { }
         }
 
         private void CaptionMin_Click(object sender, RoutedEventArgs e)
@@ -2933,7 +2720,7 @@ namespace TypoZen
                 bool synced = false;
                 try
                 {
-                    synced = SyncActiveTabFromEditor(allowStaleIfClean: true, timeoutMs: 5000);
+                    synced = TakeActiveTab(5000);      // with its place and its caret, for next time
                 }
                 catch { synced = false; }
 
@@ -4681,6 +4468,7 @@ namespace TypoZen
                     if (!string.IsNullOrWhiteSpace(tab.BookTitle))
                         sb.AppendLine("title=" + tab.BookTitle.Replace("\r", " ").Replace("\n", " "));
                     sb.AppendLine("resume=" + tab.ResumeBlock);
+                    sb.AppendLine("caret=" + tab.Caret);
                     sb.AppendLine("cols=" + tab.Columns);
                     sb.AppendLine("scroll=" + (tab.Scroll ?? ""));
                     sb.AppendLine("mode=" + (tab.ViewMode ?? ""));
@@ -4860,6 +4648,7 @@ namespace TypoZen
                     string kindTok = "";
                     string modeTok = "";
                     int resumeBlock = 0;
+                    string caretTok = "";
                     int cols = 0;
                     string scrollTok = "";
                     string bookTitle = "";
@@ -4874,6 +4663,7 @@ namespace TypoZen
                         else if (line.StartsWith("le=", StringComparison.Ordinal)) le = line.Substring(3);
                         else if (line.StartsWith("trail=", StringComparison.Ordinal)) trailTok = line.Substring(6);
                         else if (line.StartsWith("resume=", StringComparison.Ordinal)) int.TryParse(line.Substring(7), out resumeBlock);
+                        else if (line.StartsWith("caret=", StringComparison.Ordinal)) caretTok = line.Substring(6).Trim();
                         else if (line.StartsWith("cols=", StringComparison.Ordinal)) int.TryParse(line.Substring(5), out cols);
                         else if (line.StartsWith("scroll=", StringComparison.Ordinal)) scrollTok = line.Substring(7).Trim();
                         else if (line.StartsWith("mode=", StringComparison.Ordinal)) modeTok = line.Substring(5).Trim();
@@ -4890,6 +4680,7 @@ namespace TypoZen
                         TrailingNewlines = DecodeTrailToken(trailTok),
                         IsDirty = dirty,
                         ResumeBlock = resumeBlock,
+                        Caret = caretTok,
                         // A session written before this field existed says nothing, which is
                         // 0 and means "no choice recorded" -- not "one column".
                         Columns = (cols == 2) ? 2 : (cols == 1 ? 1 : 0),
@@ -5624,55 +5415,6 @@ namespace TypoZen
         /// pressed; the page's resolveViewState decides what the new state is and echoes
         /// it back on view_state:, so the rules live in exactly one place.
         /// </summary>
-        private void BindColumnSegment(string name, int columns)
-        {
-            var b = FindElement(name) as Button;
-            if (b == null) return;
-            _segments[name] = b;
-            b.Click += (s, e) =>
-            {
-                if (_viewColumns == columns)
-                {
-                    try { if (_webView != null) _webView.Focus(); } catch { }
-                    return;
-                }
-                // Intentional layout change for the active tab. Session restore is the
-                // other writer of tab.Columns.
-                if (ActiveTab() != null
-                    && !_viewColumnsLocked)
-                {
-                    var tab = ActiveTab();
-                    tab.Columns = columns;
-                    if (IsBookTab(tab))
-                        ChangePrefs(p => p.For(DocType.EPub).Columns = columns);
-                    else if (!IsPdfTab(tab)) _documentColumns = columns;
-                }
-                SendMsg("cmd:view_set:columns:" + columns);
-                try { if (_webView != null) _webView.Focus(); } catch { }
-            };
-        }
-
-        private void BindScrollSegment(string name, string scroll)
-        {
-            var b = FindElement(name) as Button;
-            if (b == null) return;
-            _segments[name] = b;
-            b.Click += (s, e) =>
-            {
-                if (string.Equals(_viewScroll, scroll, StringComparison.OrdinalIgnoreCase))
-                {
-                    try { if (_webView != null) _webView.Focus(); } catch { }
-                    return;
-                }
-                // A PDF tab remembers its own scroll, as every tab does its columns.
-                if (ActiveTab() != null
-                    && IsPdfTab(ActiveTab()) && !_viewScrollLocked)
-                    ActiveTab().Scroll = scroll;
-                SendMsg("cmd:view_set:scroll:" + scroll);
-                try { if (_webView != null) _webView.Focus(); } catch { }
-            };
-        }
-
         private void BindSegment(string name, string selector, string value)
         {
             var b = FindElement(name) as Button;
@@ -5704,6 +5446,9 @@ namespace TypoZen
                         ActiveTab().ViewMode = m;
                 }
                 SendMsg("cmd:view_set:" + selector + ":" + value);
+                // Source only scrolls and Reader is only ever in pages: the tab's own layout comes
+                // back with the mode that has it.
+                if (value != "source") RequestTabLayout(ActiveTab());
                 try { if (_webView != null) _webView.Focus(); } catch { }
             };
         }
@@ -5775,13 +5520,10 @@ namespace TypoZen
         }
 
         /// <summary>
-        /// Paint the three segmented controls from the state the page resolved.
-        /// A locked group is disabled and dimmed, which is what stops the user pressing a
-        /// segment that cannot apply -- the resolver guarantees an unlocked route always
-        /// exists, so this never becomes a dead end.
+        /// Paint the segmented controls from the state the page resolved. One that cannot
+        /// apply is disabled and dimmed.
         /// </summary>
-        private void RenderViewSelectors(string mode, int columns, string scroll,
-                                         bool columnsLocked, bool scrollLocked)
+        private void RenderViewSelectors(string mode, int columns, string scroll)
         {
             SelectSegment("btnModeSource", mode == "source");
             SelectSegment("btnModePreview", mode == "preview");
@@ -5794,21 +5536,19 @@ namespace TypoZen
             _viewColumns = columns;
             _viewScroll = scroll;
             _viewMode = mode;
-            _viewColumnsLocked = columnsLocked;
-            _viewScrollLocked = scrollLocked;
             _isPageAdvanceMode = (scroll == "pagination");
 
             // tab.Columns is NOT written here.
             //
             // view_state is "what the page is showing right now". After opening a book the
-            // first paint is always 1-col until RequestTabColumns runs; writing that 1 back
-            // erased the tab's remembered 2-col. Source→book was the worst case: columns
+            // first paint is always 1-col until RequestTabLayout runs; writing that 1 back
+            // erased the tab's remembered 2-col. Source→book was the worst case: layout
             // commands while Source is active are ignored (locked to 1), the book mounts
             // as 1-col, this echo stored 1, and load_done re-applied 1. Preview→book often
             // already had a free column state so the race was less visible.
             //
             // One rule: tab.Columns is only set by (1) session restore cols=, (2) the user
-            // clicking the column control. RequestTabColumns / view_state only *apply* or
+            // choosing a layout. RequestTabLayout / view_state only *apply* or
             // *paint* — they never overwrite memory.
 
             // Keep legacy mode chrome in step for Word Wrap / toolbars that still read it.
@@ -5841,12 +5581,7 @@ namespace TypoZen
             bool lockSource = (readOnlyDoc && !isNativeHtml && !isEngineHtml) || isPdf;
             bool lockPreview = isNative || isBook || isEngineHtml || isNativeHtml || isPdf;
 
-            SelectSegment("btnColumn1", columns != 2);
-            SelectSegment("btnColumn2", columns == 2);
-            SetControlLocked(_btnColumnToggle, columnsLocked || isNative);
-            SelectSegment("btnScrollScroll", scroll != "pagination");
-            SelectSegment("btnScrollPages", scroll == "pagination");
-            SetControlLocked(_btnScrollToggle, scrollLocked || readOnlyDoc);
+            ShowLayout();
 
             // The two dead segments are locked individually rather than the whole group,
             // so Reader keeps its full-strength selected fill. "You are reading" is still
@@ -5994,15 +5729,11 @@ namespace TypoZen
         }
 
         /// <summary>View menu item -> the toolbar segment it stands for.</summary>
-        private static readonly KeyValuePair<string, string>[] ViewLayoutMenuItems = new[]
+        private static readonly KeyValuePair<string, string>[] ViewModeMenuItems = new[]
         {
             new KeyValuePair<string, string>("mViewSource", "btnModeSource"),
             new KeyValuePair<string, string>("mViewPreview", "btnModePreview"),
             new KeyValuePair<string, string>("mViewReader", "btnModeReader"),
-            new KeyValuePair<string, string>("mViewColumn1", "btnColumn1"),
-            new KeyValuePair<string, string>("mViewColumn2", "btnColumn2"),
-            new KeyValuePair<string, string>("mViewScroll", "btnScrollScroll"),
-            new KeyValuePair<string, string>("mViewPages", "btnScrollPages"),
         };
 
         /// <summary>
@@ -6013,7 +5744,7 @@ namespace TypoZen
         /// </summary>
         private void RefreshViewLayoutMenu()
         {
-            foreach (var pair in ViewLayoutMenuItems)
+            foreach (var pair in ViewModeMenuItems)
             {
                 var mi = FindElement(pair.Key) as MenuItem;
                 Button b;
@@ -6022,17 +5753,7 @@ namespace TypoZen
                 mi.IsEnabled = !_librarySurfaceVisible && b.IsEnabled;
             }
             SetMenuChecked("mLibrary", _librarySurfaceVisible);
-            var layout = FindElement("menuViewLayout") as MenuItem;
-            if (layout != null)
-            {
-                Button c1, c2, sc, pg;
-                bool any = !_librarySurfaceVisible
-                    && ((_segments.TryGetValue("btnColumn1", out c1) && c1.IsEnabled)
-                        || (_segments.TryGetValue("btnColumn2", out c2) && c2.IsEnabled)
-                        || (_segments.TryGetValue("btnScrollScroll", out sc) && sc.IsEnabled)
-                        || (_segments.TryGetValue("btnScrollPages", out pg) && pg.IsEnabled));
-                layout.IsEnabled = any;
-            }
+            ShowLayout();
             bool mode = false;
             foreach (string n in new[] { "mViewSource", "mViewPreview", "mViewReader" }) mode |= ((MenuItem)FindElement(n)).IsEnabled;
             ((MenuItem)FindElement("menuViewMode")).IsEnabled = mode;
@@ -6049,19 +5770,7 @@ namespace TypoZen
         {
             Button b;
             if (!_segments.TryGetValue(name, out b) || b == null) return;
-            b.Tag = on ? "active" : null;
-            if (on)
-            {
-                b.Background = _modeSourceBg ?? SystemColors.HighlightBrush;
-                b.BorderBrush = _modeSourceBorder ?? Brushes.Gray;
-                b.FontWeight = FontWeights.SemiBold;
-            }
-            else
-            {
-                b.ClearValue(Button.BackgroundProperty);
-                b.ClearValue(Button.BorderBrushProperty);
-                b.FontWeight = FontWeights.Normal;
-            }
+            b.Tag = on ? "active" : null;       // the SegmentButton style paints it
         }
 
         private void ApplyZoomToWebView()
@@ -6932,7 +6641,7 @@ namespace TypoZen
 
                 if (_themesList.Count > 0)
                 {
-                    SendMsg("init_themes:" + ThemesJson());
+                    SendMsg("init_themes:" + ThemesJson(true));
 
                     // Tell the page WHICH theme, rather than letting it guess.
                     //
@@ -7382,7 +7091,7 @@ namespace TypoZen
             }
             else if (msg.StartsWith("view_state:", StringComparison.Ordinal))
             {
-                // "view_state:<mode>,<columns>,<scroll>,<columnsLocked>,<scrollLocked>"
+                // "view_state:<mode>,<columns>,<scroll>,..."
                 //
                 // Paint synchronously. mode_changed: updates Mode pills on this same
                 // message thread. When view_state was deferred via BeginInvoke, a later
@@ -7394,16 +7103,14 @@ namespace TypoZen
                 if (ShouldIgnoreEditorModeChrome())
                     return;
                 string[] p = msg.Substring(11).Split(',');
-                if (p.Length >= 5)
+                if (p.Length >= 3)
                 {
                     string vMode = p[0];
                     int vCols = p[1] == "2" ? 2 : 1;
                     string vScroll = p[2];
-                    bool cLock = p[3] == "1";
-                    bool sLock = p[4] == "1";
                     try
                     {
-                        RenderViewSelectors(vMode, vCols, vScroll, cLock, sLock);
+                        RenderViewSelectors(vMode, vCols, vScroll);
                         RefreshEditingAvailability();
                     }
                     catch { }
@@ -7739,10 +7446,23 @@ namespace TypoZen
             if (mi != null) mi.IsChecked = isChecked;
         }
 
-        // 0: all in words. 1: the mode in icons. 2: and without Scroll / Pages. 3: and without the
-        // columns. Both are in View > Layout too; cut off at the window's edge they were no use.
+        // What the command row gives up as the window narrows, one step at a time: the words of each
+        // group for icons, left to right, and only when all are icons a group itself, right to left
+        // (Ed, 2026-12-26: the layout went while there were still words to shorten). What has
+        // gone is in View > Layout too; cut off at the window's edge it was no use.
+        private const int CommandRowSteps = 3;       // 1-2: CommandCaptions; 3: no layout
         private int _commandRowShort;
-        private readonly double[] _commandRowWidths = new double[4];
+        private readonly double[] _commandRowWidths = new double[CommandRowSteps + 1];
+        /// <summary>The step a button turns into its icon at, its name, its word, and the icon: a
+        /// character of the icon font, or the lines of a drawing where the font has none.</summary>
+        private static readonly string[][] CommandCaptions = {
+            new[] { "1", "btnModeSource", "Source", "\uE943" },
+            new[] { "1", "btnModePreview", "Preview", "\uE890" },
+            new[] { "1", "btnModeReader", "Reader", "\uE736" },
+            new[] { "2", "btnLayoutScroll", "Scroll", "\uEC8F" },
+            new[] { "2", "btnLayoutPage", "1 Page", "\uE7C3" },
+            new[] { "2", "btnLayoutPages", "2 Pages", "M1,1.5 H7 V12.5 H1 Z M9,1.5 H15 V12.5 H9 Z" },
+        };
         private bool _commandRowSettling;
 
         private void FitCommandRow()
@@ -7759,22 +7479,18 @@ namespace TypoZen
                 if (cmd.DesiredSize.Width > 0) _commandRowWidths[_commandRowShort] = cmd.DesiredSize.Width;
                 double room = bar.ActualWidth - bar.Padding.Left - bar.Padding.Right - menuRow.ActualWidth - 8;
                 int to = 0;
-                while (to < 3 && _commandRowWidths[to] > room) to++;
+                while (to < CommandRowSteps && _commandRowWidths[to] > room) to++;
                 if (to == _commandRowShort) return;
                 _commandRowShort = to;
-                bool words = to == 0;
-                SetModeCaption("btnModeSource", "Source", "", words);
-                SetModeCaption("btnModePreview", "Preview", "", words);
-                ((UIElement)FindElement("grpScroll")).Visibility = to < 2 ? Visibility.Visible : Visibility.Collapsed;
-                ((UIElement)FindElement("grpColumns")).Visibility = to < 3 ? Visibility.Visible : Visibility.Collapsed;
+                foreach (var c in CommandCaptions) SetCaption(c[1], c[2], c[3], to < int.Parse(c[0]));
+                ((UIElement)FindElement("grpLayout")).Visibility = to < 3 ? Visibility.Visible : Visibility.Collapsed;
                 _commandRowSettling = true;
                 Dispatcher.BeginInvoke(new Action(() => { _commandRowSettling = false; FitCommandRow(); }), DispatcherPriority.Loaded);
-                SetModeCaption("btnModeReader", "Reader", "", words);
             }
             catch { }
         }
 
-        private void SetModeCaption(string name, string word, string glyph, bool words)
+        private void SetCaption(string name, string word, string icon, bool words)
         {
             var b = FindElement(name) as Button;
             if (b == null) return;
@@ -7785,11 +7501,17 @@ namespace TypoZen
                 b.FontFamily = new FontFamily("Segoe UI Variable Text, Segoe UI");
                 b.FontSize = 12;
                 b.MinWidth = 46;
-                b.Padding = new Thickness(8, 2, 8, 2);
+                b.Padding = new Thickness(8, 1, 8, 1);
             }
             else
             {
-                b.Content = glyph;
+                if (icon.Length == 1) b.Content = icon;
+                else
+                {
+                    var drawing = new System.Windows.Shapes.Path { Data = Geometry.Parse(icon), StrokeThickness = 1.2, Width = 16, Height = 14 };
+                    drawing.SetBinding(System.Windows.Shapes.Shape.StrokeProperty, new System.Windows.Data.Binding("Foreground") { Source = b });
+                    b.Content = drawing;
+                }
                 b.FontFamily = new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets");
                 b.FontSize = 13;
                 b.ClearValue(FrameworkElement.MinWidthProperty);
@@ -7963,41 +7685,15 @@ namespace TypoZen
                 var hoverBgBrush = (SolidColorBrush)conv.ConvertFromString(AdjustHexBrightness(t.Bg, isLight ? -0.06f : 0.08f)); hoverBgBrush.Freeze();
                 var borderBrush = (SolidColorBrush)conv.ConvertFromString(AdjustHexBrightness(t.Bg, isLight ? -0.15f : 0.15f)); borderBrush.Freeze();
                 var hoverTxBrush = (SolidColorBrush)conv.ConvertFromString(IsColorLight(t.Hi) ? "#000000" : "#FFFFFF"); hoverTxBrush.Freeze();
-                var mutedTxBrush = (SolidColorBrush)conv.ConvertFromString(AdjustHexBrightness(t.Tx, isLight ? 0.25f : -0.25f)); mutedTxBrush.Freeze();
-                // Mode toggle: outline stronger than ActiveBorder alone (visible on light/parchment).
-                _modeGhostBorder = (SolidColorBrush)conv.ConvertFromString(AdjustHexBrightness(t.Bg, isLight ? -0.28f : 0.32f));
-                _modeGhostBorder.Freeze();
-                _modeGhostFg = txBrush;
+                var mutedTxBrush = new SolidColorBrush(DialogTheme.Quiet(txBrush.Color, bgBrush.Color, 0.68)); mutedTxBrush.Freeze();
                 _modeSourceBorder = hiBrush;
-                try
-                {
-                    var c = (Color)ColorConverter.ConvertFromString(t.Hi);
-                    // 0x28 was too faint for every theme, not just the awkward ones: even
-                    // Obsidian Pure, whose accent contrasts with its background at 19.5,
-                    // produced a selection fill of only 1.400 against it (1.0 being
-                    // invisible). Diluting any colour to 16% gives a weak result.
-                    //
-                    // 0x48 is the smallest opacity at which all 27 themes clear a 1.25
-                    // contrast ratio, worst case 1.288. It is a single constant because a
-                    // single constant is now sufficient: the three themes that needed more
-                    // did so because their accent was too close to their background, and
-                    // that is fixed in TypoZen_Themes.json where it belongs.
-                    // tests/theme-contrast-selftest.mjs holds both halves of that.
-                    c.A = SelectionFillAlpha;
-                    _modeSourceBg = new SolidColorBrush(c);
-                    _modeSourceBg.Freeze();
-                }
-                catch
-                {
-                    _modeSourceBg = Brushes.Transparent;
-                }
+                // The same for every selected control: the toolbar, the sidebar, menus and dialogs.
+                var selected = hiBrush.Color;
+                selected.A = (byte)Math.Round(255 * DialogTheme.SelectedAlpha(bgBrush.Color, selected));
+                _modeSourceBg = new SolidColorBrush(selected);
+                _modeSourceBg.Freeze();
+                this.Resources["TzSelectedBrush"] = _modeSourceBg;
 
-                // The selected segment is painted with _modeSourceBg at the moment it is
-                // rendered, so a theme change has to repaint it. Without this it kept
-                // whatever brush it was first drawn with -- on startup that is the #33A855F7
-                // purple default, which then sat there clashing with every warm theme.
-                RenderViewSelectors(_viewMode, _viewColumns, _viewScroll,
-                                    _viewColumnsLocked, _viewScrollLocked);
                 // Painted from a message rather than from the view state, so it needs
                 // repainting here too or it keeps the previous theme's accent.
                 SetToolbarActive(FindElement("btnToggleSidebar") as Button, _sidebarOpen);
@@ -8055,20 +7751,15 @@ namespace TypoZen
                 this.Resources["TzHairlineBorderBrush"] = hairlineBorderBrush;
                 this.Resources["TzPopupBgBrush"] = popupBgBrush;
                 this.Resources["TzMutedTextBrush"] = mutedTxBrush;
-
-                var hc = hiBrush.Color;
-                Func<byte, SolidColorBrush> hiAlpha = a =>
-                {
-                    var br = new SolidColorBrush(Color.FromArgb(a, hc.R, hc.G, hc.B));
-                    br.Freeze();
-                    return br;
-                };
-                this.Resources["TzAccentHoverBrush"] = hiAlpha(isLight ? (byte)0x28 : (byte)0x34);
-                this.Resources["TzAccentPressedBrush"] = hiAlpha(isLight ? (byte)0x38 : (byte)0x46);
+                this.Resources["TzTextBrush"] = txBrush;
 
                 // Elevated command surface (menu + active tab); tab strip keeps base bg.
                 var chromeElevated = (SolidColorBrush)conv.ConvertFromString(AdjustHexBrightness(t.Bg, isLight ? -0.06f : 0.08f));
                 chromeElevated.Freeze();
+                var set = DialogTheme.SegmentColours(bgBrush.Color, chromeElevated.Color, hiBrush.Color, txBrush.Color);
+                this.Resources["TzSegmentGroupBrush"] = new SolidColorBrush(set[0]);
+                this.Resources["TzSegmentChosenBrush"] = new SolidColorBrush(set[1]);
+                this.Resources["TzSegmentChosenTextBrush"] = new SolidColorBrush(set[2]);
 
                 var topMenu = FindElement("topMenu") as Menu;
                 if (topMenu != null)
@@ -8152,29 +7843,15 @@ namespace TypoZen
                 var lblThemeName = FindElement("lblThemeName") as TextBlock;
                 if (lblThemeName != null)
                 {
-                    lblThemeName.Text = "Theme: " + t.Name;
-                    lblThemeName.Foreground = hiBrush;
+                    lblThemeName.Text = t.Name;
+                    var chip = (Button)FindElement("btnThemeChip");
+                    chip.ToolTip = "Theme: " + t.Name + ". Click to change it.";
+                    System.Windows.Automation.AutomationProperties.SetName(chip, "Theme: " + t.Name);
+                    // The accent, a little back (Ed, 2026-12-26), as far as it can still be read.
+                    lblThemeName.Foreground = new SolidColorBrush(DialogTheme.Readable(DialogTheme.Over(hiBrush.Color, hoverBgBrush.Color, 0.9), hoverBgBrush.Color,
+                        DialogTheme.QuietLeast(txBrush.Color, bgBrush.Color)));
                 }
                 SyncViewMenu();
-
-                var lblStatus = FindElement("lblStatus") as TextBlock;
-                if (lblStatus != null) lblStatus.Foreground = txBrush;
-                var lblSearchMode = FindElement("lblSearchMode") as TextBlock;
-                if (lblSearchMode != null) lblSearchMode.Foreground = txBrush;
-                var lblFilePath = FindElement("lblFilePath") as TextBlock;
-                if (lblFilePath != null) lblFilePath.Foreground = mutedTxBrush;
-                var lblWordCount = FindElement("lblWordCount") as TextBlock;
-                if (lblWordCount != null) lblWordCount.Foreground = txBrush;
-                var lblLineCount = FindElement("lblLineCount") as TextBlock;
-                if (lblLineCount != null) lblLineCount.Foreground = txBrush;
-                var lblCharCount = FindElement("lblCharCount") as TextBlock;
-                if (lblCharCount != null) lblCharCount.Foreground = mutedTxBrush;
-                var lblReadingTime = FindElement("lblReadingTime") as TextBlock;
-                if (lblReadingTime != null) lblReadingTime.Foreground = mutedTxBrush;
-                var lblEncoding = FindElement("lblEncoding") as TextBlock;
-                if (lblEncoding != null) lblEncoding.Foreground = mutedTxBrush;
-                var lblZoom = FindElement("lblZoom") as TextBlock;
-                if (lblZoom != null) lblZoom.Foreground = mutedTxBrush;
 
                 _tabActiveBg = chromeElevated;
                 _tabInactiveBg = Brushes.Transparent; // borderless labels on the strip
@@ -8992,6 +8669,7 @@ namespace TypoZen
 
             ChangePrefs(p => p.ResetLook());
             _libraryThemeName = null;
+            _documentLayout = "scroll";
 
             ForgetPdfZooms();
             foreach (var t in _tabs)
@@ -9227,11 +8905,7 @@ namespace TypoZen
                     if (html)
                         try { segPreview.ToolTip = "Not used for HTML — use Source to edit markup, Reader to view the page."; } catch { }
                 }
-                if (!book && !ActiveTabIsNativeSurface() && !html)
-                {
-                    if (_btnColumnToggle != null) SetControlLocked(_btnColumnToggle, false);
-                    if (_btnScrollToggle != null) SetControlLocked(_btnScrollToggle, false);
-                }
+                ShowLayout();
             }
             catch { }
 
@@ -9471,23 +9145,36 @@ namespace TypoZen
         private static readonly int[] FontSizePresets = { 13, 16, 20, 24 };
 
         
-        private static readonly string[] FontTypeItems = { "mFontTheme", "mFontSerif", "mFontSans", "mFontCustom" };
+        /// <summary>
+        /// View > Font, by the number kept in the settings: menu item, name, fonts. The fonts are the
+        /// ones that come with the app, so they are there on every PC. New ones go at the end.
+        /// </summary>
+        private static readonly string[][] FontOverrides =
+        {
+            new[] { "mFontTheme", "Theme", "" },
+            new[] { "mFontSerif", "Serif", "'Literata', Georgia, serif" },
+            new[] { "mFontSans", "Sans-Serif", "'Inter', 'Segoe UI', sans-serif" },
+            new[] { "mFontCustom", "Custom", "" },
+            new[] { "mFontMono", "Mono", "'JetBrains Mono', Consolas, monospace" },
+        };
+        private const int FontCustom = 3;
+
+        private void TickFontType()
+        {
+            for (int i = 0; i < FontOverrides.Length; i++)
+                SetMenuChecked(FontOverrides[i][0], i == _prefs.FontType);
+        }
 
         private void SetFontType(int index)
         {
-            _prefs.FontType = Math.Max(0, Math.Min(3, index));
-            for (int i = 0; i < FontTypeItems.Length; i++)
-                SetMenuChecked(FontTypeItems[i], i == _prefs.FontType);
-
-            string family = "";
-            if (_prefs.FontType == 1) family = "Georgia, serif";
-            else if (_prefs.FontType == 2) family = "'Segoe UI', sans-serif";
-            else if (_prefs.FontType == 3) family = _prefs.FontFamily;
+            _prefs.FontType = index;
+            TickFontType();
+            string family = _prefs.FontType == FontCustom ? _prefs.FontFamily : FontOverrides[_prefs.FontType][2];
 
             var customMenuItem = this.FindName("mFontCustom") as System.Windows.Controls.MenuItem;
             if (customMenuItem != null)
             {
-                if (_prefs.FontType == 3 && !string.IsNullOrWhiteSpace(_prefs.FontFamily))
+                if (_prefs.FontType == FontCustom && !string.IsNullOrWhiteSpace(_prefs.FontFamily))
                     customMenuItem.Header = "Custom: " + _prefs.FontFamily;
                 else
                     customMenuItem.Header = "_Custom...";
@@ -10141,12 +9828,10 @@ namespace TypoZen
                     // marked as Scroll -- a combination the rules forbid, because two
                     // columns need a bottom boundary to flow into. view_set makes the
                     // resolver turn Pagination on as it would for a click.
-                    if (_prefs.IsTwoCol)
-                    {
-                        SendMsg("cmd:view_set:columns:2");
-                        var first = ActiveTab();
-                        if (first != null && !IsBookTab(first) && !IsPdfTab(first)) _documentColumns = 2;
-                    }
+                    if (_prefs.IsTwoCol) SendMsg("cmd:view_set:layout:pages");
+                    // The two pages TypoZen closed in were a book's or a PDF's, not a document's.
+                    var first = ActiveTab();
+                    if (first != null && (IsBookTab(first) || IsPdfTab(first))) _documentLayout = "scroll";
 
                     // Then ask the page what its state actually is and paint the selectors
                     // from the answer. Without this the toolbar kept the hardcoded defaults
@@ -10971,7 +10656,7 @@ namespace TypoZen
             // _viewMode / _viewColumns are paint state -- "what the page is showing right
             // now" -- and the whole reason ApplyViewState stopped writing the bag is that
             // paint state lies during a mount: a book's first paint is 1-col until
-            // RequestTabColumns runs. Leaving a tab through this path mid-mount put that
+            // RequestTabLayout runs. Leaving a tab through this path mid-mount put that
             // 1 straight back into tab.Columns and erased the spread, which is the same
             // defect by a different door.
             //
@@ -11079,7 +10764,7 @@ namespace TypoZen
                 // Mode is forced by loadBookPayload; only columns are free. Arriving with the
                 // book, they are in the profile; afterwards (load_done) this re-states them,
                 // which the page takes as a no-op when nothing differs.
-                if (!contentFollows) RequestTabColumns(tab);
+                if (!contentFollows) RequestTabLayout(tab);
                 return;
             }
 
@@ -11103,7 +10788,7 @@ namespace TypoZen
             }
             catch { }
 
-            RequestTabColumns(tab);
+            RequestTabLayout(tab);
         }
 
         /// <summary>A book tab with no column choice of its own takes the ePub default.</summary>
@@ -11118,427 +10803,6 @@ namespace TypoZen
         {
             if (tab == null || tab.ResumeBlock <= 0) return;
             try { SendMsg("resume_at:" + tab.ResumeBlock); } catch { }
-        }
-
-        /// <summary>
-        /// Apply the tab's remembered column layout to the page (does not write tab.Columns).
-        /// Books: call after load_done / Reader. While Source is active the page ignores it.
-        /// </summary>
-        private void RequestTabColumns(DocTab tab)
-        {
-            if (tab == null) return;
-            bool document = !IsBookTab(tab) && !IsPdfTab(tab);
-            // Without this a document that only took on the two columns came back from a book in one.
-            int columns = tab.Columns > 0 ? tab.Columns : document ? _documentColumns : 0;
-            if (columns <= 0) return;
-            if (document) _documentColumns = columns;
-            SendMsg("cmd:view_set:columns:" + (columns == 2 ? "2" : "1"));
-            // Scroll is the page's own for a document; ResetViewSettings asks for the default once.
-            if (tab.Scroll == "scroll" && document)
-            {
-                tab.Scroll = "";
-                SendMsg("cmd:view_set:scroll:scroll");
-            }
-        }
-
-        /// <summary>Windows' own icon font: Fluent on Windows 11, MDL2 on Windows 10.</summary>
-        private static readonly FontFamily TabIconFont = new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets");
-
-        /// <summary>
-        /// The symbol for a tab's kind: book, Markdown/text, code, PDF (Ed's choice), and an
-        /// image, video or audio file.
-        /// </summary>
-        private string TabGlyph(DocTab tab)
-        {
-            // A Word document opens through the book reader but is not a book: a page, not
-            // the open book, and not the PDF's page either (2026-12-03).
-            if (IsBookTab(tab) && IsDocxPath(tab.FilePath)) return "";
-            if (IsBookTab(tab)) return "";
-            if (IsPdfTab(tab)) return "";
-            if (IsNativeTab(tab))
-            {
-                if (tab.NativeRole == NativeRole.Image) return "";
-                if (tab.NativeRole == NativeRole.Video) return "";
-                if (tab.NativeRole == NativeRole.Audio) return "";
-                if (tab.NativeRole == NativeRole.Page) return "";
-            }
-            return GetDocType(tab.FilePath) == DocType.Code ? "" : "";
-        }
-
-        private void RebuildTabStrip()
-        {
-            ReconcileRecovery();
-            if (_tabStrip == null) return;
-            // Mid-drag the chip under the pointer holds mouse capture; clearing it would drop
-            // the drag. The drop (or its cancel) rebuilds instead.
-            if (_tabDragging) { _tabStripRebuildPending = true; return; }
-            _tabStripRebuildPending = false;
-            _tabStrip.Children.Clear();
-            _tabChips.Clear();
-            EnsureAtLeastOneTab();
-
-            // Tab chips stay rebuilt in the strip even while auto-hide has them tucked —
-            // only the scroller's Visibility follows chrome. Forcing Visible here used to
-            // undo SetChromeHidden on the first stats/dirty RebuildTabStrip after typing.
-            var tabScroller = FindElement("tabScroller") as UIElement;
-            if (tabScroller != null)
-                tabScroller.Visibility = _chromeHidden ? Visibility.Collapsed : Visibility.Visible;
-            UpdateLibraryPinVisibility();
-            PushLibraryOpenTabs();
-
-            // Layout (strip Margin top 5, tabBar height 36, seam at y=35):
-            //   Inactive: height 24 → bottom at 29, gap above seam.
-            //   Active: same top, height 31 → covers through the seam line; open bottom,
-            //   fill = command bar so it reads as continuous with the menu.
-            const double tabChipH = 26;
-            const double activeExtra = 5; // gap + 1px seam
-            double titleMax = ComputeTabTitleMaxWidth();
-            _tabTitleWidthBuilt = titleMax;
-
-            for (int i = 0; i < _tabs.Count; i++)
-            {
-                int idx = i;
-                var tab = _tabs[i];
-                bool active = !_librarySurfaceVisible && (i == _activeTabIndex);
-
-                var border = new Border
-                {
-                    // Same top for every tab. Active only grows downward into the seam.
-                    Height = active ? (tabChipH + activeExtra) : tabChipH,
-                    CornerRadius = active
-                        ? new CornerRadius(7, 7, 0, 0)
-                        : new CornerRadius(6),
-                    Padding = active
-                        ? new Thickness(10, 4, 6, 4)
-                        : new Thickness(8, 3, 4, 3),
-                    Margin = new Thickness(0, 0, 2, 0),
-                    Cursor = Cursors.Hand,
-                    Background = active ? _tabActiveBg : Brushes.Transparent,
-                    BorderBrush = active ? _tabActiveBorder : Brushes.Transparent,
-                    // Active: open bottom into the menu. Inactive: no box — dividers only.
-                    BorderThickness = active
-                        ? new Thickness(1, 1, 1, 0)
-                        : new Thickness(0),
-                    VerticalAlignment = VerticalAlignment.Top,
-                    SnapsToDevicePixels = true
-                };
-                Panel.SetZIndex(border, active ? 2 : 0);
-                try { WindowChrome.SetIsHitTestVisibleInChrome(border, true); } catch { }
-
-                var row = new StackPanel
-                {
-                    Orientation = Orientation.Horizontal,
-                    VerticalAlignment = VerticalAlignment.Top
-                };
-                var title = new TextBlock
-                {
-                    Text = tab.Title,
-                    FontSize = 12,
-                    FontWeight = active ? FontWeights.SemiBold : FontWeights.Normal,
-                    Foreground = active ? _tabText : _tabTextMuted,
-                    VerticalAlignment = VerticalAlignment.Center,
-                    MaxWidth = titleMax,
-                    TextTrimming = TextTrimming.CharacterEllipsis
-                };
-                title.ToolTip = string.IsNullOrEmpty(tab.FilePath) ? "Untitled document" : tab.FilePath;
-
-                // What kind of tab this is, as a symbol before its name (Ed, 2026-10-01).
-                var icon = new TextBlock
-                {
-                    Text = TabGlyph(tab),
-                    FontFamily = TabIconFont,
-                    FontSize = 12,
-                    Foreground = active ? _tabText : _tabTextMuted,
-                    Opacity = active ? 0.9 : 0.6,
-                    Margin = new Thickness(0, 1, 3, 0),
-                    VerticalAlignment = VerticalAlignment.Center
-                };
-                row.Children.Add(icon);
-
-                var closeBtn = new Button
-                {
-                    Style = TryFindResource("GhostToolbarButton") as Style,
-                    Content = "\uE711",
-                    FontFamily = TabIconFont,
-                    FontSize = 9,
-                    Padding = new Thickness(0),
-                    // Inactive: drawn over the end of the title on hover rather than holding
-                    // 30px of blank space on every tab (Ed, 2026-10-01). The negative margin
-                    // cancels its own width, so the title does not jump when it appears.
-                    Margin = active ? new Thickness(6, 0, 0, 0) : new Thickness(-20, 0, 0, 0),
-                    MinWidth = 20,
-                    Width = 20,
-                    MinHeight = 20,
-                    Height = 20,
-                    Foreground = _tabTextMuted,
-                    Opacity = active ? 0.8 : 0,
-                    IsHitTestVisible = active,
-                    Cursor = Cursors.Hand,
-                    ToolTip = "Close tab"
-                };
-                try { WindowChrome.SetIsHitTestVisibleInChrome(closeBtn, true); } catch { }
-                closeBtn.Click += (s, e) =>
-                {
-                    e.Handled = true;
-                    CloseTabAt(idx);
-                };
-
-                if (!active)
-                {
-                    border.MouseEnter += (s, e) =>
-                    {
-                        border.Background = _tabHoverBg;
-                        closeBtn.Background = _tabHoverBg;
-                        closeBtn.Opacity = 1;
-                        closeBtn.IsHitTestVisible = true;
-                    };
-                    border.MouseLeave += (s, e) =>
-                    {
-                        border.Background = Brushes.Transparent;
-                        closeBtn.Background = Brushes.Transparent;
-                        closeBtn.Opacity = 0;
-                        closeBtn.IsHitTestVisible = false;
-                    };
-                }
-
-                // Click switches; press and drag sideways reorders. A drag moves the tab and
-                // nothing else -- no switch, no reload -- so the tab being read is untouched.
-                border.MouseLeftButtonDown += (s, e) =>
-                {
-                    if (e.OriginalSource is Button) return;
-                    _tabDragFrom = idx;
-                    _tabDragStart = e.GetPosition(_tabStrip);
-                    _tabDragging = false;
-                };
-                border.MouseMove += (s, e) =>
-                {
-                    if (_tabDragFrom != idx || e.LeftButton != MouseButtonState.Pressed) return;
-                    Point p = e.GetPosition(_tabStrip);
-                    if (!_tabDragging)
-                    {
-                        if (Math.Abs(p.X - _tabDragStart.X) < SystemParameters.MinimumHorizontalDragDistance) return;
-                        if (_tabs.Count < 2 || _tabOpInProgress) return;
-                        _tabDragging = true;
-                        border.CaptureMouse();
-                    }
-                    ShowTabDropMarker(TabDropSlot(p.X));
-                    UpdateTabDragAutoScroll();
-                };
-                border.MouseLeftButtonUp += (s, e) =>
-                {
-                    if (_tabDragging)
-                    {
-                        e.Handled = true;
-                        int slot = TabDropSlot(e.GetPosition(_tabStrip).X);
-                        int from = _tabDragFrom;
-                        EndTabDrag();
-                        MoveTabToSlot(from, slot);
-                        return;
-                    }
-                    _tabDragFrom = -1;
-                    if (e.OriginalSource is Button) return;
-                    SwitchToTab(idx);
-                };
-                border.LostMouseCapture += (s, e) => { if (_tabDragging) EndTabDrag(); };
-
-                row.Children.Add(title);
-                row.Children.Add(closeBtn);
-                
-                var innerGrid = new Grid();
-                if (active)
-                {
-                    var topAccent = new Border
-                    {
-                        Height = 2,
-                        Background = _modeSourceBorder, // Reusing the primary accent color brush
-                        VerticalAlignment = VerticalAlignment.Top,
-                        CornerRadius = new CornerRadius(1),
-                        Margin = new Thickness(0, -4, 0, 0),
-                        IsHitTestVisible = false
-                    };
-                    innerGrid.Children.Add(topAccent);
-                }
-                innerGrid.Children.Add(row);
-                border.Child = innerGrid;
-                _tabStrip.Children.Add(border);
-                _tabChips.Add(border);
-
-                // Divider only between two inactive tabs. Next to the active tab the
-                // selection border already marks the edge — a rule there is a double line.
-                if (i < _tabs.Count - 1 && !active && (i + 1) != _activeTabIndex)
-                {
-                    var div = new Border
-                    {
-                        Width = 1,
-                        Height = 14,
-                        Margin = new Thickness(2, 6, 4, 0),
-                        Background = _tabTextMuted,
-                        Opacity = 0.25,
-                        VerticalAlignment = VerticalAlignment.Top,
-                        IsHitTestVisible = false,
-                        SnapsToDevicePixels = true
-                    };
-                    _tabStrip.Children.Add(div);
-                }
-            }
-
-            var addBtn = new Button
-            {
-                Style = TryFindResource("GhostToolbarButton") as Style,
-                Content = "\uE710",
-                FontFamily = TabIconFont,
-                FontSize = 11,
-                MinWidth = 26,
-                Width = 26,
-                MinHeight = tabChipH,
-                Height = tabChipH,
-                Padding = new Thickness(0),
-                Margin = new Thickness(2, 0, 0, 0),
-                Foreground = _tabTextMuted,
-                Cursor = Cursors.Hand,
-                VerticalAlignment = VerticalAlignment.Top,
-                ToolTip = "New document tab"
-            };
-            try { WindowChrome.SetIsHitTestVisibleInChrome(addBtn, true); } catch { }
-            addBtn.Click += (s, e) => NewTab();
-            _tabStrip.Children.Add(addBtn);
-
-            // After layout: show ‹ › only if needed; keep active tab visible.
-            Dispatcher.BeginInvoke(new Action(() =>
-            {
-                try
-                {
-                    UpdateTabScrollButtons();
-                    ScrollActiveTabIntoView();
-                }
-                catch { }
-            }), DispatcherPriority.Loaded);
-        }
-
-        // --- Reordering tabs by dragging ---------------------------------------------------
-        // Chips in tab order (the strip also holds dividers and +), the drag in progress, and
-        // the insertion line drawn over the strip while dragging.
-        private readonly List<Border> _tabChips = new List<Border>();
-        private int _tabDragFrom = -1;
-        private Point _tabDragStart;
-        private bool _tabDragging;
-        private bool _tabStripRebuildPending;
-        private TabDropMarker _tabDropMarker;
-
-        /// <summary>Where a drop at x (strip coordinates) would insert: 0.._tabs.Count.</summary>
-        private int TabDropSlot(double x)
-        {
-            int slot = 0;
-            for (int i = 0; i < _tabChips.Count; i++)
-            {
-                var c = _tabChips[i];
-                double mid = c.TranslatePoint(new Point(c.ActualWidth / 2, 0), _tabStrip).X;
-                if (x > mid) slot = i + 1;
-            }
-            return slot;
-        }
-
-        private void ShowTabDropMarker(int slot)
-        {
-            if (_tabChips.Count == 0) return;
-            if (_tabDropMarker == null)
-            {
-                var layer = System.Windows.Documents.AdornerLayer.GetAdornerLayer(_tabStrip);
-                if (layer == null) return;
-                _tabDropMarker = new TabDropMarker(_tabStrip, _tabText);
-                layer.Add(_tabDropMarker);
-            }
-            double x = slot < _tabChips.Count
-                ? _tabChips[slot].TranslatePoint(new Point(0, 0), _tabStrip).X
-                : _tabChips[_tabChips.Count - 1].TranslatePoint(new Point(_tabChips[_tabChips.Count - 1].ActualWidth, 0), _tabStrip).X;
-            _tabDropMarker.X = x;
-            _tabDropMarker.InvalidateVisual();
-        }
-
-        // With more tabs than fit, the strip scrolls while a tab is held near either end, so a
-        // tab can be dragged to a place that is off screen (2026-09-29).
-        private System.Windows.Threading.DispatcherTimer _tabDragScrollTimer;
-        private int _tabDragScrollDir;
-        private const double TabDragEdge = 32, TabDragStep = 14;
-
-        private void UpdateTabDragAutoScroll()
-        {
-            var sv = FindElement("tabScroller") as ScrollViewer;
-            if (sv == null || !_tabDragging) { _tabDragScrollDir = 0; return; }
-            double x = Mouse.GetPosition(sv).X;
-            _tabDragScrollDir = x < TabDragEdge ? -1 : (x > sv.ActualWidth - TabDragEdge ? 1 : 0);
-            if (_tabDragScrollDir == 0) { if (_tabDragScrollTimer != null) _tabDragScrollTimer.Stop(); return; }
-            if (_tabDragScrollTimer == null)
-            {
-                _tabDragScrollTimer = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(40) };
-                _tabDragScrollTimer.Tick += (s, e) =>
-                {
-                    var v = FindElement("tabScroller") as ScrollViewer;
-                    if (v == null || !_tabDragging || _tabDragScrollDir == 0) { _tabDragScrollTimer.Stop(); return; }
-                    v.ScrollToHorizontalOffset(v.HorizontalOffset + _tabDragScrollDir * TabDragStep);
-                    v.UpdateLayout();
-                    ShowTabDropMarker(TabDropSlot(Mouse.GetPosition(_tabStrip).X));
-                };
-            }
-            if (!_tabDragScrollTimer.IsEnabled) _tabDragScrollTimer.Start();
-        }
-
-        /// <summary>Stop dragging: capture, marker, state. Safe to call twice.</summary>
-        private void EndTabDrag()
-        {
-            bool was = _tabDragging;
-            _tabDragging = false;
-            _tabDragFrom = -1;
-            _tabDragScrollDir = 0;
-            if (_tabDragScrollTimer != null) _tabDragScrollTimer.Stop();
-            if (_tabDropMarker != null)
-            {
-                try
-                {
-                    var layer = System.Windows.Documents.AdornerLayer.GetAdornerLayer(_tabStrip);
-                    if (layer != null) layer.Remove(_tabDropMarker);
-                }
-                catch { }
-                _tabDropMarker = null;
-            }
-            try { if (Mouse.Captured != null) Mouse.Capture(null); } catch { }
-            if (was && _tabStripRebuildPending) RebuildTabStrip();
-        }
-
-        /// <summary>Move the tab at `from` to insertion slot `slot`; the active tab stays active.</summary>
-        private void MoveTabToSlot(int from, int slot)
-        {
-            if (_tabOpInProgress) return;
-            if (from < 0 || from >= _tabs.Count) return;
-            int to = slot > from ? slot - 1 : slot;
-            if (to < 0) to = 0;
-            if (to >= _tabs.Count) to = _tabs.Count - 1;
-            if (to == from) { RebuildTabStrip(); return; }
-            DocTab active = ActiveTab();
-            DocTab moving = _tabs[from];
-            _tabs.RemoveAt(from);
-            _tabs.Insert(to, moving);
-            if (active != null) _activeTabIndex = _tabs.IndexOf(active);
-            RebuildTabStrip();
-            // The session stores tabs in list order, so the new order survives a restart.
-            try { PersistTabSession(); } catch { }
-        }
-
-        /// <summary>The insertion line shown while a tab is dragged.</summary>
-        private sealed class TabDropMarker : System.Windows.Documents.Adorner
-        {
-            public double X = -1;
-            private readonly Brush _brush;
-            public TabDropMarker(UIElement strip, Brush brush) : base(strip)
-            {
-                _brush = brush ?? Brushes.White;
-                IsHitTestVisible = false;
-            }
-            protected override void OnRender(DrawingContext dc)
-            {
-                if (X < 0) return;
-                dc.DrawRectangle(_brush, null, new Rect(X - 1, 2, 2, 26));
-            }
         }
 
         private void OpenFile()
@@ -12371,7 +11635,7 @@ namespace TypoZen
             {
                 if (_pdfWebView == null || _pdfWebView.CoreWebView2 == null) return;
                 var core = _pdfWebView.CoreWebView2;
-                if (_themesList.Count > 0) core.PostWebMessageAsString("init_themes:" + ThemesJson());
+                if (_themesList.Count > 0) core.PostWebMessageAsString("init_themes:" + ThemesJson(true));
                 // Settings made before this page existed.
                 core.PostWebMessageAsString("pdf_theme_colours:" + (_prefs.PdfThemeColours ? "1" : "0"));
                 core.PostWebMessageAsString("pdf_ocr:" + (_prefs.PdfOcr ? "1" : "0"));
@@ -12521,8 +11785,7 @@ namespace TypoZen
                     if (html)
                         try { segPreview.ToolTip = "Not used for HTML — Markdown Preview is not an HTML page. Use Source to edit, Reader to view."; } catch { }
                 }
-                if (_btnColumnToggle != null) SetControlLocked(_btnColumnToggle, true);
-                if (_btnScrollToggle != null) SetControlLocked(_btnScrollToggle, true);
+                ShowLayout();
                 // The sidebar belongs to the editor, and the editor is behind this surface.
                 // Greyed rather than merely inert: a button that looks live and does
                 // nothing is the complaint, not the fix.
@@ -13185,6 +12448,7 @@ namespace TypoZen
             {
                 this.WindowStyle = WindowStyle.None;
                 this.WindowState = WindowState.Maximized;
+                UpdateContentResizeInset();   // already maximized: no change of state to do it
             }
         }
 
@@ -13250,18 +12514,13 @@ namespace TypoZen
                     _lblStatus.Visibility = vis;
                     if (_statusIndicator != null) _statusIndicator.Visibility = vis;
                 }
-                if (_isDirty || ActivePdfEdited())
-                {
-                    _lblStatus.Text = "Unsaved *";
-                    _lblStatus.Foreground = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#F59E0B"));
-                    if (_statusIndicator != null) _statusIndicator.Background = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#F59E0B"));
-                }
-                else
-                {
-                    _lblStatus.Text = "Saved";
-                    _lblStatus.Foreground = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#10B981"));
-                    if (_statusIndicator != null) _statusIndicator.Background = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#10B981"));
-                }
+                // The dot has the colour. The word is as quiet as the rest of the bar when there is
+                // nothing to do, and at full strength when there is.
+                bool unsaved = _isDirty || ActivePdfEdited();
+                _lblStatus.Text = unsaved ? "Unsaved" : "Saved";
+                _lblStatus.SetResourceReference(TextBlock.ForegroundProperty, unsaved ? "TzTextBrush" : "TzMutedTextBrush");
+                if (_statusIndicator != null)
+                    _statusIndicator.Background = new SolidColorBrush((Color)ColorConverter.ConvertFromString(unsaved ? "#F59E0B" : "#10B981"));
             }
         }
 

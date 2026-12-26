@@ -113,6 +113,7 @@ namespace TypoZen
             Surface on = SurfaceOf(tab);
             ShowSurface(on);
             if (on == Surface.Native) PaintNativeChrome(tab.NativeRole);
+            else SendMsg("cmd:view_sync");      // the Library locked the view controls; the page says how it is
             RefreshEditingAvailability();
             if (tab != null) try { ApplyStatusLayout(StatusTypeOf(tab)); } catch { }
             if (on == Surface.Editor) try { _webView.Focus(); } catch { }
@@ -381,7 +382,7 @@ namespace TypoZen
             if (t == null) return;
             var o = new Dictionary<string, object>
             {
-                { "bg", t.Bg }, { "tx", t.Tx }, { "hi", t.Hi }, { "light", IsColorLight(t.Bg) }
+                { "bg", t.Bg }, { "tx", t.Tx }, { "hi", t.Hi }, { "light", IsColorLight(t.Bg) }, { "sel", SelectedShare(t) }
             };
             PostLibrary("lib_theme:" + LibraryCatalog.ToJson(o));
         }

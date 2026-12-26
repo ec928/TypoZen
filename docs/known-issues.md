@@ -76,6 +76,21 @@ Books, PDFs and Reader are not checked.
 
 ## Fixed / mitigated (kept briefly so regressions are recognized)
 
+### Text that went to the wrong place, or was lost — **fixed** (0.33.8)
+
+Found by random editing and by reading the code before the release. All were in 0.33.7 too.
+
+- **In Source with Ctrl+F open, only the first letter typed went into the text;** the rest went into the bar's box. Every
+  search ended by giving the box the keyboard, and each letter searched again. `find-replace-browser`
+- **A cut from the start of a line into a lower row of a table lost the rest of the table** at the next key. The rows above went,
+  and the caret was asked for by the cell's old number. `table-exit-browser`
+- **Search results stayed as they were while the text was edited in Preview,** with old line numbers. One function,
+  `searchAgainSoon`, now serves both views. `search-results-browser`
+- **A table's toolbar stayed on screen** over the next tab, in Reader and after scrolling. It goes, or moves with its table.
+  `table-exit-browser`
+- **A new bullet with only spaces, deleted down into the next line,** put no-break spaces in the file; and a space typed on an
+  empty line stayed after it was selected and deleted. `line-joins-browser`
+
 ### Settings, stored data and TypoZen's windows: faults from copies — **fixed** (0.33.7)
 
 In 0.33.6 and earlier. Now `architecture.md`, "Settings: one list", "Writing files: one path" and "Windows: one builder".

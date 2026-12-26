@@ -149,26 +149,10 @@
                         active = getAncestorBlock(sel.anchorNode) || active;
                     }
 
-                    // No live caret in the editor (typical while paging/reading): report the
-                    // line on screen. Returning a stale _lastCaretLine left status at "Ln 1"
-                    // forever after load while sticky/content sat mid-document.
-                    if (!selInEditor) {
-                        try {
-                            const view = hardLineFromPreviewViewport() | 0;
-                            if (view >= 1) return Math.min(view, total);
-                        } catch (eV) {}
-                        if (DocumentModel.virtEnabled
-                            && DocumentModel.blocks && DocumentModel.blocks.length) {
-                            try {
-                                const idx = Math.max(0, currentReadingBlock());
-                                return Math.min(Math.max(1, modelBlockStartLine(idx)), total);
-                            } catch (eVirt) {}
-                        }
-                        const frozen = Math.max(1, _stickyLineCache | 0, _lastCaretLine | 0);
-                        return Math.min(frozen, total);
-                    }
-                    if (!active || !editor || !editor.contains(active)) {
-                        return 1;
+                    // The cursor's line while it is on screen, wherever the keyboard is: it is the
+                    // line shaded. Paged or scrolled away from, the line at the top of the view.
+                    if (!active || !editor || !editor.contains(active) || !lineInView(active)) {
+                        return Math.min(Math.max(1, hardLineFromPreviewViewport() | 0), total);
                     } else {
                         let within = 0;
                         const rawAttr = active.hasAttribute('data-raw')
@@ -370,9 +354,6 @@
             }
         }
 
-        /** Debounce status Ln updates while paging (full stats are not free on large docs). */
-        let _stickyStatsTimer = null;
-
         /** Keep sticky cache aligned with the visible page while scrolling Preview. */
         function rememberStickyFromPreviewScroll() {
             if (state.mode === 'source') return;
@@ -383,23 +364,7 @@
                 if (showingSearch && !window.__tzExternalSearchActive) return;
 
                 const line = hardLineFromPreviewViewport();
-                if (line >= 1) {
-                    rememberStickyLine(line);
-                    // Status Ln used to lag forever at 1 while sticky tracked the page.
-                    if ((_lastCaretLine | 0) !== (line | 0)) {
-                        _lastCaretLine = line;
-                        if (_stickyStatsTimer) {
-                            try { clearTimeout(_stickyStatsTimer); } catch (eT) {}
-                        }
-                        _stickyStatsTimer = setTimeout(function () {
-                            _stickyStatsTimer = null;
-                            try {
-                                const live = (hardLineFromPreviewViewport() | 0);
-                                if (live >= 1) updateStatsNow({ forceCaretLine: live });
-                            } catch (eS) {}
-                        }, 280);
-                    }
-                }
+                if (line >= 1) rememberStickyLine(line);
             } catch (e) {}
         }
 
@@ -667,6 +632,20 @@
             // Invalidating it here made scrolling a large document re-join and re-count
             // the whole text every stats pass although nothing had been edited.
             updateStats(false);
+        }
+
+        /**
+         * The line the reader is in, shaded, as its place in the document; -1 when it is not on
+         * screen. Kept while the keyboard is elsewhere: a press in the sidebar is about this line.
+         */
+        function cursorBlock() {
+            if (state.mode === 'source') {
+                if (!viewCaretIsShown()) return -1;
+                const at = modelLocationFromDocumentLine(getCaretLineNumber());
+                return at ? at.blockIndex : -1;
+            }
+            const b = currentActiveBlock;
+            return b && editor && editor.contains(b) && lineInView(b) ? DocumentModel.modelIndexOfEl(b) : -1;
         }
 
         function updateActiveBlock() {

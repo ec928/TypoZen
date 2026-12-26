@@ -42,7 +42,8 @@ namespace TypoZen
             d["TzHover"] = shade(dark ? 0.18 : -0.10);
             d["TzPressed"] = shade(dark ? 0.25 : -0.16);
             d["TzBorder"] = shade(dark ? 0.24 : -0.22);
-            d["TzSelected"] = alpha(accent, 0.35);
+            d["TzSelected"] = alpha(accent, SelectedAlpha(b, accent));
+            d["TzRowHover"] = alpha(t, 0.09);      // of the text, and less than a selected row
             d["TzThemeAccentBrush"] = Freeze(new SolidColorBrush(accent));
             d["TzAccent"] = Freeze(new SolidColorBrush(accent));
             d["TzAccentHover"] = Freeze(new SolidColorBrush(accentHover));
@@ -129,16 +130,109 @@ namespace TypoZen
             return Luma(bg) < 0.5 ? Color.FromRgb(0x5B, 0x9B, 0xF0) : Color.FromRgb(0x2F, 0x6B, 0xD6);
         }
 
+        /// <summary>
+        /// How far a selected control stands out from what it is on, the same in every theme: the
+        /// distance between the two colours as the eye sees it (OKLab, times 100). The mouse over a
+        /// row is 2 to 5. One fixed opacity, 28% until 0.33.8, came out twice as strong in some
+        /// themes as in others. To change how strong selected looks everywhere, change this.
+        /// </summary>
+        private const double SelectedStrength = 8;
+
+        /// <summary>
+        /// How much of the accent a selected control is painted with, on this page colour: 12% to
+        /// 25% in the themes shipped. Worked out, not kept in the theme file: it follows from two
+        /// colours that are there already, and the reader may change them.
+        /// </summary>
+        internal static double SelectedAlpha(Color page, Color accent)
+        {
+            // The toolbar and the sidebar stand a little off the page.
+            Color ground = Mix(page, Luma(page) < 0.5 ? 0.05 : -0.05);
+            double[] g = Seen(ground.R, ground.G, ground.B);
+            double low = 0, high = 0.5;     // an accent close to the page never gets there: half of it is the most
+            for (int i = 0; i < 12; i++)
+            {
+                double a = (low + high) / 2;
+                Func<byte, byte, double> over = (f, b) => f * a + b * (1 - a);
+                double[] s = Seen(over(accent.R, ground.R), over(accent.G, ground.G), over(accent.B, ground.B));
+                double apart = 100 * Math.Sqrt(Math.Pow(s[0] - g[0], 2) + Math.Pow(s[1] - g[1], 2) + Math.Pow(s[2] - g[2], 2));
+                if (apart < SelectedStrength) low = a; else high = a;
+            }
+            return high;
+        }
+
+        /// <summary>
+        /// A group of buttons set into the command bar: what it is set in, the chosen button standing
+        /// on that, and the chosen button's words. One rule for every theme: the group is the page's
+        /// colour, and the chosen button is the bar's with the accent in it, no stronger than
+        /// anything else that is selected. Its words are the theme's own, taken further from the
+        /// button only if they could not be read on it.
+        /// </summary>
+        internal static Color[] SegmentColours(Color page, Color bar, Color accent, Color text)
+        {
+            Color chosen = Over(accent, bar, SelectedAlpha(page, accent));
+            return new[] { page, chosen, Readable(text, chosen, 4.5) };
+        }
+
+        /// <summary>
+        /// Text that steps back from the rest: this much of its colour, but still read easily (4.5:1).
+        /// One share for all left it at 2.7 in some light themes.
+        /// </summary>
+        internal static Color Quiet(Color text, Color ground, double share)
+        {
+            return Readable(Over(text, ground, share), ground, QuietLeast(text, ground));
+        }
+
+        /// <summary>
+        /// The least contrast quiet text may have. Where the theme's own text is hardly above 4.5, a
+        /// little less than the text has: it never stands out more than what it is beside.
+        /// </summary>
+        internal static double QuietLeast(Color text, Color ground)
+        {
+            return Math.Min(4.5, 0.85 * ContrastRatio(text, ground));
+        }
+
+        /// <summary>A colour for words on this ground: itself, or taken further from it until it reads.</summary>
+        internal static Color Readable(Color words, Color ground, double least)
+        {
+            double further = Luma(ground) < 0.5 ? 0.04 : -0.04;
+            for (int i = 0; i < 40 && ContrastRatio(words, ground) < least; i++) words = Mix(words, further);
+            return words;
+        }
+
+        /// <summary>One colour laid over another, this much of it.</summary>
+        internal static Color Over(Color top, Color ground, double share)
+        {
+            Func<byte, byte, byte> one = (t, g) => (byte)Math.Round(t * share + g * (1 - share));
+            return Color.FromRgb(one(top.R, ground.R), one(top.G, ground.G), one(top.B, ground.B));
+        }
+
+        /// <summary>A colour as the eye places it (OKLab), so that equal distances look equal.</summary>
+        private static double[] Seen(double red, double green, double blue)
+        {
+            double r = Linear(red), g = Linear(green), b = Linear(blue);
+            double l = Math.Pow(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b, 1 / 3.0);
+            double m = Math.Pow(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b, 1 / 3.0);
+            double s = Math.Pow(0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b, 1 / 3.0);
+            return new[]
+            {
+                0.2104542553 * l + 0.7936177850 * m - 0.0040720468 * s,
+                1.9779984951 * l - 2.4285922050 * m + 0.4505937099 * s,
+                0.0259040371 * l + 0.7827717662 * m - 0.8086757660 * s
+            };
+        }
+
+        /// <summary>The light in a colour value of 0 to 255.</summary>
+        private static double Linear(double v)
+        {
+            double s = v / 255.0;
+            return s <= 0.03928 ? s / 12.92 : Math.Pow((s + 0.055) / 1.055, 2.4);
+        }
+
         private static double Luma(Color c) { return (0.2126 * c.R + 0.7152 * c.G + 0.0722 * c.B) / 255.0; }
 
         private static double RelLuma(Color c)
         {
-            Func<byte, double> lin = v =>
-            {
-                double s = v / 255.0;
-                return s <= 0.03928 ? s / 12.92 : Math.Pow((s + 0.055) / 1.055, 2.4);
-            };
-            return 0.2126 * lin(c.R) + 0.7152 * lin(c.G) + 0.0722 * lin(c.B);
+            return 0.2126 * Linear(c.R) + 0.7152 * Linear(c.G) + 0.0722 * Linear(c.B);
         }
 
         private static double ContrastRatio(Color a, Color b)
@@ -256,7 +350,7 @@ namespace TypoZen
           <Border x:Name='b' Background='Transparent' CornerRadius='4' Padding='{TemplateBinding Padding}'><ContentPresenter/></Border>
           <ControlTemplate.Triggers>
             <Trigger Property='IsSelected' Value='True'><Setter TargetName='b' Property='Background' Value='{DynamicResource TzSelected}'/></Trigger>
-            <Trigger Property='IsHighlighted' Value='True'><Setter TargetName='b' Property='Background' Value='{DynamicResource TzHover}'/></Trigger>
+            <Trigger Property='IsHighlighted' Value='True'><Setter TargetName='b' Property='Background' Value='{DynamicResource TzRowHover}'/></Trigger>
           </ControlTemplate.Triggers>
         </ControlTemplate>
       </Setter.Value>
@@ -330,7 +424,7 @@ namespace TypoZen
             <ContentPresenter HorizontalAlignment='{TemplateBinding HorizontalContentAlignment}'/>
           </Border>
           <ControlTemplate.Triggers>
-            <Trigger Property='IsMouseOver' Value='True'><Setter TargetName='b' Property='Background' Value='{DynamicResource TzHover}'/></Trigger>
+            <Trigger Property='IsMouseOver' Value='True'><Setter TargetName='b' Property='Background' Value='{DynamicResource TzRowHover}'/></Trigger>
             <Trigger Property='IsSelected' Value='True'><Setter TargetName='b' Property='Background' Value='{DynamicResource TzSelected}'/></Trigger>
           </ControlTemplate.Triggers>
         </ControlTemplate>

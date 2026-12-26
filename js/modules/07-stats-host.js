@@ -86,6 +86,7 @@
          * @param {{forceCaretLine?:number}} [opts] forceCaretLine: after mode-switch restore,
          *   post this Ln even if the DOM selection has not settled yet.
          */
+        let _statsCounted = null;
         function updateStatsNow(opts) {
             if (_statsTimer) { clearTimeout(_statsTimer); _statsTimer = null; }
             _statsLastRun = Date.now();
@@ -132,8 +133,12 @@
             // Counted already, a slice at a time, by whoever built this text (a book's idle
             // text build, 06-render-epub.js) -- by the same rule as the large-document count
             // below, so the figure is identical; only the one-pass scan of megabytes is saved.
-            const pre = opts && opts.precount;
-            if (pre && pre.chars === chars && chars >= LARGE_DOC_CHARS) {
+            // Counted already by the last pass, too, when only the cursor or the view has moved.
+            const pre = opts && opts.precount, last = _statsCounted;
+            if (last && last.content === content) {
+                words = last.words;
+                lines = last.lines;
+            } else if (pre && pre.chars === chars && chars >= LARGE_DOC_CHARS) {
                 words = pre.words;
                 lines = chars === 0 ? 1 : pre.lines;
             } else if (chars >= LARGE_DOC_CHARS) {
@@ -154,6 +159,7 @@
                 words = countWordsForStats(content);
                 lines = content.length === 0 ? 1 : content.split(/\r?\n/).length;
             }
+            _statsCounted = { content: content, words: words, lines: lines };
             let caretLine = 1;
             const forced = (opts && opts.forceCaretLine >= 1) ? (opts.forceCaretLine | 0) : 0;
             if (forced >= 1) {
@@ -199,7 +205,7 @@
             } catch (eSt) {}
             const readTime = words === 0 ? 0 : Math.max(1, Math.ceil(words / 200));
             // A book is read-only, so it is never dirty. Without this every book opened
-            // showing "Unsaved *", inviting a save of something that cannot be edited.
+            // showing "Unsaved", inviting a save of something that cannot be edited.
             const isDirty = (DocumentModel.kind === 'epub')
                 ? false
                 : (content !== state.lastSavedContent);
@@ -451,16 +457,6 @@
                 }, true);
             } catch (eJh) {}
         })();
-        function caretHeadingBlock() {
-            try {
-                if (state.mode === 'source' || !editor) return -1;
-                const s = window.getSelection();
-                if (!s || !s.rangeCount || !s.anchorNode || !editor.contains(s.anchorNode)) return -1;
-                const b = getAncestorBlock(s.anchorNode);
-                return b && b.isConnected && lineInView(b) ? DocumentModel.modelIndexOfEl(b) : -1;
-            } catch (e) { return -1; }
-        }
-
         function jumpToModelBlock(idx) {
                     try { _jumpedHeadingBi = idx | 0; } catch (eJb) {}
                     try {
@@ -798,7 +794,7 @@
                 if (!(DocumentModel.kind === 'epub')) {
                     if (_jumpedHeadingBi >= 0) bi = _jumpedHeadingBi;
                     else {
-                        const cb = caretHeadingBlock();
+                        const cb = state.mode === 'source' ? -1 : cursorBlock();
                         if (cb >= 0) bi = cb;
                     }
                 }

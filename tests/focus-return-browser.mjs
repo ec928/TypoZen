@@ -53,6 +53,33 @@ try {
     assert(lost.inFirst && lost.off === 6, 'the caret is back at "world", not at the start  (off ' + lost.off + ')');
     assert(lost.md.indexOf('Hello world here.') === 0, 'restore does not change the text');
 
+    await new Promise(r => setTimeout(r, 400));      // the page's own start-up focus
+    // A document nobody has clicked in: the caret starts in the text on screen, not in the corner of
+    // the page, where Delete did nothing and Right skipped the first line (Ed, 2026-12-26).
+    for (const [cols, scroll, lines] of [[2, 'pagination', 2500], [1, 'pagination', 300], [1, 'continuous', 2500], [1, 'continuous', 300]]) {
+        const name = cols + ' col ' + scroll + ', ' + lines + ' lines: ';
+        const start = await page.evaluate(async (c, s, n) => {
+            const frame = () => new Promise(r => setTimeout(r, 250));
+            handleCommand('view_set:columns:' + c); handleCommand('view_set:scroll:' + s);
+            await new Promise(r => setTimeout(r, 900));      // the view being left is put back over several frames
+            editor.blur(); getSelection().removeAllRanges();
+            loadMarkdownContent('# Title\n\n' + Array.from({ length: n }, (_, i) => 'Line ' + i + ' has some words in it.').join('\n\n') + '\n');
+            await frame();
+            editor.focus(); await frame();
+            const at = () => { const q = getSelection(), b = getAncestorBlock(q.anchorNode); return { line: b ? b.textContent : null, off: q.anchorOffset, shown: viewCaretIsShown() }; };
+            const first = at(), carried = window.tzTabCaret();
+            goToModelBlock(150); await frame();
+            return { first, carried };
+        }, cols, scroll, lines);
+        assert(start.first.line === 'Title' && start.first.off === 0 && start.first.shown, name + 'the caret starts in the first line ' + JSON.stringify(start.first));
+        assert(start.carried === '', name + 'and is not taken for a place the reader chose');
+        const before = await page.evaluate(() => getMarkdownContent(false));
+        await page.keyboard.press('Delete'); await new Promise(r => setTimeout(r, 250));
+        const cut = await page.evaluate(() => ({ md: getMarkdownContent(false), shown: viewCaretIsShown(), line: (getAncestorBlock(getSelection().anchorNode) || {}).textContent }));
+        assert(cut.md.length === before.length - 1 && cut.shown && /^(ine|Line) \d+ has/.test(cut.line || ''), name + 'after moving on, Delete acts on the first line on screen, blank or not (' + cut.line + ')');
+    }
+    await page.evaluate(() => { handleCommand('view_set:columns:1'); handleCommand('view_set:scroll:continuous'); });
+
     const pasted = await page.evaluate(() => {
         loadMarkdownContent('Hello world here.\n\nSecond paragraph stays.\n');
         const block = document.querySelector('#editor .block');

@@ -675,10 +675,12 @@
         try { postMsg('view_state:reader,' + S.cols + ',' + S.scroll + ',0,0'); } catch (e) { }
     }
 
-    window.tzPdfViewSet = function (which, value) {
+    /** "scroll", "page", "pages" (two side by side) or "spreads" (two side by side, scrolling). */
+    window.tzPdfViewSync = postView;
+    window.tzPdfViewSet = function (layout) {
         const was = S.cols + S.scroll;
-        if (which === 'columns') S.cols = parseInt(value, 10) === 2 ? 2 : 1;
-        else if (which === 'scroll') S.scroll = value === 'pagination' ? 'pagination' : 'scroll';
+        S.cols = layout === 'pages' || layout === 'spreads' ? 2 : 1;
+        S.scroll = layout === 'scroll' || layout === 'spreads' ? 'scroll' : 'pagination';
         if (S.zoom && S.cols + S.scroll !== was) keepZoom(0);      // another layout is fitted afresh
         applyView();
         postView();
@@ -1277,18 +1279,20 @@
     };
 
     /**
-     * Where reading starts: the paragraph holding the cursor or selection, or the first
-     * paragraph on screen. `ignoreCaret` for "what is on screen" (render-ahead, marks).
+     * Where reading starts, and what a mark is put on: the paragraph holding the cursor or
+     * selection while that is on screen, else the first paragraph on screen. `ignoreCaret` for
+     * "what is on screen" (render-ahead, the chapter's name).
      */
     window.tzPdfReadStart = function (ignoreCaret) {
         const list = blocks();
         if (!list.length || !S.viewer) return -1;
-        if (!ignoreCaret) {
-            const el = window.tzPdfBlockAtSelection();
-            if (el) return list.indexOf(el);
-        }
         const host = document.getElementById('pdfView');
-        const top = host ? host.getBoundingClientRect().top : 0;
+        const box = host ? host.getBoundingClientRect() : { top: 0, bottom: innerHeight }, top = box.top;
+        const el = ignoreCaret ? null : window.tzPdfBlockAtSelection(), at = el && bandRange(el);
+        if (at) {
+            const r = at.getBoundingClientRect();
+            if (r.bottom > top + 4 && r.top < box.bottom - 4) return list.indexOf(el);
+        }
         const cur = (S.viewer.currentPageNumber || 1) - 1;
         for (let i = 0; i < list.length; i++) {
             const p = +list[i].dataset.pdfPage;

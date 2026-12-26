@@ -309,11 +309,9 @@
                             q = r.getClientRects()[0] || bRect;
                         }
                     } catch (eQ) {}
-                    const off = q.right <= cRect.left || q.left >= cRect.right || q.bottom <= cRect.top || q.top >= cRect.bottom;
-                    if (off && PageMap.gotoLocal) {
-                        const lp = twoColPageOfElement(block);
-                        if (lp != null) PageMap.gotoLocal(lp);
-                    }
+                    // The caret's own page: its paragraph may begin on the one before.
+                    const lp = twoColPageOfElement({ getBoundingClientRect: function () { return q; } });
+                    if (lp != null && lp !== PageGeometry.localIndex()) PageMap.gotoLocal(lp);
                     return;
                 }
                 const margin = 28;   // a little breathing room, not flush against the edge

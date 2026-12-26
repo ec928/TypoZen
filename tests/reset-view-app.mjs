@@ -17,7 +17,7 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const PDF = path.join(here, 'pdf-mixed-sizes.pdf'), OTHER = path.join(here, 'pdf-sample.pdf');
 const BOOK = path.join(here, 'alices-adventures-in-wonderland3.epub');
 const DOC = profileFile('reset-view.md');
-const hardStop = setTimeout(() => { console.error('over the 100 s budget'); process.exit(2); }, 100000);
+const hardStop = setTimeout(() => { console.error('over the 110 s budget'); process.exit(2); }, 110000);
 
 let passed = 0, failed = 0;
 function ok(cond, msg, detail) {
@@ -87,9 +87,25 @@ try {
     editor = app.page;
     const dpr = (await page()).dpr;
 
+    console.log('\n=== View > Font ===');
+    // The words themselves, in Preview and in Source: Source's kept the theme's to 0.33.7.
+    const fontOf = (sel) => editor.evaluate(async (s) => {
+        const f = getComputedStyle(document.querySelector(s)).fontFamily.split(',')[0].replace(/["']/g, '');
+        await document.fonts.load('16px "' + f + '"');
+        return f + ([...document.fonts].some(x => x.family.replace(/["']/g, '') === f && x.status === 'loaded') ? '' : ' (missing)');
+    }, sel);
+    for (const [item, font] of [['mFontSerif', 'Literata'], ['mFontSans', 'Inter'], ['mFontMono', 'JetBrains Mono']]) {
+        await menu(item); await sleep(250);
+        const preview = await fontOf('#editor .block p, #editor .block');
+        await editor.evaluate(() => handleCommand('view_set:mode:source')); await sleep(250);
+        const source = await fontOf('#source-cm .cm-line');
+        await editor.evaluate(() => handleCommand('view_set:mode:preview')); await sleep(250);
+        ok(preview === font && source === font, item + ' is ' + font + ', in Preview and in Source', { preview, source });
+    }
+
     console.log('\n=== everything changed, in every tab ===');
     const changeDoc = async () => {
-        await menu('mViewColumn2');
+        await menu('mLayoutPages');
         for (const n of ['mFontSerif', 'mToggleFocus', 'mToggleTypewriter']) await menu(n);
         await editor.evaluate(() => { if (document.getElementById('sidebar').classList.contains('collapsed')) handleCommand('toggle_sidebar'); for (let i = 0; i < 3; i++) postMsg('zoom:in'); });
         await sleep(900);
@@ -101,7 +117,7 @@ try {
     ok(v.columns === 1, 'control: the book is in one column', v);
     v = await open(PDF, 12);
     ok(v.themed, 'control: the PDF is in theme colours, as set before it was opened', v);
-    await menu('mViewColumn2');
+    await menu('mLayoutPages');
     await zoomPdf();
     v = await open(OTHER, 3);
     await zoomPdf();
@@ -124,7 +140,7 @@ try {
     console.log('\n=== and on a document ===');
     await open(DOC);
     await open(PDF, 12);
-    await menu('mViewColumn2');
+    await menu('mLayoutPages');
     await zoomPdf();
     await sleep(300);
     ok(!(await pdf()).fitted, 'control: the PDF is zoomed again');

@@ -8,6 +8,7 @@
   --bg: #1e1e1e;
   --tx: #e4e4e7;
   --hi: #a855f7;
+  --sel: 18%;      /* of the accent on what is selected, worked out for the theme by the host */
   --muted: color-mix(in srgb, var(--tx) 58%, var(--bg));
   --faint: color-mix(in srgb, var(--tx) 38%, var(--bg));
   --surface: color-mix(in srgb, var(--tx) 5%, var(--bg));
@@ -72,8 +73,7 @@ button { font: inherit; color: inherit; outline: none; }
 }
 .seg button:hover { color: var(--tx); }
 .seg button[aria-selected="true"] {
-  background: color-mix(in srgb, var(--hi) 22%, var(--bg)); color: var(--tx);
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--hi) 55%, transparent);
+  background: color-mix(in srgb, var(--hi) var(--sel), transparent); color: var(--tx);
 }
 
 /* Sort pill button */
@@ -162,7 +162,7 @@ button { font: inherit; color: inherit; outline: none; }
   background: transparent; color: var(--muted); cursor: pointer;
   font: 600 9.5px/1 var(--ui); display: grid; place-items: center;
 }
-.az button:hover { background: color-mix(in srgb, var(--hi) 24%, var(--bg)); color: var(--tx); }
+.az button:hover { background: color-mix(in srgb, var(--hi) var(--sel), var(--bg)); color: var(--tx); }
 
 .head { margin: 0 0 22px; }
 .head h1 { font: 700 26px/1.2 var(--serif); margin: 0; letter-spacing: -.01em; }
@@ -425,6 +425,6 @@ button { font: inherit; color: inherit; outline: none; }
   width: 100%; text-align: left; border: 0; background: none; cursor: pointer;
   padding: 7px 10px; border-radius: 5px; font-size: 13px;
 }
-.menu button:hover, .menu button:focus-visible { background: color-mix(in srgb, var(--hi) 20%, var(--raised)); outline: none; }
+.menu button:hover, .menu button:focus-visible { background: color-mix(in srgb, var(--hi) var(--sel), var(--raised)); outline: none; }
 .menu button .chk { font-family: var(--icons); font-size: 11px; color: var(--hi); }
 .menu hr { border: 0; border-top: 1px solid var(--line); margin: 4px 0; }

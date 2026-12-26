@@ -88,7 +88,8 @@ try {
         return {
             worst: Math.round(Math.max.apply(null, times)),
             rebuilt: !stillThere,
-            activeIsCorrect: active === list.children[findState.index],
+            activeIsCorrect: +active.dataset.i <= findState.index
+                && (!active.nextElementSibling || !(+active.nextElementSibling.dataset.i <= findState.index)),
             activeCount: list.querySelectorAll('.search-item.active').length
         };
     });

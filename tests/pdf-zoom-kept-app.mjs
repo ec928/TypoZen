@@ -144,7 +144,7 @@ try {
 
     await app.eval(() => window.tzPdfZoom('in'));
     await sleep(200);
-    await app.eval(() => window.tzPdfViewSet('columns', 2));
+    await app.eval(() => window.tzPdfViewSet('pages'));
     await sleep(500);
     v = await state();
     ok(v.fitted, 'choosing another layout fits it afresh', v);

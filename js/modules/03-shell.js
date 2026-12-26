@@ -118,8 +118,13 @@
                         if (++tries < 12) { _resumeAtTimer = setTimeout(attempt, 400); }
                         return;
                     }
-                    applyTabCaret();
-                    goToModelBlock(resumeAt);
+                    // The view only: the caret is the tab's own, or starts in the text on screen.
+                    const back = function () {
+                        applyTabCaret();
+                        if (resumeAt < DocumentModel.blocks.length) goToModelBlock(resumeAt, { resume: true, noFocus: state.mode !== 'source' });
+                        requestAnimationFrame(startCaret);
+                    };
+                    back();
                     {
                         // Once more when the layout has settled. The first jump happens
                         // while most block heights are still estimates, and on a 3,767-block
@@ -130,8 +135,7 @@
                             try {
                                 if (Date.now() < _externalFindActiveUntil) return;
                                 if (tabCaretOvertaken()) return;
-                                applyTabCaret();
-                                if (resumeAt < DocumentModel.blocks.length) goToModelBlock(resumeAt);
+                                back();
                             } catch (e2) {}
                         }, 700);
                     }
@@ -325,13 +329,7 @@
                 HistoryManager.snapshot();
                 updateStatsNow();
                 try { scheduleSpellCheck(); } catch (eSp) {}
-                if (isFindBarOpen()) {
-                    runFind(document.getElementById('findInput').value, true, { navigate: false });
-                } else {
-                    // Sidebar Search leaves the find bar shut, so nothing above re-runs
-                    // the search -- but the mirror still holds the pre-edit text.
-                    invalidateSourceHighlights();
-                }
+                searchAgainSoon();
             });
             sourceEditor.addEventListener('keyup', function () {
                 rememberStickyFromSourceIfFocused();
@@ -646,6 +644,9 @@
                 editor.addEventListener('scroll', function () {
                     if (!isPaginatedLayout()) return;
                     if (_selDragging) return;   // mid-selection: see above
+                    // A letter typed at the start of a page's first line, partway through a paragraph: the
+                    // browser scrolls back to the page before. Put right before it is drawn.
+                    if (Date.now() - (window.__tzLastUserEditAt || 0) < 200) ensureCaretVisible(currentActiveBlock);
                     if (window.getProgScrollUntil && Date.now() <= window.getProgScrollUntil()) return;
                     if (_snapTimer) clearTimeout(_snapTimer);
                     _snapTimer = setTimeout(function () {
@@ -755,23 +756,8 @@
                 if (window.__tzPdfSurface) return;
                 if (_resumeAtTimer) return;
                 try {
-                    if (state.mode === 'wysiwyg' || state.mode === 'preview') {
-                        if (editor) {
-                            // Already put somewhere (a click in the first moments, on a slow
-                            // machine): this took the caret to the top, and the next letter
-                            // typed landed there.
-                            const placed = window.getSelection();
-                            if (placed && placed.anchorNode && editor.contains(placed.anchorNode)) return;
-                            const first = editor.querySelector('.block');
-                            if (first) {
-                                focusBlock(first, 0);
-                            } else {
-                                focusEditorNoScroll();
-                            }
-                        }
-                    } else if (state.mode === 'source') {
-                        if (sourceEditor) sourceEditor.focus();
-                    }
+                    if (state.mode === 'source') sourceEditor.focus();
+                    else { focusEditorNoScroll(); startCaret(); }   // a caret already put somewhere stays there
                 } catch(eFocus) {}
             }, 250);
         };
@@ -1256,6 +1242,9 @@
 
         // --- THEME APPLIER ---
 
+        // Inline code's face, fetched before a document needs it: arriving after, it would move the lines.
+        try { document.fonts.load("1em 'JetBrains Mono'"); } catch (e) {}
+
         /**
          * @param {Object} t the theme
          * @param {Object} [opts] {direct: true} sets the font and size straight onto the root
@@ -1324,27 +1313,6 @@
                 const LcWhite = calcLc(1.0, hiY);
                 return Math.abs(LcBlack) > Math.abs(LcWhite) ? '#000000' : '#FFFFFF';
             })());
-            // Search highlighting is built from the theme accent, not from a fixed amber.
-            // It used to be hardcoded #f59e0b over rgba(255,180,0,.45), which happened to
-            // look deliberate on one or two light themes and arbitrary everywhere else --
-            // the same "fix it in the palette, not around it" point the theme contrast work
-            // settled. --find-soft, the accent at low alpha, is the faint wash under every
-            // match (the current one has --accent-bg), and the only mark on a PDF, whose text
-            // layer is invisible and so cannot take the accent as text colour.
-            (function () {
-                let rr = 0, gg = 0, bb = 0;
-                if (/^#[0-9a-f]{6}$/i.test(accent)) {
-                    rr = parseInt(accent.substr(1, 2), 16);
-                    gg = parseInt(accent.substr(3, 2), 16);
-                    bb = parseInt(accent.substr(5, 2), 16);
-                }
-                // A touch stronger on dark themes: the same alpha reads fainter against a
-                // dark background than a light one.
-                // Faint: the match text is the accent too, and both the current match's
-                // wash (28%) and selection (32%) must stay stronger than this.
-                const a = isLight ? 0.14 : 0.18;
-                root.setProperty('--find-soft', 'rgba(' + rr + ',' + gg + ',' + bb + ',' + a + ')');
-            })();
             // The highlighter (--mark-hue: marks and highlights) is the theme's second
             // colour, Hi2, chosen per palette in TypoZen_Themes.json and editable in
             // Customise Theme. It has to differ from the accent, which is selection and
@@ -1397,36 +1365,9 @@
                 return 'rgba(' + parseInt(m[1], 16) + ', ' + parseInt(m[2], 16) + ', ' + parseInt(m[3], 16) + ', ' + a + ')';
             })());
 
-            // The selected row: the accent at the shell's own selection alpha, so a
-            // selected row in the sidebar and a selected button in the toolbar are the
-            // same colour rather than two guesses at one.
-            //
-            // No theme has ever defined AccentBg, so this fell through to a neutral grey
-            // for all 26 of them and the accent never reached a single filled surface,
-            // only strokes and text. That left the hierarchy inverted: hover is
-            // rgba(128,128,128,0.16) and selection was 0.06, so passing the mouse over a
-            // row made it look more chosen than the row that was.
-            //
-            // 0.282 is 0x48/255 -- SelectionFillAlpha in TypoZen_App.cs, which paints the
-            // Mode, Column and Scroll buttons. Not a number picked here: it is the
-            // smallest alpha at which all the themes clear a 1.25 contrast ratio against
-            // their own surface, and tests/theme-contrast-selftest.mjs holds it. That
-            // test also records that 0x28 (16%) was measured and rejected as too faint
-            // for every theme, which is exactly the value this first shipped with.
-            //
-            // Translucent, and that is the whole correction. The first version mixed the
-            // accent into --bg and painted the result opaque, which is wrong wherever the
-            // ground is not --bg: the sidebar sits on --surface, so a colour computed
-            // against the page background landed on it as a distinctly lighter, bluer
-            // patch instead of a tint of what was already there. An alpha composites with
-            // whatever it is actually on, which is why the shell uses one.
-            root.setProperty('--accent-bg', t.AccentBg || (function () {
-                if (!/^#[0-9a-f]{6}$/i.test(accent)) {
-                    return isLight ? 'rgba(0, 0, 0, 0.06)' : 'rgba(255, 255, 255, 0.08)';
-                }
-                const ch = (o) => parseInt(accent.substr(o, 2), 16);
-                return 'rgba(' + ch(1) + ',' + ch(3) + ',' + ch(5) + ',0.282)';
-            })());
+            // How much of the accent is on what is selected (--accent-bg). The host works it out
+            // for each theme, DialogTheme.SelectedAlpha, and paints its own toolbar with it.
+            root.setProperty('--sel', t.Sel || '');
             root.setProperty('--code-bg', t.CodeBg || 'rgba(128, 128, 128, 0.15)');
             root.setProperty('--quote-bg', t.QuoteBg || 'rgba(128, 128, 128, 0.08)');
         }
@@ -1953,12 +1894,9 @@
                     style.id = "tz-font-family-override";
                     document.head.appendChild(style);
                 }
-                if (family) {
-                    style.textContent = `body, #editor, #source-cm { font-family: ${family} !important; }`;
-                } else {
-                    style.textContent = "";
-                }
-                applySpacing({}); 
+                applySpacing({}, function () {
+                    style.textContent = family ? `body, #editor, #source-cm { font-family: ${family} !important; }` : '';
+                });
                 return;
             }
             if (cmd.startsWith("view_profile:")) {
@@ -1985,10 +1923,9 @@
                 // "view_set:<selector>:<value>" from one of the segmented controls.
                 const bits = cmd.substring(9).split(':');
                 const which = bits[0], value = bits[1];
-                // On a PDF, columns and Pages drive the PDF viewer (10-pdf.js).
-                if (window.tzPdfActive && typeof window.tzPdfViewSet === 'function'
-                    && (which === 'columns' || which === 'scroll')) {
-                    window.tzPdfViewSet(which, value);
+                // On a PDF the layout is the PDF viewer's (10-pdf.js).
+                if (window.tzPdfActive && which === 'layout') {
+                    window.tzPdfViewSet(value);
                     return;
                 }
                 const change = {};
@@ -1998,7 +1935,7 @@
                     }
                     if (DocumentModel.kind === 'epub' && value !== 'reader') {
                         // OPTIMIZATION: Host is switching from an epub tab to a text tab.
-                        // It sends view_set commands (mode, columns, scroll) BEFORE load_content.
+                        // It sends view_set commands (mode, layout) BEFORE load_content.
                         // Tear down the DOM immediately, then strip the layout classes on the empty DOM,
                         // so upcoming view_set commands don't force massive layout reflows.
                         try { if (editor) editor.innerHTML = ''; } catch(e) {}
@@ -2011,6 +1948,7 @@
                     }
                     change.mode = value;
                 }
+                else if (which === 'layout') change.layout = value;
                 else if (which === 'columns') change.columns = parseInt(value, 10) === 2 ? 2 : 1;
                 else if (which === 'scroll') change.scroll = value;
                 else return;
@@ -2018,7 +1956,10 @@
                 try { syncScratchEmpty(); } catch (eSc) {}
                 return;
             }
-            if (cmd === "view_sync") { postViewState(currentViewState()); return; }
+            if (cmd === "view_sync") {
+                if (window.tzPdfActive) window.tzPdfViewSync(); else postViewState(currentViewState());
+                return;
+            }
             if (cmd.startsWith("debug_log:")) {
                 window.__tzDebugLog = (cmd.substring(10) === '1');
                 return;

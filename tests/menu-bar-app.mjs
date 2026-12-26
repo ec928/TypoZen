@@ -109,8 +109,8 @@ try {
     assert(names(r) === 'Library | Mode | Layout | Zoom | Theme | Font | Text Size: Normal | Line Spacing: Normal | Paragraph Spacing: Normal | Margins: Narrow | Justified | Word Wrap'
         + ' | Sidebar | ZenMode | Fullscreen | Focus Mode | Typewriter Scrolling | Reset View Settings', 'View, in its groups (' + names(r) + ')');
     const values = ['Mode', 'Layout', 'Zoom', 'Theme', 'Font'].map(n => row(r, n).value).join(' | ');
-    assert(values === 'Preview | 2 Columns, Pages | 100% | Gruvbox | Theme', 'with what each is set to (' + values + ')');
-    assert(/^Voice: George \(Windows\)$/.test(r.voice), 'the status bar names the same voice (' + r.voice + ')');
+    assert(values === 'Preview | 2 Pages | 100% | Gruvbox | Theme', 'with what each is set to (' + values + ')');
+    assert(r.voice === 'George' && /George \(Windows\)/.test(r.voiceTip), 'the status bar names the same voice (' + r.voice + ')');
     assert(row(r, 'Word Wrap').enabled === false, 'Word Wrap is greyed in Pages, where it does nothing');
     assert(names(await browse('View>Mode')) === 'Source | Preview | Reader', 'Mode picks one of three');
     assert(names(await browse('View>Theme')) === '(themes)', 'Theme holds the theme panel');

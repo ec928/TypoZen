@@ -42,7 +42,7 @@ namespace TypoZen
             value("menuFontAppearance", FontRowName);
             value("menuZoomGroup", () => _lblZoom != null ? _lblZoom.Text : "");
 
-            foreach (string n in new[] { "mFontTheme", "mFontSerif", "mFontSans", "mJustify", "mWordWrap", "mZoomIn", "mZoomOut", "mZoomReset" })
+            foreach (string n in new[] { "mFontTheme", "mFontSerif", "mFontSans", "mFontMono", "mJustify", "mWordWrap", "mZoomIn", "mZoomOut", "mZoomReset" })
             {
                 var mi = (MenuItem)FindElement(n);
                 mi.StaysOpenOnClick = true;
@@ -69,9 +69,7 @@ namespace TypoZen
 
         private string FontRowName()
         {
-            if (_prefs.FontType == 1) return "Serif";
-            if (_prefs.FontType == 2) return "Sans-Serif";
-            if (_prefs.FontType != 3) return "Theme";
+            if (_prefs.FontType != FontCustom) return FontOverrides[_prefs.FontType][1];
             string first = (_prefs.FontFamily ?? "").Split(',')[0].Trim(' ', '\'', '"');
             return first.Length > 0 ? ShortName(first) : "Custom";
         }

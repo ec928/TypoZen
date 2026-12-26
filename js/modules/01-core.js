@@ -258,7 +258,9 @@ var TZ_MD_LINK = new RegExp(TZ_MD_TEXT + TZ_MD_DEST, 'g');
          *   Preview  columns free; scroll locked exactly when 2 columns are showing
          *
          * @param {{mode:string,columns:number,scroll:string}} current
-         * @param {{mode?:string,columns?:number,scroll?:string}} change  exactly one key
+         * The toolbar and View > Layout ask for a layout, which is a pair of the two: "scroll",
+         * "page" (one page at a time) or "pages" (two side by side). Any of them from any other.
+         * @param {{mode?:string,layout?:string,columns?:number,scroll?:string}} change  exactly one key
          */
         function resolveViewState(current, change) {
             let mode = (current && current.mode) || 'preview';
@@ -281,6 +283,9 @@ var TZ_MD_LINK = new RegExp(TZ_MD_TEXT + TZ_MD_DEST, 'g');
                     scroll = 'pagination';  // Reader is pages only
                 }
                 // 'preview' forces nothing; it just unlocks, which the derivation handles.
+            } else if (change.layout !== undefined) {
+                columns = change.layout === 'pages' ? 2 : 1;
+                scroll = change.layout === 'scroll' ? 'scroll' : 'pagination';
             } else if (change.columns !== undefined) {
                 columns = change.columns === 2 ? 2 : 1;
                 // Rule B (Column Master): 2 columns need a fixed bottom to flow into.
@@ -349,6 +354,12 @@ var TZ_MD_LINK = new RegExp(TZ_MD_TEXT + TZ_MD_DEST, 'g');
                     && ((next.columns === 2) !== !!(editor && editor.classList.contains('two-col-layout'))
                         || (next.scroll === 'pagination') !== !!state.pageAdvance);
                 if (relaid && state.mode !== 'source') holdViewCaretForLayout();
+                // Where the reader is, before anything is drawn again. The switch to Reader turns
+                // Pages on by itself, so asking afterwards whether it changed said no, and a long
+                // scrolled document opened in Reader hundreds of lines back (2026-12-26).
+                const wantAdvance = next.scroll === 'pagination';
+                const readingAt = !!state.pageAdvance !== wantAdvance && state.mode !== 'source' && DocumentModel.kind !== 'epub'
+                    ? currentReadingBlock() : -1;
                 // Preview -> Source goes straight there; toggling would pass through Reader
                 // (see mode_to_source in 03-shell.js). Other changes still step the cycle.
                 if (targetInternal === 'source' && state.mode === 'wysiwyg') handleCommand('mode_to_source');
@@ -361,8 +372,7 @@ var TZ_MD_LINK = new RegExp(TZ_MD_TEXT + TZ_MD_DEST, 'g');
                     handleCommand('set_column_mode:' + next.columns);
                 }
 
-                const wantAdvance = next.scroll === 'pagination';
-                if (!!state.pageAdvance !== wantAdvance) {
+                if (readingAt >= 0 || !!state.pageAdvance !== wantAdvance) {
                     let anchorBlockIndex = -1;
                     let anchorLineNumber = 1;
 
@@ -371,7 +381,7 @@ var TZ_MD_LINK = new RegExp(TZ_MD_TEXT + TZ_MD_DEST, 'g');
                     // off the hidden Preview and sent both to the top (2026-12-23).
                     if (state.mode !== 'source' && DocumentModel.kind !== 'epub') {
                         try {
-                            anchorBlockIndex = currentReadingBlock();
+                            anchorBlockIndex = readingAt >= 0 ? readingAt : currentReadingBlock();
                             if (anchorBlockIndex < 0) anchorBlockIndex = _readingAnchor;
 
                             if (anchorBlockIndex >= 0) {
@@ -425,6 +435,7 @@ var TZ_MD_LINK = new RegExp(TZ_MD_TEXT + TZ_MD_DEST, 'g');
         let _applyingViewState = false;
         function postViewState(s) {
             if (_applyingViewState) return;
+            tablePopMoved();
             postMsg('view_state:' + s.mode + ',' + s.columns + ',' + s.scroll + ',' +
                 (s.columnsLocked ? '1' : '0') + ',' + (s.scrollLocked ? '1' : '0'));
         }
@@ -439,7 +450,8 @@ var TZ_MD_LINK = new RegExp(TZ_MD_TEXT + TZ_MD_DEST, 'g');
         function getPageMarginPads() {
             // Real page margins (side padding), not max-width / line-length tricks.
             const m = state.margin || 'narrow';
-            if (m === 'narrow') return { top: 2, right: 16, bottom: 0, left: 16 };
+            // 16px from the window's edge with the 6px strip around the page: in line with the toolbar and the status bar.
+            if (m === 'narrow') return { top: 2, right: 10, bottom: 0, left: 10 };
             if (m === 'wide') return { top: 2, right: 160, bottom: 0, left: 160 };
             return { top: 2, right: 64, bottom: 0, left: 64 };
         }
@@ -476,6 +488,9 @@ var TZ_MD_LINK = new RegExp(TZ_MD_TEXT + TZ_MD_DEST, 'g');
          * the textarea — so we zero the wrapper's right padding in Source and pad the
          * textarea text instead, leaving the scrollbar track at the pane edge.
          */
+        // A page starts a little below the toolbar, in Preview, Reader and books. The room comes from the foot, where the fullest
+        // page left 30px, so a page holds as many lines as it did.
+        const PAGE_HEAD = 11;
         const BLOCK_SIDE_PAD = 8;   // .block { padding: 2px 8px } in typozen.css
         function applyEditorChromeForMode() {
             const wrapper = document.getElementById('editor-wrapper');
@@ -509,7 +524,7 @@ var TZ_MD_LINK = new RegExp(TZ_MD_TEXT + TZ_MD_DEST, 'g');
             } else {
                 // Less .block's own 8px side padding, so Preview's text starts and ends where
                 // Source's does: the margin setting is the distance to the text in both views.
-                wrapper.style.padding = p.top + 'px ' + Math.max(0, p.right - BLOCK_SIDE_PAD) + 'px 0 ' + wrapLeft + 'px';
+                wrapper.style.padding = (isTwoCol ? PAGE_HEAD : p.top) + 'px ' + Math.max(0, p.right - BLOCK_SIDE_PAD) + 'px 0 ' + wrapLeft + 'px';
 
                 // Configure the container BEFORE measuring it. This used to run the other
                 // way round, so clientHeight was read while main-container still carried

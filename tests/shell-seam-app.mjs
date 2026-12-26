@@ -94,10 +94,7 @@ try {
     // entry at that index is the one in use -- and restoring by name rather than by
     // position survives the list being filtered or reordered.
     const themeItems = ui('menu', 'View>Theme').items || [];
-    const themeFromStatus = () => {
-        const line = (ui('status').status || []).find(x => /^Theme:/i.test(String(x)));
-        return line ? String(line).replace(/^Theme:\s*/i, '').trim() : null;
-    };
+    const themeFromStatus = () => (ui('status').status || []).find(x => themeItems.includes(String(x))) || null;
     const themeWasName = themeFromStatus();
     const paint = () => app.eval(() => ({
         bg: getComputedStyle(document.documentElement).getPropertyValue('--bg').trim(),

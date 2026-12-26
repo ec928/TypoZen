@@ -154,7 +154,7 @@ namespace TypoZen
             public bool SidebarAutoHide;
             public bool Autosave;
             public bool PrivacyMode;
-            public int FontType;                            // 0=Theme, 1=Serif, 2=Sans, 3=Custom
+            public int FontType;                            // which of FontOverrides
             public string FontFamily = "";
             // Off costs nothing silently: closing asks about every unsaved tab, so work is
             // offered back rather than kept in the cache behind the reader's back.
@@ -180,7 +180,7 @@ namespace TypoZen
             public WindowPrefs(string json)
             {
                 SettingsFile.Read(this, SettingsFile.Values(json));
-                FontType = Math.Max(0, Math.Min(3, FontType));
+                if (FontType < 0 || FontType >= FontOverrides.Length) FontType = 0;
                 Zoom = ClampZoom(Zoom);
             }
 

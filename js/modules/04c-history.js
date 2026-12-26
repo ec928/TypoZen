@@ -212,6 +212,7 @@
                 applyEditorChromeForMode();
                 if (!inSource && !lineOnPage(caret.blockIndex | 0)) settlePagesAfterReload(caret.blockIndex | 0);
                 updateStatsNow();
+                searchAgainSoon();
                 updateOutline();
                 scheduleSavePreferences();
                 updatePageIndicator();

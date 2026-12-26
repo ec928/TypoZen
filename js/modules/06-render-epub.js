@@ -319,7 +319,7 @@
             PageChunks.invalidate();
             const wantBlock = resumeAt > 0 && resumeAt < DocumentModel.blocks.length ? resumeAt : 0;
             mountBook(wantBlock);
-            if (wantBlock > 0) goToModelBlock(wantBlock);
+            if (wantBlock > 0) goToModelBlock(wantBlock, { resume: true });
             // Page numbers and the scrubber, now rather than at the first page turn: a book
             // that has just opened is exactly when a reader looks for where they are.
             try { updatePageIndicator(); } catch (eP) {}
@@ -615,6 +615,8 @@
          * to the line's page; in scroll it brings the line up and puts the caret on it.
          * opts.line: the row, for a line of several. opts.noFocus: leave the keyboard where it is.
          * opts.search: a search result, so the search is not re-pointed at what is nearest.
+         * opts.resume: back to where reading stopped, which is the line at the top of the view: there
+         * exactly. With the usual room above it, each reopening began a paragraph higher (2026-12-26).
          */
         function goToModelBlock(idx, opts) {
             opts = opts || {};
@@ -629,7 +631,7 @@
                     // status Ln stayed at 1 after a resume or a tab's return.
                     updateStatsNow({ forceCaretLine: line });
                 } else {
-                    restoreStickyDocumentLine(line, opts.noFocus);
+                    restoreStickyDocumentLine(line, opts.noFocus, opts.resume ? 0 : undefined, opts.resume);
                     _readingAnchor = bi;
                 }
                 // Search 1/N follows the reading place, without moving the view.

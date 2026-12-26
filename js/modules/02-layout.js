@@ -182,13 +182,14 @@
         }
 
         /**
-         * Page numbers in the bottom-right of each page, as a book has.
+         * The page number, at the bottom right.
          *
          * Read straight from the page map, so they are a check on it rather than
          * decoration: if the numbering skips, repeats, or disagrees with what a page turn
          * does, the map is wrong and it shows immediately.
          *
-         * A 2-column page is a spread, so it carries two numbers, one under each column.
+         * A 2-column page is a spread: it shows the right-hand page's number. A book shows its
+         * place under the left column and the page under the right.
          */
         // A picture that finishes loading changes the layout, and the label said what it was
         // before: American Gods opened on "Front Matter, Page 1 of 1" with three pages there,
@@ -268,13 +269,12 @@
                 try { postChapterLabel(); } catch (eCh0) {}
                 return;
             }
-            host.classList.remove('book-label');
+            host.classList.remove('book-label', 'two-up');
             // count(), not pages.length. Under page windowing pages.length is the MOUNTED
             // range's page count while current() is the spread within the whole document.
             const twoCol = editor.classList.contains('two-col-layout');
             const d = pageDisplayFromSpread(PageMap.current(), PageMap.count(), twoCol);
             host.style.display = 'flex';
-            host.classList.toggle('two-up', twoCol);
             // ~ while any range is still estimated. The page you are ON is always exact --
             // it is measured, you are looking at it -- so only the total carries the mark.
             const approx = pageTotalIsApproximate();
@@ -282,15 +282,9 @@
                 ? 'Click to go to page — the total is an estimate until the whole document has been laid out'
                 : 'Click to go to page';
             host.setAttribute('role', 'button');
-            if (twoCol) {
-                host.innerHTML =
-                    '<span class="page-num">' + d.left + '</span>' +
-                    '<span class="page-num">' + d.right + ' / '
-                    + (approx ? '~' : '') + d.totalLeaves + '</span>';
-            } else {
-                host.innerHTML = '<span class="page-num">' + d.left + ' / '
-                    + (approx ? '~' : '') + d.totalLeaves + '</span>';
-            }
+            // One number, under the right-hand page: the left page's is always one less (Ed, 2026-12-26).
+            host.innerHTML = '<span class="page-num">' + d.right + ' / '
+                + (approx ? '~' : '') + d.totalLeaves + '</span>';
             if (!host.__tzGotoBound) {
                 host.__tzGotoBound = true;
                 host.addEventListener('click', function (e) {
@@ -348,6 +342,14 @@
          */
         function caretToTopOfPageInView() {
             if (state.mode === 'source' || !editor || !editor.isContentEditable) return;
+            const range = startOfTextInView();
+            if (!range) return;
+            focusBlock(getAncestorBlock(range.startContainer));
+            selectRange(range);
+            updateActiveBlock();
+        }
+        /** The start of the first line on screen, as a range; null when there is no line there. */
+        function startOfTextInView() {
             try {
                 const view = mainContainer.getBoundingClientRect();
                 const ed = editor.getBoundingClientRect();
@@ -360,8 +362,7 @@
                         if (!best || r.left < best.r.left - 2 || (Math.abs(r.left - best.r.left) <= 2 && r.top < best.r.top)) best = { b, r };
                     }
                 }
-                if (!best) return;
-                focusBlock(best.b);
+                if (!best) return null;
                 let range = document.caretRangeFromPoint
                     ? document.caretRangeFromPoint(best.r.left + 1, best.r.top + Math.min(4, best.r.height / 2)) : null;
                 if (!range || !best.b.contains(range.startContainer)) {
@@ -369,9 +370,8 @@
                     range.selectNodeContents(best.b);
                     range.collapse(true);
                 }
-                selectRange(range);
-                updateActiveBlock();
-            } catch (eTop) {}
+                return range;
+            } catch (eTop) { return null; }
         }
 
         // --- Go to page dialog ---------------------------------------------------------
@@ -2560,6 +2560,7 @@
                             const tp2 = textThere ? twoColPageOfElement(textThere) : null;
                             PageMap.goto((tp2 != null) ? tp2 : PageMap.pageOfBlock(anchorBlock));
                         }
+                        keepCarriedCaretShown();
                         try { repaintFindHighlights(); } catch (eF1) {}
                         try { repaintMarkSurface(); } catch (eMk1) {}
                     } catch (eR) {}

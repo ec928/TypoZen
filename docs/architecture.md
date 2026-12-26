@@ -215,7 +215,8 @@ The module map stays in **`docs/for-agents.md`** (single source of truth). The C
 | `TypoZen_Program.cs` | `Program` (entry, single instance, logging, version) |
 | `TypoZen_Launch.cs` | (exists) launch request parsing |
 | `TypoZen_App.cs` | `partial class TypoZenWindow`: fields, constructor, window chrome, menus |
-| `TypoZen_App.Tabs.cs` | `DocTab`, tab strip, switching, session save/restore |
+| `TypoZen_App.Tabs.cs` | `DocTab`, session save/restore |
+| `TypoZen_TabStrip.cs` | (done) the tabs in the title bar: how each looks, the room its name gets (`TabNameRoom`), the arrows, dragging |
 | `TypoZen_App.Files.cs` | Open / save / encoding / disk watch / recent files |
 | `TypoZen_App.WebView.cs` | WebView2 setup, host mappings, `CoreWebView2_WebMessageReceived`, `SendMsg` |
 | `TypoZen_Prefs.cs`, `SettingsFile.cs` | (done, 0.33.7) settings and window state |
@@ -253,7 +254,7 @@ The module map stays in **`docs/for-agents.md`** (single source of truth). The C
 | 8 | PDF → `TypoZen_PdfExport.cs` (0.33.7) | low | ☑ |
 | 9 | Files → `TypoZen_App.Files.cs` | medium (most cross-references) | Opening: ☑ `TypoZen_Documents.cs` (0.33.7). Saving, disk watch: ☐ |
 | 10 | WebView bridge → `TypoZen_App.WebView.cs` | medium | ☐ |
-| 11 | Tabs and session → `TypoZen_App.Tabs.cs` | medium | Tabs: ☑ `TypoZen_Documents.cs`, `TypoZen_Surfaces.cs` (0.33.7). Session, tab strip: ☐ |
+| 11 | Tabs and session → `TypoZen_App.Tabs.cs` | medium | Tabs: ☑ `TypoZen_Documents.cs`, `TypoZen_Surfaces.cs` (0.33.7). Tab strip: ☑ `TypoZen_TabStrip.cs`. Session: ☐ |
 | — | **Checkpoint:** internal build, tag `refactor-b`; update `for-agents.md` and the `typozen-internals` skill with the new file map | | ☐ |
 
 **Steps 6–11 are deferred** (3.0): do one only when work in that area is actually painful, using the same rules.
@@ -368,6 +369,10 @@ Every kind of document (text, Markdown, book, Word, PDF, picture, HTML) is opene
 | `SettingsFile` | Reads and writes a settings file, and keeps what it does not know |
 | `PAGE_PREFS` (`02f-preferences.js`) | The page's settings. The app sends them as one message, `view_profile:`, however few changed |
 | `TypoZen_Themes.cs` | `ReadThemes` reads, `ChangeThemes` saves, `ShowThemes` fills the menu and wears one |
+| `TypoZen_Layout.cs` | The page's layout as one choice (`scroll`, `page`, `pages`, and `spreads` for a PDF): the toolbar's buttons, View > Layout, what each kind of tab may have, and what a tab remembers all go through it, as `view_set:layout:` |
+| `DialogTheme.SegmentColours` | The menu bar's button groups in each theme: what a group is set in, the chosen button, and its words (at least 4.5:1) |
+| `DialogTheme.SelectedAlpha` | How much accent a selected control is painted with, worked out for each theme so that all look equally strong (`SelectedStrength`). The toolbar, menus and dialogs use it; the page and the Library are told it (`--sel`). The sidebar's wide tabs and rows take 70% of it (`--accent-bg-wide`) |
+| `DialogTheme.Quiet` | The colour of text that steps back: other tabs' names and the status bar (`TzMutedTextBrush`). 68% of the theme's text, taken further from the page where that would be hard to read (`Readable`, `QuietLeast`). Never fade text with an opacity instead: one share is not equally readable in every theme |
 | `ClearItems()` (`TypoZen_Clear.cs`) | What Clear Stored Data offers: a line each, with what it removes. **From memory as well as the disk**, or the next save writes it back |
 
 ### Writing files: one path
@@ -538,7 +543,8 @@ The engine is ordered modules sharing one global scope (not ES modules), loaded 
 | `01-core.js`, `01a-source.js` | State and view selectors; Source's surface (CodeMirror) |
 | `02-layout.js` | Pages, columns, page geometry and page windowing |
 | `02a-find.js` | Find and Replace: the bar, the matches, showing them |
-| `02b-search-panel.js` | The Search panel: results, options, history, going back after a jump |
+| `02b-search-panel.js` | The Search panel: the box, options, history, going back after a jump |
+| `02g-search-results.js` | The Search panel's results: a row for each line with a match |
 | `02c-marks.js` | Bookmarks, highlights and notes |
 | `02d-popups.js` | The panels for a selected word and a link; the Add Link dialog |
 | `02e-spelling.js` | Spell check |

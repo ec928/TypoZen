@@ -31,7 +31,7 @@ const readFrom = async function (a) {
     if (!none) {
         const editor = document.getElementById('editor');
         const host = editor.getBoundingClientRect();
-        const vis = (b) => { const r = b.getBoundingClientRect(); return r.right > host.left && r.left < host.right && r.bottom > host.top && r.top < host.bottom && r.bottom > 0 && r.top < window.innerHeight; };
+        const vis = (b) => { const r = b.getBoundingClientRect(); return r.right > host.left + 1 && r.left < host.right - 1 && r.bottom > host.top && r.top < host.bottom && r.bottom > 0 && r.top < window.innerHeight; };
         const block = [...editor.querySelectorAll('.block')].find(b => new RegExp(blockRe).test(b.textContent) && (!visibleOnly || vis(b)) && (visibleOnly !== 'hidden' || !vis(b)));
         if (!block) return { error: 'no block for ' + blockRe };
         const tw = document.createTreeWalker(block, NodeFilter.SHOW_TEXT);
@@ -120,7 +120,7 @@ try {
     const pageParas = () => {
         const editor = document.getElementById('editor');
         const host = editor.getBoundingClientRect();
-        return [...editor.querySelectorAll('.block')].filter(x => { const r = x.getBoundingClientRect(); return r.right > host.left && r.left < host.right && r.bottom > host.top && r.top < host.bottom; })
+        return [...editor.querySelectorAll('.block')].filter(x => { const r = x.getBoundingClientRect(); return r.right > host.left + 1 && r.left < host.right - 1 && r.bottom > host.top && r.top < host.bottom; })
             .map(x => x.innerText.trim()).filter(t => t.split(/\s+/).length > 4);
     };
     let blocks = await app.eval(pageParas);

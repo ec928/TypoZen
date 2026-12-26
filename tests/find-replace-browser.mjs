@@ -90,6 +90,29 @@ async function main() {
             await page.evaluate(() => { try { closeFindBar(); } catch (e) {} });
         }
 
+        // Every letter typed in Source ran the search again, and that put the keyboard in the bar's box:
+        // the first letter went into the text and the rest into Find (2026-12-26).
+        console.log('\n=== Typing in the text with the bar open ===');
+        for (const mode of ['wysiwyg', 'source']) {
+            await page.evaluate((m) => loadMarkdownContent(m), doc);
+            await page.evaluate((m) => handleCommand('view_set:mode:' + m), mode);
+            await settled(page);
+            await page.evaluate(() => { document.getElementById('findInput').value = ''; openFindBar('cat'); });
+            const at = await page.evaluate(() => {
+                const r = (state.mode === 'source' ? document.querySelector('.cm-line') : editor.querySelector('.block')).getBoundingClientRect();
+                return { x: r.left + 20, y: r.top + r.height / 2 };
+            });
+            await page.mouse.click(at.x, at.y);
+            await page.keyboard.press('Home');
+            await page.keyboard.type('a cat, ', { delay: 50 });
+            await page.waitForFunction(() => findState.matches.length === 4, { timeout: 3000 }).catch(() => {});
+            await page.keyboard.type('or so ', { delay: 50 });
+            const now = await page.evaluate(() => [getMarkdownContent(false), document.getElementById('findInput').value, findState.matches.length]);
+            assert(now[0] === 'a cat, or so ' + doc && now[1] === 'cat', mode + ': all of it is in the text (' + JSON.stringify(now.slice(0, 2)) + ')');
+            assert(now[2] === 4, mode + ': and the new match is counted (' + now[2] + ' of 4)');
+            await page.evaluate(() => closeFindBar());
+        }
+
         // The search runs 60 ms after the last letter in Find, and took the focus back to Find: a
         // replacement typed at once went into the wrong box (seen on a busy PC, 2026-12-24).
         console.log('\n=== Replace typed at once after Find ===');
@@ -152,7 +175,7 @@ async function main() {
         const virt = await page.evaluate(() => !!DocumentModel.virtEnabled);
         info('virtualized: ' + virt);
         await page.evaluate(() => { try { window.getSelection().removeAllRanges(); } catch (e) {} });
-        await page.evaluate(() => { _contentCache = 'cached'; window.__sent.length = 0; });
+        await page.evaluate(() => { _contentCache = getMarkdownContent(false) + '\nkept'; window.__sent.length = 0; });
         const before = (await lastStats(page)).line;
         for (let i = 1; i <= 6; i++) {
             await page.evaluate((k) => {
@@ -168,7 +191,7 @@ async function main() {
         // Read at the scroll itself, before the lines there are drawn.
         const atOnce = await page.evaluate(() => { const c = document.getElementById('main-container'); return [2, 7, 4].map(k => { c.scrollTop = k * c.scrollHeight / 10; return getCaretLineNumber(); }); });
         assert(atOnce.every(n => n > 100), 'and is never 1 on the way (' + atOnce.join(', ') + ')');
-        assert(await page.evaluate(() => _contentCache === 'cached'), 'content cache kept while scrolling');
+        assert(await page.evaluate(() => String(_contentCache).endsWith('\nkept')), 'content cache kept while scrolling');
         await page.evaluate(() => { _contentCache = null; });
     } finally {
         await browser.close();

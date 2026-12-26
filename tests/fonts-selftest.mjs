@@ -77,6 +77,14 @@ console.log('\n--- 2. every family a theme asks for first is bundled ---');
         (bad.length ? ' -- ' + bad.join(', ') : ' (' + themes.length + ' themes)'));
 }
 
+{
+    const app = fs.readFileSync(path.join(appDir, 'TypoZen_App.cs'), 'utf8');
+    const rows = [...((app.match(/FontOverrides =\s*\{([\s\S]*?)\n        \};/) || [])[1] || '').matchAll(/new\[\] \{ "(\w+)", "([\w-]+)", "([^"]*)" \}/g)].map(m => m.slice(1));
+    assert(rows.map(r => r[1]).join() === 'Theme,Serif,Sans-Serif,Custom,Mono', 'View > Font keeps its numbers, which are in people\'s settings (' + rows.map(r => r[1]) + ')');
+    const lost = rows.filter(r => r[2] && !faces.some(f => f.fam === r[2].split(',')[0].replace(/'/g, ''))).map(r => r[1]);
+    assert(lost.length === 0, 'Serif, Sans-Serif and Mono are fonts that come with the app' + (lost.length ? ' -- not: ' + lost : ''));
+}
+
 console.log('\n--- 3. variable fonts declare their weight axis ---');
 {
     // A variable font declared at a single weight is pinned there, and bold is then

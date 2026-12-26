@@ -43,6 +43,7 @@
             if (HistoryManager.commitEdit()) HistoryManager.setTopCarets(seen || caretForHistory(), before);
             HistoryManager._extendTop = !!(opts && opts.typing);
             updateStats();              // and the outline, 250 ms on
+            searchAgainSoon();
             return out;
         }
 
@@ -344,8 +345,8 @@
                     return r.toString().length;
                 };
                 const cell = Array.isArray(at.cell) ? tableCellAt(block, at.cell[0], at.cell[1])
-                    : at.cell >= 0 ? cells[at.cell] : at.end ? cells[cells.length - 1]
-                    : offset && cells.find(function (c) { return start(c) + c.textContent.length >= offset; }) || cells[0];
+                    : cells[at.cell] || (at.end ? cells[cells.length - 1]
+                    : offset && cells.find(function (c) { return start(c) + c.textContent.length >= offset; }) || cells[0]);
                 placeCaretAtJoin(cell, Array.isArray(at.cell) || at.end ? endOfLinePoint(cell) : { offset: Math.max(0, offset - start(cell)) });
                 return true;
             }

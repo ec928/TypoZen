@@ -44,7 +44,7 @@ const OWNERS = [
     [shell, 'leaves a tab', /\bSnapshotActiveTabView\(\);/, ['TypoZen_Documents.cs']],
     [shell, 'gives the page a new document, a book or a PDF', /"(?:new_document|fetch_and_load_book|load_pdf)\b/, ['TypoZen_Documents.cs']],
     [shell, 'chooses the tab in front', /\b_activeTabIndex = /,
-        ['TypoZen_Documents.cs', 'TypoZen_App.cs' /* restoring the session, dragging a tab */, 'TypoZen_Recovery.cs']],
+        ['TypoZen_Documents.cs', 'TypoZen_App.cs' /* restoring the session */, 'TypoZen_TabStrip.cs' /* the same tab, dragged elsewhere */, 'TypoZen_Recovery.cs']],
     [shell, 'puts a view on screen', /\b_pdfSurfaceVisible = /, ['TypoZen_Surfaces.cs', 'TypoZen_Library.cs' /* the tab under the Library */]],
     [page, 'opens a PDF', /\bgetDocument\(/, ['10-pdf.js']],
     [page, 'reads a book', /\bloadBookPayload\(/, ['06-render-epub.js', '03-shell.js' /* the message that asks for it */]],

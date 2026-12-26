@@ -94,7 +94,8 @@ try {
         const want = cols === 2 ? target - ((target - 1) % 2) : target;
         assert(!(await panel()).open && w.left === want, name + ': typing ' + target + ' and Enter goes there (left page ' + w.left + ', want ' + want + ')');
         const ind = await page.evaluate(() => (document.getElementById('page-indicator') || {}).textContent || '');
-        assert(ind.indexOf(String(want)) === 0, name + ': the page number at the foot says so (' + ind + ')');
+        // One number, the right-hand page's in 2-Col: the left page's is always one less.
+        assert(ind.trim().startsWith((cols === 2 ? want + 1 : want) + ' / '), name + ': the page number at the foot says so, once (' + ind + ')');
         // Typing straight away types on that page. The caret stayed pages back, and the first
         // letter turned the view back there and landed there (2026-12-06).
         const textBefore = await page.evaluate(() => getMarkdownContent(false));
@@ -106,6 +107,25 @@ try {
         await page.keyboard.press('Backspace');
         await settle();
         assert((await page.evaluate(() => getMarkdownContent(false))) === textBefore, name + ': and Backspace gives the file back');
+        // The same where a page begins partway through a paragraph: the browser scrolled back to the page before (2026-12-26).
+        const home = (await where()).spread;
+        const split = await page.evaluate(async () => {
+            for (let i = PageMap.current() + 1; i < PageMap.current() + 60 && i < PageMap.count(); i++) {
+                PageMap.goto(i);
+                await new Promise(r => requestAnimationFrame(r));
+                const at = startOfTextInView();
+                if (!at || at.startContainer.nodeType !== 3 || !at.startOffset || !(at.startContainer.nodeValue[at.startOffset] || '').trim()) continue;
+                caretToTopOfPageInView();
+                return PageMap.current();
+            }
+            return -1;
+        });
+        await page.keyboard.type('Z');
+        await settle();
+        assert(split >= 0 && (await where()).spread === split, name + ': and at the top of a page that begins partway through a paragraph (' + split + ', now ' + (await where()).spread + ')');
+        await page.keyboard.press('Backspace');
+        await page.evaluate((i) => { PageMap.goto(i); caretToTopOfPageInView(); }, home);
+        await settle();
 
         // A number past the end goes to the last page.
         await page.click('#page-indicator');
@@ -138,6 +158,12 @@ try {
     await page.keyboard.down('Control'); await page.keyboard.press('g'); await page.keyboard.up('Control');
     await frame();
     assert(!(await panel()).open, 'scroll: Ctrl+G opens nothing');
+    // Far down a long file and into Reader, which has pages: the same place, not hundreds of lines back.
+    await page.evaluate(() => goToModelBlock(Math.floor(DocumentModel.blocks.length * 0.4))); await settle();
+    const wasAt = await page.evaluate(() => currentReadingBlock());
+    await page.evaluate(() => handleCommand('view_set:mode:reader')); await settle();
+    const nowAt = await page.evaluate(() => currentReadingBlock());
+    assert(wasAt > 500 && nowAt <= wasAt && nowAt > wasAt - 40, 'scroll: Reader opens on the page of the line on screen (' + wasAt + ' -> ' + nowAt + ')');
 
     assert(dialogs.length === 0, 'no browser dialog ever opened (' + JSON.stringify(dialogs) + ')');
     assert(errs.length === 0, 'no page errors (' + JSON.stringify(errs.slice(0, 3)) + ')');

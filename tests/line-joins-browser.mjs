@@ -38,6 +38,11 @@ const CASES = [
     ['Backspace onto a link', ['a [b](http://e.org) c', 'two'], 1, 'Home Backspace |x', ['a [b](http://e.org) cxtwo']],
     ['Delete keeps the next line\'s spaces', ['one', ' two'], 0, 'End Delete |x', ['onex two']],
     ['Enter keeps spaces after the caret', ['one two  ', 'end'], 0, 'Home ArrowRight ArrowRight ArrowRight Enter', ['one', ' two  ', 'end']],
+    ['spaces on a new bullet, deleted down into a line', ['- one', 'two', 'end'], 0, 'End Enter Space Space S+ArrowDown S+Home Delete |x', ['- one', 'xtwo', 'end']],
+    ['a cut that ends after a space typed on an empty line', ['a', '', '', '', 'b'], 3, 'Space S+ArrowLeft S+ArrowLeft S+ArrowLeft Delete', ['a', '', 'b']],
+    ['a cut that ends after a space typed under a line', ['a', '', 'b'], 1, 'Space S+ArrowLeft S+ArrowLeft Delete', ['a', 'b']],
+    ['typing over a cut before a line\'s last space', ['ab', 'cdef ', 'two'], 0, 'Home ArrowRight S+ArrowDown S+End S+ArrowLeft |s', ['as ', 'two']],
+    ['a cut before a line\'s last space', ['ab', 'cdef ', 'two'], 0, 'Home ArrowRight S+ArrowDown S+End S+ArrowLeft Delete', ['a ', 'two']],
     ['spaces on an empty line', ['one', '', 'two'], 1, 'Space Space Space Backspace Backspace Backspace', ['one', '', 'two']],
     ['Enter in bold and back', ['**bold word**'], 0, 'Home ArrowRight ArrowRight Enter Backspace', ['**bold word**']],
     ['Backspace, bold onto bold', ['x **b**', '**c** d'], 1, 'Home Backspace', ['x **bc** d']],
@@ -98,6 +103,8 @@ async function runCases(browser, size, layoutName, commands) {
         for (const c of commands) await page.evaluate(x => handleCommand(x), c);
         await page.evaluate(i => goToModelBlock(i), at + pad.length);
         await settled(page);
+        // On a busy computer the jump takes longer than settled() waits.
+        await page.waitForSelector('#editor .block[data-model-index="' + (at + pad.length) + '"]', { timeout: 10000 });
         await page.evaluate(i => focusBlock(editor.querySelector('.block[data-model-index="' + i + '"]'), 0), at + pad.length);
         await settled(page);
         for (const k of keys.split(' ')) {

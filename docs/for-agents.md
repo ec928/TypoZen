@@ -132,6 +132,10 @@ Help: **F1** / **Help → Syntax & Shortcuts** → `#helpModal`. **Help → Abou
 ## Search UX (related)
 
 - Whole-document model search; virtualized docs still find off-screen matches.
+- **A result is a line that has a match, not a match** (`02g-search-results.js`, Ed 2026-12-26): the number first, bare (line; page in a PDF; how far through, in a book), then two lines of what the page says, without the Markdown. Source, code and plain text keep their exact text, and so does a line whose match is not shown (a link's address). Up and Down still go to every match.
+- **The current match is solid accent, in the list and the text; the rest keep their own colour on a wash** (`--find-soft`). The two must always be the same match: after changing `findState.index` without going there, call `paintMatches()`.
+- **Nothing in a search walks the document for each match.** Lines come from `documentLinesForModelOffsets`, all in one walk, and the list draws only the rows round the current match: "the" is 124,000 matches in a long omnibus, and from the middle of it the page froze for good (to 0.33.7).
+- Results come as you type (250 ms after a key, longer when the document takes long to search).
 - Match case / whole word shared between Ctrl+F and sidebar (`Alt+S`).
 - Recent searches: last **8**, **global** (not per tab), in `settings.json`.
 - **F3** / **Shift+F3** also step next/prev.
@@ -142,7 +146,7 @@ Help: **F1** / **Help → Syntax & Shortcuts** → `#helpModal`. **Help → Abou
 - Find starts from where the reader is (`findFromHere`), and the first Next goes to that hit.
 - **Image-only lines** (query hits asset path): jump via block navigation; do **not** text-highlight or fall back to another match. Sidebar badge is clickable.
 - **Highlighter:** only scroll when `currentRange` names this match. Never `ranges[0]` as a substitute target.
-- Search and Marks jumps share **`flashMarkFocus`**. Status Ln after jump: pin sticky / prefer sticky when focus is outside the editor.
+- Search and Marks jumps share **`flashMarkFocus`**. **Status Ln** in Preview and Reader: the cursor's line (the shaded one) while it is on screen, wherever the keyboard is; paged or scrolled away from, the line at the top of the view (`getCaretLineNumber`; `status-line-browser`). Source: the cursor's line, as in any code editor.
 
 ## Layout / view rules agents hit often
 
@@ -169,7 +173,7 @@ Help: **F1** / **Help → Syntax & Shortcuts** → `#helpModal`. **Help → Abou
 - **A book's whole text is built in idle slices, never in one go** (`buildBookTextInIdle`, 06-render-epub.js): each block's text (`blockText`, cached), the word count by `updateStatsNow`'s large-document rule as it goes, then the saved baseline and the stats (`updateStatsNow({ precount })`). Built in the load it was one 0.7 s block on the Xeelee omnibus; cold page-ready went from ~1.9 s to ~1.1-1.2 s. The status bar's word count follows the book by up to half a second.
 - **Anything that puts a document on the page calls `BumpDocGen()`**, which also clears the "this engine tab's text is already on the page" record. `OpenBook`/`OpenPdf` bumped without clearing it: open a book from a Markdown tab, switch back, and the reload was skipped -- an empty page whose model still held the book, reported as that file's text.
 - **Page messages that switch, open or close tabs run deferred** (`Dispatcher.BeginInvoke`), never inside `WebMessageReceived`: they make blocking script calls the WebView cannot answer until the callback returns, so inline they wait out the timeout (Ctrl+Tab from the editor lost 400 ms and the reading position on every switch).
-- **Per-tab view bag (mode + columns):** written **only** by a deliberate choice — the column toggle, the Mode segment click, session restore. `SnapshotActiveTabView` records **position only**. Nothing derived from `_viewMode` / `_viewColumns` / `view_state` may write it: during a mount those describe what the page has managed to draw, not what the tab is for, and storing a book's first 1-col paint erases its spread.
+- **Per-tab view bag (mode + layout, kept as `Columns` and `Scroll`):** written **only** by a deliberate choice — `ChooseLayout`, the Mode segment click, session restore. `SnapshotActiveTabView` records **position only**. Nothing derived from `_viewMode` / `_viewColumns` / `view_state` may write it: during a mount those describe what the page has managed to draw, not what the tab is for, and storing a book's first 1-col paint erases its spread.
 - **Marks resolve only against a settled model.** `loadMarksPayload` does *not* resolve — `marks_load` often arrives while the previous tab is still mounted, and matching against it wrote the wrong document's index into `mark.hint`, which is persisted. `resolveMarksAfterDocumentLoad` is the one place a full resolve belongs; `armMarkSettleWatch` is the fallback for the other message ordering.
 - **Fingerprints are cached per document** (`markFingerprintIndex`). A book block is publisher HTML, so a fingerprint is an HTML parse — 45,390 of them on the Xeelee omnibus. Invalidate via `invalidateMarkCaches` if you add a path that rewrites block raws.
 - **Deleting over several lines** in Preview goes through `deleteSelection` (`05a-edit.js`), never the browser's own delete.
@@ -349,7 +353,7 @@ leaves a new process waiting, hidden, with the page loaded; the next launch show
 | **Format menu** (`Alt+O`) | The catalogue: find a command | Bold, Italic, Strikethrough, Inline Code, Link; Normal Text, Heading 1-6, Quote, Callout, the three lists; Insert Table. Shortcuts shown, the caret's line ticked |
 | **Right-click** (editable document) | Change the text where it is | Cut, Copy, Paste, Select All; in Markdown/text also the Format menu's items |
 | **Selection popup** (drag) | About the words, never changes them | Look up, Find, Read, Read from here, Highlight, Search web -- the same in a book and a document |
-| **Command row** | How you read and view | Read Aloud, Mode, Columns, Scroll/Pages -- no format buttons |
+| **Command row** | How you read and view | Read Aloud, Mode, Layout (Scroll, 1 Page, 2 Pages: `TypoZen_Layout.cs`) -- no format buttons. In a narrow window each group turns to icons, left to right, before any group goes (`FitCommandRow`) |
 
 - **The formatting items are defined once** (`AddFormatItems` in the host): the Format menu is filled from it at startup, the right-click menu (`ShowFormatMenuAtCursor`) each time it opens. Every item sends a `fmt:` message; `applyFormatting` (04-lists.js) is where they all land. `TickFormatItems` ticks both from the page's `formatStateAtCaret()`: sent with `format_menu:` for right-click, asked for with `ExecuteScriptAsync` as the Format menu opens (`RefreshFormatMenuTicks`).
 - **Greyed**: the Format menu is in `FormatControls` (Reader, books, PDFs), in `AllNativeDeadMenus` (native tabs), and locked on code files (`IsCodePath`).

@@ -61,18 +61,30 @@ namespace TypoZen
             return list;
         }
 
-        /// <summary>The themes for a page, and for the file: one a line.</summary>
-        private string ThemesJson()
+        /// <summary>The themes for the file, or for a page: one a line.</summary>
+        private string ThemesJson(bool forPage)
         {
-            return "[\r\n  " + string.Join(",\r\n  ", _themesList.ConvertAll(ThemeJson).ToArray()) + "\r\n]\r\n";
+            return "[\r\n  " + string.Join(",\r\n  ", _themesList.ConvertAll(t => ThemeJson(t, forPage)).ToArray()) + "\r\n]\r\n";
         }
 
-        private static string ThemeJson(ThemeInfo t)
+        /// <param name="forPage">With how strongly a selected control is painted, which is worked out
+        /// and so has no place in the file.</param>
+        private static string ThemeJson(ThemeInfo t, bool forPage)
         {
             return "{\"Name\":" + Json.Quote(t.Name ?? "Preview") + ",\"FN\":" + Json.Quote(t.FN ?? "'Segoe UI', sans-serif")
                 + ",\"FS\":" + (t.FS > 0 ? t.FS : 14)
                 + ",\"Bg\":" + Json.Quote(Hex(t.Bg)) + ",\"Tx\":" + Json.Quote(Hex(t.Tx)) + ",\"Hi\":" + Json.Quote(Hex(t.Hi))
-                + (IsHex(t.Hi2) ? ",\"Hi2\":" + Json.Quote(Hex(t.Hi2)) : "") + (t.Custom ? ",\"Custom\":true" : "") + "}";
+                + (IsHex(t.Hi2) ? ",\"Hi2\":" + Json.Quote(Hex(t.Hi2)) : "") + (t.Custom ? ",\"Custom\":true" : "")
+                + (forPage ? ",\"Sel\":" + Json.Quote(SelectedShare(t)) : "") + "}";
+        }
+
+        /// <summary>DialogTheme.SelectedAlpha for this theme, as a CSS percentage.</summary>
+        private static string SelectedShare(ThemeInfo t)
+        {
+            double a = 0.18;       // colours being typed in Customise Theme
+            if (IsHex(t.Bg) && IsHex(t.Hi))
+                a = DialogTheme.SelectedAlpha((Color)ColorConverter.ConvertFromString(Hex(t.Bg)), (Color)ColorConverter.ConvertFromString(Hex(t.Hi)));
+            return (a * 100).ToString("0.0", System.Globalization.CultureInfo.InvariantCulture) + "%";
         }
 
         private static bool IsHex(string s) { return Regex.IsMatch((s ?? "").Trim(), "^#[0-9A-Fa-f]{6}$"); }
@@ -186,11 +198,11 @@ namespace TypoZen
             int was = _currentThemeIndex;
             bool there = was >= 0 && was < _themesList.Count;
             // A copy: the window changes it as the reader tries colours.
-            var seed = ParseThemes(ThemeJson(there ? _themesList[was] : _themesList[0]))[0];
+            var seed = ParseThemes(ThemeJson(there ? _themesList[was] : _themesList[0], false))[0];
             bool changed = ThemeWindow.Customise(this, seed, FontPresets, t =>
             {
                 ApplyThemeChrome(t);
-                SendMsg("preview_theme:" + ThemeJson(t));   // shown, not saved
+                SendMsg("preview_theme:" + ThemeJson(t, true));   // shown, not saved
             }, SaveThemeAsNew, over => DeleteTheme(was, over));
             if (!changed && there) ApplyTheme(was);
         }
@@ -235,7 +247,7 @@ namespace TypoZen
             try
             {
                 _themesList = themes;
-                SafeFile.Write(Path.Combine(CacheDir(), ThemesFile), ThemesJson());
+                SafeFile.Write(Path.Combine(CacheDir(), ThemesFile), ThemesJson(false));
             }
             catch (Exception ex)
             {
@@ -256,7 +268,7 @@ namespace TypoZen
         private void WearFrom(List<ThemeInfo> themes, int at, string name)
         {
             _themesList = themes;
-            SendToAllPages("init_themes:" + ThemesJson());    // first: the page wears one by its place
+            SendToAllPages("init_themes:" + ThemesJson(true));    // first: the page wears one by its place
             ShowThemes(themes, at, name);
             SaveThemeChoice();
         }

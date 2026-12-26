@@ -431,23 +431,16 @@ namespace TypoZen
             var btn = this.FindName("btnReadAloud") as System.Windows.Controls.Button;
             if (btn == null) return;
             btn.FontFamily = new FontFamily(IconFont());
+            SetToolbarActive(btn, reading);
             if (reading)
             {
-                btn.Tag = "active";
                 btn.Content = "";                                   // StopSolid
                 btn.ToolTip = "Stop reading";
-                // The same soft fill every other "on" toolbar button gets (SetToolbarActive),
-                // not the system's solid highlight: that made Stop the loudest thing on screen.
-                btn.Background = _modeSourceBg ?? SystemColors.HighlightBrush;
-                btn.ClearValue(System.Windows.Controls.Control.ForegroundProperty);
             }
             else
             {
-                btn.Tag = null;
                 btn.Content = ReadAloudGlyph();
                 btn.ToolTip = "Read aloud (the selection, or the page)";
-                btn.ClearValue(System.Windows.Controls.Control.BackgroundProperty);
-                btn.ClearValue(System.Windows.Controls.Control.ForegroundProperty);
                 _readAloudHold = false;
             }
             _readBarLive = reading;

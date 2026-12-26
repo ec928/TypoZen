@@ -657,6 +657,7 @@
                     // had to move (2026-12-06).
                     if (e.target && e.target.closest && e.target.closest('#sidebar')) return;
                     hideSelPop();
+                    tablePopMoved();
                 }, { passive: true, capture: true });
                 
                 // When the dictionary is conceptually "in focus", hijack document scrolling 

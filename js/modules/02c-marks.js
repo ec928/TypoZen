@@ -79,6 +79,12 @@
             return (sp > 24 ? cut.slice(0, sp) : cut) + '…';
         }
 
+        /** What a mark on this block is called: its text as Preview shows it, without the Markdown. */
+        function markNameAt(block) {
+            const raw = String(markBlockRaws()[block] || '');
+            return markNameFromRaw((!pdfMarks() && blockIsMarkdown(block) && shownTextOfLine(raw.split('\n', 1)[0])) || raw);
+        }
+
         /** text → every block index holding that text, plus the block count it was built for. */
         function buildMarkFingerprintIndex(raws) {
             const n = raws ? raws.length : 0;
@@ -366,6 +372,10 @@
                 if (!_marks || !_marks.length) return;
                 if (!modelBlockCount()) return;
                 resolveMarksAgainstModel(false);
+                // One that names itself says what is there now, not what was stored with it.
+                _marks.forEach(function (m) {
+                    if (m.block >= 0 && !m.named && !(m.e > m.s)) m.name = markNameAt(m.block);
+                });
                 sortMarks();
                 try { renderMarks(); } catch (eR) {}
             } catch (e) {}
@@ -410,13 +420,13 @@
                 try { renderMarks(); } catch (e) {}
                 return false;
             }
-            const raws = raws0;
-            const raw = (block < raws.length) ? raws[block] : '';
+            const raw = (block < raws0.length) ? raws0[block] : '';
+            _pinnedMarkBlock = block;       // the row for the mark just made is the one lit
             _marks.push({
                 block: block,
                 named: false,
                 fp: markFingerprint(raw),
-                name: markNameFromRaw(raw)
+                name: markNameAt(block)
             });
             sortMarks();
             persistMarks();
@@ -514,7 +524,7 @@
             const c = 'var(--mark-ink, #E8A33D)';
             const img = uniq.map(function (pct) {
                 return 'linear-gradient(' + c + ', ' + c + ') no-repeat calc(' + pct +
-                    '% - 1.5px) calc(50% + 2px) / 3px 12px';
+                    '% - 1.5px) 3px / 3px 8px';      // as tall as a section mark (paintChapterMarks), and thicker (Ed, 2026-12-26)
             }).join(', ');
             host.style.setProperty('--tick-image', img);
         }
@@ -561,6 +571,7 @@
                         const lit = editor.querySelectorAll('.block.focused');
                         for (let j = 0; j < lit.length; j++) lit[j].classList.remove('focused');
                     } catch (eL) {}
+                    currentActiveBlock = el;        // not shaded, and still the line the reader is on
                 } else {
                     // Preview: caret band and flash target must be the same block.
                     try { setFocusedBlock(el); } catch (eF) {}
@@ -620,7 +631,9 @@
         }
 
         /**
-         * The block "Mark this page" would act on, right now.
+         * The block "Mark this paragraph" would act on, right now: the one the cursor is in,
+         * shaded, while that is on screen, else the first one on screen (`top`). It was always
+         * the first one on screen, wherever the cursor was (Ed, 2026-12-26).
          *
          * The single source of truth for both the action and every control that describes
          * it. They were computed separately at first -- the button asked whether
@@ -629,11 +642,13 @@
          * answered about different blocks. The button then described one thing and did
          * another.
          */
-        function markTargetBlock() {
-            // A PDF: the first paragraph on screen.
-            if (pdfMarks()) return window.tzPdfReadStart(true);
+        function markTargetBlock(top) {
+            if (pdfMarks()) return window.tzPdfReadStart();
             let here = -1;
-            try { here = currentReadingBlock(); } catch (e) { return -1; }
+            try {
+                here = cursorBlock();
+                if (!(here >= 0)) here = top >= 0 ? top : currentReadingBlock();
+            } catch (e) { return -1; }
             if (!(here >= 0)) return -1;
             try { return markSnapToInk(here, markBlockRaws()); } catch (e2) { return here; }
         }
@@ -732,11 +747,11 @@
          * then have highlighted. That is the same lie this button was just fixed for, and
          * it came back the moment the answer had two authors.
          */
-        function updateMarkButton() {
+        function updateMarkButton(here) {
             const btn = document.getElementById('markAddBtn');
             if (!btn) return;
             const sel = selectionInsideOneBlock();
-            const here = markTargetBlock();
+            if (here == null) here = markTargetBlock();
             const on = !sel && here >= 0 && markIndexAtBlock(here) >= 0;
             btn.classList.toggle('on', on);
             btn.lastElementChild.textContent = sel ? 'Highlight selection'
@@ -753,21 +768,24 @@
          * mark, because the button was stale and the action was not.
          *
          * Deliberately not a full renderMarks: that rebuilds every row, and this runs on
-         * scroll. Only the two things that depend on position are touched.
+         * scroll. Only the things that depend on position are touched.
          */
         let _markStateTimer = null;
         function refreshMarkState() {
             if (_markStateTimer) return;
             _markStateTimer = setTimeout(function () {
                 _markStateTimer = null;
-                const here = markTargetBlock();
-                // The chapter label answers the same question -- "where am I now" -- and
-                // scanning the mounted blocks twice per scroll to ask it separately would be
-                // wasteful. One read, both answers.
+                // The chapter label goes by the top of the view, which marks need too when the
+                // cursor is not on screen: one scan of the mounted blocks for both.
+                let top = -1;
+                try { top = pdfMarks() ? window.tzPdfReadStart(true) : currentReadingBlock(); } catch (eTop) {}
+                const here = markTargetBlock(top);
                 try {
-                    postChapterLabel(here);
+                    postChapterLabel(top);
+                    // And the line in the status bar. A book and a PDF show no line.
+                    if (DocumentModel.kind !== 'epub' && !pdfMarks()) updateCaretLineStatus();
                 } catch (eCh) {}
-                updateMarkButton();
+                updateMarkButton(here);
                 // The row that matches what's on screen / nearest — without full rebuild.
                 const rows = document.querySelectorAll('#marks-list .mark-item');
                 if (rows.length) {
@@ -885,7 +903,19 @@
             for (let i = 0; i < nodes.length; i++) {
                 const mi = parseInt(nodes[i].getAttribute('data-model-index'), 10);
                 nodes[i].classList.toggle('tz-marked', !!want[mi]);
+                if (want[mi]) placeRibbon(nodes[i]);
             }
+        }
+
+        /** The ribbon beside a line's first words: a heading has space above it, and the ribbon hung there. */
+        function placeRibbon(el) {
+            const words = document.createRange();
+            words.selectNodeContents(el);
+            const line = Array.from(words.getClientRects()).find(function (r) { return r.width > 0 && r.height > 0; });
+            const box = el.getClientRects()[0], em = parseFloat(getComputedStyle(el).fontSize);
+            if (!line || !box || !em) return;
+            const top = (line.top + line.height / 2 - box.top) / em - 0.55;     // half its 1.1em height
+            el.style.setProperty('--ribbon-top', Math.max(0, top).toFixed(2) + 'em');
         }
 
         /**
@@ -1002,8 +1032,7 @@
                                 _marks[i].note = v;
                             } else if (v) { _marks[i].name = v; _marks[i].named = true; }
                             else {
-                                const raws = markBlockRaws();
-                                _marks[i].name = markNameFromRaw(raws[_marks[i].block] || '');
+                                _marks[i].name = markNameAt(_marks[i].block);
                                 _marks[i].named = false;
                             }
                             persistMarks();
@@ -1035,7 +1064,8 @@
                 let highlightedOnDownAt = 0;
                 add.addEventListener('mousedown', function (ev) {
                     highlightedOnDownAt = 0;
-                    if (annotateSelection()) { highlightedOnDownAt = Date.now(); ev.preventDefault(); }
+                    ev.preventDefault();        // the cursor stays in the text, to go on typing
+                    if (annotateSelection()) highlightedOnDownAt = Date.now();
                 });
                 add.addEventListener('click', function () {
                     const fromDown = highlightedOnDownAt && Date.now() - highlightedOnDownAt < 2000;

@@ -69,7 +69,7 @@ try {
     await until(() => app.eval(() => window.tzPdfState() && window.tzPdfState().pages === 12), 15000);
     for (const cols of [2, 1]) {
         console.log('\n=== ' + (cols === 2 ? 'two columns' : 'one column') + ', Pages ===');
-        await app.eval((c) => { window.tzPdfViewSet('columns', c); window.tzPdfViewSet('scroll', 'pagination'); }, cols);
+        await app.eval((c) => { window.tzPdfViewSet(c === 2 ? 'pages' : 'page'); }, cols);
         await go(1);
         let v = await settled(1);
         ok(fits(v), 'the small cover fits' + (cols === 2 ? ', with the larger page beside it' : ''), v);
@@ -92,7 +92,7 @@ try {
     }
 
     console.log('\n=== Scroll ===');
-    await app.eval(() => window.tzPdfViewSet('scroll', 'scroll'));
+    await app.eval(() => window.tzPdfViewSet('scroll'));
     await go(4);
     let v = await until(async () => { const s = await look(); return s && s.page === 4 && s.across > 0.8 ? s : null; }, 4000) || await look();
     await sleep(1000);
@@ -112,7 +112,7 @@ try {
         return { page: s.page, moved: h.scrollLeft, bar: h.scrollWidth > h.clientWidth, past: Math.round(b.left + h.clientWidth - right) };
     }, n);
     for (const cols of [2, 1]) {
-        await app.eval((c) => window.tzPdfViewSet('columns', c), cols);
+        await app.eval((c) => window.tzPdfViewSet(c === 2 ? 'spreads' : 'scroll'), cols);
         await go(4);
         await sleep(700);
         let p = await push(4);
@@ -130,7 +130,7 @@ try {
     await app.eval(() => { for (let i = 0; i < 6; i++) window.tzPdfZoom('in'); });
     await sleep(600);
     // One scale for the whole PDF, fitted to its text pages: not the cover's, nor the map's.
-    const scaleAt = async (n) => { await go(n); await sleep(400); await app.eval(() => window.tzPdfViewSet('columns', 1)); await sleep(400); return (await look()).pct; };
+    const scaleAt = async (n) => { await go(n); await sleep(400); await app.eval(() => window.tzPdfViewSet('scroll')); await sleep(400); return (await look()).pct; };
     const [text4, cover, map] = [await scaleAt(4), await scaleAt(1), await scaleAt(12)];
     ok(text4 === cover && text4 === map, 'the fit is the same worked out on a text page, the cover or the wide page (' + [text4, cover, map] + '%)');
     await go(4);
@@ -145,7 +145,7 @@ try {
     await sleep(500);
 
     console.log('\n=== Reset View Settings ===');
-    await app.eval(() => window.tzPdfViewSet('scroll', 'pagination'));
+    await app.eval(() => window.tzPdfViewSet('page'));
     await app.eval(() => { for (let i = 0; i < 6; i++) window.tzPdfZoom('in'); });
     v = await until(async () => { const s = await look(); return s && !s.fitted && s.down > 1.3 ? s : null; }, 3000);
     ok(!!v, 'control: zoomed in by hand, it no longer fits (' + (v && v.pct) + '%)', v);

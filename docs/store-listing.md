@@ -52,25 +52,25 @@ Free, open-source, and yours to keep.
 
 ## What's new in this version
 
-_Limit 1,500 characters. For the 0.33.7 package, written against 0.28.1, the version live in the
+_Limit 1,500 characters. For the 0.33.8 package, written against 0.28.1, the version live in the
 Store on 2026-12-23. Replace it for each package; the older texts are in git._
 
+- A cleaner look: tabs show more of their names, highlights are quieter, and one control sets the layout: Scroll, 1 Page or 2 Pages.
+- Search results list each line with its number, and follow edits.
 - Fast Start: after you close TypoZen, a fresh copy waits in memory, so your next file opens at once. Settings can turn it off.
 - The cursor stays put when you switch tabs, view or layout.
 - Simpler menus. What you set once is now in File > Settings. View shows what each option is set to, and changes size, spacing and margins with - and +. F12 turns ZenMode on and off.
 - Unsaved typing comes back after a crash.
 - TypoZen asks before it changes a file that is not UTF-8.
 - Tables: Enter goes to the next row, Shift+Enter breaks the line, Up and Down move between rows.
-- Open Recent: remove one file with its x. Search matches in the text look like those in the sidebar.
+- Open Recent: remove one file with its x.
 - Library: covers and titles are kept for online-only books, and Get missing covers fetches the rest.
-- Fixed: changes to a web page made in Source could not be saved.
 - Fixed: saving could send a picture the document still used to the Recycle Bin, or miss a change made by another program.
-- PDFs fit the window, cannot be pushed off it, and keep their own zoom and theme.
+- PDFs fit the window and keep their own zoom.
 - Reset View Settings resets everything, in every tab.
-- Fixed: typing was lost after a PDF.
 - Books are justified by default, and justified English text is hyphenated.
 - Pasting from Word, Google Docs, Excel, mail and web pages keeps lists, tables and bold.
-- About 60 fixes: undo, lists, links, bold, Find and Replace, tabs and Read Aloud. Undo is faster in long documents.
+- About 70 fixes: undo, lists, links, bold, Find and Replace, tabs and Read Aloud. Undo is faster in long documents.
 - Kokoro voices: half the disk space, a quicker start, no whispering.
 
 ---
@@ -82,7 +82,7 @@ Every item is changed or confirmed before Submit; nothing is left for a second p
 | # | Where in Partner Center | What |
 | --- | --- | --- |
 | 1 | Product identity | "TypoZen: ePub & PDF Reader, Markdown Editor" reserved |
-| 2 | Packages | the newest MSIX (0.33.7.0); every other package removed from the submission |
+| 2 | Packages | the newest MSIX (0.33.8.0); every other package removed from the submission |
 | 3 | Store listing: Product name | the new name selected |
 | 4 | Store listing: Description, What's new, Features, Short descriptions, Search terms | this file, as it stands. Feature 20 changed for 0.32.0. Description, Features, Short descriptions and Search terms were last synced on 2026-09-30 |
 | 5 | Store listing: Screenshots | Ed's six, in the order of the captions, with the captions |
@@ -197,7 +197,7 @@ The only capability declared. No data collection, no sign-in. Network use only w
 
 No account, sign-in or purchase is needed; all functionality is available immediately.
 
-To exercise the main paths: open any .md or .txt file to edit it, and any .epub to read it. For the paginated two-page spread, use the two segment groups at the right of the toolbar -- click "Pages", then click "2 Col". Two columns require pagination, so that order matters. PDFs open in their own reader; images and web pages open read-only in their own tabs.
+To exercise the main paths: open any .md or .txt file to edit it, and any .epub to read it. For the paginated two-page spread, click "2 Pages" at the right of the toolbar. PDFs open in their own reader; images and web pages open read-only in their own tabs.
 
 Privacy policy: https://github.com/ec928/TypoZen/blob/master/PRIVACY.md
 

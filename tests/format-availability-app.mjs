@@ -56,7 +56,8 @@ try {
     info('status bar: ' + JSON.stringify(status.slice(0, 10)));
     assert(!status.some(s => /TypoZen v/i.test(s)),
         'the status bar carries no permanent version label');
-    assert(status.some(s => /^Theme:/i.test(s)),
+    const themes = shell('menu', 'View>Theme').items || [];
+    assert(status.some(s => themes.includes(s)),
         'control: the theme pill is still there (it was kept deliberately)');
 
     // A fault the app caught still turns autosave off ("off after an error"), which this

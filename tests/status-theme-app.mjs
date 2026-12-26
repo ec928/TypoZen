@@ -10,13 +10,15 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import { launchApp, profileFile } from './app-harness.mjs';
 import { sleep } from './settle.mjs';
+import { WIDE, hex, quietText, selectedAlpha } from './selected-strength.mjs';
 
 if (process.env.RUN_APP_E2E !== '1') { console.log('STATUS THEME SKIPPED (set RUN_APP_E2E=1)'); process.exit(0); }
 const here = path.dirname(fileURLToPath(import.meta.url));
 const DOC = profileFile('Prep - a portfolio manager interview with a long name (21 December).md');
 const CODE = profileFile('a-script-with-quite-a-long-file-name-too.ps1');
 const PDF = path.join(here, 'pdf-sample.pdf'), BOOK = path.join(here, 'alices-adventures-in-wonderland3.epub');
-const hardStop = setTimeout(() => { console.error('over the 100 s budget'); process.exit(2); }, 100000);
+const THEMES = JSON.parse(fs.readFileSync(path.join(here, '..', 'TypoZen_Themes.json'), 'utf8'));
+const hardStop = setTimeout(() => { console.error('over the 115 s budget'); process.exit(2); }, 115000);
 
 let passed = 0, failed = 0;
 function ok(cond, msg, detail) {
@@ -66,7 +68,7 @@ try {
             await sleep(250);
             const v = await bar('bar_state');
             const wrong = fits(v);
-            if (v.rowEnd > v.barWidth) wrong.push('the Scroll / Pages buttons end at ' + v.rowEnd);
+            if (v.rowEnd > v.barWidth) wrong.push('the layout buttons end at ' + v.rowEnd);
             ok(!wrong.length, w + ' wide: all of it on screen', { wrong, bar: words(v) });
             last = words(v);
             if (w === 786) console.log('       ' + v.status.map(s => s.text + (s.right - s.left < s.whole - 1 ? ' [cut]' : '')).join(' | '));
@@ -75,6 +77,30 @@ try {
         const cut = back.status.filter(s => s.name === 'lblWordCount' || s.name === 'lblVoice');
         ok(cut.length === 2 && cut.every(s => s.right - s.left >= s.whole - 1), 'wide again, everything is back', last);
     }
+
+    // Every group goes to icons, left to right, before any group goes (Ed, 2026-12-26).
+    console.log('\n=== the room over and under the status text ===');
+    for (const [how, press] of [['maximized', 'bar_maximize'], ['full screen from there', 'bar_fullscreen'], ['back in a window', 'bar_fullscreen'], ['full screen', 'bar_fullscreen'], ['restored', 'bar_fullscreen']]) {
+        await bar(press); await sleep(300);
+        const [above, below] = (await bar('bar_state')).statusRoom;
+        ok(above === 6 && Math.abs(below - 7) < 0.6, how + ': 6 over the theme button, 7 under it', { above, below });
+    }
+
+    console.log('\n=== the command row as the window narrows, and widens ===');
+    const seen = [], over = [];
+    const widths = []; for (let w = 940; w >= 480; w -= 20) widths.push(w);
+    for (const w of widths.concat([...widths].reverse())) {
+        await bar('bar_width:' + w); await sleep(120);
+        const v = await bar('bar_state'), row = v.row.join(' ');
+        if (v.rowEnd > v.barWidth) over.push([w, v.rowEnd, v.barWidth]);
+        if (seen[seen.length - 1] !== row) { seen.push(row); console.log('       ' + w + ': ' + row); }
+    }
+    const steps = ['words words', 'icons words', 'icons icons', 'icons gone'];
+    const down = seen.slice(0, seen.indexOf('icons icons') + 1);
+    ok(down.join() === steps.slice(0, 3).join(), 'words to icons, group by group, before anything goes', seen);
+    ok(seen.every(s => steps.includes(s)) && seen.join() === [...seen].reverse().join(), 'and back the same way', seen);
+    ok(!over.length, 'never past the window\'s edge', over);
+    await bar('bar_width:1300');
 
     console.log('\n=== the counts are the tab on screen\'s own ===');
     await show(PDF, 2500);
@@ -88,7 +114,7 @@ try {
     await editor.evaluate(() => { sourceEditor.setRangeText('Edited ', 0, 0, 'end'); sourceEditor.dispatchEvent(new Event('input', { bubbles: true })); });
     await sleep(900);
     const before = texts(await bar('bar_state'));
-    ok(before.lblStatus !== 'Saved', 'control: the document is edited', before);
+    ok(before.lblStatus === 'Unsaved', 'an edited document says Unsaved, and no more', before);
     await pdfPage.evaluate(() => { postMsg('stats:577755,3034556,2888,false,1347,1,0,0,pdf'); postMsg('chapter:-1\tA chapter of the PDF'); });
     await sleep(300);
     t = texts(await bar('bar_state'));
@@ -106,6 +132,15 @@ try {
         await bar('bar_theme:' + PICK[name]);
         const v = await bar('bar_state');
         ok(v.theme === PICK[name], name + ': ' + PICK[name] + ' is on', v.theme);
+        // What the sidebar's tab is painted with: this theme's own accent, as strong as it should be.
+        await sleep(300);
+        const got = await app.eval(() => getComputedStyle(document.querySelector('.sidebar-tab.active')).backgroundColor);
+        const theme = THEMES.find(t => t.Name === PICK[name]), n = got.match(/[\d.]+/g).map(Number);
+        ok(hex(theme.Hi).every((c, i) => Math.abs(n[i] * 255 - c) < 3) && Math.abs(n[3] - WIDE * selectedAlpha(theme)) < 0.005,
+            name + ': what is selected is in the theme\'s accent, as strong as it should be', [got, theme.Hi, WIDE * selectedAlpha(theme)]);
+        const quiet = '#FF' + quietText(theme).map(c => c.toString(16).padStart(2, '0')).join('').toUpperCase();
+        const off = v.status.filter(s => /^(lblFilePath|lblVoice|lblChapter|lblWordCount|lblLineCount|lblZoom)$/.test(s.name) && s.ink !== quiet);
+        ok(!off.length, name + ': the status bar is in that theme\'s quiet text', [quiet, off.map(s => s.name + ' ' + s.ink)]);
     }
     await show(PDF, 2500);
     await app.eval(() => { if (document.getElementById('sidebar').classList.contains('collapsed')) handleCommand('toggle_sidebar'); });
@@ -116,7 +151,7 @@ try {
         const v = await bar('bar_state');
         const open = await app.eval(() => !document.getElementById('sidebar').classList.contains('collapsed'));
         ok(v.sidebar === open, name + ': the sidebar button says what its sidebar is', [v.sidebar, open]);
-        ok(v.theme === PICK[name] && v.status.some(s => s.text === 'Theme: ' + PICK[name]), name + ' after the other tabs is still in ' + PICK[name], v.theme);
+        ok(v.theme === PICK[name] && v.status.some(s => s.name === 'lblThemeName' && s.text === PICK[name]), name + ' after the other tabs is still in ' + PICK[name], v.theme);
     }
     await show(path.join(here, 'native-sample.png'), 2500);
     let v = await bar('bar_state');

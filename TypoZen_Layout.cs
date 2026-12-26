@@ -1,0 +1,112 @@
+using System;
+using System.Windows.Controls;
+
+namespace TypoZen
+{
+    /// <summary>
+    /// How the page is laid out, as one choice: "scroll", "page" (one page at a time) or "pages"
+    /// (two side by side), and for a PDF also "spreads" (two side by side, scrolling). The toolbar's
+    /// buttons and View > Layout both come here. The page answers with the columns and scroll it
+    /// arrived at (view_state:), and that is what is shown.
+    /// </summary>
+    public partial class TypoZenWindow
+    {
+        /// <summary>Each layout, its toolbar button and its item in View > Layout. "spreads" is in the menu alone.</summary>
+        private static readonly string[][] Layouts = {
+            new[] { "scroll", "btnLayoutScroll", "mLayoutScroll" },
+            new[] { "page", "btnLayoutPage", "mLayoutPage" },
+            new[] { "pages", "btnLayoutPages", "mLayoutPages" },
+            new[] { "spreads", "", "mLayoutSpreads" },
+        };
+
+        /// <summary>The layout documents were last in: a document new to TypoZen opens in it, and has it from then on.</summary>
+        private string _documentLayout = "scroll";
+
+        private static string LayoutOf(int columns, string scroll)
+        {
+            if (scroll == "pagination") return columns == 2 ? "pages" : "page";
+            return columns == 2 ? "spreads" : "scroll";
+        }
+
+        private void BindLayouts()
+        {
+            foreach (var l in Layouts)
+            {
+                string layout = l[0];
+                if (l[1] != "")
+                {
+                    _segments[l[1]] = (Button)FindElement(l[1]);
+                    _segments[l[1]].Click += (s, e) => ChooseLayout(layout);
+                }
+                BindClick(l[2], (s, e) => { ChooseLayout(layout); ShowLayout(); });
+            }
+        }
+
+        /// <summary>The reader picked a layout.</summary>
+        private void ChooseLayout(string layout)
+        {
+            if (layout != LayoutOf(_viewColumns, _viewScroll))
+            {
+                var tab = ActiveTab();
+                if (tab != null)
+                {
+                    KeepLayout(tab, layout);
+                    if (IsBookTab(tab)) ChangePrefs(p => p.For(DocType.EPub).Columns = tab.Columns);
+                    else if (!IsPdfTab(tab)) _documentLayout = layout;
+                }
+                SendMsg("cmd:view_set:layout:" + layout);
+            }
+            try { if (_webView != null) _webView.Focus(); } catch { }
+        }
+
+        /// <summary>With the session file, the only writer of a tab's own layout.</summary>
+        private static void KeepLayout(DocTab tab, string layout)
+        {
+            tab.Columns = layout == "pages" || layout == "spreads" ? 2 : 1;
+            tab.Scroll = layout == "scroll" || layout == "spreads" ? "scroll" : "pagination";
+        }
+
+        /// <summary>Source only scrolls, Reader and a book are always in pages, a PDF has all four,
+        /// and a picture or a web page has none.</summary>
+        private bool LayoutAllowed(string layout)
+        {
+            var tab = ActiveTab();
+            if (tab != null ? ShownNatively(tab) : IsNativePath(_currentFilePath)) return false;
+            if (IsPdfPath(_currentFilePath) || (tab != null && IsPdfTab(tab))) return true;
+            if (layout == "spreads") return false;
+            if (_viewMode == "source") return layout == "scroll";
+            return layout != "scroll" || (_viewMode != "reader" && !IsEpubPath(_currentFilePath));
+        }
+
+        /// <summary>The buttons and the menu show the layout on screen, and dim what this tab cannot have.</summary>
+        private void ShowLayout()
+        {
+            string now = LayoutOf(_viewColumns, _viewScroll);
+            bool any = false, library = _librarySurfaceVisible;
+            foreach (var l in Layouts)
+            {
+                bool can = LayoutAllowed(l[0]);
+                if (l[1] != "")
+                {
+                    SelectSegment(l[1], l[0] == now);
+                    SetControlLocked(_segments[l[1]], !can);
+                }
+                var mi = (MenuItem)FindElement(l[2]);
+                mi.IsChecked = l[0] == now && !library;
+                mi.IsEnabled = can && !library;
+                any |= mi.IsEnabled;
+            }
+            ((MenuItem)FindElement("menuViewLayout")).IsEnabled = any;
+        }
+
+        /// <summary>Lay the page out as this tab was left. A PDF's goes with its load_pdf instead.</summary>
+        private void RequestTabLayout(DocTab tab)
+        {
+            if (tab == null || IsPdfTab(tab)) return;
+            if (tab.Columns == 0) KeepLayout(tab, _documentLayout);
+            string layout = tab.Columns == 2 ? "pages" : LayoutOf(1, tab.Scroll);
+            if (!IsBookTab(tab)) _documentLayout = layout;
+            SendMsg("cmd:view_set:layout:" + layout);
+        }
+    }
+}

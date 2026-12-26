@@ -226,7 +226,7 @@ try {
 
     console.log('\n=== Backspace from a list into a table leaves the caret in the cell ===');
     await load('1. Keep this\n2. Drop this\n\n| A | B |\n|---|---|\n| C | D |\n');
-    const from = await page.evaluate(() => {
+    const drop = () => page.evaluate(() => {
         const tw = document.createTreeWalker(document.getElementById('editor'), NodeFilter.SHOW_TEXT);
         let t; while ((t = tw.nextNode()) && t.nodeValue.indexOf('Drop') < 0) {}
         const i = t.nodeValue.indexOf('Drop');
@@ -234,17 +234,20 @@ try {
         const b = r.getBoundingClientRect();
         return { x: b.left + 1, y: b.top + b.height / 2 };
     });
-    const to = await page.evaluate(() => {
-        const cell = document.querySelector('#editor tbody td');
-        const r = cell.getBoundingClientRect();
-        return { x: r.left + 8, y: r.top + r.height / 2 };
-    });
-    await page.mouse.click(from.x, from.y);
-    await sleep(40);
-    await page.keyboard.down('Shift');
-    await page.mouse.click(to.x, to.y);
-    await page.keyboard.up('Shift');
-    await sleep(40);
+    async function selectFromDropTo(cellSelector) {
+        const from = await drop();
+        const to = await page.evaluate((s) => {
+            const r = document.querySelector(s).getBoundingClientRect();
+            return { x: r.left + 8, y: r.top + r.height / 2 };
+        }, cellSelector);
+        await page.mouse.click(from.x, from.y);
+        await sleep(40);
+        await page.keyboard.down('Shift');
+        await page.mouse.click(to.x, to.y);
+        await page.keyboard.up('Shift');
+        await sleep(40);
+    }
+    await selectFromDropTo('#editor tbody td');
     await page.keyboard.press('Backspace');
     await settled(page);
     w = await where();
@@ -254,6 +257,45 @@ try {
     w = await where();
     check(w.inCell && w.cell.indexOf('Q') >= 0 && w.cell.indexOf('C') >= 0, 'the next letter is typed in that cell', w);
     check(w.md.indexOf('\nQ\n') < 0 && w.md.indexOf('| Q') >= 0, 'the letter is not a paragraph after the table', w.md);
+
+    console.log('\n=== a cut from the start of a line into a lower row keeps the rest of the table ===');
+    for (const key of ['Delete', 'Shift+Enter', 'Control+x']) {
+        await load('1. Keep this\n2. Drop this\n\n| A | B |\n|---|---|\n| C | D |\n| E | FF |\n| G | H |\n\nEnd.');
+        await selectFromDropTo('#editor tbody tr:nth-child(2) td:last-child');
+        const [mod, k] = key.includes('+') ? key.split('+') : [null, key];
+        if (mod) await page.keyboard.down(mod);
+        await page.keyboard.press(k);
+        if (mod) await page.keyboard.up(mod);
+        await page.keyboard.type('Q');
+        await settled(page);
+        w = await where();
+        check(/\| +\| F?QF?F? \|\n\| G \| H \|\n\nEnd\.$/.test(w.md) && w.inCell, key + ', then a letter: the cell and the row under it are there, the letter in the cell', w);
+    }
+
+    console.log('\n=== the table bar goes with its table ===');
+    const bar = () => page.evaluate(() => {
+        const p = document.getElementById('tablePop').getBoundingClientRect(), t = document.querySelector('#editor table');
+        return p.width ? Math.round(t ? Math.min(Math.abs(t.getBoundingClientRect().top - p.bottom), Math.abs(p.top - t.getBoundingClientRect().bottom)) : 999) : -1;
+    });
+    const long = Array.from({ length: 60 }, (_, i) => 'Line ' + i).join('\n\n');
+    for (const [name, change, want] of [
+        ['another document', () => loadMarkdownContent('Plain.'), 'gone'],
+        ['Reader', () => handleCommand('view_set:mode:reader'), 'gone'],
+        ['two pages', () => handleCommand('view_set:layout:pages'), 'beside'],
+        ['scrolled a little', () => { document.getElementById('main-container').scrollTop = 60; }, 'beside'],
+        ['scrolled away', () => { document.getElementById('main-container').scrollTop = 1500; }, 'gone']]) {
+        await load('a\n\nb\n\nc\n\nd\n\n' + TABLE + '\n\n' + long);
+        await clickCell('#editor tbody td');
+        await page.keyboard.press('ArrowRight');
+        await sleep(120);
+        const before = await bar();
+        await page.evaluate(change);
+        await settled(page);
+        await sleep(120);
+        const after = await bar();
+        check(before >= 0 && before < 20 && (want === 'gone' ? after === -1 : after >= 0 && after < 20), name + ': the bar is ' + want, { before, after });
+    }
+    await page.evaluate(() => handleCommand('view_set:layout:scroll'));
 
     console.log('\n=== ArrowUp from the header leaves upward ===');
     await load('Before.\n' + TABLE);

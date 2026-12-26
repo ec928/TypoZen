@@ -114,7 +114,6 @@
             --tx: #F4F4F5;
             --tx-muted: #A1A1AA;
             --accent: #3B82F6;
-            --accent-bg: rgba(59, 130, 246, 0.15);
             --code-bg: #202024;
             --quote-bg: rgba(39, 39, 42, 0.5);
             --font: 'Segoe UI', -apple-system, BlinkMacSystemFont, Roboto, sans-serif;
@@ -174,15 +173,14 @@
                         <!-- Match case / whole word, sharing state with the Ctrl+F bar. -->
                         <div class="sidebar-search-opts" role="group" aria-label="Search options">
                             <button type="button" id="sidebarMatchCase" class="search-opt"
-                                    aria-pressed="false" title="Match case">Aa</button>
+                                    aria-pressed="false" title="Tell capitals from small letters">Match case</button>
                             <button type="button" id="sidebarWholeWord" class="search-opt"
-                                    aria-pressed="false" title="Match whole word">ab</button>
+                                    aria-pressed="false" title="Not inside a longer word">Whole word</button>
                         </div>
                         <span id="sidebarSearchCount">0/0</span>
                     </div>
                 </div>
                 <div id="search-results-list" tabindex="0" role="listbox" aria-label="Search results">
-                    <div class="search-item" style="opacity:0.5;">No results...</div>
                 </div>
             </div>
             <!-- Bookmarks. The button is the point: the place marker this replaces went
@@ -763,6 +761,7 @@
     <script src="js/modules/02d-popups.js"></script>
     <script src="js/modules/02e-spelling.js"></script>
     <script src="js/modules/02f-preferences.js"></script>
+    <script src="js/modules/02g-search-results.js"></script>
     <script src="js/modules/03-shell.js"></script>
     <script src="js/modules/04-lists.js"></script>
     <script src="js/modules/04a-lines.js"></script>

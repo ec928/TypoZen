@@ -1,0 +1,639 @@
+using System;
+using System.Collections.Generic;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Media;
+using System.Windows.Shell;
+using System.Windows.Threading;
+
+namespace TypoZen
+{
+    /// <summary>
+    /// The tabs in the title bar: the Library's button, each tab and the room its name gets, the
+    /// arrows when there are more than fit, and dragging one to another place. What a tab holds,
+    /// opening and closing are in TypoZen_Documents.cs.
+    /// </summary>
+    public partial class TypoZenWindow
+    {
+        private void UpdateLibraryPinVisibility()
+        {
+            var host = FindElement("libraryPinHost") as UIElement;
+            if (host != null)
+                host.Visibility = _chromeHidden ? Visibility.Collapsed : Visibility.Visible;
+
+            bool active = _librarySurfaceVisible;
+            var pin = FindElement("btnLibraryPin") as Border;
+            if (pin != null)
+            {
+                if (active)
+                {
+                    pin.ClearValue(FrameworkElement.HeightProperty);
+                    pin.VerticalAlignment = VerticalAlignment.Stretch;
+                    pin.Margin = new Thickness(0, 5, 0, 0);
+                    pin.CornerRadius = new CornerRadius(7, 7, 0, 0);
+                    pin.Background = _tabActiveBg ?? Brushes.Transparent;
+                    pin.BorderBrush = _tabActiveBorder ?? Brushes.Transparent;
+                    pin.BorderThickness = new Thickness(1, 1, 1, 0);
+                }
+                else
+                {
+                    pin.Height = 24;
+                    pin.VerticalAlignment = VerticalAlignment.Center;
+                    pin.Margin = new Thickness(0, 0, 0, 1);
+                    pin.CornerRadius = new CornerRadius(5);
+                    pin.Background = Brushes.Transparent;
+                    pin.BorderBrush = Brushes.Transparent;
+                    pin.BorderThickness = new Thickness(0);
+                }
+                pin.ToolTip = active ? "Back to document (Ctrl+L)" : "Library (Ctrl+L)";
+                Panel.SetZIndex(pin, active ? 2 : 0);
+            }
+            var accent = FindElement("libraryPinAccent") as Border;
+            if (accent != null)
+            {
+                accent.Visibility = active ? Visibility.Visible : Visibility.Collapsed;
+                accent.BorderBrush = _modeSourceBorder;
+            }
+            var ico = FindElement("libraryPinIcon") as TextBlock;
+            if (ico != null)
+            {
+                ico.Foreground = active ? (_tabText ?? Brushes.White) : (_tabTextMuted ?? Brushes.Gray);
+                ico.Opacity = active ? 0.95 : 0.72;
+                ico.Margin = active ? new Thickness(0, 0, 0, 2) : new Thickness(0);
+            }
+            var div = FindElement("libraryPinDiv") as Border;
+            if (div != null)
+            {
+                bool firstTabActive = !active && _activeTabIndex == 0;
+                div.Visibility = (active || firstTabActive) ? Visibility.Hidden : Visibility.Visible;
+                if (_tabTextMuted != null) div.Background = _tabTextMuted;
+            }
+        }
+
+        private void TabScrollLeft_Click(object sender, RoutedEventArgs e)
+        {
+            var scroller = FindElement("tabScroller") as ScrollViewer;
+            if (scroller == null) return;
+            scroller.ScrollToHorizontalOffset(Math.Max(0, scroller.HorizontalOffset - 120));
+            UpdateTabScrollButtons();
+        }
+
+        private void TabScrollRight_Click(object sender, RoutedEventArgs e)
+        {
+            var scroller = FindElement("tabScroller") as ScrollViewer;
+            if (scroller == null) return;
+            scroller.ScrollToHorizontalOffset(scroller.HorizontalOffset + 120);
+            UpdateTabScrollButtons();
+        }
+
+        private void TabScroller_PreviewMouseWheel(object sender, MouseWheelEventArgs e)
+        {
+            var scroller = sender as ScrollViewer;
+            if (scroller == null) return;
+            // Vertical wheel → horizontal tab scroll (Notepad-like when hovering the strip).
+            scroller.ScrollToHorizontalOffset(scroller.HorizontalOffset - e.Delta);
+            e.Handled = true;
+            UpdateTabScrollButtons();
+        }
+
+        private void TabScroller_ScrollChanged(object sender, ScrollChangedEventArgs e)
+        {
+            UpdateTabScrollButtons();
+        }
+
+        private void TypoZenWindow_SizeChangedForTabs(object sender, SizeChangedEventArgs e)
+        {
+            // Titles share the strip's width, so a resize changes how much each may show.
+            try
+            {
+                if ((TabNameRoom() - _tabRoomBuilt).Length > 4) RebuildTabStrip();
+            }
+            catch { }
+            try { UpdateTabScrollButtons(); } catch { }
+        }
+        private Vector _tabRoomBuilt;       // the room (TabNameRoom) the strip was last drawn for
+
+        /// <summary>
+        /// Show ‹ › only when tabs overflow; keep the title bar free of a fat H-scrollbar.
+        /// </summary>
+        private void UpdateTabScrollButtons()
+        {
+            var scroller = FindElement("tabScroller") as ScrollViewer;
+            var left = FindElement("btnTabScrollLeft") as UIElement;
+            var right = FindElement("btnTabScrollRight") as UIElement;
+            if (scroller == null) return;
+            // Against the room without the arrows: tabs that fit it kept them, for want of theirs.
+            bool overflow = !_chromeHidden && scroller.ExtentWidth > TabStripRoom() + 1;
+            // With nothing to scroll back to, no room is held for the left arrow: it was an empty
+            // gap before the first tab (Ed, 2026-12-26). It stays while the pointer is on it, so
+            // one click too many does not land on the tab that would slide under the pointer.
+            left.Visibility = overflow && (scroller.HorizontalOffset > 1 || left.IsMouseOver) ? Visibility.Visible : Visibility.Collapsed;
+            right.Visibility = !overflow ? Visibility.Collapsed
+                : scroller.HorizontalOffset < scroller.ScrollableWidth - 1 ? Visibility.Visible : Visibility.Hidden;
+        }
+
+        /// <summary>The strip's width, with what the arrows take of it when they show.</summary>
+        private double TabStripRoom()
+        {
+            double room = 0;
+            foreach (string part in new[] { "tabScroller", "btnTabScrollLeft", "btnTabScrollRight" })
+            {
+                var el = (FrameworkElement)FindElement(part);
+                if (el.Visibility != Visibility.Collapsed) room += el.ActualWidth + el.Margin.Left + el.Margin.Right;
+            }
+            return room;
+        }
+
+        // What a tab takes besides its name: its symbol, its sides, and for the others a divider.
+        private const double TabSymbol = 15, TabSide = 6, ActiveTabSide = 9;
+        private const double LeastTabName = 56, MostTabName = 240;
+
+        /// <summary>
+        /// The room for a tab's name: X for the tab you are in, Y at most for each of the others.
+        /// Yours is whole, unless it is longer than a third of the strip and there is no room to
+        /// spare. The others share the rest, and what a short name does not need goes to the long.
+        /// </summary>
+        private Vector TabNameRoom()
+        {
+            double strip = TabStripRoom();
+            if (strip < 200) strip = 600;       // not laid out yet
+
+            var names = new List<double>();
+            for (int i = 0; i < _tabs.Count; i++) names.Add(TabNameWidth(_tabs[i].Title, IsShownTab(i)));
+            double room = strip - 28 - _tabs.Count * (TabSymbol + 2 * TabSide + 1);     // 28: the + button
+            double mine = 0;
+            int at = names.Count > 0 && !_librarySurfaceVisible ? _activeTabIndex : -1;
+            if (at >= 0 && at < names.Count)
+            {
+                room -= 2 * (ActiveTabSide - TabSide);
+                mine = Math.Min(names[at], Math.Max(ShareOfRoom(names, room), Math.Floor(strip / 3)));
+                names.RemoveAt(at);
+            }
+            return new Vector(mine, Math.Max(LeastTabName, Math.Min(MostTabName, ShareOfRoom(names, room - mine))));
+        }
+
+        /// <summary>The most each may have for all to fit; those that need less leave it to the rest. The tabs' names, and the status bar's.</summary>
+        private static double ShareOfRoom(List<double> needs, double room)
+        {
+            var left = new List<double>(needs);
+            left.Sort();
+            for (int i = 0; i < left.Count; i++)
+            {
+                double each = Math.Floor(room / (left.Count - i));
+                if (left[i] > each) return each;
+                room -= left[i];
+            }
+            return double.PositiveInfinity;
+        }
+
+        private bool IsShownTab(int i) { return !_librarySurfaceVisible && i == _activeTabIndex; }
+
+        private double TabNameWidth(string name, bool active)
+        {
+            return WholeWidth(TabName(name, active));
+        }
+
+        private TextBlock TabName(string name, bool active)
+        {
+            return new TextBlock
+            {
+                Text = name,
+                FontFamily = FontFamily,
+                FontSize = 12,
+                FontWeight = active ? FontWeights.SemiBold : FontWeights.Normal,
+                Foreground = active ? _tabText : _tabTextMuted,
+                VerticalAlignment = VerticalAlignment.Center
+            };
+        }
+
+        /// <summary>A colour that fades away sideways: all there at `solid`, gone at `gone`.</summary>
+        private static Brush Fading(SolidColorBrush b, double solid, double gone)
+        {
+            Color c = b.Color;
+            return new LinearGradientBrush(c, Color.FromArgb(0, c.R, c.G, c.B), new Point(solid, 0), new Point(gone, 0)) { MappingMode = BrushMappingMode.Absolute };
+        }
+
+        // The active tab, tab count and room for names the strip was last scrolled for. The strip is
+        // also rebuilt when a save changes the dirty mark, and scrolling then would pull it back
+        // from under someone looking through their other tabs.
+        private object _tabShown;
+        private int _tabShownCount;
+        private Vector _tabShownRoom;
+
+        private void ScrollActiveTabIntoView()
+        {
+            try
+            {
+                var scroller = FindElement("tabScroller") as ScrollViewer;
+                if (scroller == null || _chromeHidden) return;
+                if (ActiveTab() == null || _activeTabIndex >= _tabChips.Count) return;
+                object tab = ActiveTab();
+                if (tab == _tabShown && _tabs.Count == _tabShownCount && _tabRoomBuilt == _tabShownRoom) return;
+                FrameworkElement chip = _tabChips[_activeTabIndex];
+                // After the last tab comes +, which should stay in reach too.
+                double after = _activeTabIndex == _tabs.Count - 1 ? 34 : 8;
+                // Twice at most: the left arrow, appearing as the strip scrolls, takes some of its room.
+                for (int pass = 0; pass < 2; pass++)
+                {
+                    scroller.UpdateLayout();
+                    double left = chip.TransformToAncestor(scroller).Transform(new Point(0, 0)).X;
+                    double over = left + chip.ActualWidth + after - scroller.ViewportWidth;
+                    if (left >= 0 && over <= 0) break;
+                    scroller.ScrollToHorizontalOffset(scroller.HorizontalOffset + (left < 0 ? left - 8 : over));
+                    scroller.UpdateLayout();
+                    UpdateTabScrollButtons();
+                }
+                _tabShown = tab;
+                _tabShownCount = _tabs.Count;
+                _tabShownRoom = _tabRoomBuilt;
+                UpdateTabScrollButtons();
+            }
+            catch { }
+        }
+
+        /// <summary>Windows' own icon font: Fluent on Windows 11, MDL2 on Windows 10.</summary>
+        private static readonly FontFamily TabIconFont = new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets");
+        private const double TabHeight = 26;
+
+        /// <summary>
+        /// The symbol for a tab's kind: book, Markdown/text, code, PDF (Ed's choice), and an
+        /// image, video or audio file.
+        /// </summary>
+        private string TabGlyph(DocTab tab)
+        {
+            // A Word document opens through the book reader but is not a book: a page, not
+            // the open book, and not the PDF's page either (2026-12-03).
+            if (IsBookTab(tab) && IsDocxPath(tab.FilePath)) return "\uE7C3";
+            if (IsBookTab(tab)) return "\uE736";
+            if (IsPdfTab(tab)) return "\uE8A5";
+            if (IsNativeTab(tab))
+            {
+                if (tab.NativeRole == NativeRole.Image) return "\uE91B";
+                if (tab.NativeRole == NativeRole.Video) return "\uE714";
+                if (tab.NativeRole == NativeRole.Audio) return "\uE8D6";
+                if (tab.NativeRole == NativeRole.Page) return "\uE943";
+            }
+            return GetDocType(tab.FilePath) == DocType.Code ? "\uE943" : "\uE8C4";
+        }
+
+        private void RebuildTabStrip()
+        {
+            ReconcileRecovery();
+            if (_tabStrip == null) return;
+            // Mid-drag the chip under the pointer holds mouse capture; clearing it would drop
+            // the drag. The drop (or its cancel) rebuilds instead.
+            if (_tabDragging) { _tabStripRebuildPending = true; return; }
+            _tabStripRebuildPending = false;
+            _tabStrip.Children.Clear();
+            _tabChips.Clear();
+            EnsureAtLeastOneTab();
+
+            // Tab chips stay rebuilt in the strip even while auto-hide has them tucked —
+            // only the scroller's Visibility follows chrome. Forcing Visible here used to
+            // undo SetChromeHidden on the first stats/dirty RebuildTabStrip after typing.
+            var tabScroller = FindElement("tabScroller") as UIElement;
+            if (tabScroller != null)
+                tabScroller.Visibility = _chromeHidden ? Visibility.Collapsed : Visibility.Visible;
+            UpdateLibraryPinVisibility();
+            PushLibraryOpenTabs();
+
+            _tabRoomBuilt = TabNameRoom();
+            for (int i = 0; i < _tabs.Count; i++)
+            {
+                Border chip = TabChip(i);
+                _tabStrip.Children.Add(chip);
+                _tabChips.Add(chip);
+                // A divider between two of the others; the tab you are in has its own edges.
+                if (i < _tabs.Count - 1 && !IsShownTab(i) && !IsShownTab(i + 1))
+                    _tabStrip.Children.Add(new Border
+                    {
+                        Width = 1,
+                        Height = 14,
+                        Margin = new Thickness(0, 6, 0, 0),
+                        Background = _tabTextMuted,
+                        Opacity = 0.25,
+                        VerticalAlignment = VerticalAlignment.Top,
+                        IsHitTestVisible = false,
+                        SnapsToDevicePixels = true
+                    });
+            }
+
+            var addBtn = new Button
+            {
+                Style = TryFindResource("GhostToolbarButton") as Style,
+                Content = "\uE710",
+                FontFamily = TabIconFont,
+                FontSize = 11,
+                MinWidth = 26,
+                Width = 26,
+                MinHeight = TabHeight,
+                Height = TabHeight,
+                Padding = new Thickness(0),
+                Margin = new Thickness(2, 0, 0, 0),
+                Foreground = _tabTextMuted,
+                Cursor = Cursors.Hand,
+                VerticalAlignment = VerticalAlignment.Top,
+                ToolTip = "New document tab"
+            };
+            try { WindowChrome.SetIsHitTestVisibleInChrome(addBtn, true); } catch { }
+            addBtn.Click += (s, e) => NewTab();
+            _tabStrip.Children.Add(addBtn);
+
+            // After layout: show ‹ › only if needed; keep active tab visible.
+            Dispatcher.BeginInvoke(new Action(() =>
+            {
+                try
+                {
+                    UpdateTabScrollButtons();
+                    ScrollActiveTabIntoView();
+                }
+                catch { }
+            }), DispatcherPriority.Loaded);
+        }
+
+        /// <summary>
+        /// One tab: its symbol, its name and, with the mouse over it, a close button on the end of the
+        /// name, so that no tab keeps room for one (Ed, 2026-12-26: the tab you are in did, and showed
+        /// the least of its name of them all). The strip is 5 down in a bar of 36 with its line at 35:
+        /// the tab you are in reaches over that line and is open below, one piece with the menu bar.
+        /// </summary>
+        private Border TabChip(int idx)
+        {
+            DocTab tab = _tabs[idx];
+            bool active = IsShownTab(idx);
+            double side = active ? ActiveTabSide : TabSide;
+            var chip = new Border
+            {
+                Height = active ? TabHeight + 5 : TabHeight,
+                CornerRadius = active ? new CornerRadius(7, 7, 0, 0) : new CornerRadius(6),
+                Padding = active ? new Thickness(side - 1, 4, side - 1, 4) : new Thickness(side, 3, side, 3),
+                BorderThickness = active ? new Thickness(1, 1, 1, 0) : new Thickness(0),
+                BorderBrush = _tabActiveBorder,
+                Background = active ? _tabActiveBg : Brushes.Transparent,
+                Cursor = Cursors.Hand,
+                VerticalAlignment = VerticalAlignment.Top,
+                SnapsToDevicePixels = true,
+                ToolTip = string.IsNullOrEmpty(tab.FilePath) ? "Untitled document" : tab.FilePath
+            };
+            Panel.SetZIndex(chip, active ? 2 : 0);
+            WindowChrome.SetIsHitTestVisibleInChrome(chip, true);
+
+            var row = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Top };
+            row.Children.Add(new TextBlock
+            {
+                Text = TabGlyph(tab),
+                FontFamily = TabIconFont,
+                FontSize = 12,
+                Foreground = active ? _tabText : _tabTextMuted,
+                Opacity = active ? 0.9 : 0.6,
+                Margin = new Thickness(0, 1, 3, 0),
+                VerticalAlignment = VerticalAlignment.Center
+            });
+
+            // A name too long for its room fades out: three dots took the room of a letter or two.
+            // The star of a tab with unsaved changes stays in sight after it.
+            double room = active ? _tabRoomBuilt.X : _tabRoomBuilt.Y;
+            TextBlock name = TabName(tab.Title, active), star = null;
+            if (TabNameWidth(tab.Title, active) > room + 0.5)
+            {
+                if (tab.Title.EndsWith(" *", StringComparison.Ordinal))
+                {
+                    star = TabName("*", active);
+                    room -= TabNameWidth("*", active);
+                }
+                name.Width = room;
+                name.Foreground = Fading((SolidColorBrush)name.Foreground, room - 14, room);
+            }
+            row.Children.Add(name);
+            if (star != null) row.Children.Add(star);
+
+            var closeBtn = new Button
+            {
+                Style = TryFindResource("GhostToolbarButton") as Style,
+                Content = "\uE711",
+                FontFamily = TabIconFont,
+                FontSize = 9,
+                Padding = new Thickness(0),
+                MinWidth = 20,
+                Width = 20,
+                MinHeight = 20,
+                Height = 20,
+                HorizontalAlignment = HorizontalAlignment.Right,
+                Foreground = _tabTextMuted,
+                Cursor = Cursors.Hand,
+                ToolTip = "Close tab"
+            };
+            WindowChrome.SetIsHitTestVisibleInChrome(closeBtn, true);
+            closeBtn.Click += (s, e) => { e.Handled = true; CloseTabAt(idx); };
+            // On a piece of the tab's own colour that takes no width, so nothing moves when it shows.
+            var close = new Border
+            {
+                Width = 28,
+                Margin = new Thickness(-24, 0, -4, 0),
+                Background = Fading(active ? _tabActiveBg : _tabHoverBg, 8, 0),
+                Child = closeBtn,
+                Opacity = 0,
+                IsHitTestVisible = false
+            };
+            row.Children.Add(close);
+            Action<bool> over = on =>
+            {
+                if (!active) chip.Background = on ? _tabHoverBg : Brushes.Transparent;
+                close.Opacity = on ? 1 : 0;
+                close.IsHitTestVisible = on;
+            };
+            chip.MouseEnter += (s, e) => over(true);
+            chip.MouseLeave += (s, e) => over(false);
+            chip.MouseUp += (s, e) => { if (e.ChangedButton == MouseButton.Middle) { e.Handled = true; CloseTabAt(idx); } };
+            WireTabDrag(chip, idx);
+
+            var all = new Grid();
+            all.Children.Add(row);
+            if (active)     // the accent, along the top and round its corners
+                all.Children.Add(new Border
+                {
+                    Height = 12,
+                    VerticalAlignment = VerticalAlignment.Top,
+                    Margin = new Thickness(-side, -5, -side, 0),
+                    CornerRadius = chip.CornerRadius,
+                    BorderThickness = new Thickness(0, 2, 0, 0),
+                    BorderBrush = _modeSourceBorder,
+                    IsHitTestVisible = false
+                });
+            chip.Child = all;
+            return chip;
+        }
+
+        // --- Reordering tabs by dragging ---------------------------------------------------
+        // Chips in tab order (the strip also holds dividers and +), the drag in progress, and
+        // the insertion line drawn over the strip while dragging.
+        private readonly List<Border> _tabChips = new List<Border>();
+        private int _tabDragFrom = -1;
+        private Point _tabDragStart;
+        private bool _tabDragging;
+        private bool _tabStripRebuildPending;
+        private TabDropMarker _tabDropMarker;
+
+        /// <summary>
+        /// Click switches; press and drag sideways reorders. A drag moves the tab and nothing else
+        /// -- no switch, no reload -- so the tab being read is untouched.
+        /// </summary>
+        private void WireTabDrag(Border chip, int idx)
+        {
+            chip.MouseLeftButtonDown += (s, e) =>
+            {
+                if (e.OriginalSource is Button) return;
+                _tabDragFrom = idx;
+                _tabDragStart = e.GetPosition(_tabStrip);
+                _tabDragging = false;
+            };
+            chip.MouseMove += (s, e) =>
+            {
+                if (_tabDragFrom != idx || e.LeftButton != MouseButtonState.Pressed) return;
+                Point p = e.GetPosition(_tabStrip);
+                if (!_tabDragging)
+                {
+                    if (Math.Abs(p.X - _tabDragStart.X) < SystemParameters.MinimumHorizontalDragDistance) return;
+                    if (_tabs.Count < 2 || _tabOpInProgress) return;
+                    _tabDragging = true;
+                    chip.CaptureMouse();
+                }
+                ShowTabDropMarker(TabDropSlot(p.X));
+                UpdateTabDragAutoScroll();
+            };
+            chip.MouseLeftButtonUp += (s, e) =>
+            {
+                if (_tabDragging)
+                {
+                    e.Handled = true;
+                    int slot = TabDropSlot(e.GetPosition(_tabStrip).X);
+                    int from = _tabDragFrom;
+                    EndTabDrag();
+                    MoveTabToSlot(from, slot);
+                    return;
+                }
+                _tabDragFrom = -1;
+                if (e.OriginalSource is Button) return;
+                SwitchToTab(idx);
+            };
+            chip.LostMouseCapture += (s, e) => { if (_tabDragging) EndTabDrag(); };
+        }
+
+        /// <summary>Where a drop at x (strip coordinates) would insert: 0.._tabs.Count.</summary>
+        private int TabDropSlot(double x)
+        {
+            int slot = 0;
+            for (int i = 0; i < _tabChips.Count; i++)
+            {
+                var c = _tabChips[i];
+                double mid = c.TranslatePoint(new Point(c.ActualWidth / 2, 0), _tabStrip).X;
+                if (x > mid) slot = i + 1;
+            }
+            return slot;
+        }
+
+        private void ShowTabDropMarker(int slot)
+        {
+            if (_tabChips.Count == 0) return;
+            if (_tabDropMarker == null)
+            {
+                var layer = System.Windows.Documents.AdornerLayer.GetAdornerLayer(_tabStrip);
+                if (layer == null) return;
+                _tabDropMarker = new TabDropMarker(_tabStrip, _tabText);
+                layer.Add(_tabDropMarker);
+            }
+            double x = slot < _tabChips.Count
+                ? _tabChips[slot].TranslatePoint(new Point(0, 0), _tabStrip).X
+                : _tabChips[_tabChips.Count - 1].TranslatePoint(new Point(_tabChips[_tabChips.Count - 1].ActualWidth, 0), _tabStrip).X;
+            _tabDropMarker.X = x;
+            _tabDropMarker.InvalidateVisual();
+        }
+
+        // With more tabs than fit, the strip scrolls while a tab is held near either end, so a
+        // tab can be dragged to a place that is off screen (2026-09-29).
+        private System.Windows.Threading.DispatcherTimer _tabDragScrollTimer;
+        private int _tabDragScrollDir;
+        private const double TabDragEdge = 32, TabDragStep = 14;
+
+        private void UpdateTabDragAutoScroll()
+        {
+            var sv = FindElement("tabScroller") as ScrollViewer;
+            if (sv == null || !_tabDragging) { _tabDragScrollDir = 0; return; }
+            double x = Mouse.GetPosition(sv).X;
+            _tabDragScrollDir = x < TabDragEdge ? -1 : (x > sv.ActualWidth - TabDragEdge ? 1 : 0);
+            if (_tabDragScrollDir == 0) { if (_tabDragScrollTimer != null) _tabDragScrollTimer.Stop(); return; }
+            if (_tabDragScrollTimer == null)
+            {
+                _tabDragScrollTimer = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(40) };
+                _tabDragScrollTimer.Tick += (s, e) =>
+                {
+                    var v = FindElement("tabScroller") as ScrollViewer;
+                    if (v == null || !_tabDragging || _tabDragScrollDir == 0) { _tabDragScrollTimer.Stop(); return; }
+                    v.ScrollToHorizontalOffset(v.HorizontalOffset + _tabDragScrollDir * TabDragStep);
+                    v.UpdateLayout();
+                    ShowTabDropMarker(TabDropSlot(Mouse.GetPosition(_tabStrip).X));
+                };
+            }
+            if (!_tabDragScrollTimer.IsEnabled) _tabDragScrollTimer.Start();
+        }
+
+        /// <summary>Stop dragging: capture, marker, state. Safe to call twice.</summary>
+        private void EndTabDrag()
+        {
+            bool was = _tabDragging;
+            _tabDragging = false;
+            _tabDragFrom = -1;
+            _tabDragScrollDir = 0;
+            if (_tabDragScrollTimer != null) _tabDragScrollTimer.Stop();
+            if (_tabDropMarker != null)
+            {
+                try
+                {
+                    var layer = System.Windows.Documents.AdornerLayer.GetAdornerLayer(_tabStrip);
+                    if (layer != null) layer.Remove(_tabDropMarker);
+                }
+                catch { }
+                _tabDropMarker = null;
+            }
+            try { if (Mouse.Captured != null) Mouse.Capture(null); } catch { }
+            if (was && _tabStripRebuildPending) RebuildTabStrip();
+        }
+
+        /// <summary>Move the tab at `from` to insertion slot `slot`; the active tab stays active.</summary>
+        private void MoveTabToSlot(int from, int slot)
+        {
+            if (_tabOpInProgress) return;
+            if (from < 0 || from >= _tabs.Count) return;
+            int to = slot > from ? slot - 1 : slot;
+            if (to < 0) to = 0;
+            if (to >= _tabs.Count) to = _tabs.Count - 1;
+            if (to == from) { RebuildTabStrip(); return; }
+            DocTab active = ActiveTab();
+            DocTab moving = _tabs[from];
+            _tabs.RemoveAt(from);
+            _tabs.Insert(to, moving);
+            if (active != null) _activeTabIndex = _tabs.IndexOf(active);
+            RebuildTabStrip();
+            // The session stores tabs in list order, so the new order survives a restart.
+            try { PersistTabSession(); } catch { }
+        }
+
+        /// <summary>The insertion line shown while a tab is dragged.</summary>
+        private sealed class TabDropMarker : System.Windows.Documents.Adorner
+        {
+            public double X = -1;
+            private readonly Brush _brush;
+            public TabDropMarker(UIElement strip, Brush brush) : base(strip)
+            {
+                _brush = brush ?? Brushes.White;
+                IsHitTestVisible = false;
+            }
+            protected override void OnRender(DrawingContext dc)
+            {
+                if (X < 0) return;
+                dc.DrawRectangle(_brush, null, new Rect(X - 1, 2, 2, 26));
+            }
+        }
+    }
+}

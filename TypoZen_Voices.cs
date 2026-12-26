@@ -427,7 +427,7 @@ namespace TypoZen
         }
 
         /// <summary>
-        /// The status bar's voice label: which engine reads aloud and in which voice, and while
+        /// The status bar's voice label: in which voice it reads aloud (the tooltip adds which engine), and while
         /// a narrator is starting or preparing, that it is -- so a wait is visibly a wait.
         /// </summary>
         private void UpdateVoiceStatus()
@@ -452,7 +452,12 @@ namespace TypoZen
                     try { name = global::Windows.Media.SpeechSynthesis.SpeechSynthesizer.DefaultVoice.DisplayName; } catch { }
                 }
                 _voiceWords = VoiceWords(name, engine);
-                ((TextBlock)FindElement("lblVoice")).Text = "Voice: " + _voiceWords + state;
+                // A symbol says it is the voice, and the tooltip which engine: in words they took room
+                // from the heading's name (Ed, 2026-12-26).
+                ((TextBlock)FindElement("lblVoice")).Text = _voiceName + state;
+                var chip = (Button)FindElement("btnVoiceChip");
+                chip.ToolTip = "Read Aloud voice: " + _voiceWords + ". Click to change it.";
+                System.Windows.Automation.AutomationProperties.SetName(chip, "Read Aloud voice: " + _voiceWords);
                 PushReadBar();
             }
             catch (Exception ex) { LogFault("voice status", ex); }

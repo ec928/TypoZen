@@ -7,11 +7,15 @@
         <SolidColorBrush x:Key="TzSubtleHoverBrush" Color="#14FFFFFF"/>
         <SolidColorBrush x:Key="TzSubtlePressedBrush" Color="#1EFFFFFF"/>
         <SolidColorBrush x:Key="TzSubtleFillBrush" Color="#0CFFFFFF"/>
+        <SolidColorBrush x:Key="TzSegmentGroupBrush" Color="#20000000"/>
+        <SolidColorBrush x:Key="TzSegmentChosenBrush" Color="#33A855F7"/>
+        <SolidColorBrush x:Key="TzSegmentChosenTextBrush" Color="#FFFFFF"/>
         <SolidColorBrush x:Key="TzHairlineBorderBrush" Color="#22FFFFFF"/>
         <SolidColorBrush x:Key="TzPopupBgBrush" Color="#202024"/>
         <SolidColorBrush x:Key="TzMutedTextBrush" Color="#A1A1AA"/>
-        <SolidColorBrush x:Key="TzAccentHoverBrush" Color="#343B82F6"/>
-        <SolidColorBrush x:Key="TzAccentPressedBrush" Color="#443B82F6"/>
+        <SolidColorBrush x:Key="TzTextBrush" Color="#F4F4F5"/>
+        <!-- A selected control, and the menu row under the mouse (ApplyThemeChrome). -->
+        <SolidColorBrush x:Key="TzSelectedBrush" Color="#2E3B82F6"/>
 
         <Style TargetType="Menu">
             <Setter Property="Background" Value="{DynamicResource {x:Static SystemColors.MenuBarBrushKey}}"/>
@@ -85,7 +89,7 @@
                     <Setter TargetName="gestureText" Property="Visibility" Value="Collapsed"/>
                 </Trigger>
                 <Trigger Property="IsHighlighted" Value="True">
-                    <Setter TargetName="templateRoot" Property="Background" Value="{DynamicResource TzAccentHoverBrush}"/>
+                    <Setter TargetName="templateRoot" Property="Background" Value="{DynamicResource TzSelectedBrush}"/>
                     <Setter TargetName="gestureText" Property="Opacity" Value="0.85"/>
                     <Setter TargetName="subMenuArrow" Property="Opacity" Value="0.85"/>
                 </Trigger>
@@ -98,7 +102,7 @@
         <!-- Top Level Header Template -->
         <ControlTemplate x:Key="TopLevelHeaderTemplate" TargetType="MenuItem">
             <Border x:Name="templateRoot" Background="Transparent" BorderBrush="Transparent" BorderThickness="1"
-                    CornerRadius="4" Padding="7,4" Margin="1,0" SnapsToDevicePixels="True">
+                    CornerRadius="4" Padding="7,2" Margin="1,0" SnapsToDevicePixels="True">
                 <Grid>
                     <ContentPresenter x:Name="headerPresenter" ContentSource="Header" HorizontalAlignment="Center" VerticalAlignment="Center" RecognizesAccessKey="True"/>
                     <Popup x:Name="PART_Popup" IsOpen="{Binding IsSubmenuOpen, RelativeSource={RelativeSource TemplatedParent}}" Placement="Bottom" Focusable="False" AllowsTransparency="True" PopupAnimation="Fade">
@@ -113,10 +117,10 @@
             </Border>
             <ControlTemplate.Triggers>
                 <Trigger Property="IsHighlighted" Value="True">
-                    <Setter TargetName="templateRoot" Property="Background" Value="{DynamicResource TzAccentHoverBrush}"/>
+                    <Setter TargetName="templateRoot" Property="Background" Value="{DynamicResource TzSelectedBrush}"/>
                 </Trigger>
                 <Trigger Property="IsSubmenuOpen" Value="True">
-                    <Setter TargetName="templateRoot" Property="Background" Value="{DynamicResource TzAccentPressedBrush}"/>
+                    <Setter TargetName="templateRoot" Property="Background" Value="{DynamicResource TzSelectedBrush}"/>
                 </Trigger>
             </ControlTemplate.Triggers>
         </ControlTemplate>
@@ -258,14 +262,17 @@
                 </Setter.Value>
             </Setter>
         </Style>
+        <!-- 30 wide with symbols of 8, not Windows' 46 and 10: the tabs get the room, and the close
+             button's cross ends on the same line as everything under it, 16 from the window's edge
+             (Ed, 2026-12-26). -->
         <Style x:Key="CaptionButtonStyle" TargetType="Button">
-            <Setter Property="Width" Value="46"/>
+            <Setter Property="Width" Value="30"/>
             <Setter Property="Padding" Value="0"/>
             <Setter Property="BorderThickness" Value="0"/>
             <Setter Property="Background" Value="Transparent"/>
             <Setter Property="Foreground" Value="{DynamicResource {x:Static SystemColors.ControlTextBrushKey}}"/>
             <Setter Property="FontFamily" Value="Segoe Fluent Icons, Segoe MDL2 Assets"/>
-            <Setter Property="FontSize" Value="10"/>
+            <Setter Property="FontSize" Value="8"/>
             <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
             <Setter Property="Template">
                 <Setter.Value>
@@ -308,78 +315,18 @@
                 </Setter.Value>
             </Setter>
         </Style>
-        <Style x:Key="ToolbarDivider" TargetType="Border">
-            <Setter Property="Width" Value="1"/>
-            <Setter Property="Height" Value="16"/>
-            <Setter Property="VerticalAlignment" Value="Center"/>
-            <Setter Property="Margin" Value="6,0"/>
-            <Setter Property="Background" Value="{DynamicResource TzHairlineBorderBrush}"/>
-            <Setter Property="SnapsToDevicePixels" Value="True"/>
-        </Style>
-        <!-- Quiet format tools & Fluent segmented pill controls. -->
+        <!-- A group of buttons set into the command bar, the chosen one raised (DialogTheme.SegmentColours). -->
         <Style x:Key="SegmentGroup" TargetType="Border">
-            <Setter Property="Background" Value="{DynamicResource TzSubtleFillBrush}"/>
-            <Setter Property="BorderBrush" Value="{DynamicResource TzHairlineBorderBrush}"/>
-            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="Background" Value="{DynamicResource TzSegmentGroupBrush}"/>
             <Setter Property="CornerRadius" Value="6"/>
             <Setter Property="Padding" Value="2"/>
             <Setter Property="VerticalAlignment" Value="Center"/>
             <Setter Property="SnapsToDevicePixels" Value="True"/>
         </Style>
 
-        <!-- A single two-state toolbar button: shows the current value, flips on click. -->
-        <Style x:Key="ToolbarStateButton" TargetType="Button">
-            <Setter Property="Padding" Value="10,2"/>
-            <Setter Property="MinHeight" Value="26"/>
-            <Setter Property="FontSize" Value="12"/>
-            <Setter Property="Cursor" Value="Hand"/>
-            <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
-            <Setter Property="VerticalAlignment" Value="Center"/>
-            <Setter Property="Background" Value="{DynamicResource TzSubtleFillBrush}"/>
-            <Setter Property="Foreground" Value="{DynamicResource {x:Static SystemColors.ControlTextBrushKey}}"/>
-            <Setter Property="BorderBrush" Value="{DynamicResource TzHairlineBorderBrush}"/>
-            <Setter Property="BorderThickness" Value="1"/>
-            <Setter Property="Template">
-                <Setter.Value>
-                    <ControlTemplate TargetType="Button">
-                        <Border x:Name="stateBorder" Background="{TemplateBinding Background}"
-                                BorderBrush="{TemplateBinding BorderBrush}"
-                                BorderThickness="{TemplateBinding BorderThickness}"
-                                CornerRadius="6" Padding="{TemplateBinding Padding}"
-                                MinHeight="{TemplateBinding MinHeight}" SnapsToDevicePixels="True">
-                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"
-                                              TextElement.Foreground="{TemplateBinding Foreground}"/>
-                        </Border>
-                        <ControlTemplate.Triggers>
-                            <MultiTrigger>
-                                <MultiTrigger.Conditions>
-                                    <Condition Property="IsMouseOver" Value="True"/>
-                                    <Condition Property="IsEnabled" Value="True"/>
-                                    <Condition Property="Tag" Value="{x:Null}"/>
-                                </MultiTrigger.Conditions>
-                                <Setter TargetName="stateBorder" Property="Background" Value="{DynamicResource TzSubtleHoverBrush}"/>
-                            </MultiTrigger>
-                            <Trigger Property="IsPressed" Value="True">
-                                <Setter TargetName="stateBorder" Property="Opacity" Value="0.88"/>
-                            </Trigger>
-                        </ControlTemplate.Triggers>
-                    </ControlTemplate>
-                </Setter.Value>
-            </Setter>
-        </Style>
-
-        <Style x:Key="SegmentDivider" TargetType="Border">
-            <Setter Property="Width" Value="1"/>
-            <Setter Property="Height" Value="14"/>
-            <Setter Property="Background" Value="{DynamicResource TzHairlineBorderBrush}"/>
-            <Setter Property="Opacity" Value="0.7"/>
-            <Setter Property="VerticalAlignment" Value="Center"/>
-            <Setter Property="Margin" Value="1,0"/>
-        </Style>
-
         <Style x:Key="SegmentButton" TargetType="Button">
-            <Setter Property="Padding" Value="7,2"/>
-            <Setter Property="MinHeight" Value="22"/>
+            <Setter Property="Padding" Value="7,1"/>
+            <Setter Property="MinHeight" Value="20"/>
             <Setter Property="MinWidth" Value="28"/>
             <Setter Property="FontSize" Value="13"/>
             <Setter Property="Cursor" Value="Hand"/>
@@ -414,11 +361,18 @@
                     </ControlTemplate>
                 </Setter.Value>
             </Setter>
+            <Style.Triggers>
+                <Trigger Property="Tag" Value="active">
+                    <Setter Property="Background" Value="{DynamicResource TzSegmentChosenBrush}"/>
+                    <Setter Property="Foreground" Value="{DynamicResource TzSegmentChosenTextBrush}"/>
+                    <Setter Property="FontWeight" Value="SemiBold"/>
+                </Trigger>
+            </Style.Triggers>
         </Style>
 
         <Style x:Key="GhostToolbarButton" TargetType="Button">
             <Setter Property="Padding" Value="6,2"/>
-            <Setter Property="MinHeight" Value="26"/>
+            <Setter Property="MinHeight" Value="24"/>
             <Setter Property="MinWidth" Value="28"/>
             <Setter Property="FontSize" Value="13"/>
             <Setter Property="Cursor" Value="Hand"/>
@@ -474,7 +428,7 @@
         <!--
           Notepad-style chrome (Option B):
             tabBar — title-bar band: document tabs + custom min/max/close
-            topToolbar — command row: File/Edit/… + Read Aloud, Mode, Columns, Scroll
+            topToolbar — command row: File/Edit/… + Read Aloud, Mode, Layout
           WindowChrome is applied from C#. Empty title space must NOT be hit-testable in
           chrome so the window can be dragged; only tabs and caption buttons opt in.
         -->
@@ -483,7 +437,7 @@
           active tab can paint over the line; a Border's stroke sits outside the child
           arrange rect and can never be covered.
         -->
-        <Border x:Name="tabBar" DockPanel.Dock="Top" Height="36" BorderThickness="0" Padding="6,0,0,0"
+        <Border x:Name="tabBar" DockPanel.Dock="Top" Height="36" BorderThickness="0" Padding="2,0,0,0"
                 ClipToBounds="False">
             <Grid ClipToBounds="False">
                 <Grid.ColumnDefinitions>
@@ -508,15 +462,15 @@
                                 VerticalAlignment="Center" Margin="0,0,0,1" Cursor="Hand" SnapsToDevicePixels="True"
                                 ToolTip="Library (Ctrl+L)" AutomationProperties.Name="Library">
                             <Grid>
-                                <Border x:Name="libraryPinAccent" Height="2" VerticalAlignment="Top"
-                                        CornerRadius="1" Margin="5,0,5,0" IsHitTestVisible="False"
+                                <Border x:Name="libraryPinAccent" Height="12" VerticalAlignment="Top" BorderThickness="0,2,0,0"
+                                        CornerRadius="7,7,0,0" Margin="-1,-1,-1,0" IsHitTestVisible="False"
                                         Visibility="Collapsed"/>
                                 <TextBlock x:Name="libraryPinIcon" Text="&#xE8F1;"
                                            FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="13"
                                            HorizontalAlignment="Center" VerticalAlignment="Center"/>
                             </Grid>
                         </Border>
-                        <Border x:Name="libraryPinDiv" Width="1" Height="16" Margin="6,0,6,1"
+                        <Border x:Name="libraryPinDiv" Width="1" Height="16" Margin="2,0,3,1"
                                 VerticalAlignment="Center" IsHitTestVisible="False" SnapsToDevicePixels="True" Opacity="0.25"/>
                     </StackPanel>
                     <Button x:Name="btnTabScrollLeft" Grid.Column="1" Style="{StaticResource GhostToolbarButton}"
@@ -545,7 +499,8 @@
             </Grid>
         </Border>
 
-        <Border x:Name="topToolbar" DockPanel.Dock="Top" BorderThickness="0,0,0,1" Padding="6,4,8,4">
+        <!-- The edges line up, 16 from the window's with the 6 around contentRoot: icons, text, scrubber, status bar. -->
+        <Border x:Name="topToolbar" DockPanel.Dock="Top" BorderThickness="0,0,0,1" Padding="2,2.5,10,2.5">
             <Grid>
                <!-- The menu bar and the command row each take the width they need and the gap
                     between them gives way; halving the window clipped the command row first. -->
@@ -558,9 +513,12 @@
                 <StackPanel x:Name="menuRow" Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center" HorizontalAlignment="Left">
                     <Button x:Name="btnToggleSidebar" Style="{StaticResource GhostToolbarButton}"
                             FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" Content="&#xE8A0;" FontSize="14"
-                            Width="30" MinWidth="30" Padding="6,2" Margin="0"
+                            Width="30" MinWidth="30" Padding="6,2"
                             ToolTip="Toggle Outline and Search Sidebar (Alt+\)"/>
-                    <Border Style="{StaticResource ToolbarDivider}"/>
+                    <!-- Under the one between the Library and the tabs, and as close: any nearer, and the
+                         button's highlight would touch it. -->
+                    <Border Width="1" Height="16" Margin="2,0,3,0" VerticalAlignment="Center"
+                            Background="{DynamicResource TzHairlineBorderBrush}" SnapsToDevicePixels="True"/>
                     <Menu x:Name="topMenu" Background="Transparent" Padding="0" VerticalAlignment="Center">
                         <MenuItem x:Name="menuFile" Header="_File">
                             <MenuItem x:Name="mNew" Header="_New" InputGestureText="Ctrl+N"/>
@@ -684,9 +642,9 @@
                             <MenuItem x:Name="mLibrary" Header="Li_brary" InputGestureText="Ctrl+L" IsCheckable="True"
                                       ToolTip="Your ePub and PDF books, by author, series or title"/>
                             <Separator/>
-                            <!-- Mode and Layout mirror their toolbar segments: a click presses that button and
-                                 the tick and the lock are read from it when the menu opens
-                                 (RefreshViewLayoutMenu), so the two cannot disagree. -->
+                            <!-- Mode mirrors its toolbar segments: a click presses that button, and the tick and
+                                 the lock are read from it when the menu opens (RefreshViewLayoutMenu). Layout
+                                 and its buttons are both TypoZen_Layout.cs. -->
                             <MenuItem x:Name="menuViewMode" Header="Mo_de">
                                 <MenuItem x:Name="mViewSource" Header="Sour_ce" IsCheckable="True"
                                           ToolTip="The Markdown as written"/>
@@ -696,13 +654,14 @@
                                           ToolTip="Formatted, for reading only"/>
                             </MenuItem>
                             <MenuItem x:Name="menuViewLayout" Header="_Layout">
-                                <MenuItem x:Name="mViewColumn1" Header="_1 Column" IsCheckable="True"/>
-                                <MenuItem x:Name="mViewColumn2" Header="_2 Columns" IsCheckable="True"/>
-                                <Separator/>
-                                <MenuItem x:Name="mViewScroll" Header="_Scroll" IsCheckable="True"
+                                <MenuItem x:Name="mLayoutScroll" Header="_Scroll" IsCheckable="True"
                                           ToolTip="One continuous page"/>
-                                <MenuItem x:Name="mViewPages" Header="_Pages" IsCheckable="True"
-                                          ToolTip="Page by page"/>
+                                <MenuItem x:Name="mLayoutPage" Header="_1 Page" IsCheckable="True"
+                                          ToolTip="One page at a time"/>
+                                <MenuItem x:Name="mLayoutPages" Header="_2 Pages" IsCheckable="True"
+                                          ToolTip="Two pages side by side"/>
+                                <MenuItem x:Name="mLayoutSpreads" Header="2 Pages, S_crolling" IsCheckable="True"
+                                          ToolTip="PDFs only: two pages side by side, scrolling"/>
                             </MenuItem>
                             <MenuItem x:Name="menuZoomGroup" Header="Zoo_m">
                                 <MenuItem x:Name="mZoomIn" Header="Zoom _In" InputGestureText="Ctrl++"/>
@@ -717,6 +676,7 @@
                                 <MenuItem x:Name="mFontTheme" Header="_Theme" IsCheckable="True" IsChecked="True"/>
                                 <MenuItem x:Name="mFontSerif" Header="_Serif" IsCheckable="True"/>
                                 <MenuItem x:Name="mFontSans" Header="S_ans-Serif" IsCheckable="True"/>
+                                <MenuItem x:Name="mFontMono" Header="_Mono" IsCheckable="True"/>
                                 <MenuItem x:Name="mFontCustom" Header="_Custom..." IsCheckable="True"/>
                             </MenuItem>
                             <MenuItem x:Name="mStepSize"/>
@@ -760,55 +720,28 @@
                     <!-- One control: the speaker, Read Aloud, and Stop while reading. The other
                          controls of a reading are on the reading bar, at the bottom of the page
                          (09a-read-bar.js, setReadBar). -->
-                    <Border x:Name="grpReadAloud" Style="{StaticResource SegmentGroup}" Margin="0">
-                        <StackPanel Orientation="Horizontal">
-                            <Button x:Name="btnReadAloud" Style="{StaticResource SegmentButton}"
-                                    Content="&#xE768;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="13"
-                                    ToolTip="Read Aloud"/>
-                        </StackPanel>
-                    </Border>
+                    <Button x:Name="btnReadAloud" Style="{StaticResource GhostToolbarButton}"
+                            Content="&#xE768;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="14"
+                            Width="30" MinWidth="30" Margin="0,0,8,0" ToolTip="Read Aloud"/>
 
-                    <Border Style="{StaticResource ToolbarDivider}"/>
-
-                    <!-- Mode, in words like the column and page controls beside it: the control a new
+                    <!-- Mode, in words like the layout beside it: the control a new
                          user most needs to understand was the only one with icons alone (2026-12-03). -->
-                    <Border x:Name="grpMode" Style="{StaticResource SegmentGroup}" Margin="0"
+                    <Border x:Name="grpMode" Style="{StaticResource SegmentGroup}" Margin="0,0,8,0"
                             ToolTip="Editing mode — Source, Preview or Reader">
                         <StackPanel Orientation="Horizontal">
-                            <Button x:Name="btnModeSource"  Style="{StaticResource SegmentButton}" Content="Source" FontFamily="Segoe UI Variable Text, Segoe UI" FontSize="12" MinWidth="46" Padding="8,2" ToolTip="Source: the Markdown as written"/>
-                            <Border   Style="{StaticResource SegmentDivider}"/>
-                            <Button x:Name="btnModePreview" Style="{StaticResource SegmentButton}" Content="Preview" FontFamily="Segoe UI Variable Text, Segoe UI" FontSize="12" MinWidth="46" Padding="8,2" ToolTip="Preview: formatted, and you can edit it"/>
-                            <Border   Style="{StaticResource SegmentDivider}"/>
-                            <Button x:Name="btnModeReader"  Style="{StaticResource SegmentButton}" Content="Reader" FontFamily="Segoe UI Variable Text, Segoe UI" FontSize="12" MinWidth="46" Padding="8,2" ToolTip="Reader: formatted, for reading only"/>
+                            <Button x:Name="btnModeSource"  Style="{StaticResource SegmentButton}" Content="Source" FontFamily="Segoe UI Variable Text, Segoe UI" FontSize="12" MinWidth="46" Padding="8,1" ToolTip="Source: the Markdown as written"/>
+                            <Button x:Name="btnModePreview" Style="{StaticResource SegmentButton}" Content="Preview" FontFamily="Segoe UI Variable Text, Segoe UI" FontSize="12" MinWidth="46" Padding="8,1" ToolTip="Preview: formatted, and you can edit it"/>
+                            <Button x:Name="btnModeReader"  Style="{StaticResource SegmentButton}" Content="Reader" FontFamily="Segoe UI Variable Text, Segoe UI" FontSize="12" MinWidth="46" Padding="8,1" ToolTip="Reader: formatted, for reading only"/>
                         </StackPanel>
                     </Border>
 
-                    <Border Style="{StaticResource ToolbarDivider}"/>
-
-                    <!-- Same segment style as Source / Preview / Reader, with short captions so
-                         1/2 columns and Scroll/Pages stay scannable at a glance. -->
-                    <Border x:Name="grpColumns" Style="{StaticResource SegmentGroup}" Margin="0,0,6,0"
-                            ToolTip="Column layout. Two columns use pages.">
+                    <!-- One control, any layout one click away. Columns and Scroll / Pages were two, and only
+                         three of their four pairs are layouts of a document (Ed, 2026-12-26). -->
+                    <Border x:Name="grpLayout" Style="{StaticResource SegmentGroup}" ToolTip="Layout">
                         <StackPanel Orientation="Horizontal">
-                            <Button x:Name="btnColumn1" Style="{StaticResource SegmentButton}"
-                                    Content="1 Col" FontFamily="Segoe UI Variable Text, Segoe UI" FontSize="12"
-                                    MinWidth="44" Padding="8,2" ToolTip="One column"/>
-                            <Border Style="{StaticResource SegmentDivider}"/>
-                            <Button x:Name="btnColumn2" Style="{StaticResource SegmentButton}"
-                                    Content="2 Col" FontFamily="Segoe UI Variable Text, Segoe UI" FontSize="12"
-                                    MinWidth="44" Padding="8,2" ToolTip="Two columns"/>
-                        </StackPanel>
-                    </Border>
-                    <Border x:Name="grpScroll" Style="{StaticResource SegmentGroup}" Margin="0"
-                            ToolTip="Scroll or pages">
-                        <StackPanel Orientation="Horizontal">
-                            <Button x:Name="btnScrollScroll" Style="{StaticResource SegmentButton}"
-                                    Content="Scroll" FontFamily="Segoe UI Variable Text, Segoe UI" FontSize="12"
-                                    MinWidth="46" Padding="8,2" ToolTip="Continuous scroll"/>
-                            <Border Style="{StaticResource SegmentDivider}"/>
-                            <Button x:Name="btnScrollPages" Style="{StaticResource SegmentButton}"
-                                    Content="Pages" FontFamily="Segoe UI Variable Text, Segoe UI" FontSize="12"
-                                    MinWidth="46" Padding="8,2" ToolTip="Paginated pages"/>
+                            <Button x:Name="btnLayoutScroll" Style="{StaticResource SegmentButton}" Content="Scroll" FontFamily="Segoe UI Variable Text, Segoe UI" FontSize="12" MinWidth="46" Padding="8,1" ToolTip="Scroll: one continuous page"/>
+                            <Button x:Name="btnLayoutPage" Style="{StaticResource SegmentButton}" Content="1 Page" FontFamily="Segoe UI Variable Text, Segoe UI" FontSize="12" MinWidth="46" Padding="8,1" ToolTip="One page at a time"/>
+                            <Button x:Name="btnLayoutPages" Style="{StaticResource SegmentButton}" Content="2 Pages" FontFamily="Segoe UI Variable Text, Segoe UI" FontSize="12" MinWidth="46" Padding="8,1" ToolTip="Two pages side by side"/>
                         </StackPanel>
                     </Border>
                 </StackPanel>
@@ -816,7 +749,7 @@
         </Border>
 
         <!-- Status bar: quieter type with tabular numerals so the document stays primary. -->
-        <Border x:Name="statusBar" DockPanel.Dock="Bottom" BorderThickness="0,1,0,0" Padding="12,4,12,4">
+        <Border x:Name="statusBar" DockPanel.Dock="Bottom" BorderThickness="0,1,0,0" Padding="10,6,10,1">
             <Grid>
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="Auto"/>
@@ -827,15 +760,15 @@
                 </Grid.ColumnDefinitions>
 
                 <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
-                    <Border x:Name="statusIndicator" Width="7" Height="7" CornerRadius="4" Background="#10B981" Margin="0,0,8,0" Opacity="0.85"/>
-                    <TextBlock x:Name="lblStatus" Text="Ready" FontSize="11" FontWeight="Normal" Opacity="0.8" Margin="0,0,12,0"/>
-                    <TextBlock x:Name="lblFilePath" Text="Untitled.md" FontSize="11" Opacity="0.75"
+                    <Border x:Name="statusIndicator" Width="7" Height="7" CornerRadius="4" Background="#10B981" Margin="0,0,5,0" Opacity="0.85"/>
+                    <TextBlock x:Name="lblStatus" Text="Ready" FontSize="11" FontWeight="Normal" Foreground="{DynamicResource TzMutedTextBrush}" Margin="0,0,12,0"/>
+                    <TextBlock x:Name="lblFilePath" Text="Untitled.md" FontSize="11" Foreground="{DynamicResource TzMutedTextBrush}"
                                TextTrimming="CharacterEllipsis" MaxWidth="280"
                                Cursor="Hand" VerticalAlignment="Center"/>
                     <!-- Appears for a moment after File > Save or Ctrl+S. The chip beside
                          the dot stays Saved / Unsaved; this is the keypress, not the dirty flag. -->
-                    <TextBlock x:Name="lblSaveNote" Text="Saved just now" FontSize="11" FontWeight="SemiBold"
-                               Foreground="#10B981" Margin="12,0,0,0" VerticalAlignment="Center"
+                    <TextBlock x:Name="lblSaveNote" Text="Saved just now" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource TzTextBrush}"
+                               Margin="12,0,0,0" VerticalAlignment="Center"
                                Visibility="Collapsed"/>
                     <!-- Shown for the rest of the run once an unexpected error has switched
                          autosave and session restore off (Program.DocumentStateSuspect). -->
@@ -846,25 +779,25 @@
                 </StackPanel>
 
                 <StackPanel x:Name="statusMiddle" Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center"
-                            Margin="16,0,12,0">
+                            Margin="12,0,12,0">
                     <!-- Search mode: which match, what the arrow keys do, and the way out. The
                          page sends the line (search_mode:) and stands in with its own notice
                          only while this bar is hidden (Ed, 2026-12-02: the notice floated over
                          the text). Full strength, not dimmed like the counts: while it shows,
                          Up and Down do not move the caret. Filled by UpdateSearchModeStatus. -->
                     <StackPanel x:Name="statusSearch" Orientation="Horizontal" VerticalAlignment="Center"
-                                Margin="0,0,16,0" Visibility="Collapsed">
+                                Margin="0,0,12,0" Visibility="Collapsed">
                         <TextBlock Text="&#xE721;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="11"
                                    Margin="0,1,6,0" VerticalAlignment="Center"
                                    Foreground="{DynamicResource TzThemeAccentBrush}"/>
-                        <TextBlock x:Name="lblSearchMode" Text="" FontSize="11" VerticalAlignment="Center"
+                        <TextBlock x:Name="lblSearchMode" Text="" FontSize="11" Foreground="{DynamicResource TzTextBrush}" VerticalAlignment="Center"
                                    TextTrimming="CharacterEllipsis" MaxWidth="440"/>
                         <TextBlock x:Name="lnkClearSearch" Text="Clear search" FontSize="11" FontWeight="SemiBold"
                                    Margin="10,0,0,0" VerticalAlignment="Center" Cursor="Hand"
                                    Foreground="{DynamicResource TzThemeAccentBrush}"
                                    ToolTip="Leave search mode: the highlights go and the arrow keys move the caret again"/>
                     </StackPanel>
-                    <!-- The Read Aloud voice, in words, and what the Qwen narrator is doing while the
+                    <!-- The Read Aloud voice: a person speaking, its name, and what the Qwen narrator is doing while the
                          reader waits for it, after the file name. Filled by UpdateVoiceStatus. -->
                     <!-- A button, like the theme name: it opens the Read Aloud menu (voices, speed)
                          above itself. Not focusable, so a click never takes the keyboard. -->
@@ -874,9 +807,12 @@
                         <Button.Template>
                             <ControlTemplate TargetType="Button"><ContentPresenter/></ControlTemplate>
                         </Button.Template>
-                        <StackPanel x:Name="statusVoice" Orientation="Horizontal" VerticalAlignment="Center" Opacity="0.72"
+                        <StackPanel x:Name="statusVoice" Orientation="Horizontal" VerticalAlignment="Center"
                                     Background="Transparent">
-                            <TextBlock x:Name="lblVoice" Text="" FontSize="11" FontWeight="Normal"
+                            <!-- 15 wide with its margin: VoiceSymbolRoom, in FitStatusBar. -->
+                            <TextBlock x:Name="icoVoice" Text="&#xEFA9;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="11"
+                                       Width="11" Margin="0,1,4,0" VerticalAlignment="Center" Foreground="{DynamicResource TzMutedTextBrush}"/>
+                            <TextBlock x:Name="lblVoice" Text="" FontSize="11" FontWeight="Normal" Foreground="{DynamicResource TzMutedTextBrush}"
                                        TextTrimming="CharacterEllipsis" MaxWidth="260" VerticalAlignment="Center"/>
                         </StackPanel>
                     </Button>
@@ -884,23 +820,23 @@
 
                 <!-- Which of these show, and in what order, depends on the document type
                      (ApplyStatusLayout): a book, a document or code, or a PDF. -->
-                <StackPanel x:Name="statusCounts" Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,12,0" Opacity="0.72">
-                    <TextBlock x:Name="lblChapter" Text="" FontSize="11" FontWeight="Normal" Margin="0,0,12,0"
-                               TextTrimming="CharacterEllipsis" MaxWidth="220"
+                <StackPanel x:Name="statusCounts" Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,12,0">
+                    <TextBlock x:Name="lblChapter" Text="" FontSize="11" FontWeight="Normal" Foreground="{DynamicResource TzMutedTextBrush}" Margin="0,0,12,0"
+                               TextTrimming="CharacterEllipsis" MaxWidth="280"
                                Cursor="Hand" VerticalAlignment="Center"
                                ToolTip="Current chapter — click to jump to its start"/>
-                    <TextBlock x:Name="lblProgress" Text="" FontSize="11" FontWeight="Normal" Typography.NumeralAlignment="Tabular" Margin="0,0,12,0"
+                    <TextBlock x:Name="lblProgress" Text="" FontSize="11" FontWeight="Normal" Foreground="{DynamicResource TzMutedTextBrush}" Typography.NumeralAlignment="Tabular" Margin="0,0,12,0"
                                Visibility="Collapsed" ToolTip="How far through the book, by words"/>
-                    <TextBlock x:Name="lblWordCount" Text="0 words" FontSize="11" FontWeight="Normal" Typography.NumeralAlignment="Tabular" Margin="0,0,12,0" ToolTip="Word count (selection / document when text is selected)"/>
-                    <TextBlock x:Name="lblLineCount" Text="Ln 1/1" FontSize="11" FontWeight="Normal" Typography.NumeralAlignment="Tabular" Margin="0,0,12,0" ToolTip="Current line / total lines"/>
-                    <TextBlock x:Name="lblCharCount" Text="0 chars" FontSize="11" FontWeight="Normal" Typography.NumeralAlignment="Tabular" Margin="0,0,12,0" ToolTip="Character count (selection / document when text is selected)"/>
-                    <TextBlock x:Name="lblReadingTime" Text="0 min read" FontSize="11" FontWeight="Normal" Typography.NumeralAlignment="Tabular" Margin="0,0,12,0"/>
+                    <TextBlock x:Name="lblWordCount" Text="0 words" FontSize="11" FontWeight="Normal" Foreground="{DynamicResource TzMutedTextBrush}" Typography.NumeralAlignment="Tabular" Margin="0,0,12,0" ToolTip="Word count (selection / document when text is selected)"/>
+                    <TextBlock x:Name="lblLineCount" Text="Ln 1/1" FontSize="11" FontWeight="Normal" Foreground="{DynamicResource TzMutedTextBrush}" Typography.NumeralAlignment="Tabular" Margin="0,0,12,0" ToolTip="Current line / total lines"/>
+                    <TextBlock x:Name="lblCharCount" Text="0 chars" FontSize="11" FontWeight="Normal" Foreground="{DynamicResource TzMutedTextBrush}" Typography.NumeralAlignment="Tabular" Margin="0,0,12,0" ToolTip="Character count (selection / document when text is selected)"/>
+                    <TextBlock x:Name="lblReadingTime" Text="0 min read" FontSize="11" FontWeight="Normal" Foreground="{DynamicResource TzMutedTextBrush}" Typography.NumeralAlignment="Tabular" Margin="0,0,12,0"/>
                     <!-- Only shown when the file was not plain UTF-8. This used to be a
                          modal MessageBox on every such file opened, which interrupted a
                          read to announce a conversion that happens on save, offered no way
                          to decline it, and hid "never warn me again" behind a button
                          labelled No. The fact is worth stating; the interruption was not. -->
-                    <TextBlock x:Name="lblEncoding" Text="" FontSize="11" FontWeight="Normal" Margin="0,0,12,0"
+                    <TextBlock x:Name="lblEncoding" Text="" FontSize="11" FontWeight="Normal" Foreground="{DynamicResource TzMutedTextBrush}" Margin="0,0,12,0"
                                Visibility="Collapsed"
                                ToolTip="This file is not plain UTF-8. Each time you save it, TypoZen asks whether to convert it, until you do."/>
                     <!-- A button, like the voice and the theme: it opens View > Zoom above itself. -->
@@ -909,21 +845,21 @@
                         <Button.Template>
                             <ControlTemplate TargetType="Button"><Border Background="Transparent"><ContentPresenter/></Border></ControlTemplate>
                         </Button.Template>
-                        <TextBlock x:Name="lblZoom" Text="100%" FontSize="11" FontWeight="Normal" Typography.NumeralAlignment="Tabular"/>
+                        <TextBlock x:Name="lblZoom" Text="100%" FontSize="11" FontWeight="Normal" Foreground="{DynamicResource TzMutedTextBrush}" Typography.NumeralAlignment="Tabular"/>
                     </Button>
                 </StackPanel>
 
-                <StackPanel Grid.Column="3" Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,2,0">
+                <StackPanel Grid.Column="3" Orientation="Horizontal" VerticalAlignment="Center">
                     <!-- A real button, so a screen reader can press it too; not focusable, so a
                          click never takes the keyboard from the text. Opens the theme list. -->
-                    <Button x:Name="btnThemeChip" Focusable="False" Cursor="Hand" ToolTip="Choose a theme"
-                            AutomationProperties.Name="Choose a theme">
+                    <Button x:Name="btnThemeChip" Focusable="False" Cursor="Hand" ToolTip="Theme. Click to change it."
+                            AutomationProperties.Name="Theme">
                         <Button.Template>
                             <ControlTemplate TargetType="Button"><ContentPresenter/></ControlTemplate>
                         </Button.Template>
                         <Border x:Name="themeIndicatorBorder" CornerRadius="5" Padding="8,2"
                                 Background="{DynamicResource TzSubtleFillBrush}">
-                            <TextBlock x:Name="lblThemeName" Text="Theme: Nord" FontSize="11" FontWeight="Medium" Opacity="0.95"/>
+                            <TextBlock x:Name="lblThemeName" Text="Nord" FontSize="11" FontWeight="Normal"/>
                         </Border>
                     </Button>
                 </StackPanel>

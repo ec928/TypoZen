@@ -168,7 +168,8 @@ try {
         // again. So About must open AND be seen -- the page it opens in must be the visible
         // one -- which is the opposite of the old bug, About opening on a surface you could
         // not see.
-        ui('invoke', 'Help>About TypoZen');
+        const pressed = ui('invoke', 'Help>About TypoZen');
+        if (pressed.error) info('the menu press: ' + pressed.error);
         // The press returns before the menu has acted.
         const t0 = Date.now();
         while (Date.now() - t0 < 5000 && !await app.eval(() => document.visibilityState === 'visible'

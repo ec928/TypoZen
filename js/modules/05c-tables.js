@@ -364,10 +364,16 @@
 
         // ---- The table bar, and tables wider than the page -------------------------------
 
-        document.addEventListener('selectionchange', function() {
+        document.addEventListener('selectionchange', tablePopSoon);
+        function tablePopSoon() {
             if (_tablePopTimer) clearTimeout(_tablePopTimer);
             _tablePopTimer = setTimeout(checkTablePop, 50);
-        });
+        }
+        /** The page moved or changed under the bar: it goes, and comes back beside the caret's table if that is on screen. */
+        function tablePopMoved() {
+            hideTablePop();
+            tablePopSoon();
+        }
 
         function checkTablePop() {
             if (state.mode !== 'wysiwyg') {
@@ -389,7 +395,7 @@
             const td = el.closest('td, th');
             const table = el.closest('table');
             
-            if (td && table && table.closest('#editor')) {
+            if (td && table && table.closest('#editor') && lineInView(td)) {
                 showTablePop(table, td);
             } else {
                 hideTablePop();

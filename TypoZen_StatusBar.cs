@@ -18,9 +18,10 @@ namespace TypoZen
     {
         // The items whose text can be shortened, and the widest each may ever be.
         private static readonly string[] StatusNames = { "lblFilePath", "lblAutosaveOff", "lblChapter", "lblVoice", "lblSearchMode" };
-        private static readonly double[] StatusNameMax = { 280, 420, 220, 260, 440 };
+        private static readonly double[] StatusNameMax = { 280, 420, 280, 260, 440 };
         // Shortened below this, a name says nothing: something steps out instead, in this order.
         private const double StatusNameLeast = 84;
+        private const double VoiceSymbolRoom = 15;     // icoVoice and its margin
         private static readonly string[] StatusStepsOut = { "lblCharCount", "lblReadingTime", "lblVoice", "lblWordCount", "lblChapter" };
         private static readonly string[] StatusShort = { "lblStatus", "lblSaveNote", "lblProgress", "lblWordCount", "lblLineCount", "lblCharCount", "lblReadingTime", "lblEncoding", "lblZoom", "lblThemeName", "lnkClearSearch" };
 
@@ -67,14 +68,14 @@ namespace TypoZen
                 var bar = FindElement("statusBar") as Border;
                 if (bar == null || bar.ActualWidth <= 0) return;
                 // The gaps that are always there: the bar's own padding, the middle's margins
-                // (28), the counts' (12), the theme's padding and margin (18), and the dot (15).
-                double room = bar.ActualWidth - bar.Padding.Left - bar.Padding.Right - 28 - 12 - 18 - 15 - 4;
+                // (24), the counts' (12), the theme's padding (16), and the dot (12).
+                double room = bar.ActualWidth - bar.Padding.Left - bar.Padding.Right - 24 - 12 - 16 - 12;
                 var width = new Dictionary<string, double>();      // each short item, with its gap
                 foreach (string n in StatusShort)
                 {
                     var t = FindElement(n) as TextBlock;
                     if (t == null || !StatusItemShown(t)) continue;
-                    double gap = n == "lblZoom" || n == "lblThemeName" ? 0 : n == "lnkClearSearch" ? 43 : 12;   // 43: the search icon and margins
+                    double gap = n == "lblZoom" || n == "lblThemeName" ? 0 : n == "lnkClearSearch" ? 39 : 12;   // 39: the search icon and margins
                     width[n] = WholeWidth(t) + gap;
                 }
                 var want = new Dictionary<string, double>();       // each name, whole or at its widest
@@ -96,6 +97,7 @@ namespace TypoZen
                     {
                         if (outOf.Contains(kv.Key)) continue;
                         if (kv.Key == "lblChapter" || kv.Key == "lblAutosaveOff") left -= 12;
+                        if (kv.Key == "lblVoice") left -= VoiceSymbolRoom;
                         least += Math.Min(kv.Value, StatusNameLeast);
                     }
                     if (least <= left || step >= StatusStepsOut.Length) break;
@@ -103,16 +105,9 @@ namespace TypoZen
                 }
 
                 // One limit for every name, so short ones stay whole and the longest give way.
-                double limit = double.PositiveInfinity;
                 var sizes = new List<double>();
                 foreach (var kv in want) if (!outOf.Contains(kv.Key)) sizes.Add(kv.Value);
-                sizes.Sort();
-                for (int i = 0; i < sizes.Count; i++)
-                {
-                    double share = left / (sizes.Count - i);
-                    if (sizes[i] > share) { limit = Math.Max(24, Math.Floor(share)); break; }
-                    left -= sizes[i];
-                }
+                double limit = Math.Max(24, ShareOfRoom(sizes, left));
 
                 for (int i = 0; i < StatusNames.Length; i++)
                 {
@@ -131,6 +126,7 @@ namespace TypoZen
             if (t == null) return;
             if (steppedOut) max = 0;
             if (t.MaxWidth != max) t.MaxWidth = max;
+            if (name == "lblVoice") ((UIElement)FindElement("icoVoice")).Visibility = steppedOut ? Visibility.Collapsed : Visibility.Visible;
             if (Array.IndexOf(StatusStepsOut, name) < 0 || name == "lblVoice") return;   // no gap of its own
             var gap = new Thickness(0, 0, steppedOut ? 0 : 12, 0);
             if (t.Margin != gap) t.Margin = gap;

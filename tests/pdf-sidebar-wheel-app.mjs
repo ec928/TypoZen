@@ -63,7 +63,7 @@ try {
     await until(async () => (await state()).pages === 60, 15000);
 
     for (const mode of ['pagination', 'scroll']) {
-        await app.eval((m) => handleCommand('view_set:scroll:' + m), mode);
+        await app.eval((m) => handleCommand('view_set:layout:' + (m === 'scroll' ? m : 'page')), mode);
         await sleep(400);
         const cur = await state();
         if (!(await outline())) {

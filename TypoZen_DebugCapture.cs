@@ -101,7 +101,7 @@ namespace TypoZen
             var sb = new System.Text.StringBuilder("{");
             sb.Append("\"clicked\":\"").Append(clicked).Append("\",");
             foreach (var n in new[] { "mViewSource", "mViewPreview", "mViewReader", "menuViewLayout",
-                                      "mViewColumn1", "mViewColumn2", "mViewScroll", "mViewPages", "mLibrary", "mCloseTab", "mGoToPage", "menuEdit", "mSavePdfPages", "mStepLines", "mStepParagraphs" })
+                                      "mLayoutScroll", "mLayoutPage", "mLayoutPages", "mLayoutSpreads", "mLibrary", "mCloseTab", "mGoToPage", "menuEdit", "mSavePdfPages", "mStepLines", "mStepParagraphs" })
             {
                 var mi = FindElement(n) as System.Windows.Controls.MenuItem;
                 sb.Append('"').Append(n).Append("\":");
@@ -258,7 +258,9 @@ namespace TypoZen
         /// the other, and lists the last one's items; "|&lt;png&gt;" after them draws it. "bar_press:&lt;name&gt;"
         /// clicks an item of the View menu, or a row's minus or plus, by its words; "bar_close" closes
         /// the menus; "bar_zoom" clicks the zoom in the status bar and lists its menu, "bar_zoom:&lt;name&gt;"
-        /// clicks an item of that menu; "bar_theme:&lt;name&gt;" picks a theme; "bar_width:&lt;n&gt;" sets the
+        /// clicks an item of that menu; "bar_theme:&lt;name&gt;" picks a theme; "bar_tabs:Left" and
+        /// "bar_tabs:Right" click the tab strip's arrows, "bar_tabs:Over" and
+        /// "bar_tabs:Middle" put the mouse over the tab you are in and middle-click it; "bar_maximize" maximizes, or restores; "bar_fullscreen" is F11; "bar_width:&lt;n&gt;" sets the
         /// window's width; "bar_state" only answers. Into window.__tzMenu, always with what is on screen
         /// (tests/menu-bar-app.mjs). On the hidden desktop no menu stays open.
         /// </summary>
@@ -285,6 +287,18 @@ namespace TypoZen
                     int at = _themesList.FindIndex(x => x.Name == arg.Substring("bar_theme:".Length));
                     _themeMenuItems[at].RaiseEvent(new RoutedEventArgs(System.Windows.Controls.MenuItem.ClickEvent, _themeMenuItems[at]));
                 }
+                else if (arg == "bar_maximize") { ToggleMaximizeRestore(); UpdateLayout(); }
+                else if (arg == "bar_fullscreen") { ToggleFullscreen(); UpdateLayout(); }
+                else if (arg == "bar_tabs:Left" || arg == "bar_tabs:Right")
+                {
+                    DebugPress((System.Windows.Controls.Button)FindElement("btnTabScroll" + arg.Substring("bar_tabs:".Length)));
+                    UpdateLayout();
+                }
+                // The mouse over the tab you are in, and a middle-click on it.
+                else if (arg == "bar_tabs:Over")
+                    _tabChips[_activeTabIndex].RaiseEvent(new System.Windows.Input.MouseEventArgs(System.Windows.Input.Mouse.PrimaryDevice, 0) { RoutedEvent = System.Windows.Input.Mouse.MouseEnterEvent });
+                else if (arg == "bar_tabs:Middle")
+                    _tabChips[_activeTabIndex].RaiseEvent(new System.Windows.Input.MouseButtonEventArgs(System.Windows.Input.Mouse.PrimaryDevice, 0, System.Windows.Input.MouseButton.Middle) { RoutedEvent = UIElement.MouseUpEvent });
                 else if (arg.StartsWith("bar_width:", StringComparison.Ordinal))
                 {
                     Width = double.Parse(arg.Substring("bar_width:".Length), System.Globalization.CultureInfo.InvariantCulture);
@@ -351,22 +365,66 @@ namespace TypoZen
             {
                 if (!t.IsVisible || t.ActualWidth <= 0 || t.MaxWidth == 0) continue;   // 0: stepped out (FitStatusBar)
                 double x = t.TranslatePoint(new Point(0, 0), strip).X;
-                status.Add(new Dictionary<string, object> { { "name", t.Name }, { "text", t.Text }, { "left", Math.Round(x, 1) }, { "right", Math.Round(x + t.ActualWidth, 1) }, { "whole", WholeWidth(t) } });
+                status.Add(new Dictionary<string, object> { { "name", t.Name }, { "text", t.Text }, { "left", Math.Round(x, 1) }, { "right", Math.Round(x + t.ActualWidth, 1) }, { "whole", WholeWidth(t) }, { "ink", t.Foreground.ToString() } });
             }
             var voice = FindElement("lblVoice") as System.Windows.Controls.TextBlock;
             string json = Json.Text(new Dictionary<string, object> {
                 { "clicked", clicked }, { "failed", failed }, { "rows", rows }, { "openMenu", openMenu },
-                { "zen", _prefs.ChromeAutoHide }, { "chromeHidden", _chromeHidden }, { "voice", voice != null ? voice.Text : "" }, { "zoom", _lblZoom.Text }, { "settings", _settingsWindow != null },
+                { "zen", _prefs.ChromeAutoHide }, { "chromeHidden", _chromeHidden }, { "voice", voice != null ? voice.Text : "" }, { "voiceTip", ((FrameworkElement)FindElement("btnVoiceChip")).ToolTip }, { "zoom", _lblZoom.Text }, { "settings", _settingsWindow != null },
                 { "theme", _chromeTheme != null ? _chromeTheme.Name : "" }, { "status", status }, { "barWidth", strip.ActualWidth },
-                { "rowEnd", RowEnd(strip) }, { "sidebar", _sidebarOpen } });
+                { "rowEnd", RowEnd(strip) }, { "row", CommandRowShown() }, { "tabRow", TabRowShown() }, { "statusRoom", StatusRoom(strip) }, { "sidebar", _sidebarOpen } });
             try { _webView.CoreWebView2.ExecuteScriptAsync("window.__tzMenu = " + json + ";"); } catch { }
+        }
+
+        /// <summary>The command row's groups, left to right: "words", "icons" or "gone".</summary>
+        private List<object> CommandRowShown()
+        {
+            var shown = new List<object>();
+            foreach (string n in new[] { "btnModeSource", "btnLayoutScroll" })
+            {
+                var b = (System.Windows.Controls.Button)FindElement(n);
+                string text = b.Content as string;
+                shown.Add(!b.IsVisible ? "gone" : text != null && text.Length > 1 ? "words" : "icons");
+            }
+            return shown;
+        }
+
+        /// <summary>Above and below the theme button: to the line over the bar, and to the end of the window on screen.</summary>
+        private double[] StatusRoom(FrameworkElement strip)
+        {
+            var chip = (FrameworkElement)FindElement("btnThemeChip");
+            var dpi = VisualTreeHelper.GetDpi(this).DpiScaleY;
+            double end = PointToScreen(new Point(0, ActualHeight)).Y;
+            if (WindowState == WindowState.Maximized)
+            {
+                var on = System.Windows.Forms.Screen.FromHandle(new System.Windows.Interop.WindowInteropHelper(this).Handle);
+                end = Math.Min(end, (WindowStyle == WindowStyle.None ? on.Bounds : on.WorkingArea).Bottom);
+            }
+            return new[] { chip.TranslatePoint(new Point(0, 0), strip).Y - 1, (end - chip.PointToScreen(new Point(0, chip.ActualHeight)).Y) / dpi };
+        }
+
+        /// <summary>The tab strip: its arrows, how far it is scrolled, the room before it, and the active tab in it.</summary>
+        private Dictionary<string, object> TabRowShown()
+        {
+            var sv = (System.Windows.Controls.ScrollViewer)FindElement("tabScroller");
+            var pin = (FrameworkElement)FindElement("libraryPinHost");
+            var at = new Dictionary<string, object> {
+                { "left", ((UIElement)FindElement("btnTabScrollLeft")).Visibility.ToString() }, { "right", ((UIElement)FindElement("btnTabScrollRight")).Visibility.ToString() },
+                { "offset", sv.HorizontalOffset }, { "view", sv.ViewportWidth }, { "gap", sv.TranslatePoint(new Point(0, 0), pin).X - pin.ActualWidth } };
+            if (_activeTabIndex >= 0 && _activeTabIndex < _tabChips.Count)
+            {
+                double x = _tabChips[_activeTabIndex].TranslatePoint(new Point(0, 0), sv).X;
+                at["activeFrom"] = x; at["activeTo"] = x + _tabChips[_activeTabIndex].ActualWidth;
+                at["nameNeeds"] = TabNameWidth(ActiveTab().Title, true); at["nameRoom"] = _tabRoomBuilt.X; at["othersRoom"] = _tabRoomBuilt.Y;
+            }
+            return at;
         }
 
         /// <summary>Where the last button on the command row ends, against the status bar's edges.</summary>
         private double RowEnd(UIElement strip)
         {
             double end = 0;
-            foreach (string n in new[] { "grpMode", "grpColumns", "grpScroll" })
+            foreach (string n in new[] { "grpMode", "grpLayout" })
             {
                 var g = (FrameworkElement)FindElement(n);
                 if (g.IsVisible) end = Math.Max(end, g.TranslatePoint(new Point(g.ActualWidth, 0), strip).X);

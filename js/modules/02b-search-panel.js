@@ -1,7 +1,8 @@
 // TypoZen module: 02b-search-panel.js
 // Classic script; shares page globals. Load order: js/modules/load-order.json.
 //
-// The Search panel in the sidebar: results, options, history, and going back after a jump.
+// The Search panel in the sidebar: the box, options, history, and going back after a jump. Its
+// results are 02g-search-results.js.
 
         /**
          * The alt text and source of a line that is nothing but an image, or null.
@@ -63,291 +64,17 @@
             return label.length > 34 ? label.slice(0, 33) + '…' : label;
         }
 
-        // How many result rows to add at a time. Rows are cheap, but a query matching
-        // several thousand times should not build every row before showing the first.
-        const SEARCH_RENDER_CHUNK = 150;
-        let _searchRenderLimit = SEARCH_RENDER_CHUNK;
-        let _searchRenderedQuery = null;
-        // Identifies the row set currently painted, so a step can move the .active class
-        // instead of rebuilding it. Query and match count are in the signature because a
-        // different search can land on the same render limit.
-        let _searchRenderedSig = null;
-        let _searchRenderedList = null;
-
-        /** Extend the rendered window. Bound to the "+N more" row and to scrolling. */
-        window.searchShowMore = function () {
-            if (!findState.matches || _searchRenderLimit >= findState.matches.length) return;
-            _searchRenderLimit += SEARCH_RENDER_CHUNK;
-            updateSearchSidebar();
-        };
-
-        // One listener on the list for every row it will ever hold. The rows used to carry
-        // onclick="" in their markup, which the page's Content-Security-Policy refuses.
-        (function wireSearchResultClicks() {
-            const list = document.getElementById('search-results-list');
-            if (!list) return;
-            list.addEventListener('click', function (e) {
-                const item = e.target && e.target.closest ? e.target.closest('.search-item') : null;
-                if (!item || !list.contains(item)) return;
-                if (item.classList.contains('search-more')) { window.searchShowMore(); return; }
-                const i = parseInt(item.getAttribute('data-i'), 10);
-                if (!(i >= 0)) return;
-                window.findJumpTo(i);
-                try { list.focus({ preventScroll: true }); } catch (eF) {}
-            });
-        })();
-
-        /**
-         * Document line numbers for a list of ascending model-markdown offsets, in one
-         * walk of the blocks.
-         *
-         * The obvious spelling -- markdownOffsetToBlock(off) then modelBlockStartLine(bi)
-         * per row -- is O(blocks) twice per row. Stepping to match 4581 of a 3769-block
-         * document therefore raised the render window to ~4650 rows and cost roughly 26
-         * million iterations (each allocating a string, each calling linesInBlockRaw) on
-         * every single , or . keypress. It looked like a hang because it very nearly was.
-         *
-         * Matches arrive in document order, so one pointer over the blocks answers all of
-         * them: O(blocks + rows), ~8k iterations for the same search.
-         */
-        function documentLinesForModelOffsets(offsets) {
-            const out = new Array(offsets.length);
-            const blocks = DocumentModel.blocks
-                ? DocumentModel.blocks : null;
-            if (!blocks || !blocks.length) { out.fill(1); return out; }
-
-            // Same surface as the offsets themselves: a book's are into its text.
-            const book = DocumentModel.kind === 'epub';
-            const rawOf = function (i) {
-                return book ? DocumentModel.blockText(i)
-                            : String(blocks[i].raw == null ? '' : blocks[i].raw);
-            };
-            let bi = 0;              // block under the pointer
-            let pos = 0;             // char offset of that block's start
-            let line = 1;            // document line of that block's start
-            let raw = rawOf(0);
-            let rawLen = raw.length;
-
-            for (let i = 0; i < offsets.length; i++) {
-                const off = Math.max(0, offsets[i] | 0);
-                // Offsets ascend, so the pointer only ever moves forward.
-                while (bi < blocks.length - 1 && off > pos + rawLen) {
-                    line += linesInBlockRaw(raw);
-                    pos += rawLen + 1;          // +1 for the joining newline
-                    bi++;
-                    raw = rawOf(bi);
-                    rawLen = raw.length;
-                }
-                // Block start alone is wrong: a multi-line paragraph/chapter body would
-                // label every hit with the first line of its block, while the status bar
-                // (and the page) report the real line within the block. Count newlines
-                // from the block start up to the match.
-                let within = 0;
-                const lim = Math.min(Math.max(0, off - pos), rawLen);
-                for (let j = 0; j < lim; j++) {
-                    if (raw.charCodeAt(j) === 10) within++;
-                }
-                out[i] = line + within;
-            }
-            return out;
-        }
-
-        /** 1-based document line for a model-surface match offset (same basis as status Ln). */
-        function documentLineForModelOffset(offset) {
-            const lines = documentLinesForModelOffsets([Math.max(0, offset | 0)]);
-            return lines[0] | 0 || 1;
-        }
-
-        window.updateSearchSidebar = updateSearchSidebar;
         window.rememberSearchQuery = rememberSearchQuery;
-
-        function updateSearchSidebar() {
-            const list = document.getElementById('search-results-list');
-            if (!list) return;
-            // Listeners live on the containers, so they survive the innerHTML rewrites below.
-            wireSearchResultKeys();
-            wireSidebarSearch();
-            updateSidebarSearchCount();
-            if (!findState.query || findState.matches.length === 0) {
-                _searchRenderedSig = '';
-                _searchRenderedList = null;
-                list.innerHTML = '<div class="search-item" style="opacity:0.5;">No results...</div>';
-                return;
-            }
-            let html = '';
-            // One build per render. getFindHaystack() reconstructs the whole search
-            // surface -- for the visual path that is an object per character of the
-            // document -- so calling it twice here doubled the cost of every repaint.
-            let surface;
-            try {
-                surface = getFindHaystack();
-            } catch (eSurf) {
-                list.innerHTML = '<div class="search-item" style="opacity:0.5;">Search failed</div>';
-                return;
-            }
-            const haystack = surface.haystack || '';
-            const qLen = (findState.query || '').length;
-            // escapeHtml lives in a later module; guard so a missing helper cannot blank the list.
-            const esc = escapeHtml;
-            // Render a window of results and extend it as the reader scrolls, rather than
-            // capping the list. The cap was a flat 150: a search with 2135 hits showed the
-            // first 150 and "+1985 more", and those 1985 were unreachable from the list
-            // even though , and . still stepped through every one of them.
-            if (_searchRenderedQuery !== findState.query) {
-                _searchRenderedQuery = findState.query;
-                _searchRenderLimit = SEARCH_RENDER_CHUNK;
-            }
-            // Stepping past the rendered window with , or . must bring it into view rather
-            // than leave the active row unrendered.
-            if (findState.index >= _searchRenderLimit) {
-                _searchRenderLimit = (Math.floor(findState.index / SEARCH_RENDER_CHUNK) + 1)
-                    * SEARCH_RENDER_CHUNK;
-            }
-            const limit = Math.min(findState.matches.length, _searchRenderLimit);
-
-            // Stepping with , or . changes exactly one thing: which row is active. The rows
-            // themselves are identical, so rebuilding their HTML -- and recomputing every
-            // line number to do it -- is pure waste, and it is the common case: one keypress
-            // per step, thousands of rows each time. Move the class instead.
-            const sig = findState.query + '|' + findState.matches.length + '|' + limit;
-            if (_searchRenderedSig === sig && _searchRenderedList === list) {
-                const prev = list.querySelector('.search-item.active');
-                const next = list.children[findState.index];
-                if (next && next !== prev) {
-                    if (prev) prev.classList.remove('active');
-                    next.classList.add('active');
-                    next.scrollIntoView({ block: 'nearest' });
-                    return;
-                }
-                if (next && next === prev) return;
-            }
-            _searchRenderedSig = sig;
-            _searchRenderedList = list;
-
-            const offsets = [];
-            for (let i = 0; i < limit; i++) {
-                const m = findState.matches[i];
-                offsets.push(typeof m === 'number' ? m : m.start);
-            }
-            // Document line numbers, not haystack line numbers.
-            //
-            // Counting newlines in the haystack only works when the haystack IS the file,
-            // which is true for Source and nothing else. The model haystack is
-            // DocumentModel.toMarkdown(), which joins blocks with a single newline and so
-            // loses the blank lines between them: a match on file line 3 was reported as 2.
-            // The visual haystack is block text with our own separators, which is further
-            // adrift still. modelBlockStartLine is the app's own authority for this and is
-            // what the status bar reports.
-            const kind = surface.kind;
-            let lines;
-            if (kind === 'pdf') {
-                // A PDF's results are labelled by page, not line.
-                lines = offsets.map(function (off) { return 'p. ' + window.tzPdfPageOfOffset(off); });
-            } else if (kind === 'source') {
-                lines = lineNumbersForOffsets(haystack, offsets);
-            } else {
-                // The visual path needs the char -> node map to find a block. Build it
-                // once for the whole render: blockIndexForVisualOffset used to rebuild it
-                // per row, so drawing 150 rows rebuilt a 200k-entry index 150 times and a
-                // single search jump cost ~1.6 seconds.
-                if (kind === 'model') {
-                    lines = documentLinesForModelOffsets(offsets);
-                } else {
-                    const visualMap = surface.map;
-                    lines = offsets.map(function (off) {
-                        try { return modelBlockStartLine(blockIndexFromMap(visualMap, off)); }
-                        catch (e) { return 1; }
-                    });
-                }
-            }
-
-            for (let i = 0; i < limit; i++) {
-                const idx = offsets[i];
-
-                // Show the line the match sits on, starting at the line, the way ZenSeek
-                // does. The old window of +/-20 chars around the match started mid-word
-                // behind a leading ellipsis, which threw away most of the context the row
-                // had space for and made every result look alike.
-                const b = lineBoundsAt(haystack, idx);
-                let start = b.start;
-                let leading = '';
-                // Match further along the line: keep it visible. The sidebar shows about 40
-                // characters of a row, and this was 48: a match 40 to 48 characters in sat
-                // behind the row's ellipsis, and two such matches on one line made two rows
-                // that read the same (README, "reader", line 167). Start a few words before
-                // the match, at a word rather than inside one.
-                if (idx - b.start > 24) {
-                    start = idx - 16;
-                    const word = haystack.substring(start, idx).search(/\s\S/);
-                    if (word >= 0) start += word + 1;
-                    leading = '…';
-                }
-                const end = Math.min(b.end, start + 160);
-
-                const before = haystack.substring(start, idx);
-                const hit = haystack.substring(idx, Math.min(idx + qLen, b.end));
-                const after = haystack.substring(idx + qLen, end);
-                const trailing = end < b.end ? '…' : '';
-
-                // A line that is nothing but an image is shown as what it is, rather than
-                // as the markdown that produces it. Searching "scroll" in this document
-                // matches inside an asset path -- large-scroll-mixed-assets/... -- and the
-                // row filled with raw syntax around a hit the reader cannot see anywhere
-                // on the page. The badge says which image without pretending the URL is
-                // prose. Only for image-ONLY lines: an image sitting inside a sentence
-                // still has real text worth quoting.
-                const img = imageOnlyLine(haystack.substring(b.start, b.end));
-                let snippet;
-                let rowExtra = '';
-                if (img) {
-                    rowExtra = ' search-item-image';
-                    snippet = '<span class="search-badge">' +
-                        '<span class="search-badge-icon" aria-hidden="true">\u{1F5BC}</span>' +
-                        esc(imageBadgeLabel(img)) + '</span>';
-                } else {
-                    snippet = esc(leading + before) +
-                        '<strong>' + esc(hit) + '</strong>' +
-                        esc(after + trailing);
-                }
-
-                const active = (i === findState.index) ? ' active' : '';
-                const tip = img
-                    ? ((kind === 'pdf' ? '' : 'Line ') + lines[i] + ' — image (match in path) — click to jump · '
-                        + (i + 1) + ' of ' + findState.matches.length)
-                    : ((kind === 'pdf' ? '' : 'Line ') + lines[i] + ' — match ' + (i + 1) + ' of ' + findState.matches.length);
-                // Clicks are handled by wireSearchResultClicks (no inline handlers: CSP).
-                html += '<div class="search-item' + rowExtra + active + '" data-i="' + i + '"' +
-                    ' title="' + tip.replace(/"/g, '&quot;') + '">' +
-                    '<span class="search-line">' + lines[i] + '</span>' +
-                    '<span class="search-text">' + snippet + '</span></div>';
-            }
-            if (findState.matches.length > limit) {
-                const rest = findState.matches.length - limit;
-                html += `<div class="search-item search-more" ` +
-                    `title="Show more results">+${rest} more — click or scroll to show ` +
-                    `${Math.min(rest, SEARCH_RENDER_CHUNK)}</div>`;
-            }
-            // innerHTML resets scrollTop, which would fight scrolling to the end of the
-            // list to load the next chunk. Put the reader back where they were.
-            const scroller = list.closest('.sidebar-content');
-            const keepScroll = scroller ? scroller.scrollTop : 0;
-            list.innerHTML = html;
-            if (scroller && keepScroll && scroller.scrollTop !== keepScroll) {
-                scroller.scrollTop = keepScroll;
-            }
-            
-            // Scroll active item into view
-            const activeEl = list.querySelector('.active');
-            if (activeEl) {
-                activeEl.scrollIntoView({ block: 'nearest' });
-            }
-        }
 
         // How long the sidebar search box waits after the last keystroke before handing
         // focus to the results. Typing must not be interrupted, but a user who stops
         // should get the navigation keys without reaching for Enter or the mouse.
         const SIDEBAR_SEARCH_IDLE_MS = 3000;
-        const SIDEBAR_SEARCH_DEBOUNCE_MS = 2000;
+        // Results come as you type, a moment after a key. A document that takes long to search
+        // waits longer, so that typing is never held up by it.
+        const SIDEBAR_SEARCH_DEBOUNCE_MS = 250;
+        let _lastSearchMs = 0;
+        function searchDelay() { return Math.min(2000, Math.max(SIDEBAR_SEARCH_DEBOUNCE_MS, _lastSearchMs * 5)); }
         let _sidebarSearchDebounce = null;
         let _sidebarSearchIdle = null;
 
@@ -491,6 +218,14 @@
             }
         }
 
+        /** Searches, and makes current the match nearest to where the reader is. Goes nowhere. */
+        function searchFromHere(q) {
+            runFind(q, false, { navigate: false });
+            window.syncSearchIndexToLocation();
+            updateSidebarSearchCount();
+            updateSearchSidebar();
+        }
+
         function wireSearchOptionButtons() {
             for (const [btn, box] of searchOptions()) {
                 if (btn.__tzWired) continue;
@@ -503,10 +238,7 @@
                     // screen and leaving them stale is worse than not offering the option.
                     const input = document.getElementById('sidebarSearchInput');
                     const q = (input && input.value) || findState.query || '';
-                    if (q) {
-                        runFind(q, false, { navigate: false });
-                        updateSidebarSearchCount();
-                    }
+                    if (q) searchFromHere(q);
                 });
                 // The find bar can change them too.
                 box.addEventListener('change', function () {
@@ -870,26 +602,18 @@
                 if (!input.value) {
                     _sidebarSearchDebounce = null;
                     rememberLastSearchText('');
-                    runFind('', false, { navigate: false });
-                    if (typeof syncSearchIndexToLocation === 'function') {
-                        try { syncSearchIndexToLocation(); } catch (eSync) {}
-                    }
-                    updateSidebarSearchCount();
-                    updateSearchSidebar();
+                    searchFromHere('');
                     armSidebarSearchIdle();
                     return;
                 }
                 
                 _sidebarSearchDebounce = setTimeout(() => {
                     _sidebarSearchDebounce = null;
+                    const began = performance.now();
                     rememberLastSearchText(input.value);
-                    runFind(input.value, false, { navigate: false });
-                    if (typeof syncSearchIndexToLocation === 'function') {
-                        try { syncSearchIndexToLocation(); } catch (eSync) {}
-                    }
-                    updateSidebarSearchCount();
-                    updateSearchSidebar();
-                }, SIDEBAR_SEARCH_DEBOUNCE_MS);
+                    searchFromHere(input.value);
+                    _lastSearchMs = performance.now() - began;
+                }, searchDelay());
                 armSidebarSearchIdle();
             });
 
@@ -978,19 +702,6 @@
             if (!list || list.__tzKeysWired) return;
             list.__tzKeysWired = true;
 
-            // Reaching the end of the list pulls in the next chunk. The sidebar content is
-            // the scroller, not the list itself.
-            const scroller = list.closest('.sidebar-content');
-            if (scroller && !scroller.__tzMoreWired) {
-                scroller.__tzMoreWired = true;
-                scroller.addEventListener('scroll', function () {
-                    if (!findState.matches || !findState.matches.length) return;
-                    if (_searchRenderLimit >= findState.matches.length) return;
-                    const nearEnd = scroller.scrollTop + scroller.clientHeight
-                        >= scroller.scrollHeight - 60;
-                    if (nearEnd) window.searchShowMore();
-                }, { passive: true });
-            }
             list.addEventListener('keydown', (e) => {
                 if (e.ctrlKey || e.metaKey || e.altKey) return;
                 if (isPaginatedLayout() && PageMap.step) {

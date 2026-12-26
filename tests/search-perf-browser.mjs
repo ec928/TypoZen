@@ -91,7 +91,10 @@ async function main() {
                 worstStep: Math.round(Math.max.apply(null, times)),
                 rebuilt: !document.querySelector('#search-results-list [data-witness]'),
                 activeCount: list.querySelectorAll('.search-item.active').length,
-                activeIsCurrent: list.querySelector('.search-item.active') === list.children[findState.index]
+                activeIsCurrent: (function () {      // the row the current match is in: the last that starts at or before it
+                    const row = list.querySelector('.search-item.active'), next = row.nextElementSibling;
+                    return +row.dataset.i <= findState.index && (!next || !next.dataset.i || +next.dataset.i > findState.index);
+                })()
             };
         });
 

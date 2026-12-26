@@ -98,7 +98,7 @@ try {
         const rows = Array.from(document.querySelectorAll('#search-results-list .search-item .search-line')).map(s => s.textContent.trim());
         return rows.length >= 2 ? rows : null;
     }, 6000);
-    ok(side && side.includes('p. 1') && side.includes('p. 3'), 'the Search sidebar lists hits by page', JSON.stringify(side));
+    ok(side && side.includes('1') && side.includes('3'), 'the Search sidebar lists hits by page', JSON.stringify(side));
     await app.eval(() => { const inp = document.getElementById('sidebarSearchInput'); inp.value = ''; inp.dispatchEvent(new Event('input', { bubbles: true })); window.tzPdfState(); });
     await app.eval(() => { openGoToPageDialog(); document.getElementById('gotoModalPage').value = '1'; document.getElementById('gotoModalOk').click(); });
     await sleep(800);
@@ -128,18 +128,20 @@ try {
     const sp = stats ? stats.slice(6).split(',') : [];
     ok(sp.length >= 9 && +sp[0] > 10 && sp[4] === '3' && sp[5] === '3' && sp[8] === 'pdf', 'the status bar gets the PDF\'s word count and page 3 of 3', stats);
 
-    // The toolbar's 2 Columns and Pages buttons drive the PDF viewer's spread and page modes.
-    await app.eval(() => { handleCommand('view_set:columns:2'); handleCommand('view_set:scroll:pagination'); });
+    // The toolbar's layout buttons drive the PDF viewer's spread and page modes.
+    await app.eval(() => { handleCommand('view_set:layout:pages'); });
     const modes = await waitFor(app, () => { const v = document.querySelectorAll('#pdfView .spread').length; const p = window.tzPdfState().page; return v ? { spreads: v, page: p } : null; }, 3000);
-    ok(modes && modes.page === 3, 'two columns shows spreads and keeps the page', JSON.stringify(modes));
-    await app.eval(() => { handleCommand('view_set:columns:1'); });
+    ok(modes && modes.page === 3, '2 Pages shows spreads and keeps the page', JSON.stringify(modes));
+    await app.eval(() => { handleCommand('view_set:layout:page'); });
     await sleep(300);
     await app.eval(() => { window.tzPdfState(); document.getElementById('pdfView').dispatchEvent(new WheelEvent('wheel', { deltaY: -100, bubbles: true, cancelable: true })); });
-    ok(await waitFor(app, () => window.tzPdfState().page === 2, 2000), 'in Pages mode the wheel turns back a page');
+    ok(await waitFor(app, () => window.tzPdfState().page === 2, 2000), 'in 1 Page the wheel turns back a page');
     await app.eval(() => { openGoToPageDialog(); document.getElementById('gotoModalPage').value = '3'; document.getElementById('gotoModalOk').click(); });
     await waitFor(app, () => window.tzPdfState().page === 3, 2000);
 
     // Zoom scales the PDF itself: Ctrl+wheel in the page, and the menu / Ctrl+plus via the host.
+    // The window is wider for 2 Pages, and takes up to a second to narrow again.
+    for (let was = 0, now = -1; was !== now;) { was = now; await sleep(700); now = await app.eval(() => innerWidth); }
     const scale0 = await app.eval(() => document.querySelector('#pdfView .page').getBoundingClientRect().width);
     await app.eval(() => document.getElementById('pdfView').dispatchEvent(new WheelEvent('wheel', { deltaY: -100, ctrlKey: true, bubbles: true, cancelable: true })));
     const scale1 = await waitFor(app, () => { const w = document.querySelector('#pdfView .page').getBoundingClientRect().width; return w > 0 ? w : null; }, 1500);
@@ -152,8 +154,8 @@ try {
     await app.eval(() => postMsg('zoom:reset'));
     ok(await waitFor(app, () => Math.abs(document.querySelector('#pdfView .page').getBoundingClientRect().width - window.__tzW0) < 3, 3000), 'Reset returns to the fit');
 
-    await app.eval(() => { handleCommand('view_set:scroll:scroll'); });
-    ok(await waitFor(app, () => !document.querySelector('#pdfView .spread') && window.tzPdfState().page === 3, 3000), 'back to one column, still on page 3');
+    await app.eval(() => { handleCommand('view_set:layout:scroll'); });
+    ok(await waitFor(app, () => !document.querySelector('#pdfView .spread') && window.tzPdfState().page === 3, 3000), 'back to Scroll, still on page 3');
     await sleep(1500);                                   // past the position report's debounce
 
     await app.eval(() => applyTheme({ Name: 'Probe Light', Bg: '#FFFFFF', Tx: '#111111', Hi: '#2255CC' }));

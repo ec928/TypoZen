@@ -197,6 +197,31 @@
             return !!s && placeSelection(s.a, s.f);
         }
 
+        /**
+         * A document nobody has clicked or typed in yet has no caret, and the browser drew one in the corner
+         * of the page: Delete did nothing there and Right skipped the first line (Ed, 2026-12-26). It gets one
+         * at the start of the text on screen, and again there when the view has moved since. Not a place
+         * anyone chose, so a change of tab or view does not carry it (startCaretStands).
+         */
+        let _startCaret = null;
+        function startCaretStands() { return !!_startCaret && !!_sel && _sel.doc === _caretDocGen && isCaret(_sel) && sameSpot(_sel.a, _startCaret); }
+        function startCaret() {
+            const on = document.activeElement;
+            if (state.mode === 'source' || !editor.isContentEditable || _mouseDown || (on !== editor && !editor.contains(on))) return;
+            // With nothing remembered, a caret at the start of the first line here is the browser's own, from
+            // taking the keyboard.
+            const live = window.getSelection(), fresh = !_sel || _sel.doc !== _caretDocGen;
+            const p = fresh && live.rangeCount && live.isCollapsed ? pointInLine(live.anchorNode, live.anchorOffset) : null;
+            const browsers = !!p && !p.offset && !p.pics && lineOnPage(p.index) === editor.querySelector('.block');
+            if (!browsers && (currentSelection() ? !startCaretStands() || viewCaretIsShown() : !caretIsLost())) return;
+            const range = startOfTextInView();
+            if (!range) return;
+            selectRange(range);
+            rememberSelection(true);
+            _startCaret = _sel && _sel.a;
+            updateActiveBlock();
+        }
+
         /** The selection in one line, as { start, end, text }; null when it is not all in that line. */
         function getPlainOffsetsInBlock(block) {
             const s = currentSelection(), i = DocumentModel.modelIndexOfEl(block);
@@ -578,7 +603,7 @@
             if (state.mode === 'source') { sourceEditor.focus(); return true; }      // it keeps its own selection
             const s = currentSelection(), lost = caretIsLost(), bare = window.getSelection().isCollapsed;
             if (editor.isContentEditable && !editor.contains(document.activeElement)) focusEditorNoScroll();
-            if (!s) return false;
+            if (!s) { startCaret(); return false; }
             if (lost || (bare && !isCaret(s) && opts && opts.needRange)) placeSelection(s.a, s.f);
             return true;
         }
@@ -626,11 +651,14 @@
                 const editKey = /^(Backspace|Delete|Enter|Tab|ArrowUp|ArrowDown|ArrowLeft|ArrowRight|Home|End)$/.test(k)
                     && !e.altKey;
                 if (!printable && !editKey) return;
+                startCaret();
+                _startCaret = null;
                 bringCaretBack();
             } catch (eK) {}
         }, true);
 
         editor.addEventListener('focus', function () {
+            startCaret();
             updateActiveBlock();
         });
         editor.addEventListener('keyup', function (e) {

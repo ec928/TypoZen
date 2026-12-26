@@ -78,7 +78,7 @@ try {
     await settledApp(app, 20000);
     const back = await app.eval(wherePage);
     info('back on the first tab at block ' + back.at + ' of ' + back.blocks);
-    assert(Math.abs(back.at - landed) <= 40,
+    assert(Math.abs(back.at - landed) <= 1,
         'switching back returns to where reading stopped (' + back.at + ' vs ' + landed + ')');
 } finally {
     await app.close();
@@ -101,6 +101,9 @@ try {
     info('restored tab sits at block ' + restored.at + ' of ' + restored.blocks +
          ', left at ' + landed);
     assert(restored.at > 0, 'a restored tab does not open at the top');
+    // It began a paragraph higher each time, and nobody noticed while 40 lines were let pass.
+    const saved = Math.max(...resumeLines.map(l => parseInt(l.slice(7), 10)));
+    assert(Math.abs(restored.at - saved) <= 1, 'but at the line it was saved at (' + restored.at + ' vs ' + saved + ')');
 } finally {
     await app.close();
 }

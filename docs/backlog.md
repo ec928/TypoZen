@@ -27,6 +27,59 @@ because a package's Run entry is private to it.
 waiting copy is running. If so the update goes in at the next restart. Watch the first one after 0.32.1.
 **To look at on the main PC:** sign-in with it on, and memory there.
 
+## 0.33.8 -- **released** 2026-12-26
+
+**Quieter highlights on what is selected** (Ed, 2026-12-26: "simply an indicator"). One fixed 28% of the accent looked twice
+as strong in some themes as in others. The app now works out the share for each theme, 12% to 25%, from its page and accent
+colours: `architecture.md`, `DialogTheme.SelectedAlpha`. The border round selected tabs is gone. Selected
+text is as it was.
+
+**A clearer sidebar** (Ed, 2026-12-26, from the look of the first Marks design). One flat strip of tabs, the current one
+underlined; rows in the theme's text colour, with line numbers, chapters and pages in a quieter shade of it instead of plain
+grey; Marks rows at the size and spacing of the Outline's; the current row is a fill and bold, without the bar at its left.
+In the Outline only the title and the chapter you are in are bold. The sidebar's tab and row take 70% of the tint the menu
+bar's buttons do: in the very same tint they looked louder, being so much bigger.
+
+**Search results** (Ed, 2026-12-26). One row for each line with a match, not one for each match ("the" in the README: 389
+rows, not 1,443). The number comes first, then two lines of what the page says, without the Markdown; Source and code keep
+theirs. A PDF's rows have the page, a book's how far through. The current match is solid accent in the list and the text, the
+others keep their own colour on a wash. Results come a quarter of a second after a key (it was two seconds). "Match case" and
+"Whole word" are written out. Fixed with it: scrolling the list to its end adds more rows, and adding them no longer goes back
+to the top; the list and the text could light different matches after a new search or an option. `search-results-browser`.
+A search for a common word from the middle of a very long book froze the app; it now takes under half a second (124,269 matches
+in an 8-million-character omnibus).
+Left for later: marks beside the scroll bar showing where the matches are.
+
+**Mark this paragraph marks the one the cursor is in** (Ed, 2026-12-26). A mark is named by its words as Preview shows them
+(it kept the Markdown's stars); older ones are put right when the file is opened. It always took the first line on screen; now that is
+only for when the cursor is not on screen (`cursorBlock`), in documents, Source, books and PDFs, and with `Ctrl+Shift+M`.
+After it, typing goes on where it was. The ribbon is beside a heading's words, not in the space above them. Read Aloud in a
+PDF starts at the top of the view once the cursor has been scrolled away, as it does elsewhere. `mark-cursor-browser`.
+
+**View > Font uses the fonts that come with the app** (Ed, 2026-12-26). Serif is Literata (it was Georgia), Sans-Serif is Inter
+(it was Segoe UI), and there is a Mono, JetBrains Mono. One table, `FontOverrides`. Fixed with it: in Source the override never
+reached the words, which stayed in the theme's font; and changing it keeps the place in the text.
+
+**Tidier window** (Ed, 2026-12-26). Pages start 11 px below the toolbar (2 before), in Preview, Reader and books, and hold as many lines: the room is the
+foot's. The status bar is one shade, "Saved" is plain text beside its green dot and
+"Unsaved" stands out. As the window narrows, both groups of buttons in the menu bar turn to icons before either goes. Outline levels step in evenly, its rows are closer together, and the sidebar's
+scroll bar shows while the pointer or the keyboard is in the sidebar. Each tab comes back exactly where it was after TypoZen closes, its caret included (the view used to begin a paragraph higher each time), and a document nobody has clicked in starts with the caret in its first line on screen, not in the corner of the page. Two columns show one page number, at the right. The status bar's text has 6 px above it and 7 below, counting the resize strip (it was 4 and 10), and a maximized window no longer runs a few pixels past the screen's edges. With more tabs than fit, no gap is held before the first tab for an arrow that has nothing to scroll back to. The theme button shows the theme's name alone, in normal weight and slightly faded (90%), and the scrubber's bookmark ticks are as tall as its section marks, clear of the status bar's line. Icons, text, scrubber and status bar share one left edge and one right edge, 16 px from the window's (Narrow margins were 22). `---` is as thin as the line under a title, and the menu bar has one layout control, `Scroll | 1 Page | 2 Pages`, for `1 Col | 2 Col` and `Scroll | Pages` (four pairs, of which a document has three, and Scroll was locked in two columns); each group set into the bar in the page's colour, the chosen button tinted with the accent, by one rule in every theme (light ones had a white button with accent words, too loud); Read Aloud a plain icon; the divider beside the sidebar button, and the Library's over it, 12 px closer to their neighbours at 175%; the window's own buttons 30 units wide with symbols of 8, not 46 and 10, so the close button's cross ends in line with the buttons under it and the tabs have 84 px more; and the bar 30 units high, not 37 (52 px, not 65, on Ed's laptop at 175%). **Still to tidy:** the tests ask for `view_set:columns` and `view_set:scroll`, which nothing else sends; move them to `view_set:layout` and take the two and their locks out of `resolveViewState`. A document's heading no longer has a book's room (1.25em) on top of its blank lines. **Fixed with it:** each document tab keeps its layout, across restarts too (scrolling and 1 Page came back as whichever was used last, and 1 Page not at all after a restart); Source or Reader and back to Preview returns to the layout it had, not to one column scrolling; Reader, from far down a long scrolled document, opens at that place and not hundreds of lines back; typing at the top of a page that begins partway through a paragraph turned back a page; changing to two columns could turn back from the page the caret is on; the status bar's line number went to the
+top line on screen when the page lost the keyboard, though the shaded line had not moved, and stayed behind when pages were turned.
+
+**Tabs show more of their names** (Ed, 2026-12-26: "READM..." had the widest tab and the fewest letters). The tab you are in has
+its whole name, up to a third of the strip; its × shows with the mouse over it, as on the others, and a middle-click closes a tab.
+A name too long fades out instead of ending in dots, and keeps its star for unsaved changes, which the dots hid. The accent
+runs round the tab's corners, and the Library button's. Fixed with it: after widening the window the arrows stayed though
+everything fitted. The strip has its own file, `TypoZen_TabStrip.cs`.
+
+**Four refinements** (Ed, 2026-12-26). *Quiet text can be read in every theme:* other tabs' names, the status bar and the theme's
+name were faded by one share for all, which left them at 2.7:1 to 3.6:1 in Latte and Rosé Pine Dawn. Now at least 4.5:1, or 85% of what the
+theme gives its own text (Solarized's is hardly more): `DialogTheme.Quiet`. Dark themes hardly change. *Less room round `---`:* the
+rule took a line of text's height on top of the blank lines beside it; those are as they were. *Inline code* is the accent on its fill,
+without bold or a border, in JetBrains Mono, in Preview and Source. Fenced blocks stay in Consolas: the JetBrains Mono in the app has no
+box-drawing characters, so diagrams would not line up. *Status bar:* a person speaking and "Heart" for "Voice: Heart (Kokoro)", which the tooltip says; the same gap
+between all its items; and a heading may take 280 units, not 220.
+
 ## 0.33.7 -- **released** 2026-12-26
 
 One path for every edit (Ed, 2026-12-25), and the editor split into files with one job each: `architecture.md`, "Design
@@ -110,7 +163,7 @@ eight. So: remove items, do not rearrange them.
   (Sidebar, ZenMode, Fullscreen, Focus Mode, Typewriter Scrolling); Reset View Settings.
   Submenus say what they are set to, and size, spacing and margins are minus and plus. The menu stays
   open while the look of the text is changed.
-- **Status bar** names the voice in words ("Voice: George (Windows)"), without a second Read Aloud
+- **Status bar** names the voice beside a symbol of its own, a person speaking, not a second Read Aloud
   symbol. The theme and voice names still open their menus, and the zoom opens View > Zoom's (Ed, 0.33.0).
 
 Tests: `menu-bar-app`, `view-menu-app`, `settings-app`.

@@ -59,6 +59,11 @@
             return !!document.activeElement && document.activeElement.id === 'replaceInput';
         }
 
+        function typingInText() {
+            const on = document.activeElement;
+            return !!on && (editor.contains(on) || isSourceNode(on));
+        }
+
         function focusFindInput(selectAll) {
             const input = document.getElementById('findInput');
             if (!input || !isFindBarOpen()) return false;
@@ -572,27 +577,26 @@
          */
         const SRC_HL_MAX_MARKS = 8000;
 
-        function invalidateSourceHighlights() {
+        /**
+         * The text was edited, in Preview or Source: what was found is where it was before, and the
+         * count, the list and its line numbers with it. So the search runs again, shortly; until then
+         * the marks move with the text on their own. (Painting the old places again slid every mark
+         * after the edit along one character per keystroke: Ed, 2026-09-27.) A search made meanwhile,
+         * Replace's own, takes its place.
+         */
+        function searchAgainSoon() {
             _srcHlSig = '';
-            if (!(findState.query && findState.matches && findState.matches.length)) {
-                clearSourceHighlights();
-                return;
-            }
-            // findState.matches are offsets into the text BEFORE this edit. Painting them
-            // again put every mark after the edit that many characters too early: typing
-            // above a hit slid its mark left one character per keystroke (Ed, 2026-09-27).
-            // So the search itself is re-run on the new text, shortly; until then the
-            // marks move with the text on their own (decorations map through edits).
-            clearTimeout(_srcSearchRefresh);
-            _srcSearchRefresh = setTimeout(function () {
-                const q = findState.query;
-                if (!q || state.mode !== 'source') return;
-                try { runFind(q, true, { navigate: false }); } catch (eF) {}
-                try { updateSearchSidebar(); } catch (eS) {}
-                try { updateSidebarSearchCount(); } catch (eC) {}
+            clearTimeout(_searchAgain);
+            if (!findState.query) return;
+            _searchAgain = setTimeout(function () {
+                const unseen = findState.unseen;
+                runFind(findState.query, true, { navigate: false });
+                findState.unseen = unseen;
+                updateSearchSidebar();
+                updateSidebarSearchCount();
             }, 300);
         }
-        let _srcSearchRefresh = 0;
+        let _searchAgain = 0;
 
         function clearSourceHighlights() {
             _srcHlSig = '';
@@ -958,7 +962,8 @@
             // timeouts stacked with resume and external_find retries, and the pages thrashed.
             // A picture's height often arrives late, and moves it.
             requestAnimationFrame(function () {
-                if (!image) setTimeout(paint, 120);
+                // Unless another match, or another search, has come since: it brought this one back.
+                if (!image) setTimeout(function () { if (match === findState.matches[findState.index]) paint(); }, 120);
                 else if (!isPaginatedLayout()) ensureModelBlockVisible(blockIdx, { topPad: 48 });
             });
             pinStatusLineAfterJump(matchLine);
@@ -1072,12 +1077,13 @@
                         bestIdx = i; // fallback to last
                     }
                 } else {
-                    // Model/visual mode: compare document line numbers
+                    // Model/visual mode: compare document line numbers. All of them in one walk: a
+                    // walk for each froze a long book for as long as anyone waited.
+                    const lineOf = findState.kind === 'model'
+                        ? documentLinesForModelOffsets(findState.matches.map(function (m) { return m.start; })) : null;
                     for (let i = 0; i < findState.matches.length; i++) {
-                        let matchLine = 1;
-                        if (findState.kind === 'model') {
-                            matchLine = documentLineForModelOffset(findState.matches[i].start);
-                        } else if (findState.kind === 'visual') {
+                        let matchLine = lineOf ? lineOf[i] : 1;
+                        if (findState.kind === 'visual') {
                             // For visual, use block start line as approximation
                             try {
                                 const blk = findState.ranges && findState.ranges[i]
@@ -1097,13 +1103,14 @@
                 }
 
                 findState.index = bestIdx;
+                paintMatches();
                 updateFindCount();
-                updateSearchSidebar();
             } catch (e) {}
         };
 
         function runFind(query, keepIndex, options) {
             const navigate = !!(options && options.navigate);
+            clearTimeout(_searchAgain);
             findState.unseen = false;
             const q = (query == null ? '' : String(query));
             findState.query = q;
@@ -1133,8 +1140,7 @@
                 findState.index = findState.matches.length > 0 ? 0 : -1;
             }
             // Force sidebar list rebuild (empty-state sig must not stick when hits arrive).
-            _searchRenderedSig = '';
-            _searchRenderedList = null;
+            forgetSearchList();
 
             // navigate=false: update count/highlights only — do NOT move caret/scroll.
             // Source used to always scroll even on recount; mode switch / tab restore then
@@ -1169,7 +1175,9 @@
             }
             updateFindCount();
             setFindStatus(findState.matches.length === 0 ? 'No results' : '');
-            if (isFindBarOpen() && !typingReplacement()) focusFindInput(false);
+            // Searching again as the text is edited leaves the keyboard in it: with the bar open in
+            // Source, all but the first letter typed went into the bar's box (2026-12-26).
+            if (isFindBarOpen() && !typingReplacement() && (navigate || !typingInText())) focusFindInput(false);
         }
 
         function setFindStatus(text) {
@@ -1293,10 +1301,15 @@
             const i = findState.matches.findIndex(m => m.start >= from);
             findState.index = i < 0 ? 0 : i;
             findState.unseen = true;
+            paintMatches();
             updateFindCount();
-            if (findState.kind === 'model') {
-                try { highlightModelMatchInMountedDom(findState.matches[findState.index], false); } catch (e) {}
-            } else if (findState.kind === 'source') paintSourceHighlights();
+        }
+
+        /** Marks the matches on screen, and the current one, without going anywhere. */
+        function paintMatches() {
+            if (findState.kind === 'source') paintSourceHighlights();
+            else if (findState.kind === 'pdf') window.tzPdfShowMatches(findState.matches, findState.index, false);
+            else repaintFindHighlights();
         }
 
         window.findStepGlobal = findStep;

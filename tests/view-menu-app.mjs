@@ -54,7 +54,7 @@ async function clickUntil(item, test, label) {
     await sleep(150);   // view_state reaches the host
     return menu('state');
 }
-const ticks = (m) => ['mViewSource', 'mViewPreview', 'mViewReader', 'mViewColumn1', 'mViewColumn2', 'mViewScroll', 'mViewPages']
+const ticks = (m) => ['mViewSource', 'mViewPreview', 'mViewReader', 'mLayoutScroll', 'mLayoutPage', 'mLayoutPages', 'mLayoutSpreads']
     .filter(n => m && m[n] && m[n].checked).join(' ');
 
 try {
@@ -68,29 +68,27 @@ try {
     info('opened: ' + JSON.stringify(await view()) + '; ticks ' + ticks(premise));
 
     console.log('\n=== two pages, from the menu ===');
-    let m = await clickUntil('mViewColumn2', s => s.columns === 2, 'View > Layout > 2 Columns gives two columns');
-    // Two columns are always pages (the toolbar's "Two columns use pages"): Scroll and Pages
-    // lock, and the menu greys both with Pages ticked, as the buttons are.
-    assert((await view()).scroll === 'pagination', 'two columns are two pages');
-    assert(ticks(m) === 'mViewPreview mViewColumn2 mViewPages', 'ticks show Preview, 2 Columns, Pages (' + ticks(m) + ')');
-    assert(!m.mViewScroll.enabled && !m.mViewPages.enabled, 'Scroll and Pages are greyed while two columns hold them');
-    const locked = await menu('click:mViewScroll');
-    assert(locked.clicked === 'disabled' && (await view()).scroll === 'pagination', 'a greyed Scroll cannot be chosen');
+    let m = await clickUntil('mLayoutPages', s => s.columns === 2 && s.scroll === 'pagination', 'View > Layout > 2 Pages gives two pages');
+    assert(ticks(m) === 'mViewPreview mLayoutPages', 'ticks show Preview, 2 Pages (' + ticks(m) + ')');
+    assert(!m.mLayoutSpreads.enabled, 'two pages, scrolling, is a PDF\'s alone');
+    m = await clickUntil('mLayoutScroll', s => s.columns === 1 && s.scroll === 'scroll', 'Scroll is one click from two pages');
+    m = await clickUntil('mLayoutPages', s => s.columns === 2 && s.scroll === 'pagination', 'and two pages one click from Scroll');
     assert(m.menuViewLayout.enabled && m.mViewSource.enabled && m.mViewReader.enabled, 'everything is live on a Markdown file');
     assert(m.mGoToPage.enabled, 'Edit > Go to Page is live in pages');
 
     console.log('\n=== modes ===');
     m = await clickUntil('mViewSource', s => s.mode === 'source', 'View > Source gives Source');
     assert(m.mViewSource.checked && !m.mViewPreview.checked, 'Source is ticked (' + ticks(m) + ')');
-    const v = await view();
-    assert(m.mViewColumn2.checked === (v.columns === 2) && m.mViewPages.checked === (v.scroll === 'pagination'),
-        'the Layout ticks follow what Source really shows (' + JSON.stringify(v) + ', ticks ' + ticks(m) + ')');
+    assert(ticks(m) === 'mViewSource mLayoutScroll' && m.mLayoutScroll.enabled && !m.mLayoutPage.enabled && !m.mLayoutPages.enabled, 'Source only scrolls (' + ticks(m) + ')');
     m = await clickUntil('mViewReader', s => s.mode === 'reader', 'View > Reader gives Reader');
-    assert(m.mViewReader.checked, 'Reader is ticked (' + ticks(m) + ')');
-    m = await clickUntil('mViewPreview', s => s.mode === 'preview', 'View > Preview gives Preview');
-    m = await clickUntil('mViewColumn1', s => s.columns === 1, 'View > Layout > 1 Column gives one column');
-    m = await clickUntil('mViewScroll', s => s.scroll === 'scroll', 'View > Layout > Scroll gives scrolling');
-    assert(ticks(m) === 'mViewPreview mViewColumn1 mViewScroll', 'and the ticks follow (' + ticks(m) + ')');
+    assert(m.mViewReader.checked && !m.mLayoutScroll.enabled && m.mLayoutPage.enabled && m.mLayoutPages.enabled, 'Reader is ticked, and is only ever in pages (' + ticks(m) + ')');
+    m = await clickUntil('mViewPreview', s => s.mode === 'preview' && s.columns === 2, 'View > Preview gives Preview, in its two pages again');
+    await clickUntil('mLayoutScroll', s => s.scroll === 'scroll', 'control: scrolling');
+    await clickUntil('mViewReader', s => s.scroll === 'pagination', 'Reader is in pages');
+    m = await clickUntil('mViewPreview', s => s.scroll === 'scroll', 'and Preview scrolls again after it');
+    m = await clickUntil('mLayoutPage', s => s.columns === 1 && s.scroll === 'pagination', 'View > Layout > 1 Page gives one page');
+    m = await clickUntil('mLayoutScroll', s => s.scroll === 'scroll', 'View > Layout > Scroll gives scrolling');
+    assert(ticks(m) === 'mViewPreview mLayoutScroll', 'and the ticks follow (' + ticks(m) + ')');
     assert(!m.mGoToPage.enabled, 'Edit > Go to Page is greyed in Scroll, which has no pages');
 
     console.log('\n=== a book: no Source, no Preview ===');
@@ -144,6 +142,34 @@ try {
     const pdf = await until(() => app.eval(() => window.tzPdfState && window.tzPdfState() && window.tzPdfState().pages ? window.tzPdfState() : null), 15000);
     assert(!!pdf && pdf.pages >= 3, 'the PDF opened (' + JSON.stringify(pdf && { pages: pdf.pages, page: pdf.page }) + ')');
     m = await until(async () => { const s = await menu('state'); return s && s.mGoToPage.enabled ? s : null; }, 3000) || await menu('state');
+    const pdfTicks = 'mViewReader mLayoutScroll';
+    m = await until(async () => { const s = await menu('state'); return ticks(s) === pdfTicks ? s : null; }, 3000) || await menu('state');
+    assert(ticks(m) === pdfTicks && !m.mViewPreview.enabled && ['mLayoutScroll', 'mLayoutPage', 'mLayoutPages', 'mLayoutSpreads'].every(n => m[n].enabled), 'a PDF has all four layouts (' + ticks(m) + ')');
+    for (const [item, want] of [['mLayoutSpreads', '2 scroll'], ['mLayoutPages', '2 pagination'], ['mLayoutPage', '1 pagination'], ['mLayoutScroll', '1 scroll']]) {
+        await menu('click:' + item);
+        const got = await until(() => app.eval((w) => { const s = window.tzPdfState(); return s.cols + ' ' + s.scroll === w; }, want), 3000);
+        await sleep(150); m = await menu('state');
+        assert(got && ticks(m) === 'mViewReader ' + item, item + ' lays the PDF out so (' + ticks(m) + ')');
+    }
+
+    console.log('\n=== the controls are right again after a tab or the Library that has none ===');
+    const doc1 = 'mViewPreview mLayoutPages';
+    const settled = async (want) => await until(async () => { m = await menu('state'); return ticks(m) === want; }, 4000);
+    const openTab = (p) => editorPage.evaluate((f) => postMsg('open_file_path:' + f), p);
+    await openTab(doc); await until(async () => (await menu('state')).mViewPreview.enabled, 5000); await menu('click:mLayoutPages');
+    assert(await settled(doc1), 'control: the document is in two pages (' + ticks(m) + ')');
+    for (const [name, there] of [['a picture', () => openTab(path.join(__dirname, 'native-sample.png'))], ['the PDF', () => openTab(path.join(__dirname, 'pdf-sample.pdf'))]]) {
+        await there(); await sleep(1200); m = await menu('state');
+        if (name === 'a picture') assert(!m.menuViewLayout.enabled && !m.mViewPreview.enabled, 'a picture has no layout');
+        await openTab(doc);
+        assert(await settled(doc1) && m.mViewSource.enabled && m.mLayoutScroll.enabled && !m.mLayoutSpreads.enabled, 'the document after ' + name + ' (' + ticks(m) + ')');
+    }
+    for (const [name, p, want] of [['the document', doc, doc1], ['the PDF', path.join(__dirname, 'pdf-sample.pdf'), pdfTicks]]) {
+        await openTab(p); assert(await settled(want), 'control: ' + name + ' (' + ticks(m) + ')');
+        for (let i = 0; i < 2; i++) { await editorPage.evaluate(() => postMsg('shortcut:library')); await sleep(900); }
+        assert(await settled(want) && m.menuViewLayout.enabled, name + ' after the Library over it (' + ticks(m) + ')');
+    }
+    m = await menu('state');
     assert(m && m.mGoToPage.enabled, 'Edit > Go to Page is live on a PDF (' + JSON.stringify(m && { go: m.mGoToPage, edit: m.menuEdit, pages: m.mSavePdfPages }) + ')');
     const kb = (await app.surface()).keyboard;
     await kb.down('Control'); await kb.press('g'); await kb.up('Control');

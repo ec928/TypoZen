@@ -1049,6 +1049,7 @@
             try { clearWarmPageChunk(); } catch (eW) {}
             try { releaseDocumentStateForHost(); } catch (e0) {}
             const text = markdown == null ? '' : String(markdown);
+            tablePopMoved();
 
             // Column/pagination remounts used to call loadMarkdownContent(toMarkdown()) while
             // still on a book. That rewrote publisher HTML as Markdown source. Remounts

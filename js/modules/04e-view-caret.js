@@ -49,9 +49,14 @@
         function tabCaretOvertaken() { return !!_heldViewCaret && _heldViewCaret.tab != null && _heldViewCaret.tab !== _tabCaretInput; }
         function applyTabCaret() {
             const t = _heldViewCaret;
-            if (!t || t.tab == null || window._isFetching || tabCaretOvertaken() || pageFocusBelongsElsewhere()) return;
+            if (window._isFetching || pageFocusBelongsElsewhere()) return;
             if (DocumentModel.kind === 'epub' || window.tzPdfActive) return;
             if (state.mode !== 'source' && !editor.isContentEditable) return;
+            if (!t || t.tab == null) {
+                if (state.mode !== 'source') { focusEditorNoScroll(); startCaret(); }   // none of its own yet
+                return;
+            }
+            if (tabCaretOvertaken()) return;
             const md = state.mode === 'source' ? sourceEditor.value : DocumentModel.toMarkdown();
             holdViewCaret({ a: Math.min(t.a, md.length), f: Math.min(t.f, md.length) }, md, 0);
             _heldViewCaret.seen = false;
@@ -181,7 +186,7 @@
                     return sourceEditor.selectionDirection === 'backward' ? { a: e, f: s } : { a: s, f: e };
                 }
                 pts = currentSelection() || pts;
-                if (!pts) return null;
+                if (!pts || startCaretStands()) return null;
                 // Not moved since the last switch put it there: the very place it came from,
                 // so there and back is no change even in the middle of a link's address.
                 const h = _heldViewCaret;
@@ -211,7 +216,7 @@
         function holdViewCaretForLayout() {
             const pts = currentSelection();
             _heldViewCaret = null;
-            if (!pts) return;
+            if (!pts || startCaretStands()) return;
             try { flushActiveBlockToRaw(); } catch (e) {}
             const md = DocumentModel.toMarkdown();
             holdViewCaret(takeViewCaret(md, pts), md, 0);
@@ -220,7 +225,7 @@
             if (!_heldViewCaret) return;
             settleHeldViewCaret();
             const h = _heldViewCaret;
-            const place = function () { if (heldViewCaretFor(h.line) === h) placeHeldViewCaret(h, true); };
+            const place = function () { h.landing = _gotoBlockGen; if (heldViewCaretFor(h.line) === h) placeHeldViewCaret(h, true); };
             place();
             // Pages settle on their page over a few frames; then see that the caret is on it.
             setTimeout(place, 150);
@@ -255,6 +260,12 @@
             }
             const box = mainContainer.getBoundingClientRect(), r = el.getBoundingClientRect();
             mainContainer.scrollTop += r.top < box.top ? r.top - box.top - 40 : Math.min(r.top - box.top - 40, r.bottom - box.bottom + 40);
+        }
+        /** The page was put back where reading was: the carried caret stays on screen all the same. */
+        function keepCarriedCaretShown() {
+            const h = _heldViewCaret;       // by the page turn it belongs to, not the clock: a busy computer is slow
+            if (h && h.pts && h.landing === _gotoBlockGen && h.gen === (window.__tzPaintGen || 0)
+                && h.caretGen === (window.__tzCaretGen || 0)) keepViewCaretShown(h, h.pts.f.index);
         }
         /** The switch has loaded what it loads: from here a new load ends it. */
         function settleHeldViewCaret() { if (_heldViewCaret) _heldViewCaret.gen = window.__tzPaintGen || 0; }

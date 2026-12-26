@@ -164,6 +164,8 @@ try {
         if (!v.f || got.length !== want.lines.length || got.some((x, i) => x !== want.lines[i]) || (want.caret && cmp(v.f, want.caret))) {
             await settled(page); v = await read(); got = clean(v.lines);
         }
+        // A page move ends some frames after its key. The next key would end it first, so wait: what is read now is where that key goes.
+        if (/^Page/.test(name)) await page.waitForFunction(() => !_pageSelectBusy, { timeout: 5000 });
         if (/^(Page|click|undo)/.test(name)) { await settled(page); v = await read(); }
         if (got.length !== want.lines.length || got.some((x, i) => x !== want.lines[i])) {
             let i = 0; while (got[i] === want.lines[i]) i++;

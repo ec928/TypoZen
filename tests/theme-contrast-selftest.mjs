@@ -9,14 +9,11 @@
  *    the 3.0 usually taken as the floor for UI text. That is a palette defect and was
  *    fixed in TypoZen_Themes.json, not worked around in code.
  *
- * 2. A selected control is that accent laid over the background at SelectionFillAlpha,
- *    and the result must still be distinguishable from the surface. The old 0x28 was
- *    too faint for every theme, not only the awkward ones: Obsidian Pure contrasts at
- *    19.5 as a colour and still produced a fill of just 1.400. Diluting anything to 16%
- *    gives a weak result, so that half is a rendering constant and belongs in code.
- *
- * Keeping both here is what stops either being "fixed" in the wrong layer later: a new
- * low-contrast theme fails on (1) rather than being papered over by raising (2).
+ * 2. A selected control is that accent laid over the surface, and must be seen as selected
+ *    without shouting (Ed, 2026-12-26): equally strong in every theme, stronger than the mouse
+ *    over a row, and its text readable. The app works out the opacity for each theme
+ *    (DialogTheme.SelectedAlpha); selected-strength.mjs works it out again here, and
+ *    status-theme-app checks that the app came to the same.
  *
  * node tests/theme-contrast-selftest.mjs
  */
@@ -24,11 +21,11 @@ import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { readEngineSource } from './engine-source.mjs';
+import { STRENGTH, QUIET, hex, over, apart, ratio, groundOf, selectedAlpha, quietText } from './selected-strength.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const appDir = path.join(__dirname, '..');
 const themes = JSON.parse(fs.readFileSync(path.join(appDir, 'TypoZen_Themes.json'), 'utf8'));
-const appCs = fs.readFileSync(path.join(appDir, 'TypoZen_App.cs'), 'utf8');
 
 let passed = 0;
 let failed = 0;
@@ -37,30 +34,12 @@ function assert(cond, msg) {
     else { failed++; console.error('  FAIL ' + msg); }
 }
 
-/** Read the constant the app actually uses, so this test cannot drift from it. */
-const alphaMatch = appCs.match(/const byte SelectionFillAlpha = (0x[0-9A-Fa-f]+);/);
-if (!alphaMatch) {
-    console.error('  FAIL SelectionFillAlpha not found in TypoZen_App.cs');
-    process.exit(1);
-}
-const ALPHA = parseInt(alphaMatch[1], 16);
-
 // Floors. FG_MIN is the usual bar for UI text; FILL_MIN is what makes a tinted fill
 // distinguishable from the surface behind it.
 const FG_MIN = 3.0;
 const FILL_MIN = 1.25;
 
-const hex = (h) => {
-    h = String(h).replace('#', '');
-    return [parseInt(h.slice(0, 2), 16), parseInt(h.slice(2, 4), 16), parseInt(h.slice(4, 6), 16)];
-};
-const chan = (v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); };
-const lum = ([r, g, b]) => 0.2126 * chan(r) + 0.7152 * chan(g) + 0.0722 * chan(b);
-const ratio = (a, b) => {
-    const l1 = lum(a), l2 = lum(b);
-    return (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05);
-};
-const blend = (fg, bg, a) => fg.map((c, i) => Math.round(a * c + (1 - a) * bg[i]));
+const blend = (fg, bg, a) => over(fg, bg, a).map(Math.round);
 
 console.log('--- 1. the accent works as a colour (links, tab underline, focus rings) ---');
 {
@@ -73,7 +52,7 @@ console.log('--- 1. the accent works as a colour (links, tab underline, focus ri
         (bad.length ? ' -- short: ' + bad.join(', ') : ' (' + themes.length + ' themes)'));
 
     // The three that were fixed at source, named so a revert is caught here rather than
-    // silently re-hidden by raising the alpha.
+    // silently re-hidden by raising the opacity.
     // Skipped rather than failed when a theme has been removed from the palette file:
     // this guards against the source fix being reverted, and a theme that no longer
     // exists cannot regress. Failing here told the user their build was broken when all
@@ -87,29 +66,50 @@ console.log('--- 1. the accent works as a colour (links, tab underline, focus ri
 }
 
 console.log('');
-console.log('--- 2. the selection fill is visible at the shipped alpha ---');
+console.log('--- 2. what is selected is equally strong in every theme, and quiet ---');
 {
-    const results = themes.map(t => ({
-        n: t.Name,
-        r: ratio(blend(hex(t.Hi), hex(t.Bg), ALPHA / 255), hex(t.Bg))
-    }));
-    const bad = results.filter(x => x.r < FILL_MIN).map(x => x.n + ' (' + x.r.toFixed(3) + ')');
-    const worst = results.reduce((p, q) => (q.r < p.r ? q : p));
-    assert(bad.length === 0,
-        'all ' + themes.length + ' themes clear ' + FILL_MIN + ' at alpha 0x' +
-        ALPHA.toString(16) + ' (worst: ' + worst.n + ' ' + worst.r.toFixed(3) + ')' +
-        (bad.length ? ' -- short: ' + bad.join(', ') : ''));
-
-    // Why one constant is enough, and why it has to be this big: the old 0x28 failed
-    // widely, and failed even for themes whose accent is excellent.
-    const at28 = themes.map(t => ratio(blend(hex(t.Hi), hex(t.Bg), 0x28 / 255), hex(t.Bg)));
-    const shortAt28 = at28.filter(r => r < FILL_MIN).length;
-    assert(shortAt28 > 0,
-        'the previous 0x28 really was too faint (' + shortAt28 + ' themes under ' +
-        FILL_MIN + '), so the higher constant is doing work');
-    assert(ALPHA > 0x28, 'the app no longer ships the old 0x28 fill alpha');
+    const css = fs.readFileSync(path.join(appDir, 'css', 'typozen.css'), 'utf8');
+    assert(STRENGTH > 0, 'the app has one figure for it (' + STRENGTH + ')');
+    const all = themes.map(t => {
+        const g = groundOf(t.Bg), a = selectedAlpha(t), w = over(hex(t.Hi), g, a);
+        return { n: t.Name, a, seen: apart(w, g), hover: apart(over(hex(t.Tx), g, 0.06), g), text: ratio(hex(t.Tx), w), was: ratio(hex(t.Tx), over(hex(t.Hi), g, 0.282)) };
+    });
+    const wrong = (test) => all.filter(test).map(x => x.n + ' (' + JSON.stringify(x) + ')').join(', ');
+    let bad = wrong(x => Math.abs(x.seen - STRENGTH) > 0.2);
+    assert(!bad, 'all ' + themes.length + ' themes reach it, with ' + Math.round(100 * Math.min(...all.map(x => x.a))) + '% to '
+        + Math.round(100 * Math.max(...all.map(x => x.a))) + '% of the accent' + (bad ? ' -- not: ' + bad : ''));
+    bad = wrong(x => x.seen < 1.5 * x.hover);
+    assert(!bad, 'it is well above the mouse over a row' + (bad ? ' -- not: ' + bad : ''));
+    bad = wrong(x => x.text < x.was);
+    assert(!bad, 'and its text reads better than on the 28% it was' + (bad ? ' -- not: ' + bad : ''));
+    assert(/--accent-bg: color-mix\(in srgb, var\(--accent, #3B82F6\) var\(--sel, 18%\), transparent\)/.test(css), 'the page paints what is selected with the share it is told');
+    // The sidebar's tabs and rows, wide, take a part of it: quieter, but above the mouse over a row.
+    const part = +(/--accent-bg-wide: color-mix\(in srgb, var\(--accent, #3B82F6\) calc\(var\(--sel, 18%\) \* ([\d.]+)\), transparent\)/.exec(css) || [])[1];
+    bad = themes.map(t => { const g = groundOf(t.Bg); return { n: t.Name, r: apart(over(hex(t.Hi), g, selectedAlpha(t) * part), g) / apart(over(hex(t.Tx), g, 0.06), g) }; })
+        .filter(x => !(x.r >= 1.2)).map(x => x.n + ' ' + x.r.toFixed(2)).join(', ');
+    assert(part < 1 && !bad, 'the sidebar takes ' + part + ' of it, still above the mouse over a row' + (bad ? ' -- not: ' + bad : ''));
+    // The sidebar's second colour: the theme's text at 80%. Solarized's own text is only 3.7.
+    const quiet = themes.map(t => { const g = groundOf(t.Bg); return { n: t.Name, r: ratio(over(hex(t.Tx), hex(t.Bg), 0.8), g), of: ratio(hex(t.Tx), g) }; });
+    bad = quiet.filter(x => x.r < 3 && x.r < 0.7 * x.of).map(x => x.n + ' ' + x.r.toFixed(2)).join(', ');
+    assert(/--tx-muted: color-mix\(in srgb, var\(--tx, #F4F4F5\) 80%, var\(--bg, #18181B\)\)/.test(css) && !bad,
+        'the quieter text in the sidebar can be read in every theme' + (bad ? ' -- not: ' + bad : ''));
+    assert(/setProperty\('--sel', t\.Sel/.test(readEngineSource()), 'and takes that share with the theme');
 }
 
+
+console.log('');
+console.log('--- 2b. quiet text (other tabs, the status bar, the theme name) can be read in every theme ---');
+{
+    // DialogTheme.Quiet, worked out again: status-theme-app checks the real bar's colours against it.
+    const low = [], loud = [];
+    for (const t of themes) {
+        const own = ratio(hex(t.Tx), hex(t.Bg)), q = quietText(t), r = ratio(q, hex(t.Bg)), least = Math.min(4.5, 0.85 * own);
+        if (r < least) low.push(t.Name + ' ' + r.toFixed(2));
+        if (r > 0.9 * own) loud.push(t.Name + ' ' + r.toFixed(2) + ' of ' + own.toFixed(2));
+    }
+    assert(QUIET > 0 && !low.length, 'at least 4.5, or 85% of what the theme gives its own text' + (low.length ? ' -- not: ' + low.join(', ') : ''));
+    assert(!loud.length, 'and it still steps back from the text' + (loud.length ? ' -- not: ' + loud.join(', ') : ''));
+}
 
 console.log('');
 console.log('--- 3. search highlighting is theme-derived and visible in every theme ---');
@@ -120,22 +120,18 @@ console.log('--- 3. search highlighting is theme-derived and visible in every th
     // It was #f59e0b over rgba(255,180,0,.45): deliberate-looking on a warm light theme,
     // arbitrary on the other twenty-five. Same lesson as the accents themselves -- the
     // colour belongs to the palette, not to a literal in a stylesheet.
-    // Since 2026-12-14 the editor draws matches as the Search sidebar does (Ed): every match
-    // is the word in the accent, and the match you are on is that word on the sidebar's
-    // current-row wash (--accent-bg). Every match also keeps the faint wash, --find-soft, it
-    // had before 0.30.0: without it a match inside a link or a Source keyword (accent text
-    // already) did not show at all.
+    // Since 2026-12-26 (Ed) a match keeps its own colour on a wash of the accent (--find-soft),
+    // and the one you are on is solid: --accent under --accent-tx.
     const findRule = (css.match(/::highlight\(typozen-find\)\s*\{([^}]*)\}/) || [])[1] || '';
     const curRule = (css.match(/::highlight\(typozen-find-current\)\s*\{([^}]*)\}/) || [])[1] || '';
-    assert(/(^|[^-])color:\s*var\(--accent[,)]/.test(findRule) && /background-color:\s*var\(--find-soft/.test(findRule)
-        && !/text-decoration/.test(findRule),
-        'every match is the word in the accent on the faint --find-soft wash, with no underline');
+    assert(/background-color:\s*var\(--find-soft\)/.test(findRule) && !/(^|[^-])color:/.test(findRule),
+        'every match keeps its own colour on the --find-soft wash');
     const srcHit = (css.match(/#source-cm \.tz-src-hit\s*\{([^}]*)\}/) || [])[1] || '';
-    assert(/background-color:\s*var\(--find-soft/.test(srcHit), 'Source hits get the same wash');
-    assert(/--find-soft/.test(js), 'the theme code actually sets --find-soft');
-    assert(/background-color:\s*var\(--accent-bg/.test(curRule) && /(^|[^-])color:\s*var\(--accent[,)]/.test(curRule),
-        'the current match is the accent word on the sidebar\'s current-row wash');
-    assert(/--accent-bg/.test(js), 'the theme code actually sets --accent-bg');
+    assert(/background-color:\s*var\(--find-soft\)/.test(srcHit), 'Source hits get the same wash');
+    assert(/background-color:\s*var\(--accent[,)]/.test(curRule) && /(^|[^-])color:\s*var\(--accent-tx[,)]/.test(curRule),
+        'the current match is solid accent');
+    const WASH = Number((css.match(/--find-soft: color-mix\(in srgb, var\(--accent, #3B82F6\) (\d+)%, transparent\)/) || [])[1]) / 100;
+    assert(WASH > 0, 'the wash is a share of the accent (' + WASH + ')');
 
     // An accent word must read against the page. Section 1 holds the accent to FG_MIN as a
     // colour; checked here too, for the job it now does.
@@ -144,35 +140,18 @@ console.log('--- 3. search highlighting is theme-derived and visible in every th
     assert(accentLow.length === 0, 'a match in the accent clears ' + FG_MIN + ' against the page' +
         (accentLow.length ? ' -- short: ' + accentLow.join(', ') : ''));
 
-    // The current match: the accent on its own wash (0.282, as applyTheme makes
-    // --accent-bg) -- the pair the sidebar's current row already shows. Below FG_MIN on the
-    // light themes whose accent is pale (Ayu Light 2.40 is the lowest, 2026-12-14); the floor
-    // keeps it from getting any worse.
-    const CUR_MIN = 2.35;
-    const cur = themes.map(t => {
-        const w = blend(hex(t.Hi), hex(t.Bg), 0.282);
-        return { n: t.Name, r: ratio(hex(t.Hi), w), wash: ratio(w, hex(t.Bg)) };
+    // The page's words on the wash, the wash against the page, and the current match against
+    // the others: told apart at a glance is the point of it.
+    const seen = themes.map(t => {
+        const w = blend(hex(t.Hi), hex(t.Bg), WASH);
+        return { n: t.Name, words: ratio(hex(t.Tx), w), wash: ratio(w, hex(t.Bg)), current: ratio(hex(t.Hi), w) };
     });
-    const curLow = cur.filter(x => x.r < CUR_MIN).map(x => x.n + ' (' + x.r.toFixed(2) + ')');
-    assert(curLow.length === 0, 'the accent on the current-match wash clears ' + CUR_MIN +
-        (curLow.length ? ' -- short: ' + curLow.join(', ') : ' (' + themes.length + ' themes)'));
-    // Every other match: the accent on --find-soft (applyTheme: 0.14 on light themes, 0.18 on
-    // dark). Lowest 2.82 (Ayu Light, 2026-12-14). The wash must show (lowest about 1.15 on
-    // light themes, faint on purpose) and stay fainter than the current match's.
-    const isLightBg = ([r, g, b]) => (r * 0.299 + g * 0.587 + b * 0.114) > 130;   // as applyTheme decides
-    const soft = themes.map(t => {
-        const w = blend(hex(t.Hi), hex(t.Bg), isLightBg(hex(t.Bg)) ? 0.14 : 0.18);
-        return { n: t.Name, r: ratio(hex(t.Hi), w), wash: ratio(w, hex(t.Bg)) };
-    });
-    const softLow = soft.filter(x => x.r < 2.75).map(x => x.n + ' (' + x.r.toFixed(2) + ')');
-    assert(softLow.length === 0, 'the accent on the every-match wash clears 2.75' +
-        (softLow.length ? ' -- short: ' + softLow.join(', ') : ''));
-    const softFaint = soft.filter((x, i) => x.wash < 1.1 || x.wash >= cur[i].wash).map(x => x.n + ' (' + x.wash.toFixed(3) + ')');
-    assert(softFaint.length === 0, 'the every-match wash shows (1.1) and is fainter than the current match\'s' +
-        (softFaint.length ? ' -- wrong: ' + softFaint.join(', ') : ''));
-    const washLow = cur.filter(x => x.wash < FILL_MIN).map(x => x.n + ' (' + x.wash.toFixed(3) + ')');
-    assert(washLow.length === 0, 'the current-match wash shows against every page (' + FILL_MIN + ')' +
-        (washLow.length ? ' -- too faint: ' + washLow.join(', ') : ''));
+    for (const [what, least, name] of [['words', 3.1, 'the words of a match read on its wash'],   // Solarized's own text is only 4.1 on its page
+        ['wash', 1.1, 'the wash shows on the page'], ['current', 1.6, 'the current match stands out from the others']]) {
+        const low = seen.filter(x => x[what] < least).map(x => x.n + ' (' + x[what].toFixed(2) + ')');
+        assert(low.length === 0, name + ' (' + least + ', lowest ' + Math.min(...seen.map(x => x[what])).toFixed(2) + ')' +
+            (low.length ? ' -- short: ' + low.join(', ') : ''));
+    }
 
     // The highlighter (Hi2) is a colour of its own because it must not read as the
     // accent: on Gruvbox and Ayu, whose accents are orange, a fixed amber made selection,

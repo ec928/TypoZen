@@ -125,6 +125,17 @@ console.log('\n--- Rule C: Scroll is master ---');
         '1-Column then Scroll gets back to continuous scrolling');
 }
 
+console.log('\n--- Layout: any of the three from any other, as the toolbar asks ---');
+{
+    const LAYOUTS = { scroll: 'preview/1/scroll', page: 'preview/1/pagination', pages: 'preview/2/pagination [scrLock]' };
+    for (const from of Object.values(LAYOUTS)) for (const [layout, to] of Object.entries(LAYOUTS)) {
+        const [mode, columns, scroll] = from.split(' ')[0].split('/');
+        eq(S(api.resolveViewState(st(mode, +columns, scroll), { layout })), to, from.split(' ')[0] + ' -> ' + layout);
+    }
+    eq(S(api.resolveViewState(st('reader', 2, 'pagination'), { layout: 'scroll' })), 'reader/1/pagination [scrLock]', 'Reader never scrolls');
+    eq(S(api.resolveViewState(st('source', 1, 'scroll'), { layout: 'pages' })), 'source/1/scroll [colLock] [scrLock]', 'Source has no pages');
+}
+
 console.log('\n--- Rule C interaction called out in the spec ---');
 {
     // "If the user subsequently clicks 2-Column, Rule B will auto-resolve Scroll back."

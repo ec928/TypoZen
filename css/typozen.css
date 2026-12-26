@@ -5,6 +5,7 @@
         }
 
         :root {
+            --mono-font: 'JetBrains Mono', 'Cascadia Mono', Consolas, monospace;
             /* Chrome font, deliberately NOT the theme's reading font.
                The WPF shell sets Window.FontFamily="Segoe UI" and only forwards a theme's
                FN to the page, so the menus are Segoe UI 13px under every theme while the
@@ -60,6 +61,10 @@
             background: var(--tx-muted, #A1A1AA);
         }
 
+        /* The sidebar's shows while the pointer or the keyboard is in the sidebar. Its room is
+           always kept, so the rows do not move. */
+        #sidebar:not(:hover, :focus-within) ::-webkit-scrollbar-thumb { background: transparent; }
+
         /* Sidebar */
         #sidebar {
             width: 280px;
@@ -83,37 +88,29 @@
             margin-left: -280px;
         }
 
+        /* One flat strip, the tab you are on underlined. */
         .sidebar-header {
             display: flex;
-            gap: 3px;
-            margin: 8px 8px 2px 8px;
-            padding: 3px;
-            border-radius: 7px;
-            border: 1px solid color-mix(in srgb, var(--border, #3F3F46) 75%, transparent);
-            background: color-mix(in srgb, var(--bg, #18181B) 55%, transparent);
+            border-bottom: 1px solid var(--border, #3F3F46);
+            background: color-mix(in srgb, var(--tx, #888888) 4%, transparent);
         }
         .sidebar-tab {
             flex: 1;
-            padding: 5px 0;
+            padding: 8px 0;
             text-align: center;
-            font-family: var(--ui-font);
-            font-size: 12px;
-            font-weight: 500;
+            font-weight: 600;
             color: var(--tx-muted, #A1A1AA);
             cursor: pointer;
-            border-radius: 5px;
-            border: 1px solid transparent;
-            transition: background-color 0.14s ease, color 0.14s ease, border-color 0.14s ease;
+            transition: background-color 0.14s ease, color 0.14s ease;
         }
         .sidebar-tab:hover {
             color: var(--tx, #F4F4F5);
             background: var(--tint-hover);
         }
         .sidebar-tab.active {
-            color: var(--tx, #F4F4F5);
-            font-weight: 600;
-            border-color: color-mix(in srgb, var(--accent, #3B82F6) 45%, transparent);
-            background: var(--accent-bg, rgba(59,130,246,0.18));
+            color: var(--tx, #F4F4F5);      /* not the accent: too pale to read in some light themes */
+            background: var(--accent-bg-wide);
+            box-shadow: inset 0 -2px 0 0 var(--accent, #3B82F6);
         }
 
         .sidebar-content {
@@ -139,61 +136,67 @@
             flex: 1;
             overflow-y: auto;
             overflow-x: hidden;
-            padding: 0 4px 10px 4px;
+            padding: 0 0 10px 4px;
         }
 
-        /* Outline / Search rows.
+        /* Rows. What a row says is in the text colour and what goes with it (a line number, a
+           chapter, a page) in the quieter one: all in the quieter one, nothing stood out.
            Metrics copied from the WPF SubmenuItemTemplate (Padding="10,6" Margin="4,1"
            CornerRadius="4", FontSize 13) so a sidebar row and a menu row are the same
            object at the same size. The old translateX(3px) hover slide went with it --
            menu rows highlight in place, they do not move. */
-        .outline-item, .search-item {
+        .outline-item, .search-item, .mark-item {
             padding: 6px 10px;
             margin: 1px 4px;
             border-radius: 5px;
             font-size: var(--ui-fs);
-            color: var(--tx-muted, #A1A1AA);
+            color: var(--tx, #F4F4F5);
             cursor: pointer;
             white-space: nowrap;
             overflow: hidden;
             text-overflow: ellipsis;
-            transition: background-color 0.12s ease, color 0.12s ease;
+            transition: background-color 0.12s ease;
         }
 
-        /* Search rows are a dense list, not menu commands: one line each, tight enough
-           that a screenful of hits is actually a screenful. The generous menu padding
-           above cost roughly a third of the visible results. */
+        /* A search result: where it is, then two lines of what it says. */
         .search-item {
             display: flex;
             align-items: baseline;
-            gap: 4px;
-            padding: 2px 4px;
-            margin: 0 2px;
+            gap: 8px;
+            padding: 3px 6px;
+            margin: 0 4px 1px;
             font-size: var(--ui-fs-dense);
             line-height: 1.45;
+            white-space: normal;
         }
-        /* The line number is a label, not a column to align a table by. At 3.2em it
-           reserved 38px of a 228px row for one to four digits -- 16% of every row spent on
-           whitespace, while the snippet beside it was cut off at 31 characters. Measured
-           in the running app; the width is now driven by the digits actually present. */
+        /* As wide as the widest number in the list (addSearchRows), so the text lines up. */
         .search-line {
             flex: 0 0 auto;
-            min-width: 1.5em;
+            min-width: var(--where-w, 1ch);
             text-align: right;
             font-variant-numeric: tabular-nums;
-            opacity: 0.55;
+            color: var(--tx-muted, #A1A1AA);
         }
         .search-text {
             flex: 1 1 auto;
             min-width: 0;
+            display: -webkit-box;
+            -webkit-box-orient: vertical;
+            -webkit-line-clamp: 2;
             overflow: hidden;
-            text-overflow: ellipsis;
-            white-space: nowrap;
+            overflow-wrap: anywhere;
         }
         .search-item strong {
             color: var(--accent, #3B82F6);
             font-weight: 600;
         }
+        /* The match you are on, as on the page. */
+        .search-item strong.current {
+            background: var(--accent, #3B82F6);
+            color: var(--accent-tx, #18181B);
+            border-radius: 3px;
+        }
+        .search-none { padding: 6px 10px; font-size: var(--ui-fs-dense); color: var(--tx-muted, #A1A1AA); }
         /* Image-only hit: badge names the file; row is a normal clickable result
            (jumps to the image block — no text-range highlight). */
         .search-badge {
@@ -211,7 +214,6 @@
             overflow: hidden;
             text-overflow: ellipsis;
             white-space: nowrap;
-            transition: background-color 0.12s ease, border-color 0.12s ease;
         }
         .search-badge-icon {
             flex: 0 0 auto;
@@ -222,30 +224,15 @@
         .search-item-image {
             cursor: pointer;
         }
-        .search-item-image:hover .search-badge {
-            background: color-mix(in srgb, var(--accent, #3B82F6) 22%, transparent);
-            border-color: var(--accent, #3B82F6);
-        }
-        .search-item-image.active .search-badge {
-            background: color-mix(in srgb, var(--accent, #3B82F6) 28%, transparent);
-            border-color: var(--accent, #3B82F6);
-            font-weight: 600;
-        }
-        .search-item.active .search-text,
-        .search-item.active .search-line { color: inherit; }
         /* Hover is a neutral wash, deliberately not the accent. Hover and the selected row
            both used var(--accent-bg) -- the differing fallbacks never applied, because that
            variable is always set -- so they rendered identically and a hovered row looked
            exactly as selected as the real one. Two rows appeared chosen at once.
 
-           That fix left the hierarchy inverted rather than fixed: --accent-bg was a grey
-           at 0.06 (no theme ever defined AccentBg), so hover at 0.16 was the STRONGER of
-           the two and the mouse made a row look more chosen than the chosen one. The
-           accent now reaches the selected row, so the two are separated by hue as well as
-           by weight -- which is what keeping two greys apart by alpha alone could not do. */
-        .outline-item:hover, .search-item:hover {
+           And hover must be the weaker of the two: once it was not, and the mouse made a row
+           look more chosen than the chosen one. */
+        .outline-item:hover, .search-item:hover, .mark-item:hover {
             background-color: var(--tint-hover);
-            color: var(--tx, #F4F4F5);
         }
         /* --- Bookmarks -----------------------------------------------------------
            A ribbon colour of its own, deliberately not --accent: the accent already
@@ -282,6 +269,16 @@
             /* Selection is what you picked: the accent, strong enough to see at a glance.
                Search matches keep apart from it by shape -- underlined, faint fill. */
             --select-bg: color-mix(in srgb, var(--accent, #3B82F6) 32%, transparent);
+            /* What is chosen in a control: a tab, a row, a button that is on. It says what is
+               so and asks for nothing, so it is quiet, and equally quiet in every theme: --sel
+               is worked out for each (applyTheme). See-through, to sit on any surface. */
+            --accent-bg: color-mix(in srgb, var(--accent, #3B82F6) var(--sel, 18%), transparent);
+            /* The same on something as wide as the sidebar, a tab or a row. A colour looks stronger
+               the more of it there is, and these looked louder than the menu bar's small buttons
+               in the very same tint. No less than this: a hovered row would look as chosen. */
+            --accent-bg-wide: color-mix(in srgb, var(--accent, #3B82F6) calc(var(--sel, 18%) * 0.7), transparent);
+            /* Every search match on the page. The one you are on is solid accent. */
+            --find-soft: color-mix(in srgb, var(--accent, #3B82F6) 24%, transparent);
         }
         #editor ::selection { background-color: var(--select-bg); }
         /* PDF.js paints its own selection from the system accent; the theme's tint instead. */
@@ -291,7 +288,11 @@
            dashed column beside the selection (0.7.3 to 0.7.11). PDF.js's own selection
            painter is switched off in 10-pdf.js, so this is the only one. */
         #pdfView .textLayer :not(br)::selection { background: var(--select-bg); }
-        #sidebar { --mark: var(--mark-ink); }
+        #sidebar {
+            --mark: var(--mark-ink);
+            /* The theme's own text, quieter, not a plain grey: it belongs to the palette. */
+            --tx-muted: color-mix(in srgb, var(--tx, #F4F4F5) 80%, var(--bg, #18181B));
+        }
         .mark-add {
             display: flex; align-items: center; gap: 7px;
             margin: 6px 8px 4px; padding: 6px 10px;
@@ -318,38 +319,24 @@
         /* Already marked: the button says so rather than silently doing the opposite. */
         .mark-add.on { color: var(--mark); background: var(--mark-bg); border-color: var(--mark); }
 
-        #marks-list { flex: 1; overflow-y: auto; overflow-x: hidden; padding: 2px 4px 8px; }
+        #marks-list { flex: 1; overflow-y: auto; overflow-x: hidden; padding: 2px 0 8px 4px; }
         .mark-empty { padding: 6px 10px; font-size: var(--ui-fs-dense); opacity: 0.55; }
         .mark-item {
-            display: grid; grid-template-columns: 12px 1fr auto auto; gap: 6px;
+            display: grid; grid-template-columns: 14px 1fr auto auto; gap: 7px;
             align-items: baseline;
-            padding: 3px 6px; margin: 1px 2px; border-radius: 5px;
-            font-size: var(--ui-fs-dense); line-height: 1.45;
-            color: var(--tx-muted, #A1A1AA); cursor: pointer;
-            transition: background-color 0.12s ease, color 0.12s ease;
+            padding: 5px 8px; line-height: 1.45;
         }
-        .mark-item:hover { background-color: var(--tint-hover); color: var(--tx, #F4F4F5); }
-        /* The row you are at: the same look as the Search list's (.search-item.active),
-           because it is the same job. What makes it a mark is the ribbon in the row,
-           which keeps the highlighter colour. An inset shadow rather than a border, so
-           the row does not shift sideways when it becomes current. */
-        .mark-item.active,
-        .mark-item.active:hover {
-            background: var(--accent-bg, rgba(59, 130, 246, 0.25));
-            box-shadow: inset 3px 0 0 0 var(--accent, #3B82F6);
-        }
-        .mark-item.active .mark-name { color: var(--tx, #F4F4F5); font-weight: 600; }
         .mark-item .mark-rib { align-self: start; margin-top: 4px; }
         .mark-body { min-width: 0; }
         .mark-name { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
         .mark-where {
-            display: block; font-size: 11px; opacity: 0.8;
+            display: block; font-size: 11px; color: var(--tx-muted, #A1A1AA);
             overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
         }
-        .mark-page { font-size: 11px; opacity: 0.75; font-variant-numeric: tabular-nums; }
+        .mark-page { font-size: 11px; color: var(--tx-muted, #A1A1AA); font-variant-numeric: tabular-nums; }
         /* A highlight reads differently from a place: its second line is the reader's
            own note rather than the chapter it sits in. */
-        .mark-where.mark-note { font-style: italic; opacity: 1; color: var(--mark-ink); }
+        .mark-where.mark-note { font-style: italic; color: var(--mark-ink); }
         /* An unresolved mark -- its text is no longer in the document. Shown rather than
            dropped: it is the reader's, and deleting it silently on open is how a feature
            quietly loses work. Struck through, so it reads as broken and not merely dim. */
@@ -399,7 +386,7 @@
             bottom: 0;
             /* A ribbon beside the first line, the same shape as the Marks panel's icon,
                not a bar down the whole paragraph -- the left edge belongs to quotes. */
-            top: 0.25em;
+            top: var(--ribbon-top, 0.25em);     /* placeRibbon */
             bottom: auto;
             width: 6px;
             height: 1.1em;
@@ -425,37 +412,41 @@
             transition: background-color 0.3s ease;
         }
 
-        /* One step further in, and one shade quieter, per heading level. h4 and h5 were
-           each declared twice; these are the values that won. */
-        .outline-h1 { font-weight: 700; color: var(--tx, #F4F4F5); }
-        .outline-h2 { padding-left: 14px; font-weight: 600; }
-        .outline-h3 { padding-left: 26px; font-size: 12px; }
-        .outline-h4 { padding-left: 42px; font-size: 12px; opacity: 0.85; }
-        .outline-h5 { padding-left: 54px; font-size: 11px; opacity: 0.75; }
-        .outline-h6 { padding-left: 56px; font-size: 11px; opacity: 0.84; }
+        /* Each heading level one equal step further in; closer together than the other lists'
+           rows, so more of the document shows. */
+        .outline-item { padding-top: 4px; padding-bottom: 4px; }
+        .outline-h1 { font-weight: 600; }      /* the rest plain: bold is for the one you are in */
+        .outline-h2 { padding-left: 22px; }
+        .outline-h3 { padding-left: 34px; font-size: 12px; }
+        .outline-h4 { padding-left: 46px; font-size: 12px; }
+        .outline-h5 { padding-left: 58px; font-size: 12px; }
+        .outline-h6 { padding-left: 70px; font-size: 12px; }
+        .outline-h4, .outline-h5, .outline-h6 { opacity: 0.8; }
 
-        /* "+N more" — a control, so it reads as one rather than as a dimmed result. */
+        /* "N more": they come as the list is scrolled, or by a click here. */
         .search-more {
             justify-content: center;
-            opacity: 0.7;
-            font-style: italic;
+            color: var(--tx-muted, #A1A1AA);
             padding: 5px 4px;
         }
-        .search-more:hover { opacity: 1; }
 
-        /* The selected row owns the accent, and keeps it while hovered. */
+        /* The row you are at, in all three lists: a quiet fill in the accent, kept while the
+           mouse is over it, and what it says in bold (a search result has its match for that). */
         .outline-item.active,
         .outline-item.active:hover,
         .search-item.active,
-        .search-item.active:hover {
-            background: var(--accent-bg, rgba(59, 130, 246, 0.25));
-            box-shadow: inset 3px 0 0 0 var(--accent, #3B82F6);
-            color: var(--tx, #F4F4F5);
+        .search-item.active:hover,
+        .mark-item.active,
+        .mark-item.active:hover {
+            background: var(--accent-bg-wide);
+        }
+        .outline-item.active,
+        .mark-item.active .mark-name {
             font-weight: 600;
         }
 
         /* Search pane — not the Ctrl+F find bar.
-           Two rows: (1) pill search field with embedded icon, (2) Aa/ab left + match count right.
+           Two rows: (1) pill search field with embedded icon, (2) options left + match count right.
            Keeps the query usable when the sidebar is narrow. */
         .sidebar-search-block {
             display: flex;
@@ -477,20 +468,18 @@
             gap: 8px;
             padding: 0 2px;
         }
-        /* Aa | ab: tight pair — they are related toggles, not separate tool groups. */
         .sidebar-search-opts {
             display: flex;
             align-items: center;
-            gap: 2px;
+            gap: 4px;
             flex: 0 0 auto;
         }
-        /* Match case / whole word: two glyphs, pressed state via accent. */
+        /* Match case, Whole word: filled when on, as anything chosen is (--accent-bg). */
         .search-opt {
             flex: 0 0 auto;
-            min-width: 22px;
             height: 22px;
-            padding: 0 4px;
-            border: 1px solid transparent;
+            padding: 0 7px;
+            border: 1px solid var(--border, #3F3F46);
             border-radius: 5px;
             background: transparent;
             color: var(--tx-muted, #A1A1AA);
@@ -506,11 +495,9 @@
             color: var(--tx, #F4F4F5);
         }
         .search-opt[aria-pressed="true"] {
-            background: var(--accent, #3B82F6);
-            color: var(--accent-tx, #18181B);
+            background: var(--accent-bg);
+            color: var(--tx, #F4F4F5);
         }
-        /* Whole word reads as a word with its edges marked, which is what it means. */
-        #sidebarWholeWord { text-decoration: underline; text-underline-offset: 2px; }
 
         /* Embedded search glyph inside the pill, matching ZenMusic's SearchBox */
         .sidebar-search-icon {
@@ -656,7 +643,7 @@
         }
         .sidebar-search-hist-row:hover .sidebar-search-hist-item,
         .sidebar-search-hist-item[aria-selected="true"] {
-            background: var(--accent-bg, rgba(59,130,246,0.25));
+            background: var(--accent-bg-wide);
         }
         .sidebar-search-hist-remove {
             flex: 0 0 28px;
@@ -708,12 +695,9 @@
             flex: 0 0 auto;
             line-height: 20px;
         }
-        /* Focus lives on the list while , . < > drive next/prev, so make that visible. */
-        #search-results-list:focus {
-            outline: none;
-            box-shadow: inset 0 0 0 1px var(--accent, #3B82F6);
-            border-radius: 6px;
-        }
+        /* The current row says where the keys are. */
+        #search-results-list:focus { outline: none; }
+        #search-results-list { overflow-anchor: none; }   /* drawSearchRows keeps the place itself */
 
         /* Main Area */
         #main-container {
@@ -740,7 +724,7 @@
                paint shows a 40px top gap and regular side margins that visibly snap on
                once applyEditorChromeForMode() runs. Bottom keeps room to scroll past the
                end of the document. */
-            padding: 0 16px 200px 16px;
+            padding: 0 10px 200px 10px;
             min-height: 100%;
             transition: padding 0.3s cubic-bezier(0.16, 1, 0.3, 1);
         }
@@ -1121,7 +1105,7 @@
             right: 0;
             /* Above the scrubber, not level with it. At 6px the number's line box (8-24px
                from the bottom) had the track running through it at 10px and the thumb over
-               its lower half. Both live in the same 26px PAGE_FOOT_RESERVE; this stacks them
+               its lower half. Both live in the same PAGE_FOOT_RESERVE; this stacks them
                in it instead of making the page shorter. */
             bottom: 12px;
             display: none;
@@ -1137,7 +1121,7 @@
             cursor: pointer;
         }
         #page-indicator .page-num {
-            padding: 2px 16px 0;
+            padding: 2px 10px 0;
             text-align: right;
             font-variant-numeric: tabular-nums;
             cursor: pointer;
@@ -1152,8 +1136,8 @@
         }
         /* A book's label goes nowhere when clicked; the scrubber moves through the book. */
         #page-indicator.book-label, #page-indicator.book-label .page-num { cursor: default; }
-        /* One number per column, each sitting under its own column. */
-        #page-indicator.book-label, #page-indicator.two-up { justify-content: space-between; }
+        /* A book: its place at the left, its page at the right, each under its own column. */
+        #page-indicator.book-label { justify-content: space-between; }
         #page-indicator.two-up .page-num { width: 50%; }
         #page-indicator.book-label .page-num:first-child { text-align: left; max-width: 70%; }
         #page-indicator.two-up .page-num:first-child { text-align: left; max-width: none; }
@@ -1164,8 +1148,8 @@
            could not click. */
         #page-scrubber {
             position: absolute;
-            left: 16px;
-            right: 16px;
+            left: 10px;         /* under the text (getPageMarginPads) */
+            right: 10px;
             bottom: 0;
             height: 14px;
             z-index: 6;
@@ -1278,7 +1262,7 @@
         #source-cm .cm-editor { height: 100%; background: transparent; color: inherit; }
         #source-cm .cm-editor.cm-focused { outline: none; }
         #source-cm .cm-scroller {
-            font-family: var(--font, sans-serif);
+            font-family: inherit;   /* not the editor's own; and View > Font has a say */
             font-size: inherit;
             line-height: inherit;
         }
@@ -1311,9 +1295,9 @@
         #source-cm .tzmd-em { font-style: italic; }
         #source-cm .tzmd-del { text-decoration: line-through; opacity: 0.85; }
         #source-cm .tzmd-code {
-            font-family: Consolas, monospace;
-            font-size: 0.9em;
-            font-weight: 600;
+            font-family: var(--mono-font);
+            font-variant-ligatures: none;
+            font-size: 0.85em;
             background-color: var(--code-bg, rgba(128, 128, 128, 0.15));
             border-radius: 4px;
         }
@@ -1332,23 +1316,19 @@
             padding: 0;
             line-height: inherit;
         }
-        #source-cm .cm-line.tzmd-fence .tzmd-code { background: none; font-weight: normal; font-size: 1em; }
+        #source-cm .cm-line.tzmd-fence .tzmd-code { background: none; font-family: inherit; font-size: 1em; }
 
         /* Find in Source on CodeMirror: Preview's marks exactly (::highlight(typozen-find)
            and -current below). */
-        /* The text inside a hit too: a heading's, a link's or a code span's own colour sits
-           on a span within the hit, and would otherwise win over the hit's. */
-        #source-cm .tz-src-hit {
-            background-color: var(--find-soft, rgba(245, 158, 11, 0.16));
-        }
-        #source-cm .tz-src-hit,
-        #source-cm .tz-src-hit * {
-            color: var(--accent, #f59e0b) !important;
-            text-shadow: 0.45px 0 0 var(--accent, #f59e0b);
-        }
-        #source-cm .tz-src-hit.cur {
-            background-color: var(--accent-bg, rgba(245, 158, 11, 0.28)) !important;
-        }
+        #source-cm .tz-src-hit { background-color: var(--find-soft); }
+        /* In a heading the wash goes on the heading's own span, which is as tall as its letters. */
+        #source-cm .tz-src-hit:has(> .tzmd-h) { background: none !important; }
+        #source-cm .tz-src-hit > .tzmd-h { background-color: var(--find-soft); }
+        /* The text inside the current one is coloured too: a heading's, a link's or a code span's
+           own colour sits on a span within the hit, and would otherwise win over the hit's. */
+        #source-cm .tz-src-hit.cur > .tzmd-h,
+        #source-cm .tz-src-hit.cur { background-color: var(--accent, #3B82F6) !important; }
+        #source-cm .tz-src-hit.cur, #source-cm .tz-src-hit.cur * { color: var(--accent-tx, #18181B) !important; }
 
         /* Document-scoped Find & Replace (not Chromium page-find) */
         #findBar {
@@ -1491,7 +1471,7 @@
            the text (Ed, 2026-12-02). Fixed, so it does not change page height. */
         #searchModeNotice {
             position: fixed;
-            right: 16px;
+            right: 10px;
             bottom: 44px;
             z-index: 99990;
             display: flex;
@@ -1529,27 +1509,13 @@
         }
         /* Search highlighting follows the theme accent, never a fixed amber, which read as
            deliberate on a warm light theme and as an accident on the other twenty-five. */
-        /* The Search sidebar's look (Ed, 2026-12-14). A match is the word in the accent, as
-           a matched word is in a sidebar row, drawn heavier as the sidebar's bold is -- a
-           highlight cannot change the weight, so a hairline shadow thickens the strokes,
-           which also keeps a match inside a link (accent too) apart from the rest of it.
-           The match you are on is the sidebar's current row: the same accent word on its
-           wash, --accent-bg. (0.30.0 drew the current match in the text colour, and the
-           match lost the accent that is the whole likeness -- Ed, 2026-12-14.) The solid
-           accent block for the current one went.
-           Every match keeps the faint wash it had before 0.30.0, --find-soft: accent text
-           alone cannot be seen inside a link, inline code or a Source keyword, which are
-           accent already, and a box is what lets the eye find matches down a page. 0.30.0
-           dropped it; 0.30.2 put it back (Ed, 2026-12-14). The underline stays gone. */
-        ::highlight(typozen-find) {
-            background-color: var(--find-soft, rgba(245, 158, 11, 0.16));
-            color: var(--accent, #f59e0b);
-            text-shadow: 0.45px 0 0 var(--accent, #f59e0b);
-        }
+        /* Every match keeps its own colour on a wash of the accent, and the one you are on is solid
+           (Ed, 2026-12-26). From 0.30.0 all of them were accent words, the current one on a
+           slightly stronger wash, and with a common word it could not be found among the rest. */
+        ::highlight(typozen-find) { background-color: var(--find-soft); }
         ::highlight(typozen-find-current) {
-            background-color: var(--accent-bg, rgba(245, 158, 11, 0.28));
-            color: var(--accent, #f59e0b);
-            text-shadow: 0.45px 0 0 var(--accent, #f59e0b);
+            background-color: var(--accent, #3B82F6);
+            color: var(--accent-tx, #18181B);
         }
         /* On a PDF the highlight lands on PDF.js's text layer: invisible text laid over the
            page image. Colouring that text drew a second, misaligned copy of the word, and a
@@ -1557,7 +1523,7 @@
            fill is a see-through tint over the page. */
         #pdfView :is(.textLayer, .tzOcrLayer) span::highlight(typozen-find) {
             color: transparent;
-            background-color: var(--find-soft, rgba(255, 180, 0, 0.30));
+            background-color: var(--find-soft);
         }
         #pdfView :is(.textLayer, .tzOcrLayer) span::highlight(typozen-find-current) {
             color: transparent;
@@ -1996,7 +1962,7 @@
             color: var(--tx-muted, #A1A1AA);
         }
         .tz-help-table code {
-            font-family: var(--mono-font, ui-monospace, 'Cascadia Mono', Consolas, monospace);
+            font-family: var(--mono-font);
             font-size: 12px;
             padding: 1px 5px;
             border-radius: 4px;
@@ -2090,8 +2056,7 @@
             color: var(--tx, #F4F4F5);
         }
         .tz-syn-tab.active {
-            background: color-mix(in srgb, var(--accent, #3B82F6) 18%, transparent);
-            border-color: color-mix(in srgb, var(--accent, #3B82F6) 55%, transparent);
+            background: var(--accent-bg);
             color: var(--hi, var(--accent, #60A5FA));
         }
         .tz-syn-body {
@@ -2182,7 +2147,7 @@
             color: var(--tx, #F4F4F5);
         }
         .tz-syn-code {
-            font-family: var(--mono-font, ui-monospace, 'Cascadia Mono', Consolas, monospace);
+            font-family: var(--mono-font);
             font-size: 12px;
             padding: 1px 5px;
             border-radius: 4px;
@@ -2460,7 +2425,7 @@
             color: var(--tx-muted, #A1A1AA);
         }
         .tz-about-foot-note code {
-            font-family: var(--mono-font, ui-monospace, 'Cascadia Mono', Consolas, monospace);
+            font-family: var(--mono-font);
             font-size: 11px;
             padding: 1px 5px;
             border-radius: 4px;
@@ -2713,10 +2678,11 @@
             margin-bottom: 0.3em;
             line-height: 1.3;
         }
+        /* A document's heading has a blank line on each side already, drawn at its full height. With
+           a book's room on top of that it stood apart from everything (Ed, 2026-12-26). */
+        #editor:not(.book-mode) .block :is(h1, h2, h3, h4, h5, h6) { margin-top: 0.3em; margin-bottom: 0; }
         /* A document that opens on a heading should not open on a gap. */
-        #editor .block:first-child h1, #editor .block:first-child h2,
-        #editor .block:first-child h3, #editor .block:first-child h4,
-        #editor .block:first-child h5, #editor .block:first-child h6 { margin-top: 0; }
+        #editor .block:first-child :is(h1, h2, h3, h4, h5, h6) { margin-top: 0; }
 
         h1 {
             font-size: 2.2em;
@@ -2747,16 +2713,20 @@
             opacity: 0.85;
         }
 
+        /* The accent on a quiet fill says code; bold and a border as well made it the loudest thing
+           in a paragraph (Ed, 2026-12-26). 0.85em is as wide as Consolas at 0.9. */
         code {
-            font-family: Consolas, monospace;
+            font-family: var(--mono-font);
+            font-variant-ligatures: none;
             background-color: var(--code-bg, rgba(128, 128, 128, 0.15));
             padding: 2px 6px;
             border-radius: 4px;
-            font-size: 0.9em;
+            font-size: 0.85em;
             color: var(--accent, #3B82F6);
-            border: 1px solid var(--border, rgba(128, 128, 128, 0.25));
-            font-weight: 600;
         }
+        /* A block keeps Consolas: the JetBrains Mono that comes with the app has no lines and
+           corners, and a diagram drawn with them would not line up. */
+        :where(pre) code { font-family: inherit; font-size: 0.9em; }
 
         pre {
             background-color: var(--code-bg, rgba(128, 128, 128, 0.15));
@@ -3144,10 +3114,14 @@
 
         hr {
             border: 0;
-            height: 2px;
-            background: var(--border, #3F3F46);
-            margin: 24px 0;
+            height: 1px;        /* the line under a title, and as quiet */
+            background: color-mix(in srgb, var(--tx, #F4F4F5) 14%, transparent);
+            margin: 12px 0;
         }
+        /* In a document the blank lines round it are the room it has: a line of text's height on top
+           of them left a hole in the page, with the rule off its middle (Ed, 2026-12-26). */
+        #editor:not(.book-mode) hr { margin: 4px 0; }
+        #editor:not(.book-mode) .block:has(> hr) { min-height: 0; }
 
         /* Notepad-style table size picker */
         .tz-table-picker {
@@ -3266,9 +3240,9 @@
         #editor-wrapper.scratch-empty::after {
             content: "Start typing. Right-click to format; F1 shows the shortcuts and Markdown syntax.";
             position: absolute;
-            left: 16px;
+            left: 10px;
             top: 8px;
-            right: 16px;
+            right: 10px;
             /* Fixed size on purpose: this is chrome, not prose. Without it the hint
                inherits the editor's type size, so raising a theme's font size blew the
                sentence up into a banner across the top of every new tab. A theme's font
@@ -3415,7 +3389,7 @@
            pointer-events stay off so it cannot take the caret the menu just returned. */
         #saveNote {
             position: fixed;
-            left: 16px;
+            left: 10px;
             bottom: 36px;
             z-index: 40;
             display: inline-block;

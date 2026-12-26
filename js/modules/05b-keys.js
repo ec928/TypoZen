@@ -481,6 +481,7 @@
             }
             if (!_editDepth) HistoryManager.snapshot();
             updateStats();
+            searchAgainSoon();
             scheduleSpellCheck();
         }
 
