@@ -246,7 +246,8 @@
             if (!h.seen || viewCaretIsShown()) return;
             if (state.mode === 'source') { sourceEditor.scrollToOffset(h.f, 40, 'nearest'); return; }
             const el = lineOnPage(index);
-            if (!el) return;
+            // Its line can be the next range of a long document, which is not drawn.
+            if (!el) { bringCaretBack(); return; }
             if (isPaginatedLayout()) {
                 const page = twoColPageOfElement(el);
                 if (page != null) PageMap.gotoLocal(page);

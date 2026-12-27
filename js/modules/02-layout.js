@@ -1268,6 +1268,8 @@
          */
         function currentReadingBlock() {
             if (!editor) return -1;
+            // A Word document's pages lie over the Reader and scroll on their own.
+            if (window.tzPrintLayout && window.tzPrintLayout.active) return window.tzPrintLayout.readingBlock();
             // Source: the block holding the line at the top of its view. Source never
             // reported at all, so a tab left in Source came back wherever an old Preview
             // report had put it -- the top of an HTML file reopened at line 3904 (2026-09-27).

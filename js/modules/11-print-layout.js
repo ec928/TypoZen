@@ -41,6 +41,9 @@
             let sizer = null;     // holds the pages' scaled size, so the scroll ends at the last page
             let active = false;
             let keyBound = false;
+            // Where each document was left, by its key: how far down its pages, at scale 1. The
+            // block alone is not enough, as one table can run over many pages.
+            const leftAt = new Map();
 
             function isOn() {
                 return wanted && !!book && !!book.print && DocumentModel.kind === 'epub'
@@ -65,6 +68,11 @@
                 styleEl.id = 'tz-print-styles';
                 document.head.appendChild(styleEl);
                 new ResizeObserver(function () { if (active) fitZoom(); }).observe(root);
+                root.addEventListener('scroll', function () {
+                    if (!active || layingOut || !builtKey) return;
+                    leftAt.set(builtKey, root.scrollTop / (+pagesEl.dataset.scale || 1));
+                    reportBookPosition();
+                });
             }
 
             function bookKey(b) {
@@ -73,15 +81,16 @@
                 return String(b.assetsBase || '') + '|' + DocumentModel.blocks.length + '|' + n;
             }
 
-            function sync() {
-                if (isOn()) show(); else hide(true);
+            function sync(at) {
+                if (isOn()) show(at); else hide(true);
             }
 
-            function show() {
+            function show(at) {
                 ensureRoot();
                 if (!root) return;
                 const key = bookKey(book);
-                const anchor = (typeof _readingAnchor === 'number' && _readingAnchor >= 0) ? _readingAnchor : 0;
+                const anchor = at >= 0 ? at
+                    : (typeof _readingAnchor === 'number' && _readingAnchor >= 0) ? _readingAnchor : 0;
                 root.classList.add('on');
                 active = true;
                 bindKeys();
@@ -808,7 +817,9 @@
                 let at = scrolled ? firstVisibleBlock() : -1;
                 if (at < 0) at = anchor;
                 fitZoom();
-                scrollToBlock(at);
+                // Exactly where it was left, if that is still the place asked for.
+                if (leftAt.has(key)) root.scrollTop = leftAt.get(key) * (+pagesEl.dataset.scale || 1);
+                if (!leftAt.has(key) || firstVisibleBlock() !== at) scrollToBlock(at);
                 window.showDebugTelemetry('print layout: ' + pagesEl.childElementCount + ' pages');
             }
 
@@ -923,7 +934,9 @@
                 let w = pm.w * PX;
                 if (pm.secs) for (let i = 0; i < pm.secs.length; i++) w = Math.max(w, pm.secs[i].w * PX);
                 const z = (avail > 100 && avail < w) ? Math.max(0.3, avail / w) : 1;
+                const was = +pagesEl.dataset.scale || 1, top = root.scrollTop;
                 setScale(z);
+                if (z !== was) root.scrollTop = top * z / was;   // the same place, at the new size
             }
 
             /**
@@ -951,10 +964,13 @@
 
             function scrollToBlock(bi) {
                 if (!root || !pagesEl) return false;
+                if (!bi) { root.scrollTop = 0; return true; }   // the first page from its top edge
                 const el = pagesEl.querySelector('.pl-blk[data-bi="' + (bi | 0) + '"]');
                 if (!el) return false;
                 const r = el.getBoundingClientRect(), rr = root.getBoundingClientRect();
-                root.scrollTop += r.top - rr.top - 24;
+                // At the top exactly: with room above it, the block before counts as the first one
+                // showing, and each return went back a paragraph.
+                root.scrollTop += Math.ceil(r.top - rr.top);
                 return true;
             }
 
@@ -1004,8 +1020,8 @@
                     wanted = !!on;
                     sync();
                 },
-                /** A document has loaded: its payload if it is a Word document, else null. */
-                load: function (data) {
+                /** A document has loaded: its payload if it is a Word document, else null; and the block to open at. */
+                load: function (data, at) {
                     const next = (data && data.source === 'docx' && data.print) ? data : null;
                     if (!next) {
                         seq++;
@@ -1016,11 +1032,14 @@
                     book = next;
                     pm = null;
                     builtKey = null;
-                    sync();
+                    sync(at);
                 },
+                /** The block at the top of the pages; -1 while they are being laid out. */
+                readingBlock: function () { return layingOut ? -1 : firstVisibleBlock(); },
                 /** The Reader went to a block (the outline, a resume): follow it here. */
-                followBlock: function (bi) {
-                    if (active) scrollToBlock(bi);
+                followBlock: function (bi, resume) {
+                    // Coming back to a block that is showing: it is already where it was left in it.
+                    if (active && !(resume && firstVisibleBlock() === bi)) scrollToBlock(bi);
                 },
                 get active() { return active; }
             };

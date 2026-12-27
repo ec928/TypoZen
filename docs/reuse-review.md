@@ -3,6 +3,16 @@
 What each release added, looked at one by one before it is built: is there already a function for this job? `docs/releasing.md`,
 "What to test". The newest is first. `node tests/reuse-review.mjs` lists what is new and prints the heading.
 
+## 0.33.9 since v0.33.9: 3 new, code 219962ee
+
+Installed on Ed's PC only, not released. About 740 lines fewer: the test code that only the archived tests used.
+
+- `FitWindowToTab`: asks whether the tab is code, and calls `ApplyColumnWindowGeometry`, which does the work as it did for one column
+  and two. Needed because two places ask: a tab being shown, and the window coming back from maximized.
+- The Word pages' own `scroll` listener: they scroll in a box of their own, which nothing reported. It calls `reportBookPosition`, and
+  `currentReadingBlock` now answers for them too, so a Word document's place is kept by the same path as a book's.
+- `InWordPages`: the one question "is this a Word document in print layout", asked by the layout buttons, the tab's columns and the setting.
+
 ## 0.33.9 since v0.33.8: 85 new, code 1dcd63bf
 
 Code health plan Steps 1, 2, and 4 plus follow-up audit fixes (`81ff529` through `bb7d952`). All 85 additions were audited against existing owners; none duplicates an existing job:

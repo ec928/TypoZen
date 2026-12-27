@@ -332,7 +332,7 @@
             invalidateSearchForDocumentChange();
 
             // A Word document can also be shown in Print Layout (11-print-layout.js).
-            if (window.tzPrintLayout) window.tzPrintLayout.load(data);
+            if (window.tzPrintLayout) window.tzPrintLayout.load(data, wantBlock);
 
             const ms = (typeof performance !== 'undefined')
                 ? Math.round(performance.now() - t0) : 0;
@@ -620,7 +620,7 @@
                 // Search 1/N follows the reading place, without moving the view.
                 if (!opts.search && !window.__tzExternalSearchActive) syncSearchIndexToLocation();
                 // Print Layout over the Reader goes there too.
-                if (window.tzPrintLayout) window.tzPrintLayout.followBlock(bi);
+                if (window.tzPrintLayout) window.tzPrintLayout.followBlock(bi, opts.resume);
             } catch (e) {
                 window.tzLogException('goToModelBlock', e);
             }

@@ -90,6 +90,12 @@ namespace TypoZen
             tab.Scroll = layout == "scroll" || layout == "spreads" ? "scroll" : "pagination";
         }
 
+        /// <summary>A Word document in print layout: Word's own pages, one under another, with no other layout.</summary>
+        private bool InWordPages(DocTab tab)
+        {
+            return tab != null && _prefs.WordPrintLayout && IsDocxPath(tab.FilePath);
+        }
+
         /// <summary>Source only scrolls, Reader and a book are always in pages, a PDF has all four,
         /// and a picture or a web page has none.</summary>
         private bool LayoutAllowed(string layout)
@@ -98,6 +104,7 @@ namespace TypoZen
             if (tab != null ? ShownNatively(tab) : IsNativePath(_currentFilePath)) return false;
             if (IsPdfPath(_currentFilePath) || (tab != null && IsPdfTab(tab))) return true;
             if (layout == "spreads") return false;
+            if (InWordPages(tab)) return layout == "page";
             if (_viewMode == "source") return layout == "scroll";
             return layout != "scroll" || (_viewMode != "reader" && !IsEpubPath(_currentFilePath));
         }

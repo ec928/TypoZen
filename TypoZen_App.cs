@@ -8621,7 +8621,11 @@ namespace TypoZen
         {
             _prefs.WordPrintLayout = on;
             SendToAllPages("docx_print_layout:" + (on ? "1" : "0"));
-            if (!_applyingRestoredSettings) SaveWindowState();
+            if (_applyingRestoredSettings) return;
+            var tab = ActiveTab();
+            if (InWordPages(tab)) { FillBookColumns(tab); RequestTabLayout(tab); }
+            ShowLayout();
+            SaveWindowState();
         }
 
         /// <summary>
@@ -9634,6 +9638,7 @@ namespace TypoZen
         /// <summary>A book tab with no column choice of its own takes the ePub default.</summary>
         private void FillBookColumns(DocTab tab)
         {
+            if (InWordPages(tab)) tab.Columns = 1;
             if (tab == null || tab.Columns > 0) return;
             tab.Columns = LoadHostPrefs().For(DocType.EPub).Columns;
         }

@@ -618,7 +618,8 @@ namespace TypoZen
             bool searched = _pendingLaunch != null && !string.IsNullOrEmpty(_pendingLaunch.Search)
                 && !string.IsNullOrEmpty(_pendingLaunch.FilePath)
                 && string.Equals(FullPathOr(_pendingLaunch.FilePath), path, StringComparison.OrdinalIgnoreCase);
-            int resumeAt = searched ? -1 : RememberedBookPosition(path);
+            // The tab's own place first: the saved one is a second behind a quick switch.
+            int resumeAt = searched ? -1 : tab.ResumeBlock > 0 ? tab.ResumeBlock : RememberedBookPosition(path);
             // The ePub look and the tab's columns go with the book, so its first paint
             // is its final one: laid out once, in its own theme, at the reader's place.
             // Sending the columns separately remounted whatever was on the page first.
