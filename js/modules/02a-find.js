@@ -28,12 +28,11 @@
             if (!editor || editor.__tzReaderFindKeys) return;
             editor.__tzReaderFindKeys = true;
             document.addEventListener('keydown', function (e) {
-                if (!findState.matches || !findState.matches.length) return;
                 if (e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return;
                 if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return;
                 if (state.mode === 'source') return;
 
-                if (keyIsForAField(e.target)) return;
+                if (keyIsForAField(e.target) || !hasSearchHits()) return;
 
                 e.preventDefault();
                 e.stopPropagation();
@@ -130,6 +129,8 @@
          */
         function closeFindBarToText() {
             let m = null, kind = null, srcSel = null, range = null;
+            const editing = typingInText();
+            searchAgainNow();
             kind = findState.kind; m = findState.matches && findState.index >= 0 ? findState.matches[findState.index] : null;
             if (state.mode === 'source' && sourceEditor) srcSel = { a: sourceEditor.selectionStart | 0, b: sourceEditor.selectionEnd | 0 };
             if (state.mode !== 'source' && editor) {
@@ -147,7 +148,8 @@
             closeFindBar();
             if (state.mode === 'source' && sourceEditor) {
                 keyboardToText();
-                if (m && m.start != null && m.end != null && kind === 'source') sourceEditor.setSelectionRange(m.start | 0, m.end | 0);
+                // Editing already: the caret stays. Selected, the match was replaced by the next letter.
+                if (!editing && m && m.start != null && m.end != null && kind === 'source') sourceEditor.setSelectionRange(m.start | 0, m.end | 0);
                 else if (srcSel) sourceEditor.setSelectionRange(srcSel.a, srcSel.b);
                 return;
             }
@@ -301,7 +303,7 @@
         }
 
         window.findJumpTo = function(index) {
-            if (!findState.matches.length || index < 0 || index >= findState.matches.length) return;
+            if (!hasSearchHits() || index < 0 || index >= findState.matches.length) return;
             // Leave a breadcrumb so Back to Where You Were can restore reading position.
             captureReturnJump();
             findState.index = index;
@@ -551,6 +553,13 @@
             findState.unseen = unseen;
             updateSearchSidebar();
             updateSidebarSearchCount();
+        }
+
+        /** Whether a key belongs to the search. An edit not searched again yet is, first: with its last hit
+         *  edited away, Up sent the next letter to line 1, and F3 sent it to the box (2026-12-27). */
+        function hasSearchHits() {
+            searchAgainNow();
+            return findState.matches.length > 0;
         }
 
         function clearSourceHighlights() {
@@ -1367,7 +1376,7 @@
                 // 2026-09-27. Only with live hits; otherwise the
                 // key is left alone.
                 if (e.key === 'F3' && !e.ctrlKey && !e.metaKey && !e.altKey) {
-                    if (findState.matches && findState.matches.length) {
+                    if (hasSearchHits()) {
                         e.preventDefault();
                         e.stopPropagation();
                         findStep(e.shiftKey ? -1 : 1);

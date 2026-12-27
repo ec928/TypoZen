@@ -3,7 +3,7 @@
 What each release added, looked at one by one before it is built: is there already a function for this job? `docs/releasing.md`,
 "What to test". The newest is first. `node tests/reuse-review.mjs` lists what is new and prints the heading.
 
-## 0.33.9 since v0.33.9: 26 new, code de79c74d
+## 0.33.9 since v0.33.9: 28 new, code ed67d0d9
 
 Installed on Ed's PC only, not released. About 740 lines fewer: the test code that only the archived tests used.
 
@@ -21,6 +21,8 @@ Installed on Ed's PC only, not released. About 740 lines fewer: the test code th
   bar names, which in two pages is the right-hand one.
 - `stopResuming`: the same lines were in three places, stopping the return to a place. `readerMoved`: the one place that says when the reader
   has taken over, for every page turn, jump, key, click and wheel. Only typing had one (`tabCaretOvertaken`), which also keeps the cursor.
+- `CloseWindow`: the X, the Exit menu and the queue closed the window each on its own; not while it is closing already.
+- `hasSearchHits`: whether a key belongs to the search. Three key handlers and the results list each read the matches, out of date after an edit.
 - `turnToPageOf`: three places each found an element's page and turned to it, and Find needed it too. One function for the four.
 - `refitPages`, with its `resize` listener and `refitSoon`: the pages laid out for a new size, still on the line being read. It replaces two
   pieces of code that did this in two ways, one keeping the line and one the page number. `refitSoon` is the same call a frame later, for the

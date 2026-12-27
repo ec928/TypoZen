@@ -942,9 +942,7 @@ namespace TypoZen
         }
         private List<ThemeInfo> _themesList = new List<ThemeInfo>();
         private List<MenuItem> _themeMenuItems = new List<MenuItem>();
-        private bool _forceClose = false;
         private bool _closePromptActive = false;
-        private int _closeClickCount = 0;
         /// <summary>True while ExecuteScriptBlocking is nested — close/open must not re-enter.</summary>
         private int _scriptBlockDepth = 0;
 
@@ -1611,7 +1609,7 @@ namespace TypoZen
             BindClick("mSavePdfPages", (s, e) => AskPdfExport("pages"));
             BindClick("mSavePdfImages", (s, e) => AskPdfExport("images"));
             BindClick("mCloseTab", (s, e) => CloseActiveTab());
-            BindClick("mExit", (s, e) => this.Close());
+            BindClick("mExit", (s, e) => CloseWindow());
             // Once the menu has closed, so the window has the keyboard.
             BindClick("mSettings", (s, e) => Dispatcher.BeginInvoke(new Action(ShowSettings), DispatcherPriority.Input));
 
@@ -2061,7 +2059,13 @@ namespace TypoZen
 
         private void CaptionClose_Click(object sender, RoutedEventArgs e)
         {
-            this.Close();
+            CloseWindow();
+        }
+
+        /// <summary>Not while it is closing: WPF throws.</summary>
+        private void CloseWindow()
+        {
+            if (!_closePromptActive) Close();
         }
 
         private void WireCaptionButton(string name, RoutedEventHandler onClick)
@@ -2619,38 +2623,18 @@ namespace TypoZen
             // No tabs, no settings changed: saving now would write an empty session over the real one.
             if (_waiting) LeaveWaiting();
             Program.PerfMark("close: Closing handler");
-            _closeClickCount++;
 
-            // Second close (or force): always exit. Never block on the editor again —
-            // a hung sync/load used to make the window unclosable.
-            if (_forceClose || _closeClickCount >= 2)
+            // The page is being asked for its text, or the questions below are up: closing now would skip them. It closes
+            // as soon as the page has answered, which has a time limit. The click was dropped, and a second one closed
+            // the window without asking about unsaved text (2026-12-27).
+            if (_scriptBlockDepth > 0 || _closePromptActive)
             {
-                e.Cancel = false;
-                try { SaveWindowState(); } catch (Exception fault) { Fault.Report(fault); }
-                try { TakePagePrefs(null); } catch (Exception fault) { Fault.Report(fault); }
-                try { PersistTabSession(); } catch (Exception fault) { Fault.Report(fault); }
-                return;
-            }
-
-            // A script pull is in flight (PushFrame). Quitting here skips the dirty
-            // prompt and persists the host buffer, not the keystrokes still in the page.
-            // Don't spend the force-quit click on that; the next click still force-exits.
-            if (_scriptBlockDepth > 0)
-            {
-                _closeClickCount--;
                 e.Cancel = true;
+                if (!_closePromptActive) WaitsItsTurn("quit", CloseWindow);
                 return;
             }
 
-            if (_closePromptActive)
-            {
-                // Nested close while prompting: force exit next path
-                e.Cancel = false;
-                try { SaveWindowState(); } catch (Exception fault) { Fault.Report(fault); }
-                try { PersistTabSession(); } catch (Exception fault) { Fault.Report(fault); }
-                return;
-            }
-
+            _tabOpsAsked.RemoveAll(q => q.Key.Equals("quit"));      // this is it
             _closePromptActive = true;
             BeginTabOp();           // no other tab comes up behind the questions
             try
@@ -2674,7 +2658,6 @@ namespace TypoZen
                     if (stuck != WinForms.DialogResult.Yes)
                     {
                         e.Cancel = true;
-                        _closeClickCount = 0;
                         return;
                     }
                 }
@@ -2694,7 +2677,6 @@ namespace TypoZen
                     if (res == WinForms.DialogResult.Cancel)
                     {
                         e.Cancel = true;
-                        _closeClickCount = 0;
                         return;
                     }
                     if (res == WinForms.DialogResult.No)
@@ -2716,7 +2698,6 @@ namespace TypoZen
                             if (sure == WinForms.DialogResult.Cancel)
                             {
                                 e.Cancel = true;
-                                _closeClickCount = 0;
                                 return;
                             }
                             if (sure != WinForms.DialogResult.Yes)
@@ -2726,7 +2707,6 @@ namespace TypoZen
                     if (!SaveTabNow(tab, false))
                     {
                         e.Cancel = true;
-                        _closeClickCount = 0;
                         return;
                     }
                 }
@@ -2735,7 +2715,6 @@ namespace TypoZen
                 if (_tabOpsAsked.Exists(a => a.Key is string && File.Exists((string)a.Key)))
                 {
                     e.Cancel = true;
-                    _closeClickCount = 0;
                     return;
                 }
 
@@ -4178,7 +4157,9 @@ namespace TypoZen
 
             tab.DiskConflict = true;
             if (!canPrompt) return;
-            PromptDiskNewer(tab, diskText, encodingName);
+            BeginTabOp();           // no close, and no other tab, behind the question
+            try { PromptDiskNewer(tab, diskText, encodingName); }
+            finally { EndTabOp(); }
         }
 
         private void PromptDiskNewer(DocTab tab, string diskText, string encodingName)
@@ -9349,7 +9330,8 @@ namespace TypoZen
             {
                 bool pending = (activeTab.PdfEdited && _pdfStashStale)
                     || ExecuteScriptBlocking(PageScript("return window.tzPdfPending ? window.tzPdfPending() : '0';", "'0'"), 1500, PdfScriptCore()) == "1";
-                if (pending && !StashActivePdf(activeTab)) return false;
+                // Not kept, and perhaps not reported yet either: marked, so that closing asks about it (2026-12-27).
+                if (pending && !StashActivePdf(activeTab)) { activeTab.PdfEdited = true; return false; }
             }
             if (activeIsBook || activeIsNative)
             {
@@ -11028,8 +11010,9 @@ namespace TypoZen
             }
             var tab = ActiveTab();
             if (tab == null) return;
-            if (SaveTabNow(tab, saveAs))
-                AnnounceExplicitSave(tab);
+            BeginTabOp();           // no close, and no other tab, behind its questions
+            try { if (SaveTabNow(tab, saveAs)) AnnounceExplicitSave(tab); }
+            finally { EndTabOp(); }
         }
 
         /// <summary>

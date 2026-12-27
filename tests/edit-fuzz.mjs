@@ -164,6 +164,22 @@ try {
         else if (k < 93) { const n = 1 + int(3); name = 'undo then redo x' + n; run = async () => { for (let i = 0; i < n; i++) await chord(['Control'], 'z'); await settled(page); for (let i = 0; i < n; i++) await chord(['Control'], 'y'); }; want = { lines: L, caret: null }; if (!log.some(x => /type|Enter|paste/.test(x))) continue; }
         else if (k < 95) { const key = pick(['PageDown', 'PageUp']); name = key; run = () => kb.press(key); want = { lines: L, caret: null }; }
         else if (k < 97) { name = 'click'; run = clickSomewhere; want = { lines: L, caret: null }; }
+        else if (k < 98) {
+            // A search's only match is edited away and a key pressed at once, before it is searched again (2026-12-27).
+            if (sel || unseen || L.some(l => l.includes('zqj'))) continue;
+            const key = pick(['F3', 'ArrowLeft', 'ArrowUp', 'ArrowDown']);
+            name = 'last match edited away then ' + key;
+            want = cut([key === 'ArrowLeft' ? 'zqQj' : key === 'F3' ? 'zqjQ' : 'zqj']);
+            if (/Up|Down/.test(key)) want = { lines: want.lines, caret: null, near: s[0] }; else if (key === 'ArrowLeft') want.caret[1]--;
+            run = async () => {
+                await kb.type('zqjx');
+                await page.evaluate(() => { window.__at = currentSelection(); handleCommand('find'); document.getElementById('findInput').select(); });
+                await kb.type('zqjx'); await settled(page);
+                await page.evaluate(() => { keyboardToText(); drawSelection(__at.a, __at.f); });
+                await kb.press('Backspace'); await kb.press(key);
+                if (!want.near && want.near !== 0) await kb.type('Q');
+            };
+        }
         else {
             const word = pick(['', '', 'fox', 'zz']), out = pick(['click', 'click', 'Escape']);
             name = 'Find ' + JSON.stringify(word) + ' then ' + out; want = { lines: L, caret: null };
@@ -192,6 +208,8 @@ try {
         if (got.length !== want.lines.length || got.some((x, i) => x !== want.lines[i])) {
             let i = 0; while (got[i] === want.lines[i]) i++;
             problem('the document after ' + name, `line ${i} of ${got.length} (want ${want.lines.length}): got ${JSON.stringify(got.slice(i, i + 3)).slice(0, 260)}\n         want ${JSON.stringify(want.lines.slice(i, i + 3)).slice(0, 260)}`);
+        } else if (want.near != null && (!v.f || Math.abs(v.f[0] - want.near) > 3)) {
+            problem('the caret after ' + name, 'got ' + JSON.stringify(v.f) + ' want by line ' + want.near);
         } else if (want.caret && got[want.caret[0]].trim() && !/^\s+$/.test(got[want.caret[0]].slice(0, want.caret[1])) && (!v.f || cmp(v.f, want.caret) !== 0 || cmp(v.a, v.f) !== 0)) {
             problem('the caret after ' + name, 'got ' + JSON.stringify([v.a, v.f]) + ' want ' + JSON.stringify(want.caret));
         }

@@ -123,6 +123,22 @@ A tab with unsaved text, opened and left again before the page had it, was asked
 edited", so it was marked saved, and closing it asked nothing. 3 times in 4 tries with 2,600 lines. The text itself was still in the tab until then.
 Every question about a tab (its text, place and cursor) is now answered only when the page shows that tab (`UnlessOnPage`). Random use has the move.
 
+### The window's X did nothing while the page was busy (2026-12-27) -- **fixed**
+
+Clicked while TypoZen was waiting for the page's text (a save, a change of tab), the X was ignored, and the window stayed until it was
+clicked again. A second click while it was closing could close it without asking about unsaved text, which was then only in the recovery
+copy; that way of forcing it shut is gone, as every wait for the page has a limit. A PDF whose new edits could not be kept was closed after a
+warning, without the question; now it is asked about (found by reading). Now a click waits its turn with the tab changes (`WaitsItsTurn`) and closes once the page has answered. Random
+use of the app found it, and now closes during a save every time.
+
+### Typing put on line 1, or into the Find box, after a search's last match was edited away (2026-12-27) -- **fixed**
+
+An edit is searched again 0.3 seconds later, and until then the keys went by the old matches. With the last one edited away, Up or Down put
+the next letter on line 1 (in a long file it only hid the cursor), F3 put it in the Find box, and Escape in Source selected the old place,
+so that the next letter replaced what was there. All of it in 0.33.9 and before. Found by random editing, and traced by Antigravity, which saw
+that it was worse in short files and in Pages. Whether a key belongs to the search is now asked in one place, `hasSearchHits`, which searches
+again first; Escape leaves the cursor alone when the text was being typed in. Random editing (`edit-fuzz.mjs`) now does this on purpose.
+
 ### A paste lost by changing tab at once, and a file cut to 400 lines — **fixed** (after 0.33.9)
 
 - **Text pasted, or typed within a second of a save, then another tab at once: gone** (6 of 6, at normal speed). The window left a tab

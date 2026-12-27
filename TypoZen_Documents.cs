@@ -230,7 +230,7 @@ namespace TypoZen
                 if (active && !EnsureActiveEditorSyncedForClose()) return;
                 if (!MayCloseTab(tab, active))
                 {
-                    _tabOpsAsked.RemoveAll(a => a.Key.Equals("close") || a.Key.Equals(Tuple.Create("close", tab)));     // not asked again
+                    _tabOpsAsked.RemoveAll(a => a.Key.Equals("close") || a.Key.Equals("quit") || a.Key.Equals(Tuple.Create("close", tab)));     // not asked again
                     return;
                 }
                 RemoveTab(tab);

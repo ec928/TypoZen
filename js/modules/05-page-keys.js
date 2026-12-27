@@ -247,7 +247,6 @@
             const t = e.target;
             if (keyIsForAField(t)) return;
 
-            const hasSearchHits = !!(findState.matches && findState.matches.length);
             // Reader sets contenteditable=false; Preview keeps a real caret.
             const readerLike = !(t && t.isContentEditable);
 
@@ -262,24 +261,19 @@
 
             // --- Paginated: PageMap owns page turns ---
             if (state.pageAdvance && isPaginatedLayout() && PageMap.step) {
+                // With Shift in Preview they select, search or not.
+                const arrowForSearch = /^Arrow/.test(e.key) && (readerLike || !e.shiftKey) && hasSearchHits();
                 // Up/Down with live hits → search step (other capture handler).
-                if ((e.key === 'ArrowUp' || e.key === 'ArrowDown') && hasSearchHits) {
+                if ((e.key === 'ArrowUp' || e.key === 'ArrowDown') && arrowForSearch) {
                     return;
                 }
 
                 let dir = 0;
                 if (e.key === 'PageDown') dir = 1;
                 else if (e.key === 'PageUp') dir = -1;
-                else if (hasSearchHits) {
+                else if (arrowForSearch) {
                     // Search mode: Left/Right page; Up/Down already returned above.
-                    // Reader / book: Space still turns the page (for-agents.md). Preview
-                    // types the space, so it falls through the return below.
-                    // With Shift they select, as they do with no search on.
-                    if (e.shiftKey && !readerLike) return;
-                    if (e.key === 'ArrowRight') dir = 1;
-                    else if (e.key === 'ArrowLeft') dir = -1;
-                    else if (readerLike && e.key === ' ') dir = e.shiftKey ? -1 : 1;
-                    else return;
+                    dir = e.key === 'ArrowRight' ? 1 : -1;
                 } else if (readerLike) {
                     // Reader / book: all arrows + Space page.
                     if (e.key === 'ArrowRight' || e.key === 'ArrowDown') dir = 1;
@@ -313,9 +307,6 @@
                 const inDoc = !t || t === editor || (editor && editor.contains(t))
                     || t === main || t === document.body || t === document.documentElement;
                 if (!inDoc) return;
-
-                // Search mode: Up/Down still step hits (other handler); don't scroll.
-                if ((e.key === 'ArrowUp' || e.key === 'ArrowDown') && hasSearchHits) return;
 
                 let delta = 0;
                 if (e.key === 'PageDown') delta = 1;

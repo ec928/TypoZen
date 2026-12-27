@@ -335,6 +335,8 @@ async function randomUse() {
     await ed.evaluate(() => postMsg('debug_save'));
     if (!await until(() => { const t = fs.readFileSync(note.path, 'utf8'); return typed.every(w => t.split(w).length === 2); }, 5000)) wrong('typed words are not in the saved file once each');
     const was = await place(); log.push('restart');
+    // Closed while a save waits for a busy page: the X was ignored for good (2026-12-27).
+    await ed.evaluate(() => { postMsg('debug_save'); setTimeout(() => { const t = Date.now(); while (Date.now() - t < 2000); }, 0); });
     if (!await app.closeGracefully(10000)) wrong('TypoZen did not close');
     app = null; await waitPortFree();
     app = await launchApp({}); ed = await editorPage(app);

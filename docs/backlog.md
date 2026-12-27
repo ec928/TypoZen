@@ -3,17 +3,17 @@
 Work agreed but not built, and open defects, newest decisions first. Product limits and fixed
 defects live in `known-issues.md`; this file is what is still to do.
 
-Open: the cursor hidden after a search's last match is edited away, resuming Read Aloud, two checks on the main PC (Fast Start, below), and one day deleting `ux-tour`. Everything else is built or decided,
+Open: a place lost once in Source and back, resuming Read Aloud, two checks on the main PC (Fast Start, below), and one day deleting `ux-tour`. Everything else is built or decided,
 kept so it is not redone.
 
-## The cursor is hidden until the next key, after a search's last match is edited away (2026-12-27) -- **open, harmless**
+## The place lost in Source and back (2026-12-27) -- **open, seen once, no text lost**
 
-In Preview, with a search on: edit away its last match, then press Up or Down within 0.3 seconds. The arrow does nothing and the cursor is
-not drawn. The next letter goes where it should, and nothing is lost. Older than 0.33.9: the last commit before this one does it too.
-The likely cause, from reading: the arrow keys belong to the search while `findState.matches` has any (`bindReaderFindKeys`,
-`02a-find.js`), and an edit is searched again only 300 ms on (`searchAgainSoon`). So `findStep` takes the key, searches, finds none, and
-goes on to `runFind` and `focusFindInput`. Probably: search again before deciding whose key it is, and with no match leave it to the cursor.
-Repeat: `node tests/edit-fuzz.mjs scroll 918787589` ("no caret in the document"). Random editing can meet it again until then.
+Random use of the app: a 1,000-line note, typed in at line 31, then Find, a PDF, a book, back to the note, Source and back to Preview. It came
+back at line 31, and line 62, on screen before, was not. The layout and window size at the time were not noted. Seed 281889
+(`node tests/app-chaos-fuzz.mjs --random 281889`), but the moves depend on timing, so it need not come again.
+Tried by hand and not seen: 15 runs of typing at 31, Find or a jump, another tab, Source and back, in Scroll, Page and 2 Pages.
+Not looked at: full screen, which that run went in and out of. Line 31 is where the cursor was, so what puts the cursor back after a change of view
+(`placeHeldViewCaret`) is the first suspect. When looking, wait 2 seconds after a change of view: the window takes its size in two steps.
 
 ## Delete ux-tour one day (Ed, 2026-12-27) -- **not now**
 
