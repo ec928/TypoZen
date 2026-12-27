@@ -492,8 +492,7 @@ namespace TypoZen
                 if (e.ChangedButton == MouseButton.Middle)
                 {
                     e.Handled = true;
-                    CloseTabAt(_tabs.IndexOf(tab));
-                    WakeSoon(host ?? _mainHost);
+                    MiddleClickTab(tab, host ?? _mainHost);
                 }
                 else if (e.ChangedButton == MouseButton.Right)
                 {
@@ -518,6 +517,33 @@ namespace TypoZen
                 });
             chip.Child = all;
             return chip;
+        }
+
+        private void MiddleClickTab(DocTab tab, IDocSurfaceHost host)
+        {
+            CloseTabAt(_tabs.IndexOf(tab));
+            WakeSoon(host);
+        }
+
+        /// <summary>
+        /// The strip above the tabs is the title bar's, and moves the window. For the middle button it is the tab's below it,
+        /// as in a browser: at the top of a maximized window that is where the pointer stops, and it did nothing (2026-12-27).
+        /// </summary>
+        private bool MiddleClickAboveTab(int msg, IntPtr lParam)
+        {
+            const int WM_NCMBUTTONDOWN = 0x00A7, WM_NCMBUTTONUP = 0x00A8;
+            if (msg != WM_NCMBUTTONDOWN && msg != WM_NCMBUTTONUP) return false;
+            var scroller = FindElement("tabScroller") as FrameworkElement;
+            if (scroller == null || !scroller.IsVisible) return false;
+            long at = lParam.ToInt64();
+            Point p = scroller.PointFromScreen(new Point((short)(at & 0xFFFF), (short)((at >> 16) & 0xFFFF)));
+            if (p.X < 0 || p.X >= scroller.ActualWidth || p.Y >= scroller.ActualHeight) return false;
+            int i = _tabChips.FindIndex(c => { double x = p.X - c.TranslatePoint(new Point(0, 0), scroller).X; return x >= 0 && x < c.ActualWidth; });
+            if (i < 0) return false;
+            DocTab tab = _tabs[i];
+            if (msg == WM_NCMBUTTONDOWN) HoldWake();
+            else Later(() => MiddleClickTab(tab, _mainHost));      // it may ask about unsaved text: not from inside a message
+            return true;
         }
 
         // --- Reordering tabs by dragging ---------------------------------------------------

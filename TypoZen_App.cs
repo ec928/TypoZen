@@ -45,7 +45,7 @@ namespace TypoZen
         /// with it when the template is prepared for navigation, so a bump here reaches
         /// the file properties and the UI together. Nothing else may hold a copy.
         /// </remarks>
-        internal const string AppVersion = "0.40.1";
+        internal const string AppVersion = "0.40.2";
 
         /// <summary>
         /// Where "Report a problem or suggest a feature" in About goes.
@@ -673,6 +673,7 @@ namespace TypoZen
                 }
             }
             if (CloseSettingsOnClickOutside(msg, lParam)) { handled = true; return new IntPtr(1); }
+            if (MiddleClickAboveTab(msg, lParam)) handled = true;
             return IntPtr.Zero;
         }
 

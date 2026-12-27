@@ -3,21 +3,16 @@
 Work agreed but not built, and open defects, newest decisions first. Product limits and fixed
 defects live in `known-issues.md`; this file is what is still to do.
 
-Open: middle-click on a tab that sometimes does nothing, a place lost once in Source and back, resuming Read Aloud, two checks on the main PC (Fast Start, below), and one day deleting `ux-tour`. Everything else is built or decided,
+Open: a place lost once in Source and back, resuming Read Aloud, two checks on the main PC (Fast Start, below), and one day deleting `ux-tour`. Everything else is built or decided,
 kept so it is not redone.
 
-## Middle-click on a tab sometimes does nothing (Ed, 2026-12-27) -- **open, cause not proven**
+## Middle-click on a tab sometimes did nothing (Ed, 2026-12-27) -- **built** (0.40.2)
 
-Ed: half the time it does nothing, with only the main window open; it worked three times and stopped. Browsers are fine.
-
-- **First suspect, read in the code, not tried:** a tab takes clicks on part of the bar's height only. The bar is 36 high; a tab starts 5 down, and one you
-  are not in ends 5 above the bottom. A click in those strips, the very top of the screen included, goes to the title bar. In a browser it is the tab's.
-  A way to put it right without losing the strip that drags the window: in the main window's `WndProc`, a middle button let go in the title bar
-  (`WM_NCMBUTTONUP`) closes the tab above or below it.
-- **Ruled out, with the real mouse on the middle of the tabs:** a mix of ten Markdown, code, PDF and ePub tabs from a two-page ePub, a click every half second, in
-  this version and in the first prototype of detached windows. Every click on a tab closed it.
-- **Not a cause: a slow PDF reader.** The 7 to 12 seconds measured were the test's own. It is attached to the app's pages, and a new page waits for it, so a test
-  that stops while it moves the mouse (`execFileSync`) holds the reader up. It starts in 0.3 seconds. Move the mouse without stopping the test.
+The strip of 5 above the tabs, the very top of a maximized screen included, is the title bar's, so a middle click there closed nothing: 0 of 20 with the
+real mouse, and 40 of 40 on the middle and the bottom of the tabs (Antigravity). It is the tab's below it now (`MiddleClickAboveTab`); the left button still
+moves the window there. A detached window's own tab has the same strip above it, left as it is.
+For the next test with a real mouse: one that stops while it moves the mouse (`execFileSync`) holds up new PDF pages, as it is attached to them. That
+looked like a PDF reader taking 7 to 12 seconds to start, and cost an evening. It takes 0.3.
 
 ## Tab symbols (Ed, 2026-12-27) -- **built**
 
