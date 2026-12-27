@@ -22,6 +22,10 @@ if ($LASTEXITCODE -ne 0) { throw "Version smoke failed: no installer built." }
 & node (Join-Path $root 'tests\reuse-review.mjs') --check
 if ($LASTEXITCODE -ne 0) { throw "The reuse review is missing or out of date: no installer built." }
 
+# Random editing finds the most, so nothing is packaged that has not been through it (docs/releasing.md).
+& node (Join-Path $root 'tests\edit-fuzz-all.mjs') --check
+if ($LASTEXITCODE -ne 0) { throw "Random editing has not passed on this code: no installer built." }
+
 # --- the compiler -----------------------------------------------------------------
 $candidates = @(
     (Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6\ISCC.exe'),

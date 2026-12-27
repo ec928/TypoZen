@@ -82,7 +82,7 @@ Every voice (Windows, online, Kokoro, a narrator) and every kind of page (Markdo
 - **A new voice adds a case where speech is made** (`sendTTSPlay`, `PlayVoiceSample`), not a way to start, stop or choose.
 - **A new narrator is a new `NarratorEngine`.** Code that asks which narrator it has is a second path.
 - **The end of a play belongs to that play.** `TypoZen_TTS.PlayAsync` takes what to do when it ends or fails. As shared handlers, a sample's end was taken for the paragraph's, and starting to play wiped the failure handler just set.
-- `one-path-selftest` checks the owners; `voice-choice-app` and `read-aloud-paths-browser` check what is heard.
+- `one-path-selftest` checks the owners; `voice-choice-app` and `read-aloud-browser` check what is heard.
 
 ### Files and tabs: one path
 Every kind of document (text, Markdown, book, Word, PDF, picture, HTML) is opened, shown, left and closed by the same routines. What differs by kind is in two places: `LoadTabFromDisk`, which reads it, and `ShowTab`, which puts it on screen. Until 0.33.7 text, books, PDFs and pictures each had a routine that left the old tab, set up the new one and swapped the views its own way, and most of the tab faults of 0.33.x were one of the four missing a step.

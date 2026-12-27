@@ -27,8 +27,8 @@ const sleep = (ms) => new Promise(r => setTimeout(r, ms));
 // sampling up to 50ms while still counting three left a 150ms window, and 150ms is
 // inside the pause a multi-column relayout takes between its own passes: the geometry
 // reads identical three times in the middle of the work, settled() says yes, and the
-// suite measures a half-laid-out page. That turned pagination-browser and
-// twocol-anchoring-browser red on the default gate -- "switching back returns to the
+// suite measures a half-laid-out page. That turned pages-browser and
+// pages-browser red on the default gate -- "switching back returns to the
 // same content (block 738 vs -1)", "0 of 36 blocks in common" -- which reads exactly
 // like a product regression in column switching and is not one. Bisected: reverting
 // this file alone put both back to 28/0 and 7/0.
@@ -75,6 +75,9 @@ function geometrySample() {
  * rather than silently proceeding against a moving layout.
  */
 export async function settled(page, timeoutMs = 8000) {
+    // A page of page-suite.mjs knows what it still has to do: no quiet period to sit out.
+    const rest = await page.evaluate((ms) => window.__rest && window.__rest(ms, 260), timeoutMs);
+    if (rest !== undefined && rest !== null) return rest;
     const started = Date.now();
     let last = null;
     let lastChangeAt = Date.now(), firstChangeAt = 0;
@@ -144,7 +147,7 @@ export async function untilPage(page, fn, timeoutMs = 8000, arg) {
  * Goes to a line of Preview and gives the point to click on it, once it is on screen and still; null when
  * it never is. `line` is a block's number, or text the line contains. In pages the jump lands some frames
  * later: after a fixed 250 ms a busy PC was clicked before the page had turned, and what was typed next
- * went nowhere (large-edit-more-browser, 2026-12-26). The jump checks its landing once more 280 ms on
+ * went nowhere (large-edit-browser, 2026-12-26). The jump checks its landing once more 280 ms on
  * (_gotoRecheckTimer): it is not over before that.
  */
 export function goToLine(page, line, timeoutMs = 8000) {

@@ -29,7 +29,7 @@ export function readFaultLog(file) {
 
 const suite = process.argv[1] || '';
 const drivesChrome = suite !== fileURLToPath(import.meta.url) && /\.mjs$/.test(suite) && fs.existsSync(suite)
-    && /from 'puppeteer'/.test(fs.readFileSync(suite, 'utf8'));
+    && (/-browser\.mjs$/.test(suite) || /from 'puppeteer'/.test(fs.readFileSync(suite, 'utf8')));
 if (drivesChrome) {
     const puppeteer = (await import('puppeteer')).default;
     const launch = puppeteer.launch.bind(puppeteer);

@@ -21,7 +21,7 @@ export const LARGE = process.env.TZ_DOC_SIZE !== 'small';
 // opts.above: also pad ABOVE the case (it is then in the middle of the file). Off by default:
 // most suites find their lines by model index (data-model-index="0") or as the first block,
 // which padding above would move. Padding below alone still makes the file long and windowed;
-// the middle-of-the-file position is attacked by keyboard-editing-cases and large-*-browser.
+// the middle-of-the-file position is attacked by keyboard-editing-browser and large-*-browser.
 export async function padPage(page, opts = {}) {
     if (!LARGE) return;
     const above = opts.above ? PADN : 0;

@@ -1,31 +1,30 @@
 /**
- * Splitting and joining lines that are not plain text, spaces at a line's edges, and pictures.
- *
- * Every case presses the keys, in a short file and in one long enough that only part of it is
- * mounted, in two pages and in one column. All of these failed until 0.33.4:
- *   - Backspace or Delete joining a line onto a heading, list item, quote or bold text left the
- *     caret too far on, by the length of the marks;
- *   - Up beside a picture went to the top of the file, and Shift+Up selected everything above;
- *   - Enter after a picture pushed it down;
- *   - Tab over selected list items lost the selection, and a letter then joined other lines;
- *   - lines joined or deleted at bold, code or a link left "****" or "``" in the file;
- *   - text joined onto a rule made one line of the two;
- *   - "- [ ] task" typed on a new line lost its box;
- *   - spaces at a line's end were lost by Enter and Delete, or saved as no-break spaces, and
- *     spaces typed on an empty line multiplied.
- * And until after 0.33.8 a line of only spaces was drawn empty: a key there moved the spaces, or
- * acted on the next line.
- *
- *   node tests/line-joins-browser.mjs            TZ_ROOT=<folder> for another build's page
+ * Splitting and joining lines, each case in every layout, in a short file and a long one.
  */
 import path from 'path';
-import { fileURLToPath, pathToFileURL } from 'url';
-import puppeteer from 'puppeteer';
+import { pathToFileURL } from 'url';
+import { group, finish, here } from './page-suite.mjs';
 import { settled } from './settle.mjs';
 import { LAYOUTS } from './layouts.mjs';
 
-const here = path.dirname(fileURLToPath(import.meta.url));
-const root = process.env.TZ_ROOT || path.join(here, '..');
+// Splitting and joining lines that are not plain text, spaces at a line's edges, and pictures.
+//
+// Every case presses the keys, in a short file and in one long enough that only part of it is
+// mounted, in two pages and in one column. All of these failed until 0.33.4:
+//   - Backspace or Delete joining a line onto a heading, list item, quote or bold text left the
+//     caret too far on, by the length of the marks;
+//   - Up beside a picture went to the top of the file, and Shift+Up selected everything above;
+//   - Enter after a picture pushed it down;
+//   - Tab over selected list items lost the selection, and a letter then joined other lines;
+//   - lines joined or deleted at bold, code or a link left "****" or "``" in the file;
+//   - text joined onto a rule made one line of the two;
+//   - "- [ ] task" typed on a new line lost its box;
+//   - spaces at a line's end were lost by Enter and Delete, or saved as no-break spaces, and
+//     spaces typed on an empty line multiplied.
+// And until after 0.33.8 a line of only spaces was drawn empty: a key there moved the spaces, or
+// acted on the next line; and a pause after a typed "1." or " - " wrote the marker again ("1. 5", "-  - x");
+// and a paste onto a line of only spaces took the spaces; and opening Source after typing in front of
+// a picture lost the picture.
 const pic = '![](' + pathToFileURL(path.join(here, 'large-scroll-mixed-assets', 'image-20260730-193422.png')).href + ')';
 const P = (s) => s.replace(/PIC/g, () => pic);
 
@@ -65,6 +64,14 @@ const CASES = [
     ['Delete before a rule', ['a', '---', 'b'], 0, 'End Delete |x', ['ax', 'b']],
     ['a task typed on an empty line', ['a', '', 'b'], 1, '|- Space |[ Space |] Space |milk', ['a', '- [ ] milk', 'b']],
     ['a "-" typed and deleted', ['a', '', 'b'], 1, '|- Space |milk Home Delete Delete', ['a', 'milk', 'b']],
+    ['a "-" after a space, and a pause', ['a', '', 'b'], 1, 'Space |- Space Wait |milk', ['a', ' - milk', 'b']],
+    ['an indented item typed by hand', ['a', '', 'b'], 1, 'Space Space |- Space Wait |milk', ['a', '  - milk', 'b']],
+    ['a number typed with a pause after its point', ['a', 'metres', 'b'], 1, '|1. Wait |5 Space', ['a', '1.5 metres', 'b']],
+    ['paste after a space on an empty line', ['w', '', 'b'], 0, 'Home S+End C+c ArrowDown Space C+v |x', ['w', ' wx', 'b']],
+    ['paste in front of spaces', ['w', '  ', 'b'], 0, 'Home S+End C+c ArrowDown Home C+v |x', ['w', 'wx  ', 'b']],
+    ['a line emptied by Backspace is one empty line', ['a', 'xy', 'b'], 1, 'End Backspace Backspace Wait', ['a', '', 'b']],
+    ['a line emptied by Delete, then typed on', ['a', 'xy', 'b'], 1, 'Home Delete Delete Wait |z Wait', ['a', 'z', 'b']],
+    ['a selected line deleted, then Down', ['a', 'xy', 'b'], 1, 'Home S+End Delete ArrowDown |z', ['a', '', 'zb']],
     ['Ctrl+Z after Shift+Tab takes back one step', ['a', '- b', 'c'], 0, 'End |q ArrowDown End |x S+Tab C+z', ['aq', '- b', 'c']],
     ['Tab over list items keeps them selected', ['- one', '- two', '- three', 'end'], 0, 'Home S+ArrowDown S+End Tab Tab |x', ['    - x', '- three', 'end']],
     ['Up from a picture', ['above', 'PIC', 'below'], 1, 'Home ArrowUp |x', ['xabove', 'PIC', 'below']],
@@ -89,19 +96,8 @@ const CASES = [
 ];
 const filler = Array.from({ length: 1100 }, (_, i) => i % 2 ? '' : 'filler line ' + i);
 
-let failed = 0, passed = 0;
-// A browser each: pages of one browser take the keyboard focus from each other.
-async function run(size, layoutName, command) {
-    const browser = await puppeteer.launch({ headless: 'new' });
-    try { await runCases(browser, size, layoutName, command); } finally { await browser.close(); }
-}
-async function runCases(browser, size, layoutName, command) {
-    try { await browser.defaultBrowserContext().overridePermissions('file://', ['clipboard-read', 'clipboard-write', 'clipboard-sanitized-write']); } catch (e) { }
-    const page = await browser.newPage();
-    await page.setViewport({ width: 1280, height: 900 });
-    page.on('pageerror', e => { failed++; console.error('  FAIL page threw: ' + e.message); });
-    await page.goto(pathToFileURL(path.join(root, 'TypoZen_Template.html')).href, { waitUntil: 'load' });
-    await page.waitForFunction(() => typeof handleCommand === 'function', { timeout: 15000 });
+
+for (const size of ['long', 'short']) for (const [layoutName, command] of Object.entries(LAYOUTS)) group('Joining lines, ' + size + ' file, ' + layoutName, { clipboard: true, width: 1280, seconds: 240 }, async ({ page, ok }) => {
     const kb = page.keyboard, pad = size === 'long' ? filler : ['filler', ''];
     for (const [name, lines, at, keys, want] of CASES) {
         await page.evaluate(md => loadMarkdownContent(md), [...pad, ...lines.map(P), '', ...pad].join('\n'));
@@ -114,20 +110,26 @@ async function runCases(browser, size, layoutName, command) {
         await settled(page);
         for (const k of keys.split(' ')) {
             if (k[0] === '|') await kb.type(k.slice(1));
+            else if (k === 'Wait') await new Promise(r => setTimeout(r, 500));     // longer than undo waits to make a step
             else if (/^[SC]\+/.test(k)) { const m = k[0] === 'S' ? 'Shift' : 'Control'; await kb.down(m); await kb.press(k.slice(2)); await kb.up(m); }
             else await kb.press(k);
             await settled(page);
         }
         const got = (await page.evaluate(() => getMarkdownContent(false))).replace(/\n+$/, '');
         const exp = [...pad, ...want.map(P), '', ...pad].join('\n').replace(/\n+$/, '');
-        if (got === exp) { passed++; continue; }
-        failed++;
+        if (size === 'short' && layoutName === 'two pages') {         // the same in Source: opening it lost a picture until after 0.33.8
+            await page.evaluate(() => handleCommand('mode_to_source'));
+            await settled(page);
+            const source = (await page.evaluate(() => sourceEditor.value)).replace(/\n+$/, '');
+            await page.evaluate(() => handleCommand('view_set:mode:preview'));
+            await settled(page);
+            if (source !== got) { ok(false, name + ' (' + layoutName + '): Source has ' + JSON.stringify(source.split(pic).join('PIC').slice(0, 200))); continue; }
+        }
+        if (got === exp) { ok(true, name); continue; }
         const g = got.split('\n');
-        console.error('  FAIL ' + name + ' (' + size + ' file, ' + layoutName + ')\n         got  '
+        ok(false, name + ' (' + size + ' file, ' + layoutName + ')\n         got  '
             + JSON.stringify(g.slice(pad.length, pad.length + want.length + 2)).split(pic).join('PIC') + '\n         want ' + JSON.stringify(want));
     }
-}
-await Promise.all(['long', 'short'].flatMap(size => Object.entries(LAYOUTS).map(([n, c]) => run(size, n, c))));
-console.log(passed + ' passed, ' + failed + ' failed');
-console.log(failed ? 'LINE JOINS FAILED' : 'LINE JOINS PASSED');
-process.exit(failed ? 1 : 0);
+});
+
+await finish();

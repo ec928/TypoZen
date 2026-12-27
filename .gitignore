@@ -17,6 +17,13 @@ typozen_load/
 # Runtime logs
 debug.log
 
+# What random editing last passed on (tests/edit-fuzz-all.mjs); Build-Installer.ps1 reads it.
+tests/random-editing.json
+
+# What tools/measure writes: numbers for this PC only.
+tools/measure/*.log
+tools/measure/source-latency-baseline.json
+
 # Generated jsdom fixture -- rebuilt from TypoZen_Template.html + css + js by
 # tests/build-test-template.mjs on every test run and every build.
 TypoZen_Template_Test.html
@@ -27,7 +34,7 @@ TypoZen_Template.runtime.html
 # Test books. Real novels, used because a converter that looks fine on a synthetic
 # fixture is exactly how the current one shipped losing every image and link.
 tests/*.epub
-# Except this one: public domain (Project Gutenberg), and scrub-to-end-app needs it -- it
+# Except this one: public domain (Project Gutenberg), and page-book-app needs it -- it
 # ends in one block holding the whole licence, several pages long.
 !tests/alices-adventures-in-wonderland3.epub
 

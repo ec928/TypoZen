@@ -1,68 +1,52 @@
 /**
- * Every control, pressed once.
- *
- * The gate grew one suite per bug that had already happened, and so covered nothing that
- * had not broken yet: the table toolbar threw a ReferenceError on every click into a cell
- * from 0.13.15 to 0.14.12 behind 80 green suites, because none of them clicked into a
- * table. This is the broad, cheap check underneath them: every toolbar button and menu
- * item (as the message the host sends the page), and every button the page itself shows,
- * in each state that shows it. Each press must not throw, and must visibly do something
- * -- change the document or the page -- unless it is listed below as one that changes
- * nothing the page can see.
- *
- *   node tests/controls-browser.mjs
+ * Every control, pressed once in each state that shows it.
  */
-import path from 'path';
-import { fileURLToPath } from 'url';
-import puppeteer from 'puppeteer';
+import { group, finish, here } from './page-suite.mjs';
 import { settled } from './settle.mjs';
 
-const appDir = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
-let passed = 0, failed = 0;
-const failures = [];
-function check(ok, msg) {
-    if (ok) passed++;
-    else { failed++; failures.push(msg); console.error('  FAIL ' + msg); }
-}
+// Every control, pressed once.
+//
+// The gate grew one suite per bug that had already happened, and so covered nothing that
+// had not broken yet: the table toolbar threw a ReferenceError on every click into a cell
+// from 0.13.15 to 0.14.12 behind 80 green suites, because none of them clicked into a
+// table. This is the broad, cheap check underneath them: every toolbar button and menu
+// item (as the message the host sends the page), and every button the page itself shows,
+// in each state that shows it. Each press must not throw, and must visibly do something
+// -- change the document or the page -- unless it is listed below as one that changes
+// nothing the page can see.
+group('Every control does something', { width: 1400, before: () => {
+    window.__sent = [];
+    window.__hostListeners = [];
+    window.chrome = { webview: {
+        postMessage: (m) => window.__sent.push(String(m)),
+        addEventListener: (t, fn) => { if (t === 'message') window.__hostListeners.push(fn); },
+        removeEventListener() {}
+    } };
+    // Deliver a message as the host does.
+    window.__host = (m) => { for (const fn of window.__hostListeners) fn({ data: m }); };
+    // Count what changes: any mutation of the page counts as an effect.
+    window.__mut = 0;
+    new MutationObserver((l) => { window.__mut += l.length; })
+        .observe(document, { subtree: true, childList: true, attributes: true, characterData: true });
+} }, async ({ page, ok: check }) => {
+    const failures = [];
 
-// The host's own messages (TypoZen_App.cs: toolbar buttons, menus, shortcuts).
-const FMT = ['bold', 'italic', 'strike', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'list', 'ol', 'checklist', 'quote', 'link', 'table'];
-const CMDS = ['cut', 'select_all', 'mark_toggle', 'show_marks', 'show_outline', 'show_search', 'toggle_focus',
-    'toggle_search_sidebar', 'toggle_sidebar', 'toggle_typewriter', 'find', 'find_replace', 'wordwrap_off', 'wordwrap_on',
-    'sidebar_edge:1', 'sidebar_edge:0', 'view_set:mode:source', 'view_set:mode:reader', 'view_set:layout:pages'];
-// Commands whose whole effect is outside the page (the clipboard, a message to the host),
-// or closes what is not open, so "nothing changed on the page" is right for them. Kept short and named on purpose.
-const NO_PAGE_EFFECT = new Set(['cmd:copy', 'cmd:view_sync', 'cmd:return_jump', 'cmd:sidebar_edge:0']);
+    // The host's own messages (TypoZen_App.cs: toolbar buttons, menus, shortcuts).
+    const FMT = ['bold', 'italic', 'strike', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'list', 'ol', 'checklist', 'quote', 'link', 'table'];
+    const CMDS = ['cut', 'select_all', 'mark_toggle', 'show_marks', 'show_outline', 'show_search', 'toggle_focus',
+        'toggle_search_sidebar', 'toggle_sidebar', 'toggle_typewriter', 'find', 'find_replace', 'wordwrap_off', 'wordwrap_on',
+        'sidebar_edge:1', 'sidebar_edge:0', 'view_set:mode:source', 'view_set:mode:reader', 'view_set:layout:pages'];
+    // Commands whose whole effect is outside the page (the clipboard, a message to the host),
+    // or closes what is not open, so "nothing changed on the page" is right for them. Kept short and named on purpose.
+    const NO_PAGE_EFFECT = new Set(['cmd:copy', 'cmd:view_sync', 'cmd:return_jump', 'cmd:sidebar_edge:0']);
 
-const DOC = '# Title\n\nFirst paragraph with some words.\n\n| A | B |\n|---|---|\n| 1 | 2 |\n\nLast paragraph here.';
+    const DOC = '# Title\n\nFirst paragraph with some words.\n\n| A | B |\n|---|---|\n| 1 | 2 |\n\nLast paragraph here.';
 
-// A click that does not return in 15 s is a hang, not a wait.
-const browser = await puppeteer.launch({ headless: 'new', protocolTimeout: 15000 });
-try {
-    const page = await browser.newPage();
-    await page.setViewport({ width: 1400, height: 900 });
+    // A click that does not return in 15 s is a hang, not a wait.
     let pageErrors = [];
-    page.on('pageerror', e => pageErrors.push(e.message));
     // A control may open a native prompt (Go to page): answer it, and count it as an effect.
     let dialogs = 0;
     page.on('dialog', d => { dialogs++; d.dismiss().catch(() => {}); });
-    await page.evaluateOnNewDocument(() => {
-        window.__sent = [];
-        window.__hostListeners = [];
-        window.chrome = { webview: {
-            postMessage: (m) => window.__sent.push(String(m)),
-            addEventListener: (t, fn) => { if (t === 'message') window.__hostListeners.push(fn); },
-            removeEventListener() {}
-        } };
-        // Deliver a message as the host does.
-        window.__host = (m) => { for (const fn of window.__hostListeners) fn({ data: m }); };
-        // Count what changes: any mutation of the page counts as an effect.
-        window.__mut = 0;
-        new MutationObserver((l) => { window.__mut += l.length; })
-            .observe(document, { subtree: true, childList: true, attributes: true, characterData: true });
-    });
-    const url = 'file:///' + path.join(appDir, 'TypoZen_Template.html').replace(/\\/g, '/');
-    await page.goto(url, { waitUntil: 'load' });
     await page.waitForFunction(() => typeof handleCommand === 'function' && window.__hostListeners.length > 0, { timeout: 15000 });
 
     async function fresh() {
@@ -108,6 +92,10 @@ try {
     for (const m of FMT.map(f => 'fmt:' + f).concat(CMDS.map(c => 'cmd:' + c), [...NO_PAGE_EFFECT])) {
         await fresh();
         pageErrors = [];
+        // There is something to cut when something is selected.
+        if (m === 'cmd:cut') { await page.keyboard.down('Shift'); await page.keyboard.press('ArrowRight'); await page.keyboard.up('Shift'); await settled(page); }
+        // The left edge opens a sidebar that is closed.
+        if (m === 'cmd:sidebar_edge:1') { await page.evaluate(() => { sidebar.classList.add('collapsed'); }); await settled(page); }
         const before = await snap();
         await page.evaluate((x) => window.__host(x), m);
         await settled(page);
@@ -206,7 +194,7 @@ try {
                     stored: (() => { try { return Object.keys(localStorage).join(','); } catch (e) { return 'n/a'; } })() };
             }, shows[state]);
             check(false, state + ': ' + shows[state] + ' is not on screen ' + JSON.stringify(why));
-        } else if (shows[state]) passed++;
+        } else if (shows[state]) check(true, 'the state "' + state + '" is on screen');
         let controls = await visibleControls();
         // Ten of the picker's eighty cells are enough to show the grid answers.
         controls = controls.filter(c => !/picker-cell/.test(c.key) || /data-c="[1-2]"\]\[data-r="[1-5]"/.test(c.key));
@@ -230,10 +218,6 @@ try {
         }
     }
     console.log('  ' + pressed + ' controls pressed across ' + Object.keys(states).length + ' states');
-} finally {
-    await browser.close();
-}
-console.log('\npassed=' + passed + ' failed=' + failed);
-if (failed) { console.log('\nCONTROLS BROWSER FAILED'); process.exit(1); }
-console.log('\nCONTROLS BROWSER PASSED');
-process.exit(0);
+});
+
+await finish();

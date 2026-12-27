@@ -3,10 +3,10 @@
 Work agreed but not built, and open defects, newest decisions first. Product limits and fixed
 defects live in `known-issues.md`; this file is what is still to do.
 
-Open: the code health plan (next), resuming Read Aloud, and two checks on the main PC (Fast Start, below). Everything else is built or decided,
+Open: resuming Read Aloud and two checks on the main PC (Fast Start, below). Everything else is built or decided,
 kept so it is not redone.
 
-## Code health plan (2026-12-26, revised the same day) -- **steps 1, 2 and 4 done; 3 next**
+## Code health plan (2026-12-26, revised the same day) -- **done** (after 0.33.8; not released)
 
 Steps 2 and 4 follow step 1 without a release between them, so that the long test runs are done once; step 3 is then decided on what
 those runs show (Ed, 2026-12-26). **The aim (Ed): quality by design, not a look of quality from testing before a release.** Make a
@@ -37,15 +37,12 @@ the change touches. A release only when it holds something Ed would notice.
 2. **One owner for each fact. Done** (after 0.33.8): `architecture.md`, "The keyboard and the layout: one owner each". The 43 places in 16 files that
    moved the keyboard call one of four functions; the layout's seven copies in the page and the window are gone, and so is one of the two messages
    that told the window of it. In the window, calls that named the editor sent the keyboard behind a PDF. `one-path-selftest` refuses another owner.
-3. **Fewer tests: the ones that find things.**
-   - **Kept:** the core suites, the checks that saving leaves a file as it was, random editing, and the real app's quick run.
-     Any other suite stays only if it has found a real fault, or guards something these cannot reach (PDF, Read Aloud, the installer).
-     The figures above are four days on one PC: look at a suite's history, on the main PC too, before deleting it.
-   - **The installer is not built until random editing has passed on that code,** as it already is not without the reuse review. Today
-     it is run by hand and nothing notices when it is missed.
-   - **No full run before a release.** `-Full` goes when the suites have been cut.
-   - The suites that stay share one set-up and wait for a condition (`settle.mjs`), each changed when it is next worked on.
-   - **Done when** the checks for a release take about 10 minutes, and each suite says at its top what it found or guards.
+3. **Fewer tests: the ones that find things. Done** (after 0.33.8). 272 suites became 155, and 48,600 lines 40,900.
+   - Suites that repeated others are gone, each looked through first for anything only it covered. Those that measure and check nothing are in `tools/measure`.
+   - Every page suite uses one set-up, `page-suite.mjs`, one file for a subject: about 110 files are 30. No check was lost (counted). What waits, waits
+     for the page to be at rest (`page-rest.mjs`), not for a time. A fault the page reports fails any of them.
+   - Of the real-app suites ten became three (`app-suite.mjs`); the other 84 open files or start the app in ways of their own, so one set-up would save little.
+   - The installer is not built until random editing has passed on that code (`Build-Installer.ps1`), and there is no full run before a release.
 4. **The two largest functions. Done** (after 0.33.8). What a page tells the window is a table in `TypoZen_PageMessages.cs`, and what the window asks
    of a page is `PAGE_COMMANDS` in `03-shell.js`: one entry for each message, each with its own function. They were one function of 1,064 lines
    and one of 643. The code was moved, not rewritten. The other large functions wait until work takes us there.
@@ -57,8 +54,7 @@ they showed, and names nothing used. `debug.log`, `--debug` and the test hooks s
 the app gets less than 2% smaller, as 0.33.7 already took out 14,000 lines. No faster app: in a 4,582-line file a letter takes
 about 10 ms, Enter 40 to 60 and undo 80 to 90 (laptop, in Chrome).
 
-**Dropped from the first version of this plan:** the full set of tests before each release; moving 240 test files to one set-up as a job of
-its own, as many should go instead; finding faults by using the app for a few days, as the page's were not being logged.
+**Dropped from the first version of this plan:** the full set of tests before each release; finding faults by using the app for a few days, as the page's were not being logged.
 
 **Thinking level.** High for the design: where the doors go (step 1), and step 2. Medium for deleting the silent catches, cutting the tests,
 step 4 and an ordinary release; high if a check before a release finds a real fault. Extra only for a fault that high has not solved. More
@@ -105,7 +101,7 @@ rows, not 1,443). The number comes first, then two lines of what the page says, 
 theirs. A PDF's rows have the page, a book's how far through. The current match is solid accent in the list and the text, the
 others keep their own colour on a wash. Results come a quarter of a second after a key (it was two seconds). "Match case" and
 "Whole word" are written out. Fixed with it: scrolling the list to its end adds more rows, and adding them no longer goes back
-to the top; the list and the text could light different matches after a new search or an option. `search-results-browser`.
+to the top; the list and the text could light different matches after a new search or an option. `find-browser`.
 A search for a common word from the middle of a very long book froze the app; it now takes under half a second (124,269 matches
 in an 8-million-character omnibus).
 Left for later: marks beside the scroll bar showing where the matches are.
@@ -114,7 +110,7 @@ Left for later: marks beside the scroll bar showing where the matches are.
 (it kept the Markdown's stars); older ones are put right when the file is opened. It always took the first line on screen; now that is
 only for when the cursor is not on screen (`cursorBlock`), in documents, Source, books and PDFs, and with `Ctrl+Shift+M`.
 After it, typing goes on where it was. The ribbon is beside a heading's words, not in the space above them. Read Aloud in a
-PDF starts at the top of the view once the cursor has been scrolled away, as it does elsewhere. `mark-cursor-browser`.
+PDF starts at the top of the view once the cursor has been scrolled away, as it does elsewhere. `format-marks-browser`.
 
 **View > Font uses the fonts that come with the app** (Ed, 2026-12-26). Serif is Literata (it was Georgia), Sans-Serif is Inter
 (it was Segoe UI), and there is a Mono, JetBrains Mono. One table, `FontOverrides`. Fixed with it: in Source the override never
@@ -252,7 +248,7 @@ As built: `TypoZen_Recovery.cs` and `noteRecoveryCopy` in `07-stats-host.js`, on
 no setting, to the rule below. Every ordinary exit deletes the copies; Privacy Mode keeps none.
 If the window closes before it could ask about unsaved text (a second click on X past a hung
 editor, Windows shutting down), they are kept, as after a crash. `tests/crash-recovery-app.mjs`,
-`tests/recovery-copy-browser.mjs`. The original note follows.
+`tests/window-browser.mjs`. The original note follows.
 
 "Remember unsaved documents between sessions" (a menu item beside Privacy Mode, off by default) stores unsaved
 tab text only when the session is written -- on opening, switching, moving or closing a tab,
@@ -274,7 +270,7 @@ As built: a fence may be indented up to three spaces wherever Preview finds one 
 split, the renderer, the paste split, the height estimate). The code lines are drawn and
 saved as written, indent included, so the round trip is exact by construction; the
 serializer already kept the fence lines. An opening fence may not have a backtick after it
-(Markdown's rule), so "```` ```css ```` and" stays inline code. `tests/indented-fence-browser.mjs`;
+(Markdown's rule), so "```` ```css ```` and" stays inline code. `tests/source-browser.mjs`;
 real-files-roundtrip passes on every real file. The original report follows.
 
 Preview only takes a fence that starts in column 0 (`splitMarkdownToBlockRaws`, 05-model.js).
@@ -397,9 +393,9 @@ The following behaviors are hardcoded per media type for *newly opened* files an
 - The tab-switch path — it produced two defects on 2026-09-27. New real-app suite (hidden
   desktop): open `.md`, `.epub`, `.css`, `.pdf`; each shows its own theme and spacing; change
   one, switch away and back, restart — the change sticks to its type only.
-- Books repaginate the first time they open in the new layout: `theme-anchor-browser` covers
+- Books repaginate the first time they open in the new layout: `place-browser` covers
   staying on the same paragraph.
-- Source/Preview alignment within a type: `view-alignment-browser`.
+- Source/Preview alignment within a type: `place-browser`.
 
 Estimate: ~200–300 lines, nearly all host C#; one focused session.
 
@@ -575,7 +571,7 @@ Options recorded, **no action (Ed, 2026-10-07):**
     PageChunks.invalidate(), which also forgot the range still on screen; navigation then
     worked from "nothing mounted" and the total fell to the seed estimate. Resizes (and the
     settle after a mode change) now use invalidateCounts(), which keeps the mounted range and
-    what the book has taught the estimate. Guarded by page-resize-app (fails 2/5 on 0.11.15).
+    what the book has taught the estimate. Guarded by page-book-app (fails 2/5 on 0.11.15).
   - Page numbers (0.11.16, **reverted in 0.11.17**): a range's page count was estimated from
     its markup length plus 200 per paragraph instead of its paragraph count. Chosen on one
     book at one window size, averaged over the book rather than judged at the start where it
@@ -596,7 +592,7 @@ Options recorded, **no action (Ed, 2026-10-07):**
     (alices-adventures-in-wonderland3.epub) stopped at 162 / 180 every time; PageDown still
     reached the end. The drag went to the page holding the last block, and that book's last
     block is the whole licence, 11 pages long. It now lands on the last character of that
-    block. Guarded by scrub-to-end-app (a real mouse drag; fails on 0.11.18). Other callers
+    block. Guarded by page-book-app (a real mouse drag; fails on 0.11.18). Other callers
     that jump to a block (outline, search, resume, speech) want its start and are unchanged.
   - Page numbers (0.11.18; Ed's design): on the Xeelee omnibus the last page read 6186, 6600,
     8262 and 8188 on different visits at one window size. Every range not laid out was
@@ -647,7 +643,7 @@ Options recorded, **no action (Ed, 2026-10-07):**
   one; several Source lines indent together). Backspace/Delete over a blank line left the
   caret at the wrong end, so the next press deleted a letter. `keyboard-editing-browser`
   now presses every everyday key in Preview, Source, a large document and 2-Col (68 checks);
-  `tab-key-browser` covers Tab. Known: Enter just before a space drops that space in
+  `typing-browser` covers Tab. Known: Enter just before a space drops that space in
   Preview, which cannot show a line's leading space; Source keeps it.
 - **Tabs wrap; Insert overwrites** (0.10.19, 2026-09-30). A run of typed tabs sat in
   Chromium's `white-space:pre` span, which cannot wrap: past the right edge more Tabs
@@ -663,7 +659,7 @@ Options recorded, **no action (Ed, 2026-10-07):**
   now stays exactly where it was; one off screen is brought into view. In 2-Col only the
   range holding the edit is laid out again (it was the whole document, ~5 s), and the page
   numbers stay right (they read 1-2 of ~36 for pages 3-4 after Ctrl+Y).
-  `edit-view-anchor-browser` covers it -- but it calls the indent function, not the Tab key.
+  `place-browser` covers it -- but it calls the indent function, not the Tab key.
 - **2-Col Enter and startup** (0.10.13, from the 2026-09-29 audit). Enter no longer rebuilds
   the outline on the keypress (deferred 250 ms); the compromise NLP library and the Kokoro
   voice preload load when the app is idle after startup instead of before the first paint.
@@ -687,11 +683,11 @@ Options recorded, **no action (Ed, 2026-10-07):**
 - **Spell-check queue** — checks run at Background priority on the spelling thread, so
   suggestions go first; requests for pages scrolled away are dropped (`spell_drop:`).
 - **`perf.log` under Privacy Mode** — PerfMark returns when `DebugLogSuppressed`.
-- **Source/Preview switch in large documents** lands exactly (`view-alignment-browser`,
+- **Source/Preview switch in large documents** lands exactly (`place-browser`,
   line 1500).
 - **Preview keeps code files' indentation** (`body.tz-code-doc`, pre-wrap).
 - **`docs/store-listing.md`** synced with the live 0.9.6 listing.
-- **IME (CJK) in Source and Preview** — `ime-compose-browser` commits a composed word once.
+- **IME (CJK) in Source and Preview** — `typing-browser` commits a composed word once.
 - **Tab dragging** auto-scrolls the strip past its edge (confirmed by Ed, 2026-09-29).
 - **`big-file-app` deadline clean-up** ends the apps it launched by PID
   (`harness-kill-app`).
@@ -699,7 +695,7 @@ Options recorded, **no action (Ed, 2026-10-07):**
 - **File associations** (section 0): "Open with" and types for all code extensions and
   `.pdf`, in the installer and the MSIX.
 
-- **2-Col position after a theme change** (found 2026-09-29, `theme-anchor-browser` 2 of 14
+- **2-Col position after a theme change** (found 2026-09-29, `place-browser` 2 of 14
   on 0.9.29). Not the dynamic gap itself: it moved the page breaks and exposed two anchor
   bugs in `applySpacing`. A second change in a row re-read the page the first had landed on,
   whose top can be an earlier paragraph's tail, so each change walked back a page; and a

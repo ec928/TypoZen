@@ -50,8 +50,8 @@ app and random editing found those.
 
 1. `.\Build_TypoZen.ps1`: the core suites, about 2 minutes. Saving leaves real files as they were, the
    ordinary writing keys, undo, each common feature used once, every control pressed once.
-2. `node tests\edit-fuzz-all.mjs`: 5 minutes of random editing with new seeds. **Never skip it: it finds the most.** Nothing checks yet that it was
-   run (`backlog.md`, "Code health plan", step 3).
+2. `node tests\edit-fuzz-all.mjs`: 5 minutes of random editing with new seeds. **Never skip it: it finds the most.**
+   `Build-Installer.ps1` refuses code it has not passed on (`node tests\edit-fuzz-all.mjs --check`).
 3. Look at the app: a narrow and a wide window; a document, a book, a PDF and an image; switch between them.
 4. `core-smoke` on the installed copy: 10 seconds. It also fails if the app logged a fault of its own while it ran.
 5. **Review the code for reuse** (Ed, 2026-12-25). `node tests\reuse-review.mjs` lists every function and listener that
@@ -76,7 +76,7 @@ app and random editing found those.
 | The installer or package | `Test-Installer.ps1`, `Test-Packaged.ps1` |
 
 **The full set (`-Full`, 172 suites, about 14 minutes on the laptop) is not a step before a release** (Ed, 2026-12-26). For a change that reaches most of
-these, such as the document model or the page's layout, run random editing for 15 minutes and the areas above. `-Full` goes when the suites have been cut.
+these, such as the document model or the page's layout, run random editing for 15 minutes and the areas above.
 
 **`bin/` is staging, not disposable.** It exists so a build can be proven before it
 reaches the run location. `obj/` is the disposable one.

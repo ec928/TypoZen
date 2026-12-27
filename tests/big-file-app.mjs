@@ -8,7 +8,7 @@
  * app in Source -- twice over. The Windows spell checker, on the host's UI thread, was sent the
  * lines on screen and took 13 s over 500 characters of script; and the C-family highlighter
  * looped forever on the first '@'. Every Source test until then used Markdown of short lines,
- * so neither was seen. The headless suites (spell-scope-browser, code-lexers-selftest) cover
+ * so neither was seen. The headless suites (spelling-browser, code-lexers-selftest) cover
  * the page; this one proves the host stays free, which only the real app can.
  *
  * The file is opened as .xml and as .css copies: both open straight into the editor, through

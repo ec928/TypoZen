@@ -1,43 +1,20 @@
 /**
- * An edit changes what was edited and nothing else in the line.
- *
- * Every edit re-saves its line from what is on screen, so anything the screen did not hold was
- * lost: found 2026-10-30 by running each line of the real Markdown on this machine through the
- * serializer, and by pressing each key at each kind of block. All of these were in 0.19.1.
- * Enter carried the rest of a line down as plain text, deleting images and link addresses;
- * Enter in a code block or table destroyed it; Backspace beside one flattened it; a line
- * starting "0.48s" was a list item and saved as "1. 48s"; a titled image was lost on save.
- *
- *   node tests/edit-keeps-source-browser.mjs
+ * An edit changes what was edited, and nothing else in the file.
  */
-import path from 'path';
-import { fileURLToPath } from 'url';
-import puppeteer from 'puppeteer';
-import { padPage } from './large-pad.mjs';
+import { group, finish, here } from './page-suite.mjs';
 import { settled } from './settle.mjs';
 import { layoutCmd } from './layouts.mjs';
 
-const appDir = process.env.TZ_APP_DIR || path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
-let passed = 0, failed = 0;
-function same(got, want, msg) {
-    if (got === want) { passed++; console.log('  OK   ' + msg); }
-    else { failed++; console.error('  FAIL ' + msg + '\n         got  ' + JSON.stringify(got) + '\n         want ' + JSON.stringify(want)); }
-}
-
-const browser = await puppeteer.launch({ headless: 'new', protocolTimeout: 15000 });
-try {
-    try { await browser.defaultBrowserContext().overridePermissions('file://', ['clipboard-read', 'clipboard-write', 'clipboard-sanitized-write']); } catch (e) { }
-    const page = await browser.newPage();
-    await padPage(page);   // cases in the middle of a long file (large-pad.mjs)
-    await page.setViewport({ width: 1100, height: 900 });
-    page.on('pageerror', e => { failed++; console.error('  FAIL page threw: ' + e.message); });
-    await page.evaluateOnNewDocument(() => {
-        window.__L = [];
-        window.chrome = { webview: { postMessage: () => {}, addEventListener: (t, fn) => { if (t === 'message') window.__L.push(fn); }, removeEventListener() {} } };
-    });
-    await page.goto('file:///' + path.join(appDir, 'TypoZen_Template.html').replace(/\\/g, '/'), { waitUntil: 'load' });
-    await page.waitForFunction(() => typeof handleCommand === 'function' && window.__L.length > 0, { timeout: 15000 });
-
+// An edit changes what was edited and nothing else in the line.
+//
+// Every edit re-saves its line from what is on screen, so anything the screen did not hold was
+// lost: found 2026-10-30 by running each line of the real Markdown on this machine through the
+// serializer, and by pressing each key at each kind of block. All of these were in 0.19.1.
+// Enter carried the rest of a line down as plain text, deleting images and link addresses;
+// Enter in a code block or table destroyed it; Backspace beside one flattened it; a line
+// starting "0.48s" was a list item and saved as "1. 48s"; a titled image was lost on save.
+group('An edit changes only what was edited', { clipboard: true, pad: true, width: 1100, host: true }, async ({ page, same: equal }) => {
+    const same = (got, want, msg) => equal(msg, got, want);
     // EDIT_LAYOUT=pages runs the same edits in two-page Preview.
     const layout = layoutCmd(process.env.EDIT_LAYOUT || 'scroll');
     const load = async (d) => {
@@ -196,8 +173,6 @@ try {
         const b = [...document.querySelectorAll('#editor .block')].find(x => x.getAttribute('data-raw') === '>');
         return blockHtmlToMarkdown(b);
     }), '>', 'the blank line in a quote serializes as itself');
-} finally {
-    await browser.close();
-}
-console.log(`\n${passed} passed, ${failed} failed`);
-process.exit(failed ? 1 : 0);
+});
+
+await finish();

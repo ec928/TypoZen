@@ -62,19 +62,20 @@ try {
         return { text: DocumentModel.blocks.map(b => b.raw).join('\n').replace(/\n+$/, ''), a: line(s.anchorNode), f: line(s.focusNode), sel: !s.isCollapsed,
             typing: document.activeElement === editor };
     });
-    const clickSomewhere = async () => {
-        const pt = await page.evaluate((r1, r2) => {
+    const slow = await page.createCDPSession();
+    // Below the Find bar, whether it is open or not: Find opens and the click follows at once.
+    const pointSomewhere = () => page.evaluate((r1, r2) => {
             const on = [...editor.querySelectorAll('.block[data-model-index]')].filter(b => {
                 const r = b.getBoundingClientRect();
-                return r.width > 0 && r.top > 5 && r.top < innerHeight - 90 && r.left >= 0 && r.right <= innerWidth;
+                return r.width > 0 && r.top > 120 && r.top < innerHeight - 90 && r.left >= 0 && r.right <= innerWidth;
             });
             const odd = on.filter(b => b.querySelector('table,pre,li,blockquote,h2,strong,img')), from = r2 > 0.4 && odd.length ? odd : on;
             if (!from.length) return null;
             const r = from[Math.floor(r1 * from.length)].getBoundingClientRect();
-            return { x: r.left + 6 + r2 * Math.min(r.width - 12, 420), y: Math.min(innerHeight - 70, r.top + 8 + r1 * (Math.min(r.height, 300) - 16)) };
+            const x = r.left + 6 + r2 * Math.min(r.width - 12, 420), y = Math.min(innerHeight - 70, r.top + 8 + r1 * (Math.min(r.height, 300) - 16));
+            return editor.contains(document.elementFromPoint(x, y)) ? { x, y } : null;      // not on the "Search mode" notice
         }, rnd(), rnd());
-        if (pt) await page.mouse.click(pt.x, pt.y);
-    };
+    const clickSomewhere = async () => { const pt = await pointSomewhere(); if (pt) await page.mouse.click(pt.x, pt.y); };
     await page.evaluate(() => handleCommand('view_set:mode:preview'));
     await page.evaluate(md => loadMarkdownContent(md), MD);
     await settled(page);
@@ -88,6 +89,8 @@ try {
         // A round: eight or so edits in one place, then undo to where it began.
         const round = v.text;
         earlier = log.splice(0);
+        const rate = pick([1, 1, 4]);
+        await slow.send('Emulation.setCPUThrottlingRate', { rate }); if (rate > 1) log.push('(slow PC)');
         for (let n = 0; n < 9; n++) {
             if (!v.a || !v.f) { log.push('no caret, click'); await clickSomewhere(); await settled(page); v = await read(); if (!v.a || !v.f) break; }
             const k = int(100), lo = Math.min(v.a.from, v.f.from), hi = Math.max(v.a.to, v.f.to);
@@ -102,8 +105,12 @@ try {
             else if (k < 74) { const c = pick(['b', 'i']); name = 'Ctrl+' + c; run = () => chord(['Control'], c); }
             else if (k < 78) { const t = pick(['pasted', 'p1\np2', '- a\n- b', '**bold** x']); name = 'paste ' + JSON.stringify(t); run = async () => { await page.evaluate(x => navigator.clipboard.writeText(x), t); await chord(['Control'], 'v'); }; }
             else if (k < 88) { const key = pick(['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End']); name = key; run = () => kb.press(key); moves = true; }
-            else if (k < 97) { const key = pick(['ArrowLeft', 'ArrowRight', 'ArrowDown', 'ArrowUp', 'End']), m = 1 + int(3); name = 'Shift+' + key + ' x' + m; run = async () => { for (let i = 0; i < m; i++) await chord(['Shift'], key); }; moves = true; }
-            else { name = 'click'; run = clickSomewhere; moves = true; }
+            else if (k < 95) { const key = pick(['ArrowLeft', 'ArrowRight', 'ArrowDown', 'ArrowUp', 'End']), m = 1 + int(3); name = 'Shift+' + key + ' x' + m; run = async () => { for (let i = 0; i < m; i++) await chord(['Shift'], key); }; moves = true; }
+            else if (k < 98) { name = 'click'; run = clickSomewhere; moves = true; }
+            else {
+                const word = pick(['', 'the', 'zz']); name = 'Find ' + JSON.stringify(word) + ' then click'; moves = true;
+                run = async () => { const pt = await pointSomewhere(); await page.evaluate(() => handleCommand('find')); if (word) await kb.type(word); if (pt) await page.mouse.click(pt.x, pt.y); await settled(page); };
+            }
             log.push(name + '@' + v.a.kind + lo + (v.sel ? '-' + hi : ''));
             await run();
             await page.evaluate(() => new Promise(r => requestAnimationFrame(() => setTimeout(r, 30))));
@@ -119,6 +126,15 @@ try {
             // Not where asterisks typed by this test already stood three in a row.
             if (d && !/^type/.test(name) && !/\*{3}/.test(was.slice(d[0], d[1]).join('\n')) && junk(v.text.replace(/!\[\]/g, '')) > junk(was.join('\n').replace(/!\[\]/g, ''))) problem(name + ' left empty marks', JSON.stringify(now.slice(d[0], d[2])).slice(0, 300) + ' was ' + JSON.stringify(was.slice(d[0], d[1])).slice(0, 300));
             if (/\u00a0/.test(v.text)) { problem(name + ' put a no-break space in the file', JSON.stringify(now.find(x => /\u00a0/.test(x))).slice(0, 200)); break; }
+            // While a search is on, Left and Right turn the page (README, Search mode): the caret stays on its line, off the
+            // page, and the next letter goes there.
+            const turned = !v.f && (name === 'ArrowLeft' || name === 'ArrowRight') && await page.evaluate(() => findState.matches.length > 0 && isPaginatedLayout());
+            if (turned) {
+                const before = v.text.split('\n');
+                await kb.type('q'); await settled(page); v = await read();
+                const at = changed(before, v.text.split('\n'));
+                if (!v.f || !at || at[0] < lo - 1 || at[1] > hi + 2) problem('a letter after ' + name + ' turned the page went elsewhere (caret was on ' + lo + '-' + hi + ')', JSON.stringify(at));
+            }
             if (!v.f) { await settled(page); v = await read(); if (!v.f && !v.sel) problem('no caret after ' + name); }
             if (problems.length > 5) break;
         }

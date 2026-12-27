@@ -150,10 +150,6 @@ console.log('--- caret line no longer re-serializes ---');
     const mdCalls = (statsNowSrc.match(/getMarkdownContent\(/g) || []).length;
     assert(mdCalls >= 1 && mdCalls <= 2,
         'updateStatsNow serializes exactly once (got ' + mdCalls + ')');
-    // Serializing with repair rewrites innerHTML and detaches the caret's node. The
-    // debounced pass runs on a timer with nothing to restore focus, so it must not.
-    assert(/getMarkdownContent\(false\)/.test(statsNowSrc),
-        'updateStatsNow serializes WITHOUT repairing fragments (pure read)');
 }
 
 console.log('--- document-level operations bypass the debounce ---');

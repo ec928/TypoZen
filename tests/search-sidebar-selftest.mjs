@@ -8,7 +8,7 @@
  *   - toggle_search_sidebar reveals the sidebar on the Search tab, and only
  *     collapses it when Search is already showing
  *
- * Match highlighting and jump-to-match are exercised by find-virt-selftest.mjs.
+ * Match highlighting and jump-to-match are exercised by find-browser.mjs.
  *
  * node tests/search-sidebar-selftest.mjs
  */

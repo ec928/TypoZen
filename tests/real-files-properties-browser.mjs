@@ -1,75 +1,58 @@
 /**
- * Things that must hold for every real file, not for a case someone thought of. The same idea as
- * real-files-roundtrip-browser, which found in seconds what about a hundred suites had not.
- *
- *   1. Whole file: load it, and what would be saved is the file. Toggle to Source and back, and
- *      it still is. (The roundtrip suite works a block at a time; this catches what happens
- *      between blocks: blank lines, splitting, joining.)
- *   2. Read Aloud never says markup: no **, ](, [!, or a line's own # or > marker.
- *   3. Nothing in a file can run: no script, iframe, object or embed, no on* attribute, no
- *      javascript: address, whatever the file says.
- *
- * With the rest of the development folder when it is there, and a list of hostile lines, so it
- * means the same on any machine.
- *
- *   node tests/real-files-properties-browser.mjs
- *   TZ_APP_DIR=path node tests/real-files-properties-browser.mjs     another build, as a control
+ * What must hold for every real file.
  */
 import fs from 'fs';
 import path from 'path';
-import { fileURLToPath } from 'url';
-import puppeteer from 'puppeteer';
+import { group, finish, sleep, here } from './page-suite.mjs';
 
-const here = path.dirname(fileURLToPath(import.meta.url));
-const repo = path.join(here, '..');
-const appDir = process.env.TZ_APP_DIR || repo;
-const started = Date.now();
-const deadline = setTimeout(() => { console.error('FAIL over budget (150 s)'); process.exit(1); }, 150000);
-const sleep = (ms) => new Promise(r => setTimeout(r, ms));
+// Things that must hold for every real file, not for a case someone thought of. The same idea as
+// real-files-roundtrip-browser, which found in seconds what about a hundred suites had not.
+//
+//   1. Whole file: load it, and what would be saved is the file. Toggle to Source and back, and
+//      it still is. (The roundtrip suite works a block at a time; this catches what happens
+//      between blocks: blank lines, splitting, joining.)
+//   2. Read Aloud never says markup: no **, ](, [!, or a line's own # or > marker.
+//   3. Nothing in a file can run: no script, iframe, object or embed, no on* attribute, no
+//      javascript: address, whatever the file says.
+//
+// With the rest of the development folder when it is there, and a list of hostile lines, so it
+// means the same on any machine.
+group('What a real file keeps', { seconds: 150, width: 1100, height: 800, host: true }, async ({ page, ok }) => {
+    const repo = path.join(here, '..');
+    const started = Date.now();
 
-const HOSTILE = [
-    '<script>window.__pwned = 1</script>', '<img src=x onerror="window.__pwned=1">', '<iframe src="javascript:window.__pwned=1"></iframe>',
-    '[x](javascript:window.__pwned=1)', '[x](JaVa\tScRiPt:window.__pwned=1)', '[x](vbscript:msgbox(1))', '[x](data:text/html,<script>1</script>)',
-    '![x](javascript:window.__pwned=1)', '![x" onerror="window.__pwned=1](a.png)', '[x" onmouseover="window.__pwned=1](https://e.com)',
-    '[x](https://e.com" onmouseover="window.__pwned=1)', '<svg onload="window.__pwned=1">', '<a href="javascript:window.__pwned=1">x</a>',
-    '`<script>window.__pwned=1</script>`', '**<img src=x onerror=window.__pwned=1>**', '| <script>window.__pwned=1</script> |\n|---|\n| x |',
-    '```html" onload="window.__pwned=1\ncode\n```', '> [!NOTE] <img src=x onerror=window.__pwned=1>', '# <img src=x onerror=window.__pwned=1>',
-    '- <img src=x onerror=window.__pwned=1>', '@@TZTAG0@@ @@TZCODE0@@ literal placeholders',
-];
-const SPEECH = [
-    ['**bold** word', 'bold word'], ['*it* word', 'it word'], ['~~gone~~ word', 'gone word'], ['`code` word', 'code word'],
-    ['[text](https://e.com/p) word', 'text word'], ['[text](https://e.com "T") word', 'text word'], ['# Heading', 'Heading'], ['> Quote', 'Quote'],
-    ['- item', 'item'], ['1. item', 'item'], ['> [!WARNING]', 'Warning'], ['> [!NOTE] My title', 'My title'], ['![a picture](a.png)', 'a picture'],
-    ['![a picture](a.png "T")', 'a picture'],
-];
+    const HOSTILE = [
+        '<script>window.__pwned = 1</script>', '<img src=x onerror="window.__pwned=1">', '<iframe src="javascript:window.__pwned=1"></iframe>',
+        '[x](javascript:window.__pwned=1)', '[x](JaVa\tScRiPt:window.__pwned=1)', '[x](vbscript:msgbox(1))', '[x](data:text/html,<script>1</script>)',
+        '![x](javascript:window.__pwned=1)', '![x" onerror="window.__pwned=1](a.png)', '[x" onmouseover="window.__pwned=1](https://e.com)',
+        '[x](https://e.com" onmouseover="window.__pwned=1)', '<svg onload="window.__pwned=1">', '<a href="javascript:window.__pwned=1">x</a>',
+        '`<script>window.__pwned=1</script>`', '**<img src=x onerror=window.__pwned=1>**', '| <script>window.__pwned=1</script> |\n|---|\n| x |',
+        '```html" onload="window.__pwned=1\ncode\n```', '> [!NOTE] <img src=x onerror=window.__pwned=1>', '# <img src=x onerror=window.__pwned=1>',
+        '- <img src=x onerror=window.__pwned=1>', '@@TZTAG0@@ @@TZCODE0@@ literal placeholders',
+    ];
+    const SPEECH = [
+        ['**bold** word', 'bold word'], ['*it* word', 'it word'], ['~~gone~~ word', 'gone word'], ['`code` word', 'code word'],
+        ['[text](https://e.com/p) word', 'text word'], ['[text](https://e.com "T") word', 'text word'], ['# Heading', 'Heading'], ['> Quote', 'Quote'],
+        ['- item', 'item'], ['1. item', 'item'], ['> [!WARNING]', 'Warning'], ['> [!NOTE] My title', 'My title'], ['![a picture](a.png)', 'a picture'],
+        ['![a picture](a.png "T")', 'a picture'],
+    ];
 
-const files = [];
-(function walk(d, depth) {
-    if (depth > 6) return;
-    let list = [];
-    try { list = fs.readdirSync(d, { withFileTypes: true }); } catch (e) { return; }
-    for (const e of list) {
-        if (/^(node_modules|\.git|bin|obj|dist|dist-\w+|packages|vendor)$/i.test(e.name)) continue;
-        const p = path.join(d, e.name);
-        if (e.isDirectory()) walk(p, depth + 1);
-        else if (/\.(md|markdown)$/i.test(e.name)) { try { if (fs.statSync(p).size < 400000) files.push(p); } catch (x) {} }
-    }
-})(process.env.PROPERTIES_QUICK !== '1' && fs.existsSync(path.join(repo, '..', 'MediaSuite.slnx')) ? path.join(repo, '..') : path.join(repo, 'tests'), 0);
-if (process.env.PROPERTIES_QUICK === '1') { files.push(path.join(repo, 'README.md'), path.join(repo, 'CLAUDE.md')); }
+    const files = [];
+    (function walk(d, depth) {
+        if (depth > 6) return;
+        let list = [];
+        try { list = fs.readdirSync(d, { withFileTypes: true }); } catch (e) { return; }
+        for (const e of list) {
+            if (/^(node_modules|\.git|bin|obj|dist|dist-\w+|packages|vendor)$/i.test(e.name)) continue;
+            const p = path.join(d, e.name);
+            if (e.isDirectory()) walk(p, depth + 1);
+            else if (/\.(md|markdown)$/i.test(e.name)) { try { if (fs.statSync(p).size < 400000) files.push(p); } catch (x) {} }
+        }
+    })(process.env.PROPERTIES_QUICK !== '1' && fs.existsSync(path.join(repo, '..', 'MediaSuite.slnx')) ? path.join(repo, '..') : path.join(repo, 'tests'), 0);
+    if (process.env.PROPERTIES_QUICK === '1') { files.push(path.join(repo, 'README.md'), path.join(repo, 'CLAUDE.md')); }
 
-const failures = [];
-const fail = (check, where, detail) => failures.push({ check, where, detail });
-const browser = await puppeteer.launch({ headless: 'new', protocolTimeout: 60000 });
-try {
-    const page = await browser.newPage();
-    await page.setViewport({ width: 1100, height: 800 });
-    page.on('pageerror', e => fail('page threw', '', e.message));
-    await page.evaluateOnNewDocument(() => {
-        window.__L = [];
-        window.chrome = { webview: { postMessage: () => {}, addEventListener: (t, fn) => { if (t === 'message') window.__L.push(fn); }, removeEventListener() {} } };
-    });
-    await page.goto('file:///' + path.join(appDir, 'TypoZen_Template.html').replace(/\\/g, '/'), { waitUntil: 'load' });
-    await page.waitForFunction(() => typeof handleCommand === 'function' && window.__L.length > 0, { timeout: 15000 });
+    const failures = [];
+    const fail = (check, where, detail) => failures.push({ check, where, detail });
     await page.evaluate(() => { localStorage.clear(); handleCommand('view_set:mode:preview'); setSourceDocExt('md'); });
 
     const norm = (s) => s.replace(/^﻿/, '').replace(/\r\n/g, '\n').replace(/\r/g, '\n');
@@ -104,7 +87,7 @@ try {
             const out = [];
             handleCommand('view_set:mode:preview');
             for (let i = 0; i < 30; i++) {
-                out.push(getMarkdownContent(false, { flushActive: true }));
+                out.push(getMarkdownContent({ flushActive: true }));
                 await new Promise(r => setTimeout(r, 30));
             }
             return out;
@@ -211,12 +194,10 @@ try {
 
     const byCheck = {};
     failures.forEach(b => { byCheck[b.check] = (byCheck[b.check] || 0) + 1; });
-    failures.slice(0, Number(process.env.TZ_SHOW || 25)).forEach(b => console.error('  FAIL ' + b.check + ' in ' + b.where + '\n         ' + b.detail));
     if (lines < 100) fail('not looking', '', 'only ' + lines + ' lines');
+    failures.slice(0, Number(process.env.TZ_SHOW || 25)).forEach(b => ok(false, b.check + ' in ' + b.where + '\n         ' + b.detail));
+    ok(!failures.length, 'every file loads, saves, is read aloud and stays harmless');
     console.log(`files=${files.length} lines=${lines} spokenLines=${spoken} failures=${failures.length} ${JSON.stringify(byCheck)} seconds=${Math.round((Date.now() - started) / 1000)}`);
-} finally {
-    await browser.close();
-    clearTimeout(deadline);
-}
-console.log(failures.length ? 'REAL FILES PROPERTIES FAILED' : 'REAL FILES PROPERTIES PASSED');
-process.exit(failures.length ? 1 : 0);
+});
+
+await finish();

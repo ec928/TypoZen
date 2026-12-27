@@ -83,8 +83,6 @@ if (-not $nodeCmd) {
     Write-Host "  [WARN] node not found - skipping JS self-tests" -ForegroundColor Yellow
 }
 else {
-    # Gate on every suite, not just regression-selftest.mjs -- the others (undo,
-    # backspace, multiselect, inline markdown, tabs) were never actually running.
     # Keep the jsdom fixture equal to the shipping code before anything runs, otherwise
     # the suites pin themselves to whatever TypoZen_Template_Test.html last contained.
     & node (Join-Path $appDir "tests\build-test-template.mjs")

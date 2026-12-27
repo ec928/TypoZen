@@ -2,8 +2,8 @@
  * Random editing of a long file, with every key checked.
  *
  * The scripted suites press the sequences someone thought of. This presses random ones -- letters,
- * Enter, Backspace, Delete, word keys, arrows, selections, cut, paste, undo, redo, page keys, clicks --
- * in the middle of a 2,400-line file, and after every key compares the whole document and the caret with
+ * Enter, Backspace, Delete, word keys, arrows, selections, cut, paste, undo, redo, page keys, clicks, Find
+ * opened and left again -- on a PC that is now and then slow, in the middle of a 2,400-line file, and after every key compares the whole document and the caret with
  * what the key should have made of them. At the end, undo must give back the original file.
  *
  * The lines are plain words, so what each key should do is not in doubt.
@@ -67,7 +67,8 @@ try {
             return [+b.getAttribute('data-model-index'), r.toString().replace(/[\u200b\ufeff\n]/g, '').length];
         };
         const s = getSelection();
-        return { lines: DocumentModel.blocks.map(b => b.raw), a: at(s.anchorNode, s.anchorOffset), f: at(s.focusNode, s.focusOffset), text: s.toString().length };
+        return { lines: DocumentModel.blocks.map(b => b.raw), a: at(s.anchorNode, s.anchorOffset), f: at(s.focusNode, s.focusOffset), text: s.toString().length,
+            typing: document.activeElement === editor };
     });
     // Compared as they are: a no-break space in the file, where none was, is a fault.
     const clean = (l) => l.slice();
@@ -77,19 +78,25 @@ try {
     await settled(page);
     await setLayout(page, layout); await settled(page);
 
-    async function clickSomewhere() {
-        const pt = await page.evaluate((r1, r2) => {
+    // Under the Find bar, whether it is open or not: Find opens and the click follows at once.
+    async function pointSomewhere() {
+        return page.evaluate((r1, r2) => {
             const on = [...editor.querySelectorAll('.block[data-model-index]')].filter(b => {
                 const r = b.getBoundingClientRect();
-                return r.width > 0 && r.top > 5 && r.bottom < innerHeight - 60 && r.left >= 0 && r.right <= innerWidth;
+                return r.width > 0 && r.top > 120 && r.bottom < innerHeight - 60 && r.left >= 0 && r.right <= innerWidth;
             });
             if (!on.length) return null;
             const r = on[Math.floor(r1 * on.length)].getBoundingClientRect();
-            return { x: r.left + 3 + r2 * Math.min(r.width - 6, 420), y: r.top + Math.min(r.height / 2, 12) };
+            const x = r.left + 3 + r2 * Math.min(r.width - 6, 420), y = r.top + Math.min(r.height / 2, 12);
+            return editor.contains(document.elementFromPoint(x, y)) ? { x, y } : null;      // not on the "Search mode" notice
         }, rnd(), rnd());
+    }
+    async function clickSomewhere() {
+        const pt = await pointSomewhere();
         if (pt) await page.mouse.click(pt.x, pt.y);
         return !!pt;
     }
+    const slow = await page.createCDPSession();
 
     await page.evaluate(i => goToModelBlock(i), 1400);
     await settled(page);
@@ -99,7 +106,16 @@ try {
     let v = await read();
     const start = Date.now();
     const cmp = (p, q) => p[0] - q[0] || p[1] - q[1];
+    let last = { name: '' };
     while (Date.now() - start < SECONDS * 1000 && problems.length < 6) {
+        // While a search is on, Left and Right turn the page (README, Search mode): the caret stays on its line, off the
+        // page, and the next letter goes there.
+        if (!v.f && /^Arrow(Left|Right)$/.test(last.name) && await page.evaluate(() => findState.matches.length > 0 && isPaginatedLayout())) {
+            const before = clean(v.lines);
+            await kb.type('q'); await settled(page); v = await read();
+            const at = clean(v.lines).findIndex((l, i) => l !== before[i]);
+            if (!v.f || at < last.s[0] - 1 || at > last.e[0] + 1) problem('a letter after ' + last.name + ' turned the page went elsewhere', at + ', want ' + last.s[0]);
+        }
         if (!v.a || !v.f) { problem('no caret in the document'); await clickSomewhere(); await settled(page); v = await read(); if (!v.a) break; continue; }
         const L = clean(v.lines);
         let [s, e] = cmp(v.a, v.f) <= 0 ? [v.a, v.f] : [v.f, v.a];
@@ -113,6 +129,7 @@ try {
             return { lines: r, caret: c };
         };
         let want = null, name, run;
+        if (ops % 40 === 0) { const rate = pick([1, 1, 4]); await slow.send('Emulation.setCPUThrottlingRate', { rate }); if (rate > 1) log.push('(slow PC)'); }
         const k = int(100);
         // By design a letter typed over only a line break beside a blank line goes on the blank line.
         if (k < 31 && sel && s[0] !== e[0] && (!L[s[0]] || !L[e[0]]) && !L.slice(s[0], e[0] + 1).join('\n').slice(s[1]).slice(0, e[0] === s[0] ? undefined : L.slice(s[0], e[0]).join('\n').length + 1 - s[1] + e[1]).trim()) continue;
@@ -135,8 +152,8 @@ try {
             name = 'Delete'; run = () => kb.press('Delete');
             if (!sel) { if (e[1] < L[e[0]].length) e = [e[0], e[1] + 1]; else if (e[0] < L.length - 1) e = [e[0] + 1, 0]; }
             want = cut(['']);
-        } else if (k < 72) { const key = pick(['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End']); name = key; run = () => kb.press(key); want = { lines: L, caret: null }; }
-        else if (k < 82) {
+        } else if (k < 72) { const key = pick(['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End']); name = key; run = () => kb.press(key); want = { lines: L, caret: null };
+        } else if (k < 82) {
             const key = pick(['ArrowLeft', 'ArrowRight', 'ArrowDown', 'ArrowUp', 'End', 'Home']), n = 1 + int(4);
             name = 'Shift+' + key + ' x' + n; run = async () => { for (let i = 0; i < n; i++) await chord(['Shift'], key); }; want = { lines: L, caret: null };
         } else if (k < 86) {
@@ -145,9 +162,20 @@ try {
             name = 'paste ' + t.length; run = async () => { await page.evaluate(x => navigator.clipboard.writeText(x), t.join('\n')); await chord(['Control'], 'v'); }; want = cut(t);
         } else if (k < 88) { if (!sel) continue; name = 'Ctrl+X'; run = () => chord(['Control'], 'x'); want = cut(['']); }
         else if (k < 93) { const n = 1 + int(3); name = 'undo then redo x' + n; run = async () => { for (let i = 0; i < n; i++) await chord(['Control'], 'z'); await settled(page); for (let i = 0; i < n; i++) await chord(['Control'], 'y'); }; want = { lines: L, caret: null }; if (!log.some(x => /type|Enter|paste/.test(x))) continue; }
-        else if (k < 96) { const key = pick(['PageDown', 'PageUp']); name = key; run = () => kb.press(key); want = { lines: L, caret: null }; }
-        else { name = 'click'; run = clickSomewhere; want = { lines: L, caret: null }; }
+        else if (k < 95) { const key = pick(['PageDown', 'PageUp']); name = key; run = () => kb.press(key); want = { lines: L, caret: null }; }
+        else if (k < 97) { name = 'click'; run = clickSomewhere; want = { lines: L, caret: null }; }
+        else {
+            const word = pick(['', '', 'fox', 'zz']), out = pick(['click', 'click', 'Escape']);
+            name = 'Find ' + JSON.stringify(word) + ' then ' + out; want = { lines: L, caret: null };
+            run = async () => {
+                const pt = await pointSomewhere();
+                await page.evaluate(() => handleCommand('find'));
+                if (word) await kb.type(word);
+                if (out === 'click' && pt) await page.mouse.click(pt.x, pt.y); else await kb.press('Escape');
+            };
+        }
         log.push(name + '@' + was);
+        last = { name, s, e };
         await run();
         // At once, as the next key would find it; only if that is wrong, again once the page is still.
         await page.evaluate(() => new Promise(r => requestAnimationFrame(() => setTimeout(r, 0))));
@@ -159,7 +187,8 @@ try {
         }
         // A page move ends some frames after its key. The next key would end it first, so wait: what is read now is where that key goes.
         if (/^Page/.test(name)) await page.waitForFunction(() => !_pageSelectBusy, { timeout: 5000 });
-        if (/^(Page|click|undo)/.test(name)) { await settled(page); v = await read(); }
+        if (/^(Page|click|undo|Find)/.test(name)) { await settled(page); v = await read(); }
+        if (!v.typing) { problem('the keyboard is not in the text after ' + name); await page.evaluate(() => closeFindBar()); await clickSomewhere(); await settled(page); v = await read(); }
         if (got.length !== want.lines.length || got.some((x, i) => x !== want.lines[i])) {
             let i = 0; while (got[i] === want.lines[i]) i++;
             problem('the document after ' + name, `line ${i} of ${got.length} (want ${want.lines.length}): got ${JSON.stringify(got.slice(i, i + 3)).slice(0, 260)}\n         want ${JSON.stringify(want.lines.slice(i, i + 3)).slice(0, 260)}`);
@@ -170,6 +199,8 @@ try {
 
     const now = (await read()).lines.join('\n'), saved = await page.evaluate(() => getMarkdownContent(false));
     if (saved !== now) problem('what would be saved is not the document');
+    await slow.send('Emulation.setCPUThrottlingRate', { rate: 1 });
+    await page.evaluate(() => { closeFindBar(); handleCommand('clear_search'); });
     // A long file keeps its last 48 steps (HistoryManager), so undo is checked on 25 more edits: every
     // step back must be the document as it was, down to the one before the first of them.
     await clickSomewhere(); await settled(page);

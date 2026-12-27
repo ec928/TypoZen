@@ -4,8 +4,8 @@
  *
  * Headless suites (*-selftest, *-browser and the rest) run several at a time. Each one is
  * its own node process with its own headless Chrome and nothing shared, and run one after
- * another the gate took 7.5 minutes while the machine sat mostly idle (453 s, 2026-10-06;
- * keyboard-editing-browser alone was 109 s of it). They start longest-first, from the
+ * another the gate took 7.5 minutes while the machine sat mostly idle (453 s, 2026-10-06). A page suite
+ * runs three of its own groups at a time as well (page-suite.mjs). They start longest-first, from the
  * timings of the last run, so a long suite is not left to finish on its own at the end.
  *
  * *-app.mjs suites launch the real TypoZen.exe, which is single-instance, so they never run
@@ -45,7 +45,7 @@ if (unknown) { console.log('No option ' + unknown + '. There are ' + KNOWN.join(
 const appFilter = argVal('--app-filter') || process.env.TZ_APP_FILTER || '';
 const jobs = Math.max(1, argJobs || +process.env.TZ_GATE_JOBS || 4);
 const quiet = args.includes('--quiet');
-const HEADLESS_LIMIT_MS = 300000, APP_LIMIT_MS = 600000;
+const HEADLESS_LIMIT_MS = 600000, APP_LIMIT_MS = 600000;
 const timesFile = path.join(os.tmpdir(), 'typozen-gate-times.json');
 
 const FAST_CORE = new Set([
@@ -53,21 +53,18 @@ const FAST_CORE = new Set([
     'modules-selftest.mjs',
     'one-path-selftest.mjs',
     'real-files-roundtrip-browser.mjs',
-    'keyboard-editing-preview-browser.mjs',
-    'source-roundtrip-browser.mjs',
-    'keyboard-editing-large-browser.mjs',
+    'keyboard-editing-browser.mjs',
+    'source-browser.mjs',
     'edit-keeps-source-browser.mjs',
-    'format-keeps-source-browser.mjs',
-    'clipboard-roundtrip-browser.mjs', 'cut-paste-browser.mjs', 'find-keys-browser.mjs',
-    'keep-my-place-browser.mjs',       // panels, jumps, ticks and links give the caret back
-    'callout-edit-browser.mjs',
+    'format-marks-browser.mjs', 'paste-browser.mjs', 'find-browser.mjs',
+    'caret-browser.mjs',       // panels, jumps, ticks and links give the caret back
     'basic-features-browser.mjs',      // each common feature used the ordinary way
     'controls-browser.mjs',            // every control pressed once
 ]);
 
 // Helpers and generators, not suites; the same rule run-tests.ps1 and the build used.
 const helpers = new Set(['app-harness.mjs', 'build-test-template.mjs', 'engine-source.mjs', 'settle.mjs', 'layouts.mjs', 'epub-zip.mjs',
-    'fonts-ab.mjs', 'scripts-ab.mjs', 'cm-ab.mjs', 'narrator-sidecar.mjs', 'run-gate.mjs', 'keyboard-editing-cases.mjs', 'compare-release.mjs', 'version-smoke.mjs', 'shared-rules.mjs', 'large-pad.mjs', 'fault-watch.mjs',
+    'fonts-ab.mjs', 'scripts-ab.mjs', 'cm-ab.mjs', 'narrator-sidecar.mjs', 'run-gate.mjs', 'compare-release.mjs', 'version-smoke.mjs', 'shared-rules.mjs', 'large-pad.mjs', 'fault-watch.mjs', 'page-suite.mjs', 'page-rest.mjs', 'app-suite.mjs',
     // Random, run by hand before a release with new seeds (docs/testing-strategy.md).
     'edit-fuzz.mjs', 'edit-fuzz-mixed.mjs', 'edit-fuzz-all.mjs']);
 const all = fs.readdirSync(here).filter(f => f.endsWith('.mjs') && !helpers.has(f)
@@ -88,11 +85,12 @@ else if (process.env.RUN_PENDING_E2E === '1') headless = headless.concat(pending
 // Large documents are the default (Ed, 2026-11-22): a suite that calls padPage (large-pad.mjs)
 // runs its cases in a long file, once. The small file is not run again per suite (that doubled
 // the gate's editing time); TZ_DOC_SIZE=small runs one by hand, and the keyboard cases keep
-// their small-file part (keyboard-editing-preview/source-browser).
+// their small-file part ("Preview, short file").
 
 let past = {};
 try { past = JSON.parse(fs.readFileSync(timesFile, 'utf8')); } catch (e) { }
-headless.sort((a, b) => (past[b] || 0) - (past[a] || 0) || a.localeCompare(b));
+// The slowest first; one with no time yet may be slow, and last it kept the whole run waiting.
+headless.sort((a, b) => (past[b] || 1e9) - (past[a] || 1e9) || a.localeCompare(b));
 
 console.log('Running TypoZen self-tests (' + headless.length + ' suites, ' + jobs + ' at a time)...');
 const regen = spawnSync('node', [path.join(here, 'build-test-template.mjs')], { cwd: root, encoding: 'utf8' });

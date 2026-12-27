@@ -1,41 +1,21 @@
 /**
- * The page's half of "right-click is where you change text" (Ed, 2026-11-21):
- *   - a right-click in an editable document asks the host for TypoZen's menu
- *     (format_menu: with the caret line's type) instead of the browser's, and does not
- *     also raise the selection popup; a code file asks for it too, with md: false
- *     (clipboard items only)
- *   - the Menu key sends where the caret is ("at"), so the menu opens there; a mouse
- *     right-click does not (the menu opens at the pointer)
- *   - Ctrl+1..6 make headings, the same key again makes normal text, Ctrl+Alt+2 does not
- *   - the selection popup holds reading tools only: no Bold, no More
- * The host's half (the WPF menu, its items and ticks, placing it, the host key filter)
- * is not reachable from here.
- *
- *   node tests/format-menu-browser.mjs
+ * The Format menu, the format keys and their undo (page-suite.mjs).
  */
-import path from 'path';
-import { fileURLToPath } from 'url';
-import puppeteer from 'puppeteer';
-import { padPage, LARGE } from './large-pad.mjs';
+import { group, finish, here } from './page-suite.mjs';
 import { settled, untilPage } from './settle.mjs';
 
-const appDir = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
-const deadline = setTimeout(() => { console.error('  FAIL over budget (120 s)'); process.exit(1); }, 120000);
-let passed = 0, failed = 0;
-function same(msg, got, want) {
-    if (got === want) { passed++; console.log('  OK   ' + msg); return; }
-    failed++;
-    console.error('  FAIL ' + msg + '\n       got  ' + JSON.stringify(got) + '\n       want ' + JSON.stringify(want));
-}
-
-const browser = await puppeteer.launch({ headless: 'new', protocolTimeout: 20000 });
-try {
-    const page = await browser.newPage();
-    await padPage(page);   // cases in a long file first (large-pad.mjs)
-    await page.setViewport({ width: 1400, height: 900 });
-    page.on('pageerror', e => { failed++; console.error('  FAIL page threw: ' + e.message); });
-    await page.goto('file:///' + path.join(appDir, 'TypoZen_Template.html').replace(/\\/g, '/'), { waitUntil: 'load' });
-    await page.waitForFunction(() => typeof handleCommand === 'function', { timeout: 15000 });
+// The page's half of "right-click is where you change text" (Ed, 2026-11-21):
+//   - a right-click in an editable document asks the host for TypoZen's menu
+//     (format_menu: with the caret line's type) instead of the browser's, and does not
+//     also raise the selection popup; a code file asks for it too, with md: false
+//     (clipboard items only)
+//   - the Menu key sends where the caret is ("at"), so the menu opens there; a mouse
+//     right-click does not (the menu opens at the pointer)
+//   - Ctrl+1..6 make headings, the same key again makes normal text, Ctrl+Alt+2 does not
+//   - the selection popup holds reading tools only: no Bold, no More
+// The host's half (the WPF menu, its items and ticks, placing it, the host key filter)
+// is not reachable from here.
+group('The menu, the keys and undo', { seconds: 120, pad: true, width: 1400 }, async ({ page, same }) => {
     // Record what the page sends the host, and whether a right-click's default survived.
     await page.evaluate(() => {
         window.__sent = [];
@@ -157,7 +137,7 @@ try {
     same('Ctrl+Alt+2 (AltGr) changes nothing', await saved(), 'Title line\nSecond');
 
     // The caret stays where the user put it (Ed, 2026-11-21; it went to the end of the line
-    // until 0.21.16). tests/caret-stays-browser.mjs attacks the rule; these are the plain cases.
+    // until 0.21.16). tests/caret-browser.mjs attacks the rule; these are the plain cases.
     console.log('\n=== every paragraph format leaves the caret where it was ===');
     const caretAt5 = () => page.evaluate(() => {
         const el = document.querySelector('#editor .block[data-model-index="0"]');
@@ -937,9 +917,6 @@ try {
     const xm2R = await page.evaluate(() => ({ col: getSelection().isCollapsed, txt: getSelection().toString() }));
     same('Source partial sel h2 -> Preview Undo & Redo keeps "Second" selected',
         !xm2U.col && xm2U.txt === 'Second' && !xm2R.col && xm2R.txt === 'Second', true);
-} finally {
-    await browser.close();
-    clearTimeout(deadline);
-}
-console.log(`\n${passed} passed, ${failed} failed`);
-process.exit(failed ? 1 : 0);
+});
+
+await finish();

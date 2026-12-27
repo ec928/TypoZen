@@ -1,39 +1,17 @@
 /**
- * The basic use of each writing feature, with the right result -- not edge cases.
- *
- * controls-browser proves every control does *something*; this proves the common ones do
- * the right thing. Highlight selection "did something" (it made two marks) and passed
- * the sweep, which is why this exists.
- *
- *   node tests/basic-features-browser.mjs
+ * Each everyday feature, used the ordinary way.
  */
 import fs from 'fs';
 import path from 'path';
-import { fileURLToPath } from 'url';
-import puppeteer from 'puppeteer';
+import { group, finish, here, appDir } from './page-suite.mjs';
 import { settled } from './settle.mjs';
 
-const appDir = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
-let passed = 0, failed = 0;
-function check(ok, msg, got) {
-    if (ok) { passed++; console.log('  OK   ' + msg); }
-    else { failed++; console.error('  FAIL ' + msg + (got !== undefined ? '   got ' + JSON.stringify(got) : '')); }
-}
-
-const browser = await puppeteer.launch({ headless: 'new', protocolTimeout: 15000 });
-try {
-    const page = await browser.newPage();
-    await page.setViewport({ width: 1400, height: 900 });
-    page.on('pageerror', e => check(false, 'page threw: ' + e.message));
-    await page.evaluateOnNewDocument(() => {
-        window.__sent = []; window.__L = [];
-        window.chrome = { webview: { postMessage: (m) => window.__sent.push(String(m)),
-            addEventListener: (t, fn) => { if (t === 'message') window.__L.push(fn); }, removeEventListener() {} } };
-        window.__host = (m) => window.__L.forEach(fn => fn({ data: m }));
-    });
-    await page.goto('file:///' + path.join(appDir, 'TypoZen_Template.html').replace(/\\/g, '/'), { waitUntil: 'load' });
-    await page.waitForFunction(() => typeof handleCommand === 'function' && window.__L.length > 0, { timeout: 15000 });
-
+// The basic use of each writing feature, with the right result -- not edge cases.
+//
+// controls-browser proves every control does *something*; this proves the common ones do
+// the right thing. Highlight selection "did something" (it made two marks) and passed
+// the sweep, which is why this exists.
+group('The everyday features', { width: 1400, host: true }, async ({ page, ok: check }) => {
     const md = () => page.evaluate(() => getMarkdownContent(false));
     // Load a document and put the caret in the words "some words" (or select them).
     async function setup(doc, select) {
@@ -212,10 +190,6 @@ try {
     await page.keyboard.down('Control'); await page.keyboard.press('KeyZ'); await page.keyboard.up('Control');
     await settled(page);
     check((await md()) === DOC, 'and a document opened after it has its undo', await md());
-} finally {
-    await browser.close();
-}
-console.log('\npassed=' + passed + ' failed=' + failed);
-if (failed) { console.log('\nBASIC FEATURES BROWSER FAILED'); process.exit(1); }
-console.log('\nBASIC FEATURES BROWSER PASSED');
-process.exit(0);
+});
+
+await finish();
