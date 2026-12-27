@@ -634,6 +634,18 @@ namespace TypoZen
             _tabDropMarker.InvalidateVisual();
         }
 
+        private void HideTabDropMarker()
+        {
+            if (_tabDropMarker == null) return;
+            try
+            {
+                var layer = System.Windows.Documents.AdornerLayer.GetAdornerLayer(_tabStrip);
+                if (layer != null) layer.Remove(_tabDropMarker);
+            }
+            catch (Exception fault) { Fault.Report(fault); }
+            _tabDropMarker = null;
+        }
+
         // With more tabs than fit, the strip scrolls while a tab is held near either end, so a
         // tab can be dragged to a place that is off screen (2026-09-29).
         private System.Windows.Threading.DispatcherTimer _tabDragScrollTimer;
@@ -670,16 +682,7 @@ namespace TypoZen
             _tabDragged = null;
             _tabDragScrollDir = 0;
             if (_tabDragScrollTimer != null) _tabDragScrollTimer.Stop();
-            if (_tabDropMarker != null)
-            {
-                try
-                {
-                    var layer = System.Windows.Documents.AdornerLayer.GetAdornerLayer(_tabStrip);
-                    if (layer != null) layer.Remove(_tabDropMarker);
-                }
-                catch (Exception fault) { Fault.Report(fault); }
-                _tabDropMarker = null;
-            }
+            HideTabDropMarker();
             try { if (Mouse.Captured != null) Mouse.Capture(null); } catch (Exception fault) { Fault.Report(fault); }
             if (was && _tabStripRebuildPending) RebuildTabStrip();
         }

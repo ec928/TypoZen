@@ -12,23 +12,28 @@
 #
 # ASCII only. Windows PowerShell 5.1 reads a BOM-less file as ANSI.
 
+param([switch]$Quick)      # only Quick-Install.ps1 passes it, straight after a build that passed its checks
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
+. (Join-Path $PSScriptRoot 'Use-Build-Tools.ps1')
 
+if (-not $Quick) {
 # --- the build's own check, on what is about to be packaged: 20 seconds, over is a failure ---
 & node (Join-Path $root 'tests\version-smoke.mjs')
 if ($LASTEXITCODE -ne 0) { throw "Version smoke failed: no installer built." }
 # The review for code that should have reused what there was (docs/releasing.md, What to test).
 & node (Join-Path $root 'tests\reuse-review.mjs') --check
 if ($LASTEXITCODE -ne 0) { throw "The reuse review is missing or out of date: no installer built." }
+}
 
 # Random testing on every installer, by risk (Ed, 2026-12-27; docs/testing-strategy.md): a minute at least of the real
 # app, mostly on what changed, and random editing for 1 to 5 minutes when the editing code changed. New moves each time.
-# There is no switch to leave it out.
+# Quick leaves the use of the app out unless what changed could lose text (Ed, 2026-12-27). Random editing decides that itself.
 & node (Join-Path $root 'tests\edit-fuzz-all.mjs')
 if ($LASTEXITCODE -ne 0) { throw "Random editing failed: no installer built." }
 $env:RUN_APP_E2E = '1'; $env:RANDOM_SECONDS = ''; $env:TYPOZEN_EXE = ''
-& node (Join-Path $root 'tests\app-chaos-fuzz.mjs') --random
+if ($Quick) { & node (Join-Path $root 'tests\app-chaos-fuzz.mjs') --check }
+if (-not $Quick -or $LASTEXITCODE -ne 0) { & node (Join-Path $root 'tests\app-chaos-fuzz.mjs') --random }
 if ($LASTEXITCODE -ne 0) { throw "Random use of the app failed, or a TypoZen window is open: no installer built." }
 
 # --- the compiler -----------------------------------------------------------------

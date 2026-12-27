@@ -81,7 +81,7 @@ namespace TypoZen
         /// <summary>The page a tab is shown on. A PDF whose page is not up yet has the editor's.</summary>
         private Surface SurfaceOf(DocTab tab)
         {
-            return tab != null && IsPdfTab(tab) && _pdfWebView != null ? Surface.Pdf
+            return tab != null && IsPdfTab(tab) && PdfPageUp ? Surface.Pdf
                 : tab != null && IsNativeTab(tab) ? Surface.Native : Surface.Editor;
         }
 
@@ -203,7 +203,6 @@ namespace TypoZen
             _searchModePdf = "";            // its search went with it
             UpdateSearchModeStatus();
             _pdfPageReady = false;
-            _pdfStarting = null;
             _pdfGen++;
             // Its exports go with it: their progress window waited for a page that is gone.
             foreach (var job in new List<PdfExportJob>(_pdfExportJobs.Values))

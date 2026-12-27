@@ -45,7 +45,7 @@ namespace TypoZen
         /// with it when the template is prepared for navigation, so a bump here reaches
         /// the file properties and the UI together. Nothing else may hold a copy.
         /// </remarks>
-        internal const string AppVersion = "0.40.0";
+        internal const string AppVersion = "0.40.1";
 
         /// <summary>
         /// Where "Report a problem or suggest a feature" in About goes.
@@ -10059,7 +10059,7 @@ namespace TypoZen
         /// <summary>Choosing the tool already in use puts it down again.</summary>
         private void SetPdfEditMode(string mode)
         {
-            if (!ActiveIsPdf()) return;
+            if (!_pdfSurfaceVisible) return;
             if (mode != "picture" && mode == _pdfEditMode) mode = "none";
             SendMsg("pdf_edit_mode:" + mode);
             SetAnnotateChecks(mode);
@@ -10288,11 +10288,8 @@ namespace TypoZen
             tab.FilePath = target;
             tab.PdfSavedPath = target;
             DiscardPdfEdits(tab);
-            if (active)
-            {
-                _currentFilePath = target;
-                SendMsg("pdf_saved:" + PdfUrlFor(target));
-            }
+            if (tab == ActiveTab()) _currentFilePath = target;
+            if (active) SendMsg("pdf_saved:" + PdfUrlFor(target));
             try { AddRecentFile(target); } catch (Exception fault) { Fault.Report(fault); }
             RebuildTabStrip();
             UpdateStatusDisplay();
@@ -10657,16 +10654,7 @@ namespace TypoZen
         /// </summary>
         private bool PdfPageUp { get { return _pdfWebView != null && _pdfWebView.CoreWebView2 != null && _pdfPageReady; } }
 
-        private Task<bool> _pdfStarting;
-
-        /// <summary>One start at a time, for however many PDFs are chosen while it lasts.</summary>
-        private Task<bool> EnsurePdfSurfaceAsync()
-        {
-            if (_pdfStarting == null || _pdfStarting.IsCompleted) _pdfStarting = StartPdfSurfaceAsync();
-            return _pdfStarting;
-        }
-
-        private async Task<bool> StartPdfSurfaceAsync()
+        private async Task<bool> EnsurePdfSurfaceAsync()
         {
             if (PdfPageUp) return true;
             if (_webViewPanel == null || _webView == null || _webView.CoreWebView2 == null)

@@ -3,6 +3,38 @@
 What each release added, looked at one by one before it is built: is there already a function for this job? `docs/releasing.md`,
 "What to test". The newest is first. `node tests/reuse-review.mjs` lists what is new and prints the heading.
 
+## 0.40.0 since v0.40.0: 79 new, code eb9c54b3
+
+Tabs in windows of their own. Installed, not released. Two repeats were found and taken out: the drop marker was removed in two places,
+and `ScheduleRevealIfPending` did what `NotifySurfacePainted` does.
+
+- `DetachedTabWindow` and its parts (`MakeCaptionButton`, `UpdateTopLine`, `PointerOnTopLine`, `ToggleMaximized`, `UpdateMaximizeState`,
+  `FadeTab`, `ApplyChromePalette`, `HookWindowMessages`, `ForceClose`, `StartNativeTitleDragIfMouseDown`): the window itself. It wears the
+  main window's own button styles.
+- `MakeSeeThrough`, `SolidPanel` (`OnPaintBackground`): the see-through line at its top. Nothing else in the app has one.
+  `DwmSetWindowAttribute` is declared here as in `DialogTheme` and `TypoZen_FastStart`: a Windows declaration, not a job done again.
+- `SurfaceSlot`, `MainSurfaceHost` (`InitMainSurfaceHost`, `ShowFrozen`, `AttachWebViewPanel`, `ScheduleRevealAfterFrame`, `RevealLiveSurface`,
+  `LoadCoverBitmap`, `ReleaseCoverBitmap`): where the one page sits, or its picture. The main window and the detached ones use the same class.
+- `MoveSurface` (`TargetHostPixels`, `NudgeActiveWebViewBounds`, `TakePicture`, `NotifySurfacePainted`): the one way the page goes to another
+  window. `SetPageBackground`: the colour behind the page, set in one place for a theme and for a move.
+- `TabLook`: one drawing of a tab for the strip and the detached window, taken out of the strip's own.
+- `BuildPaletteFromTheme`: the colours worked out from a theme, taken out of `ApplyThemeChrome`, which calls it. `ApplyPaletteToMenu`,
+  `TryApplyThemeToActiveDetachedOnly`, `ThemeWorn`, `ThemeForTab`: which window's colours. `Slate`: the first colours, before a theme.
+- `HostOf`, `TabOn`, `ActiveHostWindow`, `IsActiveTabDetached`, `IsAnyDetachedWindowActive`, `DockedTabCount`: one question each, asked in many places.
+- `PickNextDockedTab`, `EnsureAtLeastOneDockedTab`, `NoteDockedTabShown`: what the main window shows when its tab goes. The second makes its
+  tab with `AddTab`.
+- `DetachTab`, `RedockTab` (`CreateDetachedWindowFor`, `PlaceForDetached`): both wait their turn in the queue there was. `MoveTabInList` is shared.
+- `HoldWake`, `HoldsWake`, `WakeSoon`, `WakeHost`, `ShowHost`, `ForShownTab`, `HostActivated`: which window gets the page. One route for a click,
+  a wheel, Alt+Tab and the toolbar, ending in `SwitchToTab`. `KeyboardToPageWhenFree` calls `KeyboardToPage`.
+- `HitTestMainTabStrip`, `HandleDetachedMoveHover`, `HandleDetachedMoveEnded`, `ClearRedockDropMarker`: docking by hand, with the strip's own
+  `TabDropSlot` and `ShowTabDropMarker`. `HideTabDropMarker`: was written out in `EndTabDrag`.
+- `ShowTabChipContextMenu`, `RefreshDetachedHeaders`, `RefreshDetachedTab`, `ResetDetachedWindowsToDefaults`, `CloseAllDetachedWindowsForExit`: the
+  detached side of what the main window does in the same places.
+- `EffectiveTabColumns`, `SyncMainWindowGeometryFor`: ask for a tab and call `FitWindowToTab`. `MaximizedOverhang`, `RestoreIfMinimized`: taken out
+  of the main window's code, for any window.
+- `ShowNothingFor`: the empty page for a book that could not be read, now for a PDF whose reader did not start too.
+- `DebugDetached`, `MsgDebugDetached`: for the tests, as `DebugMenu` is.
+
 ## 0.40.0 since v0.33.9: 74 new, code 47b64f0a
 
 Released as 0.40.0. About 740 lines fewer: the test code that only the archived tests used.

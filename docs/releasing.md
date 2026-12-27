@@ -40,6 +40,19 @@ On a laptop on battery Windows runs windowless programs at about a third of full
 `version-smoke` and `run-gate` start `tools/Full-Speed.ps1`, which asks for full speed for the
 run's own processes only and changes no setting.
 
+### The tools a build needs
+
+Node, the .NET SDK, Git and Chrome are installed as usual. The rest may be installed too, or kept in a folder named
+`TypoZen-build-refs` in your user folder (`TYPOZEN_TOOLS` names another place). Every build script looks there itself, through
+`tools/Use-Build-Tools.ps1`, so there is nothing to set up first:
+
+| In the folder | Instead of installing | Needed by |
+| --- | --- | --- |
+| `.NETFramework\v4.7.2\` | the .NET Framework 4.7.2 targeting pack | both builds |
+| `inno\ISCC.exe` | Inno Setup 6 | `Build-Installer.ps1` |
+| `sdk-buildtools\bin\` | the Windows SDK (`makeappx`) | `Build-Msix.ps1`, `Test-Packaged.ps1` |
+| `gh\bin\gh.exe` | the GitHub command line | publishing a release; run `. .\tools\Use-Build-Tools.ps1` first |
+
 ### What to test
 
 Quality comes from the design (`architecture.md`, "Design principles"); these checks are for what the design cannot rule out. They are proportionate
@@ -115,6 +128,23 @@ project root, the staging copy, and the installed one -- and running the install
 repoints the Start Menu and desktop shortcuts at the installed copy without saying so. A
 bug was once reproduced twice against a build that did not contain the fix under test,
 because the shortcut had silently moved. Neither party noticed.
+
+### A quick install
+
+```
+.\tools\Quick-Install.ps1
+```
+
+For a small change on this PC, not a release: 0.40.0 becomes 0.40.1, so the copy in use can be told apart. About a minute. It builds with the quick
+checks, makes the installer, runs it silently, and compares every installed file, the version and the Start menu shortcut
+(`Verify-Installed.ps1`). If anything fails before the install, the version number goes back.
+
+- **Only the last number goes up.** It refuses when x.y in the source is not released yet: a new x or y goes the whole way.
+- **What it leaves out:** the reuse review, and random use of the app unless editing, Word files, or opening, saving and recovery changed
+  (`COULD_LOSE_TEXT` in `app-chaos-fuzz.mjs`). That list goes by file, and some saving code is in `TypoZen_App.cs` with everything else: install a
+  change there the full way. Both are done at the next full installer, for everything since the last release.
+- **A public release after it takes a higher number** than the one installed.
+- It commits, tags and publishes nothing. TypoZen has to be closed.
 
 ### Version numbers
 

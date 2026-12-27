@@ -3,8 +3,21 @@
 Work agreed but not built, and open defects, newest decisions first. Product limits and fixed
 defects live in `known-issues.md`; this file is what is still to do.
 
-Open: a place lost once in Source and back, resuming Read Aloud, two checks on the main PC (Fast Start, below), and one day deleting `ux-tour`. Everything else is built or decided,
+Open: middle-click on a tab that sometimes does nothing, a place lost once in Source and back, resuming Read Aloud, two checks on the main PC (Fast Start, below), and one day deleting `ux-tour`. Everything else is built or decided,
 kept so it is not redone.
+
+## Middle-click on a tab sometimes does nothing (Ed, 2026-12-27) -- **open, cause not proven**
+
+Ed: half the time it does nothing, with only the main window open; it worked three times and stopped. Browsers are fine.
+
+- **First suspect, read in the code, not tried:** a tab takes clicks on part of the bar's height only. The bar is 36 high; a tab starts 5 down, and one you
+  are not in ends 5 above the bottom. A click in those strips, the very top of the screen included, goes to the title bar. In a browser it is the tab's.
+  A way to put it right without losing the strip that drags the window: in the main window's `WndProc`, a middle button let go in the title bar
+  (`WM_NCMBUTTONUP`) closes the tab above or below it.
+- **Ruled out, with the real mouse on the middle of the tabs:** a mix of ten Markdown, code, PDF and ePub tabs from a two-page ePub, a click every half second, in
+  this version and in the first prototype of detached windows. Every click on a tab closed it.
+- **Not a cause: a slow PDF reader.** The 7 to 12 seconds measured were the test's own. It is attached to the app's pages, and a new page waits for it, so a test
+  that stops while it moves the mouse (`execFileSync`) holds the reader up. It starts in 0.3 seconds. Move the mouse without stopping the test.
 
 ## Tab symbols (Ed, 2026-12-27) -- **built**
 

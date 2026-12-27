@@ -11,6 +11,7 @@
 param([switch]$Remove)
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
+. (Join-Path $PSScriptRoot 'Use-Build-Tools.ps1')
 $dir  = Join-Path $root 'dist-msix\verify-unpacked'
 
 if ($Remove) {

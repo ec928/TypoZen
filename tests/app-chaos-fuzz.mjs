@@ -18,6 +18,7 @@
  *   RUN_APP_E2E=1 node tests/app-chaos-fuzz.mjs --random [seed]     random use alone, a minute or more. Build-Installer.ps1
  *                                                                   runs it on every build (Ed, 2026-12-27), most of it on
  *                                                                   what changed since it last passed
+ *   node tests/app-chaos-fuzz.mjs --check                           exit 1 when something that could lose text changed since
  */
 import crypto from 'crypto';
 import fs from 'fs';
@@ -94,8 +95,10 @@ async function openTabCount(app) {
 const PARTS = {
     word: /^(DocxReader|js\/modules\/11-)/, find: /^js\/modules\/02[abg]-/, type: /^js\/modules\/0[45]/,
     window: /^(TypoZen_(App|Prefs|Layout|Documents)\.cs|TypoZen\.xaml|js\/modules\/0[23]-)/, library: /^(TypoZen_Library\.cs|js\/library|css\/library)/,
-    pdf: /^(TypoZen_Pdf|js\/modules\/10-)/,
+    pdf: /^(TypoZen_Pdf|js\/modules\/10-)/, saving: /^(SafeFile|TypoZen_(Documents|Recovery))\.cs$/,
 };
+/** Where a fault could lose text: a quick install is tested too when one of these changed (tools/Quick-Install.ps1). */
+const COULD_LOSE_TEXT = ['type', 'word', 'saving'];
 const RECORD = path.join(here, 'random-use.json');
 function partCodes() {
     const files = [];
@@ -107,6 +110,13 @@ function partCodes() {
         codes[part] = hash.digest('hex').slice(0, 16);
     }
     return codes;
+}
+
+if (process.argv[2] === '--check') {
+    const now = partCodes(), last = fs.existsSync(RECORD) ? JSON.parse(fs.readFileSync(RECORD, 'utf8')) : {};
+    const changed = COULD_LOSE_TEXT.filter(p => now[p] !== last[p]);
+    console.log(changed.length ? 'Random use is needed: ' + changed.join(', ') + ' changed' : 'Random use not needed: nothing changed that could lose text');
+    process.exit(changed.length ? 1 : 0);
 }
 
 /** At least a minute, and longer the more parts have changed (Ed, 2026-12-27: by risk, not one length for all). */

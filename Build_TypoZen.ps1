@@ -7,6 +7,7 @@ param([string]$Also = '')
 $ErrorActionPreference = "Continue"
 $appDir = $PSScriptRoot
 Set-Location $appDir
+. (Join-Path $appDir "tools\Use-Build-Tools.ps1")
 
 Write-Host "==========================================" -ForegroundColor Cyan
 Write-Host "        Building TypoZen (.exe)" -ForegroundColor Cyan

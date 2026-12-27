@@ -27,6 +27,9 @@ random testing, aimed at what changed, and longer the riskier the change.** `Bui
 | --- | --- | --- |
 | When editing code changed | `edit-fuzz-all.mjs` | 1 minute, and one more for every 60 lines changed (typing, selecting, undo and saving count double), up to 5 |
 
+**A quick install** (`tools/Quick-Install.ps1`, x.y.Z only, this PC only; Ed, 2026-12-27) leaves out the first row unless code that could lose text
+changed: editing, Word files, opening, saving, recovery. The second row stays as it is. A release never leaves anything out.
+
 A random move must be able to fail. It says what has to be true afterwards whatever the order was (the place, the window's size, the text, the match
 on screen); a loop that only moves about is not a test. Prove a new one on a build that has the bug.
 

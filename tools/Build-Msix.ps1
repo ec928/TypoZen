@@ -23,6 +23,7 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $root    = Split-Path $PSScriptRoot -Parent
+. (Join-Path $PSScriptRoot 'Use-Build-Tools.ps1')
 $bin     = Join-Path $root 'bin'
 $stage   = Join-Path $root 'dist-msix\stage'
 $outDir  = Join-Path $root 'dist-msix'

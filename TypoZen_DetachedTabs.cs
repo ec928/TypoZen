@@ -31,7 +31,6 @@ namespace TypoZen
         private IDocSurfaceHost _currentHost;
         private DocTab _lastDockedTab;
 
-        private bool _redockHoverActive;
         private bool _holdWake;
         private SurfacePicture _leftPicture;    // of the tab LeaveTab has just left, for MoveSurface
 
@@ -312,12 +311,6 @@ namespace TypoZen
             pxH = (int)Math.Round(dh * (dpi.DpiScaleY > 0 ? dpi.DpiScaleY : 1.0));
         }
 
-        private void ScheduleRevealIfPending()
-        {
-            if (_currentHost != null && _currentHost.Surface.IsRevealPending)
-                _currentHost.Surface.ScheduleRevealAfterFrame();
-        }
-
         private void NudgeActiveWebViewBounds()
         {
             try
@@ -564,15 +557,8 @@ namespace TypoZen
             int slot;
             bool over = HitTestMainTabStrip(cursorScreenPx, out slot);
             win.FadeTab(over);      // where it would go is under it
-            if (over)
-            {
-                _redockHoverActive = true;
-                ShowTabDropMarker(slot);
-            }
-            else if (_redockHoverActive)
-            {
-                ClearRedockDropMarker();
-            }
+            if (over) ShowTabDropMarker(slot);
+            else ClearRedockDropMarker();
         }
 
         private void HandleDetachedMoveEnded(DocTab tab, Point cursorScreenPx, bool moved)
@@ -584,20 +570,8 @@ namespace TypoZen
             if (over && moved) RedockTab(tab, slot);
         }
 
-        private void ClearRedockDropMarker()
-        {
-            _redockHoverActive = false;
-            if (!_tabDragging && _tabDropMarker != null)
-            {
-                try
-                {
-                    var layer = System.Windows.Documents.AdornerLayer.GetAdornerLayer(_tabStrip);
-                    if (layer != null) layer.Remove(_tabDropMarker);
-                }
-                catch (Exception fault) { Fault.Report(fault); }
-                _tabDropMarker = null;
-            }
-        }
+        /// <summary>Not while a tab of the strip itself is dragged: the marker is that one's.</summary>
+        private void ClearRedockDropMarker() { if (!_tabDragging) HideTabDropMarker(); }
 
         // ---- Isolated chrome, theme, reset, and exit helpers ---------------------------
 
