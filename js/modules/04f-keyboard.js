@@ -4,28 +4,31 @@
         // and given back, here and nowhere else (one-path-selftest). The caret is another matter:
         // placeCaret (05a-edit.js) and placeSelection (04d-selection.js) say where in the text it is.
 
+        let _asked = 0;         // who has the keyboard was decided again: by a call here, or by the mouse
+        let _pressed = 0;       // keys and clicks so far: what finishes late moves nothing if there has been another
+        window.addEventListener('pointerdown', () => { _asked++; _pressed++; }, true);
+        window.addEventListener('keydown', () => { _pressed++; }, true);
+
         /**
          * To the text: Source, or Preview's editor. Whoever calls places the caret, so nothing scrolls:
          * #editor is the whole document, and the browser would bring its top edge into view, line 1.
          */
         function keyboardToText() {
+            _asked++;
             if (state.mode === 'source') sourceEditor.focus();
             else editor.focus({ preventScroll: true });
         }
-
-        let _pressed = 0;
-        window.addEventListener('pointerdown', () => { _pressed++; }, true);
 
         /**
          * To a box, a list or a button. True when it has it.
          *   select  what is in the box is selected, so that typing replaces it
          *   until   the window can take the keyboard as the box gets it (a menu closing, Alt let go):
          *           ask again, for about a fifth of a second, until it has it or this says to stop.
-         *           A press of the mouse stops it too: the reader has gone where they want to be
+         *           A later call or a press of the mouse stops it too: the last to ask has the keyboard
          */
         function keyboardTo(el, opts) {
             if (!el) return false;
-            const until = opts && opts.until;
+            const until = opts && opts.until, asked = ++_asked;
             const give = function () {
                 el.focus({ preventScroll: true });
                 if (opts && opts.select && el.select) el.select();
@@ -34,9 +37,8 @@
             const given = give();
             if (until) {
                 let tries = 0;
-                const pressed = _pressed;
                 const again = function () {
-                    if (document.activeElement === el || ++tries > 6 || pressed !== _pressed || until()) return;
+                    if (document.activeElement === el || ++tries > 6 || asked !== _asked || until()) return;
                     give();
                     setTimeout(again, 40);
                 };

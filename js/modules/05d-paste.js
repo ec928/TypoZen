@@ -185,8 +185,12 @@
         /** One line pasted into a line, or over words in it. */
         function pasteInLine(k, text) {
             const i = k.line, raw = documentLines()[i], at = getPlainOffsetsInBlock(k.block);
-            // Onto an empty line it is that line, as written: a task keeps its box.
-            if (!raw.trim() && text.trim()) { applyEdit({ from: i, to: i, lines: [text], caret: { line: i, end: true } }); return; }
+            // Onto an empty line it is that line, as written: a task keeps its box. Spaces already on it stay.
+            if (!raw.trim() && text.trim()) {
+                const after = raw.slice(at.end);
+                applyEdit({ from: i, to: i, lines: [raw.slice(0, at.start) + text + after], caret: after ? { line: i, tail: after.length } : { line: i, end: true } });
+                return;
+            }
             // A line has one marker: in front of a list item's words the pasted one is dropped.
             if (at.start === 0 && k.caret && raw.indexOf('\n') < 0 && TZ_STARTS_WITH_MARKER_RE.test(raw)) {
                 text = text.replace(TZ_STARTS_WITH_MARKER_RE, '') || text;

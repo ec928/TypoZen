@@ -53,7 +53,7 @@
 
         /** The document as its lines, what is being typed included. */
         function documentLines() {
-            getMarkdownContent(false);
+            getMarkdownContent();
             return DocumentModel.blocks.map(function (b) { return coerceBlockRaw(b.raw); });
         }
 
@@ -121,91 +121,6 @@
         function firstLine() {
             if (!lineOnPage(0)) spliceLines(0, 0, ['']);
             return lineOnPage(0);
-        }
-
-        /**
-         * Drop trailing empty "lines" that are really browser filler.
-         *
-         * Chrome puts a bogus <br> inside a block whose text you just deleted, so it stays
-         * focusable. That <br> is not content, but the split logic counted it as another
-         * visual line — so emptying a line spawned phantom blank blocks below it (delete
-         * the last two characters of a line and you got the line back plus two blank ones).
-         * A real blank line in this editor is always its own .block, because Enter is
-         * intercepted and never leaves a soft break inside a block, so a trailing empty
-         * piece is always filler.
-         */
-        function dropTrailingFillerLines(pieces) {
-            if (!pieces) return pieces;
-            while (pieces.length > 1 && String(pieces[pieces.length - 1] || '').trim() === '') {
-                pieces.pop();
-            }
-            return pieces;
-        }
-
-        function collectVisualLineTexts(block) {
-            if (!block) return [''];
-            // Fence / table: leave alone
-            const attr = block.getAttribute('data-raw');
-            if (attr != null && isMultilineBlockRaw(attr)) {
-                return [normalizeBlockRaw(attr)];
-            }
-
-            const children = Array.prototype.slice.call(block.children || []);
-            // Multiple block-level children (Chrome Enter default): each is a line
-            if (children.length > 1) {
-                const pieces = [];
-                for (let i = 0; i < children.length; i++) {
-                    const ch = children[i];
-                    const tag = (ch.tagName || '').toLowerCase();
-                    if (tag === 'br') {
-                        pieces.push('');
-                        continue;
-                    }
-                    // Skip nested .block (should not happen)
-                    if (ch.classList && ch.classList.contains('block')) continue;
-                    const t = String(ch.innerText || ch.textContent || '')
-                        .replace(/\u00a0/g, ' ')
-                        .replace(/\r\n/g, '\n')
-                        .replace(/\n+/g, ' ')
-                        .replace(/[ \t]+/g, ' ')
-                        .trim();
-                    pieces.push(t);
-                }
-                dropTrailingFillerLines(pieces);
-                if (pieces.length > 1) return pieces;
-            }
-
-            // <br> soft breaks inside a single child
-            const html = block.innerHTML || '';
-            if (/<br\s*\/?>/i.test(html)) {
-                const t = String(block.innerText || '').replace(/\u00a0/g, ' ');
-                const parts = t.split(/\n/).map(function (l) {
-                    return String(l).replace(/[ \t]+/g, ' ').trim();
-                });
-                dropTrailingFillerLines(parts);
-                if (parts.length > 1) return parts;
-            }
-
-            // Single line: prefer data-raw
-            if (attr != null && attr !== '') return [normalizeBlockRaw(attr)];
-            const one = String(block.innerText || block.textContent || '')
-                .replace(/\u00a0/g, ' ')
-                .replace(/\n+/g, ' ')
-                .replace(/[ \t]+/g, ' ')
-                .trim();
-            return [one];
-        }
-
-        /** Several lines the browser put in one line's element are lines of the document. */
-        function expandAllFragmentedBlocks() {
-            if (state.mode === 'source') return;
-            editor.querySelectorAll('.block').forEach(function (block) {
-                const i = editor.contains(block) ? DocumentModel.modelIndexOfEl(block) : -1;
-                const raws = i < 0 ? [] : collectVisualLineTexts(block);
-                if (raws.length < 2) return;
-                writeBlockRaw(block, raws[0]);
-                spliceLines(i + 1, 0, raws.slice(1));
-            });
         }
 
         /**

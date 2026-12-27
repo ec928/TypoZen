@@ -9246,7 +9246,7 @@ namespace TypoZen
                     "    return (c !== state.lastSavedContent ? '1' : '0') + c;" +
                     "  }" +
                     "  return getDocumentStateTagged();" +
-                    "} catch(e) { try { return getMarkdownContent(false); } catch(e2) { return null; } } })()",
+                    "} catch(e) { try { return getMarkdownContent(); } catch(e2) { return null; } } })()",
                     timeoutMs);
                 if (tagged != null) return tagged;
 

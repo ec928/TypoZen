@@ -14,7 +14,7 @@ namespace TypoZen
 {
     /// <summary>
     /// --debug only: a picture of the whole window as the user sees it, drawn by the app
-    /// itself, for UI review on the hidden desktop (tests/ux-tour-app.mjs). PrintWindow
+    /// itself, for UI review on the hidden desktop (tools/measure/ux-tour.mjs). PrintWindow
     /// cannot do it there: the WebView pages come out but every WPF pixel is black, in all
     /// four modes (measured 2026-12-06). The WPF chrome is rendered with RenderTargetBitmap
     /// and each visible WebView is laid into its place from its own CapturePreviewAsync.

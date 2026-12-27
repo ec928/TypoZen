@@ -1036,7 +1036,7 @@
                 // the page you were already on, and stepLocal's safety net falls through to
                 // crossing into the next range. At the end of the document there is no next
                 // range, so the reader is simply stuck: "cannot get past page 164 of 166",
-                // which is exactly what page-window-app caught.
+                // which is exactly what page-map-app caught.
                 //
                 // In one column the two agree, which is why this survived so long. They
                 // part company where the stride covers two columns and a gap.
@@ -1098,7 +1098,7 @@
                 // is put at the very front of the book, and this returned true. The caller
                 // believed the seek had happened.
                 //
-                // That is not a hypothetical: reading-chrome-browser lost this race about
+                // That is not a hypothetical: window-browser lost this race about
                 // one run in three, seeking to 60% of a 384-page book and landing on block
                 // 0, and it was patched twice in the suite -- first by waiting for the page
                 // map to have counted, then by retrying the seek -- because the failure
@@ -1624,7 +1624,7 @@
                 // (measured 2026-09-29, Ed: "useless as an editor"). At 400 an Enter is
                 // ~64 ms in all. 200 was faster (~48 ms) but a range then held about five
                 // 2-Col pages, so ordinary paging crossed range boundaries, where estimated
-                // page numbers can shift by one (pagination-browser failed forward-and-back).
+                // page numbers can shift by one (pages-browser failed forward-and-back).
                 // typeof, not a bare reference: the selftest evaluates this object alone.
                 const want = (DocumentModel.kind !== 'epub')
                     ? this.editSize : 800;
@@ -2237,7 +2237,7 @@
         //
         // "Going back to the original column mode without making any changes returns you
         // to the original layout and position." That is delivered by the reading anchor and
-        // the round trip is asserted by twocol-anchoring-browser -- there is no separate
+        // the round trip is asserted by pages-browser -- there is no separate
         // per-column memory of the scroll position. One was scaffolded here (_colMemory,
         // _colMemoryDirty, noteUserMovement on every scroll) and nothing ever read it, so it
         // is gone; only the programmatic-scroll window below is real.

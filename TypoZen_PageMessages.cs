@@ -172,7 +172,7 @@ namespace TypoZen
             }), DispatcherPriority.Normal);
         }
 
-        // --debug only: tests/ux-tour-app.mjs asks for a picture of the whole window
+        // --debug only: tools/measure/ux-tour.mjs asks for a picture of the whole window
         // (TypoZen_DebugCapture.cs). A failure is written beside the target as .err.
         private void MsgDebugCapture(string msg)
         {

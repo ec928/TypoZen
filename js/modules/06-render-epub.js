@@ -2729,23 +2729,12 @@
         }, true);
 
         /**
-         * Serialize the document to markdown.
-         *
-         * repairFragments=false makes this a PURE READ. Expanding soft-break fragments
-         * rewrites block.innerHTML, which detaches whatever node the caret is sitting in.
-         * That was safe while serializing only happened inside the input handler (which
-         * re-focuses immediately afterwards), but the debounced stats pass and the prefs
-         * autosave both run on timers: firing this mid-edit silently dropped the caret,
-         * and the next Enter or Delete then went nowhere. Edit paths still repair; timers
-         * must not. (Typing repairs fragments on every input event anyway.)
+         * The document as Markdown. Only reads: what is on the page is not changed by asking for it. Until after 0.33.8
+         * it could first split lines that held a break of the browser's own. That lost a picture with words typed in
+         * front of it, and before that lines of books and of code. Enter and paste put no break inside a line.
+         * opts.flushActive: the focused line's text into the model first (the window's Save, close and tab change).
          */
-        /**
-         * @param {boolean} [repairFragments]
-         * @param {{flushActive?:boolean}} [opts] flushActive:true — write focused DOM → data-raw
-         *   before read (host Save / close / tab sync). Timers omit this; getBlockRaw still
-         *   sees live DOM for the focused block.
-         */
-        function getMarkdownContent(repairFragments, opts) {
+        function getMarkdownContent(opts) {
             // Stage B: DocumentModel is save authority after flush / source read.
             if (state.mode === 'source') {
                 const v = sourceEditor ? sourceEditor.value : '';
@@ -2763,23 +2752,8 @@
             // back: the model is the document, full stop. Falling through would reach the
             // full-mount branch below, which rebuilds the model from whatever is mounted --
             // the same shape of mistake as windowing, with a whole novel at stake.
-            //
-            // Returned BEFORE the fragment repair below, which is where this guard belonged
-            // all along. expandAllFragmentedBlocks() mutates the DOM to undo soft breaks left
-            // by editing -- and a book has no editing and no soft breaks, so on a book it is
-            // pure damage. Search builds its haystack with getMarkdownContent(), repair on,
-            // so opening a book with a search -- exactly how ZenSeek launches it -- grew the
-            // document by 78 characters and two lines, duplicating a line, and left a
-            // read-only file comparing as edited with a save prompt to match. Two lines too
-            // late for a guard whose own comment says the model is the document, full stop.
             if (DocumentModel.kind === 'epub') {
                 return DocumentModel.toPlainText();
-            }
-
-            // Expand soft-breaks only when repairing (mutates DOM). Markdown only, now that
-            // the book has already returned above.
-            if (repairFragments !== false) {
-                expandAllFragmentedBlocks();
             }
 
             try {

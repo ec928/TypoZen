@@ -557,7 +557,7 @@
                 // Closed by the same rule the renderer uses to decide what is code (01-core.js).
                 // The two rules differed (any backtick line here, a long-enough one there), so
                 // they could disagree about a "```" last line of a "````" block; not seen to
-                // lose or double text (fence-rule-browser checks it), but they now agree.
+                // lose or double text (source-browser checks it), but they now agree.
                 const wasClosed = tzFenceRawClosed(was.join('\n'));
                 // The whole <pre>, not only the <code> in it. With the code emptied (a delete or
                 // a typed letter over a selection that began at the block's first character)
@@ -653,11 +653,10 @@
             // The line still shows its marker as typed (it is drawn as a list item, heading or
             // quote later): it is what it shows, not what it was a letter ago. "- [ ] buy milk"
             // typed on a new line was saved "- buy milk", and a "-" typed and then deleted stayed.
-            if (/^(?:[-*+]|\d+\.|#{1,6}|>)\s/.test(plain)) {
-                block._tzAsTyped = true;
-                return coerceBlockRaw(pad + plain);
-            }
-            if (block._tzAsTyped) return coerceBlockRaw(pad + plain);
+            // A marker after spaces, or with none after it, is shown as typed too: it was written twice, " - x"
+            // saved "-  - x", and "1." then "5" after a pause was saved "1. 5" (2026-12-26).
+            if (parseListLine(plain) || /^(?:#{1,6}|>)\s/.test(plain)) block._tzAsTyped = true;
+            if (block._tzAsTyped) return coerceBlockRaw((/^\s/.test(plain) ? '' : pad) + plain);
             if (prevList) {
                 prevList.body = plain.replace(/^[-*+]\s+/, '').replace(/^\d+\.\s*/, '').replace(/^\[[ xX]?\]\s*/, '');
                 return formatListLine(prevList);

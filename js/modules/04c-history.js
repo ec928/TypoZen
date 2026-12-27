@@ -52,7 +52,7 @@
                 return { mode: 'wysiwyg', blockIndex: c.anchorIndex, offset: c.pts ? Math.min(c.pts.a.offset, c.pts.f.offset) : c.offset };
             },
 
-            _capture() { return this._stateFromContent(getMarkdownContent(false)); },
+            _capture() { return this._stateFromContent(getMarkdownContent()); },
 
             /** Compare history contents ignoring \r and trailing newlines (serialize noise). */
             _sameContent(a, b) {
@@ -102,13 +102,13 @@
                 this.clear();
                 this._push(this._stateFromContent(content));
             },
-            resetToCurrent() { this.startWith(getMarkdownContent(false)); },
+            resetToCurrent() { this.startWith(getMarkdownContent()); },
 
             /** What was typed since the last step becomes one, or joins a step that is waiting for it. */
             catchUp(content) {
                 this._flushTimer();
                 if (DocumentModel.isBook()) return;
-                const now = this._stateFromContent(content == null ? getMarkdownContent(false) : content), top = this._top();
+                const now = this._stateFromContent(content == null ? getMarkdownContent() : content), top = this._top();
                 const joins = this._extendTop && this.undoStack.length > 1;
                 if (top && this._sameContent(now.content, top.content)) return;
                 this._extendTop = false;
@@ -197,7 +197,7 @@
             /** The document as it was in `st`, in the view that is open now, with the edited line at the
              *  height it has on screen. */
             restore(st, caret) {
-                const inSource = state.mode === 'source', exact = !!caret.exact, was = getMarkdownContent(false);
+                const inSource = state.mode === 'source', exact = !!caret.exact, was = getMarkdownContent();
                 const seen = !inSource && caret.mode === 'source' ? this._convertCaretForMode(caret, st.content, 'wysiwyg') : caret;
                 const line = seen.blockIndex | 0;
                 const va = inSource ? null : editViewAnchor([seen.anchorIndex != null ? seen.anchorIndex : line]);

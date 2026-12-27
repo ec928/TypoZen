@@ -548,7 +548,7 @@
                     if (t) t[prop] = v;
                     // Hidden Source holds no search marks. Leaving Source could otherwise
                     // repaint them while state.mode still said 'source', and they came back
-                    // stale on the next visit (source-highlight-app, "leaving Source").
+                    // stale on the next visit (source-browser, "leaving Source").
                     if (prop === 'display' && v === 'none') surface.setSearchMarks([]);
                     return true;
                 }
@@ -561,7 +561,7 @@
                 set value(v) {
                     // A textarea stores CRLF and a lone CR as LF, and so does CodeMirror --
                     // normalise first, or every offset below counts characters the
-                    // document will not have (source-roundtrip-browser, CRLF case).
+                    // document will not have (source-browser, CRLF case).
                     v = v == null ? '' : String(v).replace(/\r\n?/g, '\n');
                     // Every load puts its text here, after the host has said what kind of
                     // document it is (doc_ext:): pick up the matching highlighting.

@@ -12,9 +12,8 @@
  * A .block is a projection of one model row and its content round-trips into
  * data-raw on every edit, so anything injected as an element becomes part of the
  * user's file. That is not a theory: wrapping tokens in spans was tried for a
- * whole-file code kind and Markdown's own DOM repair -- expandAllFragmentedBlocks,
- * which undoes soft breaks left by editing -- split those spans into separate
- * lines. One keystroke turned a 9-line XAML into 17 lines. See
+ * whole-file code kind and a repair of the page's lines (gone since 0.33.8)
+ * split those spans into separate lines. One keystroke turned a 9-line XAML into 17 lines. See
  * docs/developer-editor-analysis.md.
  *
  * Highlight ranges are not DOM. They cannot be serialised, repaired, trimmed or

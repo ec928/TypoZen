@@ -539,16 +539,19 @@
         function searchAgainSoon() {
             _srcHlSig = '';
             clearTimeout(_searchAgain);
-            if (!findState.query) return;
-            _searchAgain = setTimeout(function () {
-                const unseen = findState.unseen;
-                runFind(findState.query, true, { navigate: false });
-                findState.unseen = unseen;
-                updateSearchSidebar();
-                updateSidebarSearchCount();
-            }, 300);
+            _searchAgain = findState.query ? setTimeout(searchAgainNow, 300) : 0;
         }
         let _searchAgain = 0;
+
+        /** What is waiting to be searched again is, before a step to the next hit: the old places are wrong. */
+        function searchAgainNow() {
+            if (!_searchAgain) return;
+            const unseen = findState.unseen;
+            runFind(findState.query, true, { navigate: false });
+            findState.unseen = unseen;
+            updateSearchSidebar();
+            updateSidebarSearchCount();
+        }
 
         function clearSourceHighlights() {
             _srcHlSig = '';
@@ -880,8 +883,9 @@
             goToModelBlock(blockIdx, { line: matchLine, noFocus: noFocus || image, search: true });
             const el = lineOnPage(blockIdx);
             if (el) setFocusedBlock(el);
+            const pressed = _pressed;
             const paint = function () {
-                highlightModelMatchInMountedDom(match, navigate);
+                highlightModelMatchInMountedDom(match, navigate && pressed === _pressed);
             };
             if (!image) paint();
             // Again when the page turn has mounted the right range, and once only: a spray of
@@ -1023,6 +1027,7 @@
         function runFind(query, keepIndex, options) {
             const navigate = !!(options && options.navigate);
             clearTimeout(_searchAgain);
+            _searchAgain = 0;
             findState.unseen = false;
             const q = (query == null ? '' : String(query));
             findState.query = q;
@@ -1041,7 +1046,7 @@
                 clearSourceHighlights();
                 updateFindCount();
                 setFindStatus('');
-                if (isFindBarOpen() && !navigate && !typingReplacement()) focusFindInput(false);
+                if (isFindBarOpen() && !navigate && !typingReplacement() && !typingInText()) focusFindInput(false);
                 return;
             }
 
@@ -1224,6 +1229,10 @@
 
         function findStep(dir) {
             const input = document.getElementById('findInput');
+            // The keyboard stays where it was. Given to the box and back, the hit was no longer selected, and
+            // a letter typed at once went to the top of the lines on the page, out of sight.
+            const inText = typingInText();
+            searchAgainNow();
             if (!findState.matches.length) {
                 runFind(input ? input.value : '', false, { navigate: true });
                 focusFindInput(false);
@@ -1232,7 +1241,7 @@
             if (!(findState.unseen && dir > 0)) findState.index = (findState.index + dir + findState.matches.length) % findState.matches.length;
             findState.unseen = false;
             showCurrentMatch(false);
-            focusFindInput(false);
+            if (!inText) focusFindInput(false);
         }
 
         /**
@@ -1296,7 +1305,6 @@
                 debounce = null;
                 runFind(input.value, false, { navigate: false });
                 findFromHere();
-                if (!typingReplacement()) focusFindInput(false);
             };
             // A key pressed before the search has run acts on what was typed, not on the last search.
             const searchNow = () => { if (debounce) { clearTimeout(debounce); search(); } };
@@ -1311,12 +1319,11 @@
             if (prev) prev.addEventListener('click', (e) => { e.preventDefault(); findStep(-1); });
             if (next) next.addEventListener('click', (e) => { e.preventDefault(); findStep(1); });
             if (close) close.addEventListener('click', (e) => { e.preventDefault(); closeFindBar(); });
+            // The notice is only words: a click on it leaves the keyboard in the text.
+            document.getElementById('searchModeNotice').addEventListener('mousedown', (e) => e.preventDefault());
             const searchModeClear = document.getElementById('searchModeNoticeClear');
             if (searchModeClear && !searchModeClear.__tzWired) {
                 searchModeClear.__tzWired = true;
-                // preventDefault on mousedown so the click does not drop the caret
-                // before exitSearchMode puts focus back on the document.
-                searchModeClear.addEventListener('mousedown', function (e) { e.preventDefault(); });
                 searchModeClear.addEventListener('click', function (e) {
                     e.preventDefault();
                     e.stopPropagation();
@@ -1390,7 +1397,9 @@
                     if (e.key === 'F8') { e.preventDefault(); handleCommand('toggle_focus'); return; }
                     if (e.key === 'F9') { e.preventDefault(); handleCommand('toggle_typewriter'); return; }
                 }
-                if (isFindBarOpen() && e.key === 'Enter' && e.target && e.target.closest && !e.target.closest('#findBar')) {
+                // Enter goes to the next hit, but not from text being edited: there it is a new line, as in any editor.
+                const editing = typingInText() && (state.mode === 'source' || editor.isContentEditable);
+                if (isFindBarOpen() && e.key === 'Enter' && !editing && e.target && e.target.closest && !e.target.closest('#findBar')) {
                     if (e.target.closest && e.target.closest('#tableModal, #helpModal, #aboutModal, #narrHelpModal')) return;
                     e.preventDefault();
                     e.stopPropagation();

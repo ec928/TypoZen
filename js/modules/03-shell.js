@@ -1078,7 +1078,7 @@
                     }
                 }
                 else if (msg == "save_success") {
-                    state.lastSavedContent = getMarkdownContent(false);
+                    state.lastSavedContent = getMarkdownContent();
                     updateStatsNow();
                 }
                 else if (msg.startsWith("save_noted:")) {
@@ -1952,20 +1952,11 @@
                         postViewState(currentViewState());
                         return;
                     }
-                    // Splitting a line below can drop the selection in it: note the caret first.
                     const caretPts = currentSelection();
                     setEditorEditable(true);
-                    // Expand soft-breaks → real blocks BEFORE Source serialize
-                    expandAllFragmentedBlocks();
                     // Phase 1: flush active DOM → data-raw, then serialize (I3).
                     flushActiveBlockToRaw();
-                    // Soft-break expand changes hard-line numbering. Re-read the top of the
-                    // view against the structure Source will actually show — using the
-                    // pre-expand line was a common jump (e.g. mid-doc Preview → top of Source).
-                    const viewAfter = hardLineFromPreviewViewport() | 0;
-                    if (viewAfter >= 1) stickyLine = viewAfter;
-                    rememberStickyLine(stickyLine);
-                    const md = getMarkdownContent(false, { flushActive: false });
+                    const md = getMarkdownContent();
                     const total = countHardLines(md);
                     if (stickyLine > total) stickyLine = Math.max(1, total);
                     rememberStickyLine(stickyLine);

@@ -76,6 +76,37 @@ Books, PDFs and Reader are not checked.
 
 ## Fixed / mitigated (kept briefly so regressions are recognized)
 
+### A pause after typing "1." or " - " wrote the marker twice -- **fixed** (after 0.33.8)
+
+In Preview, "1." then half a second then "5" was shown as "1.5" and saved as "1. 5"; space, "-", space at the start
+of a line was saved "-  - ", and an indented item typed by hand the same way. A line still showing its marker as
+text is now saved as it shows, wherever the marker is. In every release up to 0.33.8. Found by random editing;
+guarded by `line-joins-browser`.
+
+### A picture went from the document after typing in front of it -- **fixed** (after 0.33.8)
+
+Delete the words in front of a picture, type others, then open Source or press Ctrl+Z somewhere else: the picture was gone, and the next save
+wrote the file without it. A step that "repaired" lines before the document was read took the browser's own break beside the picture for
+the end of a line. The same step had damaged books and code before. It is removed: nothing puts a break inside a line any more, and every
+read of the document is now the one Save uses. In 0.33.8 and before. Found by checking what is saved in every case of `line-joins-browser`.
+
+### A paste onto a line of only spaces took the spaces -- **fixed** (after 0.33.8)
+
+A space typed on an empty line, then a word pasted after it: the space went. The spaces before and after the caret now stay.
+Found by random editing; guarded by `line-joins-browser`.
+
+### With Find open, what was typed in the text went into the Find box — **fixed** (after 0.33.8)
+
+Click back into the text and press Enter, and it went to the next hit and gave Find the keyboard; so did the search that runs just after a
+letter typed in Find, if the click came first. Now Enter there is a new line, a click or a later request for the keyboard always wins, and
+Up and Down still step through the hits, from where they are now: straight after an edit they went by the old places, and could leave
+the cursor pages away from the hit. In a book or Reader, Enter still goes to the next hit. Found by random editing, which now opens
+Find, clicks away at once, and slows the page down now and then as a busy PC does. Test: `find-browser`.
+
+In Pages, Down to a hit in a long file and then a letter at once put the letter about 200 lines from the hit, off screen; and the hit,
+painted again a moment later, was selected again, so the next letter replaced it. What finishes late now moves nothing once there has
+been another key or click. Clicking the "Search mode" notice no longer takes the keyboard from the text.
+
 ### A line of only spaces lost letters, or a space came back — **fixed** (after 0.33.8)
 
 Random editing found two faults with one cause: such a line was drawn empty while its text kept the spaces, so the screen and the file
@@ -106,13 +137,13 @@ Both showed as soon as the page's errors were reported (`backlog.md`, "Code heal
 Found by random editing and by reading the code before the release. All were in 0.33.7 too.
 
 - **In Source with Ctrl+F open, only the first letter typed went into the text;** the rest went into the bar's box. Every
-  search ended by giving the box the keyboard, and each letter searched again. `find-replace-browser`
+  search ended by giving the box the keyboard, and each letter searched again. `find-browser`
 - **A cut from the start of a line into a lower row of a table lost the rest of the table** at the next key. The rows above went,
-  and the caret was asked for by the cell's old number. `table-exit-browser`
+  and the caret was asked for by the cell's old number. `tables-browser`
 - **Search results stayed as they were while the text was edited in Preview,** with old line numbers. One function,
-  `searchAgainSoon`, now serves both views. `search-results-browser`
+  `searchAgainSoon`, now serves both views. `find-browser`
 - **A table's toolbar stayed on screen** over the next tab, in Reader and after scrolling. It goes, or moves with its table.
-  `table-exit-browser`
+  `tables-browser`
 - **A new bullet with only spaces, deleted down into the next line,** put no-break spaces in the file; and a space typed on an
   empty line stayed after it was selected and deleted. `line-joins-browser`
 
@@ -150,7 +181,7 @@ tabs: one path".
 
 ### Read Aloud: faults from a way of its own for each voice — **fixed** (0.33.7)
 
-All in 0.33.6 and earlier. Now `architecture.md`, "Read Aloud: one path". Tests: `read-aloud-paths-browser`, `voice-choice-app`.
+All in 0.33.6 and earlier. Now `architecture.md`, "Read Aloud: one path". Tests: `read-aloud-browser`, `voice-choice-app`.
 - **With no cursor** in a Markdown file, the Windows and Kokoro voices read from the top of the file, not from what is on screen.
 - **A page in Pages that opens partway through a paragraph** was read from that paragraph's start, and the view turned back a page.
 - **When an online voice failed**, the offer of a Windows voice could never appear.
@@ -168,7 +199,7 @@ Unchanged: Undo does not go back past a switch of tabs; each switch loads the te
 
 ### A ticked task was lost, and typing after a panel or a jump went elsewhere — **fixed** (0.33.6)
 
-All in 0.33.5 and earlier, in long documents. Test: `keep-my-place-browser.mjs`.
+All in 0.33.5 and earlier, in long documents. Test: `caret-browser.mjs`.
 - **A task box ticked in 2-Col or Pages was unticked again** once its page was left, and the tick was not saved. Only the
   page on screen had it, not the document. It is now also an undo step of its own.
 - **After F1, About, Ctrl+F with nothing found, Ctrl+G or Ctrl+K and then Esc**, the next letter went hundreds of lines
@@ -193,7 +224,7 @@ next letter went to the top of the document. A key now puts it away, and only a 
 ### Source to Preview landed two lines high in a long file — **fixed** (0.33.6)
 
 Since 0.33.5's line heights, which are not whole pixels (22.4): each line's height was rounded, and at line 1500 that made
-two lines. Heights are kept to the fraction. Test: `view-alignment-browser.mjs`.
+two lines. Heights are kept to the fraction. Test: `place-browser.mjs`.
 
 ### Resizing the window lost the reading place in scrolling Preview — **fixed** (0.33.6)
 
@@ -202,7 +233,7 @@ Opening the sidebar did it too. The block at the top of the view is now held (`n
 
 ### Find and Replace: keys went into the document, and Replace went back to the top — **fixed** (0.33.6)
 
-All in 0.33.5 and earlier. Test: `find-keys-browser.mjs`.
+All in 0.33.5 and earlier. Test: `find-browser.mjs`.
 - **After Enter in the find bar, Preview gave the keyboard to the document.** The next Backspace deleted the word
   found, a letter or a paste overwrote it, and Ctrl+Enter did not replace. A repaint a tenth of a second later selected
   the hit in the document, which moves the focus. Source was not affected.
@@ -216,7 +247,7 @@ All in 0.33.5 and earlier. Test: `find-keys-browser.mjs`.
 ### A click on a line number in Source lost the keyboard — **fixed** (0.33.6)
 
 What was typed next went nowhere, until a click in the text. It now puts the cursor at the start of that line, as a
-click left of a line does in Preview. The margin beside the numbers too. Test: `click-empty-space-browser.mjs`.
+click left of a line does in Preview. The margin beside the numbers too. Test: `caret-browser.mjs`.
 
 ### Paragraph Spacing hardly changed anything — **fixed** (0.33.5)
 
@@ -229,7 +260,7 @@ In a code file every line counts as a paragraph, so each took the paragraph's pa
 said 1.2 and gave 1.56. A line of code is now exactly what Line Spacing says.
 
 Found with it: changing spacing or text size in a long document moved the text being read, by several
-paragraphs in one column and up to a page each time in two. It now stays. Test: `paragraph-spacing-browser.mjs`.
+paragraphs in one column and up to a page each time in two. It now stays. Test: `place-browser.mjs`.
 
 ### A space at the start of a list item, heading or quote multiplied — **fixed** (0.33.5)
 
@@ -240,19 +271,19 @@ A space there means nothing in Markdown and is no longer saved. Test: `edit-keep
 ### "## Issue #42" typed in Preview was saved as "## Issue #42 #" — **fixed** (0.33.5)
 
 In 0.33.4 and earlier too. The "#" just typed was taken for the closing mark some people write ("## Title ##"), which is kept
-but not shown. Found by random typing. Test: `cut-paste-browser.mjs`.
+but not shown. Found by random typing. Test: `paste-browser.mjs`.
 
 ### Pasting a lot of text into a long file held the app for minutes — **fixed** (0.33.5)
 
 In 0.33.4 and earlier too. The lines went in one by one, and the page was laid out again for each: 1,000 lines pasted into a
 4,582-line file took 33 seconds in one column, the whole file nearly three minutes, 13 seconds in two columns. They now go in
-together (`createBlocksAfter`): about a second in every layout. Test: `large-paste-find-browser.mjs`, which now has a time limit.
+together (`createBlocksAfter`): about a second in every layout. Test: `large-paste-browser.mjs`, which now has a time limit.
 
 ### Typing straight after Page Up or Page Down went into two places — **fixed** (0.33.5)
 
 The cursor moved once the page had settled, a moment after the key. Letters typed before that went into the old line and
 the rest into the new one, and a click in that moment was undone. In 0.33.4 and earlier too. The next key or click now
-finishes the move first. Found by random typing. Test: `large-navigate-browser.mjs`.
+finishes the move first. Found by random typing. Test: `large-move-browser.mjs`.
 
 Found the same way: in a long file, Enter with the end of a code block and the start of the text below it selected left no
 cursor, and what was typed next was lost. **Fixed** (0.33.5), same test.
@@ -272,7 +303,7 @@ In 0.33.4 and earlier too.
 
 Not done, parked: several table cells cut and pasted back go into one cell. Undo gives them back.
 
-Tests: `paste-html-selftest.mjs`, `cut-paste-browser.mjs`.
+Tests: `paste-html-selftest.mjs`, `paste-browser.mjs`.
 
 ### Copying part of a code block joined its lines — **fixed** (0.33.5)
 
@@ -281,7 +312,7 @@ spaces: pasted back or into another app, the code was broken. In 0.33.4 and earl
 with a line break kept no spaces at its ends when pasted (an indent, or " two" pasted after a word), and a space alone
 pasted nothing.
 
-Test: `cut-paste-browser.mjs`.
+Test: `paste-browser.mjs`.
 
 ### Pictures and bold when cutting and pasting — **fixed** (0.33.5)
 
@@ -296,7 +327,7 @@ All in 0.33.4 and earlier too.
 By design: text cut from outside a code block to inside it does not go back exactly. The two ends stay apart, and the paste
 goes in at the caret.
 
-Test: `cut-paste-browser.mjs`.
+Test: `paste-browser.mjs`.
 
 ### Two more found by random typing — **fixed** (0.33.5)
 
@@ -366,7 +397,7 @@ every sentence, and a line cannot break there, so short sentences became one wor
 sentence punctuation, two or three are now one ordinary space (`bookSentenceSpaces`, `06-render-epub.js`).
 Ornaments, chapter numbers, longer runs, `<pre>` and Word documents are left alone. 15 of 148 books change, and
 nothing but spacing does. With the dictionary, lines in that book with a gap over 1 em went from 286 to 41 of
-about 3,500. `book-sentence-spaces-browser` covers it.
+about 3,500. `book-browser` covers it.
 
 ### Kokoro was slow to start, and silent after a heading — **fixed** (0.33.3)
 
@@ -495,7 +526,7 @@ line 203; back in Preview it stayed there (Ed, 2026-12-23). A switch keeps the l
 view in place, and gave that line the cursor too. From Pages it was worse: Source opened at line 1,
 view and cursor, because turning Pages off afterwards measured the hidden Preview. The cursor or
 selection now goes to the same character, in every layout, and also when columns or Pages change.
-Test: `caret-stays-browser`.
+Test: `caret-browser`.
 
 ### The Library lost covers and titles of online-only books — **fixed** (0.31.0)
 
@@ -544,7 +575,7 @@ The last column and the last row draw no outer line, because the rounded frame i
 
 ### The caret could not leave a table — **fixed** (0.20.18)
 
-Arrow Down on the last row, and a click on the table border or in the empty page under it, left the caret in the table block but outside every cell. Letters typed there were drawn on the border and dropped on the next save, because a table serializes only its cells. Arrow Down on the last line and Arrow Up on the header line now move to the paragraph after or before the table, creating one when it is missing. A click in that gap does the same. Enter inside a cell still does not split the table. Text that had already been typed in the gap is kept as that paragraph. Guarded by `tests/table-exit-browser.mjs` and one case in `tests/key-smoke-browser.mjs`.
+Arrow Down on the last row, and a click on the table border or in the empty page under it, left the caret in the table block but outside every cell. Letters typed there were drawn on the border and dropped on the next save, because a table serializes only its cells. Arrow Down on the last line and Arrow Up on the header line now move to the paragraph after or before the table, creating one when it is missing. A click in that gap does the same. Enter inside a cell still does not split the table. Text that had already been typed in the gap is kept as that paragraph. Guarded by `tests/tables-browser.mjs` and one case in `tests/key-smoke-browser.mjs`.
 
 ### Bold across lines, Ctrl+B in a code block or table, Enter and paste across table cells — **fixed** (0.20.16)
 
@@ -619,7 +650,7 @@ a table several lines still go into the cell as one line. Shown by `selection-at
 
 A pasted line that has its own marker keeps it. Whole lines -- a paste that ends in a line
 break -- in front of an item still go above it as they are (`A` / `B` / `- item`). Guarded by
-`keyboard-editing-cases.mjs` (preview), five cases that fail without the change.
+`keyboard-editing-browser.mjs` (preview), five cases that fail without the change.
 
 Guarded by `selection-attack.mjs`: "table cell moved", "changed the words shown", "marked
 words outside the selection", "a list marker became words", and for the list, quote and
@@ -647,7 +678,7 @@ Markdown does not show it, and a letter typed next ran into the word (`-  Ybulle
 "Ybullet"). The marker brings its own space, so the carried text's leading spaces go
 (`- bullet`). Found by `compare-release.mjs` against v0.20.0. And typing over a selection
 across lines (0.20.9) needed two Ctrl+Z -- one for the letter, one for the deleted lines;
-it is one step again. Guarded by `keyboard-editing-cases.mjs` (preview).
+it is one step again. Guarded by `keyboard-editing-browser.mjs` (preview).
 
 ### Each PDF opened left a PDF.js worker behind — **fixed** (0.20.12)
 
@@ -713,7 +744,7 @@ Backspace, cut and paste-over did it, in short files too. The lines are now join
 Markdown and checked: if the result does not read exactly as the two kept parts, the old
 join is used. The first line keeps its heading, list or quote marker, as in Source; a
 selection from the start of a line keeps the last line whole. Tables and code blocks still
-join as text. Guarded by `keyboard-editing-cases.mjs` (preview).
+join as text. Guarded by `keyboard-editing-browser.mjs` (preview).
 
 ### A key after PageDown or the wheel went nowhere in a long file — **fixed** (0.20.6)
 
@@ -721,7 +752,7 @@ PageUp/PageDown scroll and leave the caret where it was. Once its line left the 
 the caret was lost: a letter, Delete or Enter did nothing, and in 2-Col the caret was put
 back into the wrong line (the 26th of the page window instead of line 26) by the restore
 0.20.1 added for menus. An editing or arrow key now puts the caret back on its line,
-bringing it into view, and then acts. Guarded by `keyboard-editing-cases.mjs` (large).
+bringing it into view, and then acts. Guarded by `keyboard-editing-browser.mjs` (large).
 
 ### Holding Shift+Down past the window lost the selection — **fixed** (0.20.6)
 
@@ -738,7 +769,7 @@ not selected, and the next letter was written onto the paragraph above while the
 deleted. The words of the next paragraph stayed. From the end of a paragraph, Shift+Down
 now selects the next paragraph. From the start of a paragraph, Shift+Up selects the
 previous one. Typing replaces the selected paragraph, and one undo restores both.
-Guarded by `keyboard-editing-cases.mjs` (preview). Shown in the project window on
+Guarded by `keyboard-editing-browser.mjs` (preview). Shown in the project window on
 Alpha / Beta / Gamma: the selection was the blank line plus Beta, typing Q left
 `Alpha one two three.Q` and Gamma, and Ctrl+Z restored both paragraphs. Pages was
 shown headless, not in that window.
@@ -754,7 +785,7 @@ When one end of a cross-line delete is a table or code block, the join falls bac
 The fallback also stripped the ordinary line's bold, italic, code and links: `Start
 **bold words** one` deleted from inside the bold into a table saved as `Start boc d`. The
 ordinary end now keeps its Markdown (`Start **bo**c d`); the table's remaining words still
-join as text, as before. Guarded by `keyboard-editing-cases.mjs` (preview).
+join as text, as before. Guarded by `keyboard-editing-browser.mjs` (preview).
 
 ### A delete into or out of a table flattened the table into the line — **changed** (0.20.9)
 
@@ -766,7 +797,7 @@ keeps its shape with its selected cells emptied (the header stays, emptied, whil
 survives); from inside a table out, the rows before the start stay. A code block the same:
 the block stays and only its selected code goes. Typing over such a selection is Delete,
 then the letter (it was left to the browser, which deleted the lines and left the table).
-Guarded by `keyboard-editing-cases.mjs` (preview).
+Guarded by `keyboard-editing-browser.mjs` (preview).
 
 ### Part of a line copied as plain words, so a cut pasted back lost its marks — **changed** (0.20.7)
 
@@ -778,14 +809,14 @@ its ends; a cut from inside bold pasted back made the rest of the line bold. Ed'
 line now shows its `**` as whole lines always did. A one-line paste keeps its own marks
 instead of taking the caret's, and marks either side of a join merge (`**os**` +
 `**car**` is `**oscar**`). Tables and code blocks still copy their words. Guarded by
-`keyboard-editing-cases.mjs` (preview).
+`keyboard-editing-browser.mjs` (preview).
 
 ### Shift+PageDown and Shift+PageUp did not select — **changed** (0.20.7)
 
 PageUp/PageDown scroll and leave the caret; Shift was ignored. Ed's decision (2026-11-14):
 they select a page, as in Notepad. The view scrolls a page and the selection's end moves
 to what is then under the point it was at; at the end of the document it selects to the
-end. PageDown alone still only scrolls. Guarded by `keyboard-editing-cases.mjs` (preview,
+end. PageDown alone still only scrolls. Guarded by `keyboard-editing-browser.mjs` (preview,
 large).
 
 ### Not a bug: Shift+click inside one paragraph in headless Chrome
@@ -809,7 +840,7 @@ removed from the first line in the page window instead of from the caret. The ca
 remembered by line number, and a Shift+click whose anchor line is gone selects from there:
 Delete, Backspace, typing, cut, copy and paste act on the whole range, Shift+arrows extend
 it, and a click, a drag or Ctrl+A end it. Same in 0.20.1. Guarded by
-`keyboard-editing-cases.mjs` (large).
+`keyboard-editing-browser.mjs` (large).
 
 Two fixes went with it. A long file's progressive repaint dropped a caret already placed in
 a line it redrew to the start of that line, so after Delete over such a range the next key
@@ -822,7 +853,7 @@ The lines were split into blocks, cutting the table at the caret: `| ap |  |X` /
 or extra header rows when the caret was in the header. A cell holds one line, so the pasted
 lines now go into the cell separated by spaces; a `|` in them is escaped, as in a one-line
 paste. Pasting rows as new table rows is not supported. Wrong since at least 0.19.0.
-Guarded by `keyboard-editing-cases.mjs`.
+Guarded by `keyboard-editing-browser.mjs`.
 
 ### A paste of several lines at the start of a bold-first line wrote "****" — **fixed** (0.20.3)
 
@@ -830,7 +861,7 @@ Guarded by `keyboard-editing-cases.mjs`.
 inside the bold, so cutting the rest of the line left an empty bold behind. It saved as
 `****`, and a heading, list or quote marker then went onto the pasted line instead of
 staying on its own. Wrong since at least 0.19.0. Empty formatting is dropped before the
-split. Guarded by `keyboard-editing-cases.mjs`.
+split. Guarded by `keyboard-editing-browser.mjs`.
 
 ### A paste of several lines inside a code block broke the fence — **fixed** (0.20.3)
 
@@ -854,7 +885,7 @@ as Source already did. Shift+Enter still gives a line without a marker. Same tes
 
 New in 0.20.2: the notice's **Clear search** went through the sidebar's clear, which puts the
 caret at the start of the reading line. It now goes back where it was. Guarded by
-`search-mode-notice-browser.mjs`.
+`find-browser.mjs`.
 
 ### Copy, then a click, then paste wrote nothing — **fixed** (0.20.2)
 
@@ -863,7 +894,7 @@ stored. Paste treated the click as a dead selection, deleted those lines, and wr
 copy back over them, so the page looked unchanged and the caret jumped to the end of the
 old selection. A caret in the editor drops that stored selection. The paste lands at the
 caret, and the caret sits just after the pasted text. A whole-block copy still has no
-extra blank line. Guarded by `clipboard-roundtrip-browser.mjs`.
+extra blank line. Guarded by `paste-browser.mjs`.
 
 ### Cut with only a caret deleted the character before it — **fixed** (0.20.2)
 
@@ -882,7 +913,7 @@ Once a search has matches, Up and Down step through them even when the sidebar a
 Find bar are both closed. A notice stays at the top of the page until **Clear search**.
 On a paginated layout it also says Left and Right turn the page. In Source it only says
 search mode is on, because the arrows still move the caret. Escape in the document does
-not clear it. Guarded by `search-mode-notice-browser.mjs`.
+not clear it. Guarded by `find-browser.mjs`.
 
 ### File > Save took the caret — **fixed** (0.20.1)
 
@@ -890,7 +921,7 @@ Alt+F, S (and any menu) moved keyboard focus to the menu. Chromium then dropped 
 selection, so after Save the caret was gone until a click. Closing the menu puts focus
 back on the editor and restores the caret, in Preview and Source. A paste with no live
 caret uses that same memory. Find keeps the cursor when it was the thing opened. A live
-caret is not moved. Guarded by `focus-return-browser.mjs`.
+caret is not moved. Guarded by `caret-browser.mjs`.
 
 ### File > Save gave no sign the file was written — **fixed** (0.20.1)
 
@@ -898,7 +929,7 @@ Saving a document that was already clean left the status chip on Saved, so the k
 looked like it had done nothing. File > Save and Ctrl+S now say so: "Saved just now" on
 the status bar for a couple of seconds, or "Saved · filename" on the page when that bar
 is hidden (Zen Mode, or the status bar switched off). The Saved / Unsaved chip is left
-alone. Autosave does not say it. Guarded by `save-note-browser.mjs` for the page note.
+alone. Autosave does not say it. Guarded by `window-browser.mjs` for the page note.
 
 ### A book's stylesheet could move the page — **fixed** (0.7.10–0.7.11)
 
@@ -910,7 +941,7 @@ this way, and 49 had rules that escaped the book into the application (rules ins
 an allowlist (`applyBookStyles`): the page takes text properties only; elements inside the
 book take text properties and bounded box properties; the app's `.block` boxes take
 nothing. Inline `style=""` goes through the same allowlist. Guarded by
-`book-css-browser` (a hostile stylesheet).
+`book-browser` (a hostile stylesheet).
 
 ### No book's embedded fonts ever loaded — **fixed** (0.7.13)
 
@@ -929,7 +960,7 @@ Churn's `h2 + p` never matched, and `p:first-child` matched every paragraph. Sib
 between top-level elements are translated across blocks, a leading `:first-child` means a
 chapter's first element, and positions are never claimed for a top-level element. A book
 table is capped at its column and its cells may break anywhere (a Zones of Thought table
-was 337px in a 290px column). Guarded by `book-css-browser`.
+was 337px in a 290px column). Guarded by `book-browser`.
 
 ### PDF selection painted twice, and on line breaks — **fixed** (0.7.12)
 
@@ -973,14 +1004,14 @@ Two-page Preview shows one range of a long file. Backspace at the start of that 
 looked for the previous line on the page, found none, and did nothing. The line above
 is in the document. Backspace now joins onto it and shows that line. Delete at the end
 of a range pulls the next line up the same way. The first line of the file and the last
-line still have nothing to join. Guarded by `page-line-join-browser.mjs`.
+line still have nothing to join. Guarded by `edit-lines-browser.mjs`.
 
 ### Delete at the end of a long file added a space — **fixed** (0.17.2)
 
 In scrolling Preview, a file of 2,000 lines or more is mounted as a window, with a spacer
 after the last line. Delete at the end of the last line has nothing to pull up, so it went to
 the browser, which merged a space in from the spacer: the file was saved with it. The last
-line now ignores Delete. Guarded by `virt-delete-end-browser.mjs`; the wider class (editing
+line now ignores Delete. Guarded by `edit-lines-browser.mjs`; the wider class (editing
 a long file in every layout and position) by `long-edit-sweep.mjs`, run on demand.
 
 ### A link and `_italic_` in one paragraph broke the link, and an edit saved it — **fixed** (0.17.10)
@@ -992,7 +1023,7 @@ and typing anything in it saved the damage to the file:
 `See [blank">the docs](https://x.y/z) and _soft text.` -- or, with `_` and `*` in the URL,
 an `<em>` tag inside it. `*italic*` alone was safe. Links and pictures are now set aside while
 emphasis runs, as code spans already were. Files edited in Preview before this could still
-carry the damage: look for `blank">` in link text. Guarded by `link-emphasis-browser.mjs`.
+carry the damage: look for `blank">` in link text. Guarded by `format-text-browser.mjs`.
 
 ### Pasting at the end of a long file in two-page Preview overwrote the start — **fixed** (0.17.1)
 
@@ -1000,14 +1031,14 @@ A page window is one range. After a multi-line paste, the blocks on screen were 
 0, 1, 2. The paste's undo snapshot then wrote that page into the start of the file, and
 the later lines of the paste landed in the middle. A page window's indices are left
 alone; `shiftMountedModelIndices` is what moves them. A missing index no longer rebuilds
-the model from the mounted range. Guarded by `page-paste-end-browser.mjs`.
+the model from the mounted range. Guarded by `paste-browser.mjs`.
 
 ### Several lines pasted inside a line — **fixed** (0.16.32)
 
 A multi-line paste in Preview never split the line at the caret: a whole line pasted at the
 start of another ran into it (`unoalpha`), and one pasted mid-line came out in the wrong order.
 Plain text that began with a line break lost it to a trim added in 0.2.36. Guarded by
-two cases in `keyboard-editing-cases.mjs`.
+two cases in `keyboard-editing-browser.mjs`.
 
 ### Windows-1252 notes opened as damaged UTF-8 — **fixed** (0.16.31)
 
@@ -1019,7 +1050,7 @@ that would write U+FFFD. Guarded by `tests/save-format-app.mjs`.
 ### Pasting into a line — **fixed** (0.5.5)
 
 A paste lost its own leading and trailing spaces, and `**bold**` pasted into bold text saved as
-unnestable `**a **b** c**`, showing stray asterisks. Guarded by `paste-inline-browser`.
+unnestable `**a **b** c**`, showing stray asterisks. Guarded by `paste-browser`.
 
 ### A book opened on the other tab's page — **fixed** (0.2.49–0.2.51)
 
@@ -1039,7 +1070,7 @@ several rounds of fixes that were each correct as far as they went:
 
 `cancelResumeAt()` (which also calls `forgetReadingAnchor()`) runs beside
 `cancelPositionReport()` on every document-replacing host message. Confirmed in the app by
-the reader who reported it. Guarded by `tab-position-browser` (~12s, headless), which fails
+the reader who reported it. Guarded by `typing-browser` (~12s, headless), which fails
 all three cases on 0.2.48 and the third on 0.2.50.
 
 The generation stamp on `book_position` reports (`doc_gen`, 0.2.48) was added for a
@@ -1061,7 +1092,7 @@ The mirror that paints hits on a `<textarea>` scrolled by hard-line-index /
 line-count × scrollHeight. Wrapped paragraphs are many visual rows, so Search
 landed far from the match. It now paints first, then scrolls so the current
 `<mark>` is in the textarea viewport. Wrap width follows `clientWidth` (not the
-scrollbar box). `source-highlight-app` asserts a late jump is on screen.
+scrollbar box). `source-browser` asserts a late jump is on screen.
 
 ### F1 / Help → Syntax & Shortcuts did nothing — **fixed** (0.2.28)
 
@@ -1161,7 +1192,7 @@ print the live editor is hidden instead; `afterprint` removes it. The live edito
 touched, so nothing has to be remounted. Pictures in the copy are made eager and the host
 waits up to 3 s for them. Measured: Pride and Prejudice (2,099 blocks) builds in ~100 ms and
 prints 458 pages with its pictures; `large-scroll-mixed.md` prints 168 pages in Scroll and in
-2-Col (`print-layout-browser`). Above 20,000 blocks (an omnibus) Print still refuses and says
+2-Col (`print-browser`). Above 20,000 blocks (an omnibus) Print still refuses and says
 why. Still fails open: an unanswered probe prints what is in the page.
 
 **Cut / Delete after Select All, and Export as HTML, used the window too — now fixed.**
@@ -1169,7 +1200,7 @@ why. Still fails open: an unanswered probe prints what is in the page.
 treated as multi-block. Cut fell through to the browser: clipboard got the window, the view
 blanked, the model survived. Delete after Select All was the same hole. Export as HTML
 dumped `editor.innerHTML`. **Now:** a whole-editor selection copies/cuts/deletes via
-`DocumentModel`, and export renders every model block. Guarded by `clipboard-roundtrip-browser`.
+`DocumentModel`, and export renders every model block. Guarded by `paste-browser`.
 
 ---
 
@@ -1192,7 +1223,7 @@ worse case, so this was not an exotic configuration.
 **Now:** the count is the content, and `localIndex()` answers from the scroll position — being
 parked at `maxScroll` *is* the last page. That keeps the reader from being stranded on it,
 which is what the dropped-page clamp had been guarding against. Guarded by
-`page-coverage-app`, which walks spreads and asserts no gap in the blocks actually painted.
+`page-turns-app`, which walks spreads and asserts no gap in the blocks actually painted.
 
 ---
 

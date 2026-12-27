@@ -32,7 +32,7 @@ time rather than by reading the code first:
 |---|---|
 | `coerceBlockRaw` | collapses a multi-line raw and **trims each part** — the indentation |
 | `blockHtmlToMarkdown` | runs the Markdown serialiser over token spans, every keystroke |
-| `expandAllFragmentedBlocks` | **splits the DOM** to undo soft breaks; token spans look like fragments |
+| `expandAllFragmentedBlocks` (removed after 0.33.8) | **split the DOM** to undo soft breaks; token spans looked like fragments |
 | reveal-on-focus | rewrites a block via `innerText`, which normalises whitespace away |
 
 The third is the one that shredded a real `.xaml`: one keystroke turned 9 blocks into 17
@@ -69,7 +69,7 @@ It is a fourth surface beside Source, Preview and Reader — not a variation of 
 **Fenced code in Markdown is now highlighted**, which is Option 1 below and was always the
 low-risk one. It needs no new surface and no new document kind, and it is immune to all
 four behaviours in the table above for one reason: **Highlight ranges are not DOM**. They
-cannot be serialised, repaired, trimmed or split. `code-fence-app` asserts exactly that --
+cannot be serialised, repaired, trimmed or split. `source-browser` asserts exactly that --
 zero elements injected, and the document byte-identical before and after painting, and
 again after typing beside a fence.
 

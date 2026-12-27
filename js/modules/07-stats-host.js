@@ -111,7 +111,7 @@
                     && DocumentModel.blocks && DocumentModel.blocks.length) {
                     content = DocumentModel.toMarkdown();
                 } else {
-                    content = getMarkdownContent(false);
+                    content = getMarkdownContent();
                 }
                 _contentCache = content;
             }
@@ -286,9 +286,6 @@
          * markdown. The host's save-on-close path reads this instead of trusting the
          * debounced stats message, so a keystroke made in the last few milliseconds
          * before closing can never be mistaken for a clean buffer.
-         *
-         * Pure read only — expandAllFragmentedBlocks on multi‑thousand-line docs freezes
-         * the UI and makes the host's blocking pull time out ("Could not reach editor").
          */
         /**
          * Dirty bit only — no full document body. Used on tab leave so a false host
@@ -308,7 +305,7 @@
                     if (DocumentModel.blocks)
                         md = DocumentModel.toMarkdown();
                     else
-                        md = getMarkdownContent(false, { flushActive: false });
+                        md = getMarkdownContent();
                 } catch (eM) { window.tzLogException('is it edited, text', eM);
                     return '1';
                 }
@@ -329,7 +326,7 @@
                 && DocumentModel.blocks && DocumentModel.blocks.length) {
                 content = DocumentModel.toMarkdown();
             } else {
-                content = getMarkdownContent(false, { flushActive: false });
+                content = getMarkdownContent();
             }
             _contentCache = content;
             // Books are read-only: never report dirty. Comparing to lastSavedContent used
@@ -349,7 +346,7 @@
 
         /** @returns {"0"|"1"}:length  dirty flag + character length of the cached body */
         function prepareDocumentStateForHost() {
-            const content = getMarkdownContent(false, { flushActive: true });
+            const content = getMarkdownContent({ flushActive: true });
             _contentCache = content;
             _hostDocCache = content;
             if (DocumentModel.kind === 'epub') {
