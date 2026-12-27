@@ -76,6 +76,16 @@ Books, PDFs and Reader are not checked.
 
 ## Fixed / mitigated (kept briefly so regressions are recognized)
 
+### PageDown onto a table, then a letter: it went to the line below the table -- **fixed** (after 0.33.8)
+
+The caret came down beside the cells, where a letter goes to the line under the table. It goes to the nearest cell on screen now. It depended on
+where the page ended, so `large-move-browser` failed one time in three and was first taken for the test's timing. In 0.33.8 and before.
+
+### In 1-column, a jump to a line below a very long table went 80 lines too far -- **fixed** (after 0.33.8)
+
+In a long document. A line's height was counted as 1200 pixels at most; a table, code block or picture taller than that put everything
+below it out by the rest. The limit is gone. In every release up to 0.33.8. Found while looking into the fault above.
+
 ### A pause after typing "1." or " - " wrote the marker twice -- **fixed** (after 0.33.8)
 
 In Preview, "1." then half a second then "5" was shown as "1.5" and saved as "1. 5"; space, "-", space at the start

@@ -380,6 +380,20 @@
          * the user typed). A press while a move is still settling scrolls on; the settle then
          * puts the caret under the same point of the page that is finally on screen.
          */
+        /** The one of `els` nearest a point, of those on screen, and whether the point is past it; or null. */
+        function nearestOnScreen(els, x, y) {
+            const vb = (document.getElementById('main-container') || editor).getBoundingClientRect();
+            let best = Infinity, near = null;
+            for (let i = 0; i < els.length; i++) {
+                const r = els[i].getBoundingClientRect();
+                if (!r.width || !r.height || r.right < vb.left || r.left > vb.right || r.bottom < vb.top || r.top > vb.bottom) continue;
+                const dx = x < r.left ? r.left - x : (x > r.right ? x - r.right : 0);
+                const dy = y < r.top ? r.top - y : (y > r.bottom ? y - r.bottom : 0);
+                const d = dx * dx + dy * dy * 4;
+                if (d < best) { best = d; near = { el: els[i], after: (y > r.bottom) || (dy === 0 && x > r.right) }; }
+            }
+            return near;
+        }
         let _pageSelectBusy = false;
         let _finishPageMove = null;
         // The next key or click may come before the page has settled. The caret goes to its new
@@ -461,28 +475,21 @@
                 let node = null, off = 0;
                 const moved = viewKey() !== beforeKey;
                 const cr = moved && document.caretRangeFromPoint ? document.caretRangeFromPoint(x, y) : null;
+                const hit = cr && editor.contains(cr.startContainer) ? getAncestorBlock(cr.startContainer) : null;
                 // Nothing under the point (a page's empty foot, the gap between columns): the
                 // nearest line on screen -- its end if the point is past it, else its start.
-                let near = null;
-                if (moved && !(cr && editor.contains(cr.startContainer) && getAncestorBlock(cr.startContainer))) {
-                    const vb = (main || editor).getBoundingClientRect();
-                    let best = Infinity;
-                    const els = editor.querySelectorAll('.block[data-model-index]');
-                    for (let i = 0; i < els.length; i++) {
-                        const r = els[i].getBoundingClientRect();
-                        if (!r.width || !r.height || r.right < vb.left || r.left > vb.right || r.bottom < vb.top || r.top > vb.bottom) continue;
-                        const dx = x < r.left ? r.left - x : (x > r.right ? x - r.right : 0);
-                        const dy = y < r.top ? r.top - y : (y > r.bottom ? y - r.bottom : 0);
-                        const d = dx * dx + dy * dy * 4;
-                        if (d < best) { best = d; near = { el: els[i], after: (y > r.bottom) || (dy === 0 && x > r.right) }; }
-                    }
+                let near = moved && !hit ? nearestOnScreen(editor.querySelectorAll('.block[data-model-index]'), x, y) : null;
+                // Beside a table's cells what is typed goes to the line below it: the nearest cell instead.
+                const table = near ? near.el : hit;
+                if (!select && table && table.querySelector('table') && !(hit && tableCellFromNode(cr.startContainer))) {
+                    near = nearestOnScreen(table.querySelectorAll('td, th'), x, y) || near;
                 }
-                if (cr && editor.contains(cr.startContainer) && getAncestorBlock(cr.startContainer)) {
-                    node = cr.startContainer; off = cr.startOffset;
-                } else if (near) {
+                if (near) {
                     const p = pointForOffset(near.el, near.after ? -1 : 0);
                     if (!p) return;
                     node = p.node; off = p.offset;
+                } else if (hit) {
+                    node = cr.startContainer; off = cr.startOffset;
                 } else {
                     // At the end (or start) of the document: select to it.
                     const mounted = editor.querySelectorAll('.block[data-model-index]');

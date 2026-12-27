@@ -537,7 +537,9 @@
                 if (index < 0 || index >= this.blockHeights.length) return;
                 // To the fraction: a line is 22.4px, and rounded lines added up to two lines too
                 // high at line 1500 when switching from Source (0.33.6).
-                const h = Math.max(14, Math.min(1200, +px || 0));
+                // No upper limit: a table or code block longer than the window is as tall as it is. At most
+                // 1200, a jump to a line below one landed 80 lines past it (0.33.8).
+                const h = Math.max(14, +px || 0);
                 if (Math.abs((this.blockHeights[index] || 0) - h) >= 0.05) {
                     this.blockHeights[index] = h;
                 }
