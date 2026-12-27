@@ -95,19 +95,27 @@ try {
             if (!v.a || !v.f) { log.push('no caret, click'); await clickSomewhere(); await settled(page); v = await read(); if (!v.a || !v.f) break; }
             const k = int(100), lo = Math.min(v.a.from, v.f.from), hi = Math.max(v.a.to, v.f.to);
             let name, run, moves = false;
-            if (k < 20) { const c = pick('abcxyz*_`#->|1.[]'.split('')); name = 'type ' + c; run = () => kb.type(c); }
-            else if (k < 28) { name = 'Space'; run = () => kb.press('Space'); }
-            else if (k < 40) { name = 'Enter'; run = () => kb.press('Enter'); }
-            else if (k < 54) { name = 'Backspace'; run = () => kb.press('Backspace'); }
-            else if (k < 64) { name = 'Delete'; run = () => kb.press('Delete'); }
-            else if (k < 68) { name = 'Tab'; run = () => kb.press('Tab'); }
-            else if (k < 70) { name = 'Shift+Tab'; run = () => chord(['Shift'], 'Tab'); }
-            else if (k < 74) { const c = pick(['b', 'i']); name = 'Ctrl+' + c; run = () => chord(['Control'], c); }
-            else if (k < 78) { const t = pick(['pasted', 'p1\np2', '- a\n- b', '**bold** x']); name = 'paste ' + JSON.stringify(t); run = async () => { await page.evaluate(x => navigator.clipboard.writeText(x), t); await chord(['Control'], 'v'); }; }
-            else if (k < 88) { const key = pick(['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End']); name = key; run = () => kb.press(key); moves = true; }
-            else if (k < 95) { const key = pick(['ArrowLeft', 'ArrowRight', 'ArrowDown', 'ArrowUp', 'End']), m = 1 + int(3); name = 'Shift+' + key + ' x' + m; run = async () => { for (let i = 0; i < m; i++) await chord(['Shift'], key); }; moves = true; }
-            else if (k < 98) { name = 'click'; run = clickSomewhere; moves = true; }
-            else {
+            if (k < 18) { const c = pick('abcxyz*_`#->|1.[]'.split('')); name = 'type ' + c; run = () => kb.type(c); }
+            else if (k < 25) { name = 'Space'; run = () => kb.press('Space'); }
+            else if (k < 36) { name = 'Enter'; run = () => kb.press('Enter'); }
+            else if (k < 48) { name = 'Backspace'; run = () => kb.press('Backspace'); }
+            else if (k < 57) { name = 'Delete'; run = () => kb.press('Delete'); }
+            else if (k < 61) { name = 'Tab'; run = () => kb.press('Tab'); }
+            else if (k < 63) { name = 'Shift+Tab'; run = () => chord(['Shift'], 'Tab'); }
+            else if (k < 67) { const c = pick(['b', 'i']); name = 'Ctrl+' + c; run = () => chord(['Control'], c); }
+            else if (k < 72) { const t = pick(['pasted', 'p1\np2', '- a\n- b', '**bold** x', '[site](https://example.com)']); name = 'paste ' + JSON.stringify(t); run = async () => { await page.evaluate(x => navigator.clipboard.writeText(x), t); await chord(['Control'], 'v'); }; }
+            else if (k < 82) { const key = pick(['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End']); name = key; run = () => kb.press(key); moves = true; }
+            else if (k < 88) { const key = pick(['PageDown', 'PageUp']); name = key; run = async () => { await kb.press(key); await settled(page); }; moves = true; }
+            else if (k < 93) { const key = pick(['ArrowLeft', 'ArrowRight', 'ArrowDown', 'ArrowUp', 'End']), m = 1 + int(3); name = 'Shift+' + key + ' x' + m; run = async () => { for (let i = 0; i < m; i++) await chord(['Shift'], key); }; moves = true; }
+            else if (k < 96) { name = 'click'; run = clickSomewhere; moves = true; }
+            else if (k < 98) {
+                name = 'Source round-trip'; moves = true;
+                run = async () => {
+                    await page.evaluate(() => handleCommand('view_set:mode:source')); await settled(page);
+                    await page.evaluate(() => handleCommand('view_set:mode:preview')); await settled(page);
+                    await setLayout(page, layout); await settled(page);
+                };
+            } else {
                 const word = pick(['', 'the', 'zz']); name = 'Find ' + JSON.stringify(word) + ' then click'; moves = true;
                 run = async () => { const pt = await pointSomewhere(); await page.evaluate(() => handleCommand('find')); if (word) await kb.type(word); if (pt) await page.mouse.click(pt.x, pt.y); await settled(page); };
             }
@@ -141,7 +149,7 @@ try {
         await settled(page);
         v = await read();
         const kept = v.text;
-        const saved = await page.evaluate(() => getMarkdownContent(false));
+        const saved = await page.evaluate(() => getMarkdownContent());
         if (saved.replace(/\n+$/, '') !== kept.replace(/\n+$/, '')) { const d = changed(kept.split('\n'), saved.split('\n')); problem('what would be saved is not the document', d && JSON.stringify(kept.split('\n').slice(d[0], d[0] + 3)).slice(0, 200) + ' saved ' + JSON.stringify(saved.split('\n').slice(d[0], d[0] + 3)).slice(0, 200)); }
         let steps = 0, near = null;      // the state on the way back that is most like the start
         const size = (d) => d ? d[1] - d[0] + d[2] - d[0] : 0;
@@ -158,9 +166,9 @@ try {
         v = await read();
     }
     // What is saved loads back as the same text.
-    const end = await page.evaluate(() => getMarkdownContent(false));
+    const end = await page.evaluate(() => getMarkdownContent());
     await page.evaluate(m => loadMarkdownContent(m), end); await settled(page);
-    if (await page.evaluate(() => getMarkdownContent(false)) !== end) problem('loading what was saved changed it');
+    if (await page.evaluate(() => getMarkdownContent()) !== end) problem('loading what was saved changed it');
 } finally {
     await browser.close();
 }

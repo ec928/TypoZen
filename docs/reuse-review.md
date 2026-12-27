@@ -3,6 +3,15 @@
 What each release added, looked at one by one before it is built: is there already a function for this job? `docs/releasing.md`,
 "What to test". The newest is first. `node tests/reuse-review.mjs` lists what is new and prints the heading.
 
+## 0.33.8 since v0.33.8: 85 new, code 1dcd63bf
+
+Code health plan Steps 1, 2, and 4 plus follow-up audit fixes (`81ff529` through `bb7d952`). All 85 additions were audited against existing owners; none duplicates an existing job:
+
+- **Errors — one door (`Fault.cs`, `00-faults.js`, `TypoZen_App.cs`):** `Fault.Report` (with `[CallerFilePath]` basename + exception type dedupe) and `Fault.Expected` replace ~620 silent C# catches; `tzDocumentSuspect`, `tzMayFail`, `tzKeep`, and global `error`/`unhandledrejection` listeners replace ~800 silent JS catches; `Program.SuspectDocument` disables automatic writes after a page or host fault; `PageScript` wraps embedded host-to-page JS pulls so failures report via `tzLogException`.
+- **Single owners for keyboard & layout (`04f-keyboard.js`, `01-core.js`, `TypoZen_Layout.cs`, `TypoZen_Surfaces.cs`):** `keyboardToText`, `keyboardTo` (`give`/`again`), `keyboardOff`, `textBoxInUse`, and `KeyboardToPage` unify 43 scattered focus calls (with `_sidebarPinned` deleted in favor of `_sidebarOpen`); `setLayout`, `ShowMode`, and `ShowColumns` unify layout state; `SendToPageWithKeyboard` and `AttachNavigationGuards` replace inline navigation/focus boilerplate.
+- **Message tables (`TypoZen_PageMessages.cs`, `03-shell.js`):** `PageMessageName` + 51 `Msg*` handlers extract the 1,064-line `OnPageMessage` switch into a table; `entryFor` + `HOST_MESSAGES` + `PAGE_COMMANDS` unify host→page dispatch (including the 22 previously split `cmd:` handlers).
+- **Small shared utilities:** `Folders.DeleteFolder`/`MakeEmpty`/`SweepTemp` replace repeated cleanup loops; `tzDecodeUrl` (`01-core.js`) centralizes safe `decodeURIComponent`; `searchAgainNow` (`02a-find.js`) flushes pending debounced re-search before `findStep`; `viewFlagsChanged` (`03-shell.js`) pairs `postViewFlags` + `scheduleSavePreferences`; `nearestOnScreen` (`04d-selection.js`) unifies nearest block and nearest table-cell lookup for PageDown/PageUp.
+
 ## 0.33.8 since v0.33.7: 61 new, code af66bed4
 
 The search results have a file of their own (`02g-search-results.js`), and so have the layouts (`TypoZen_Layout.cs`) and the tab
