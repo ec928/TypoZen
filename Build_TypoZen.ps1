@@ -1,9 +1,9 @@
-# The release build. The core suites by default; add the areas that changed, or everything
-# (docs/releasing.md, "What to test"):
+# The release build. Runs the lean core checks (design, syntax, roundtrip, smoke), compiles,
+# and stages to bin/. Random editing and the real-app session run via `node tests/run-gate.mjs --release`
+# within a hard 15-minute budget (docs/testing-strategy.md):
 #   .\Build_TypoZen.ps1
-#   .\Build_TypoZen.ps1 -Also "table|source"
-#   .\Build_TypoZen.ps1 -Full
-param([string]$Also = '', [switch]$Full)
+#   .\Build_TypoZen.ps1 -Also "docx"
+param([string]$Also = '')
 $ErrorActionPreference = "Continue"
 $appDir = $PSScriptRoot
 Set-Location $appDir
@@ -108,7 +108,7 @@ else {
     # another took 7.5 minutes on a machine left mostly idle), the same discovery rule
     # run-tests.ps1 uses. Its output is stdout only, so no NativeCommandError noise.
     $gateArgs = @('--quiet')
-    if (-not $Full) { $gateArgs += '--tier', 'fast'; if ($Also) { $gateArgs += '--also', $Also } }
+    if ($Also) { $gateArgs += '--also', $Also }
     & node (Join-Path $appDir "tests\run-gate.mjs") @gateArgs
     if ($LASTEXITCODE -ne 0) {
         Write-Host "[ERROR] Self-tests failed (above)." -ForegroundColor Red

@@ -42,7 +42,15 @@ if (drivesChrome) {
         page.on('console', (m) => { const t = m.text(); if (/^TZ FAULT (?!uncaught|unhandled)/.test(t)) sawFault(t.slice(9)); });
     };
     puppeteer.launch = async (...a) => {
-        const browser = await launch(...a);
+        const opts = { ...(a[0] || {}) };
+        if (!opts.executablePath && !process.env.PUPPETEER_EXECUTABLE_PATH) {
+            const p = puppeteer.executablePath();
+            if (!fs.existsSync(p)) {
+                const sys = ['C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe', 'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe'].find(x => fs.existsSync(x));
+                if (sys) opts.executablePath = sys;
+            }
+        }
+        const browser = await launch(opts, ...a.slice(1));
         (await browser.pages()).forEach(watch);
         browser.on('targetcreated', async (t) => { if (t.type() === 'page') { const p = await t.page().catch(() => null); if (p) watch(p); } });
         return browser;

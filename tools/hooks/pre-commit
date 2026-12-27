@@ -1,6 +1,5 @@
 #!/bin/sh
-# Runs for whoever commits, person or agent. When editor code is staged, the two checks that
-# an edit changes only what was edited must pass first. About 40 seconds, editor code only.
+# Runs for whoever commits, person or agent. Quick checks only -- never minutes of tests per commit.
 #
 # Set up once per clone:  git config core.hooksPath tools/hooks
 # They test the working tree, not only what is staged.
@@ -16,7 +15,7 @@ if git diff --cached -U0 -- TypoZen_App.cs | grep -q '^+.*AppVersion = "'; then
     fi
 fi
 
-if git diff --cached --name-only | grep -qE '^(js/modules/.*\.js|[^/]*\.cs)$'; then
+if git diff --cached --name-only | grep -qE '^(js/modules/.*\.js|js/kokoro-worker\.js|[^/]*\.cs)$'; then
     if ! node tests/one-path-selftest.mjs; then
         echo "pre-commit: REFUSED. There is already a function for this (docs/for-agents.md, Reuse first)." >&2
         exit 1
@@ -26,17 +25,13 @@ fi
 staged=$(git diff --cached --name-only --diff-filter=ACMR | grep -E '^(js/modules/|css/|TypoZen_Template\.html$)')
 [ -z "$staged" ] && exit 0
 
-echo "pre-commit: editor code staged, checking that edits keep the source..."
+echo "pre-commit: editor code staged, running quick integrity checks..."
 if ! node tests/real-files-roundtrip-browser.mjs; then
     echo "pre-commit: REFUSED. A line does not come back as it was written. See above." >&2
     exit 1
 fi
-if ! node tests/format-marks-browser.mjs "only the marks"; then
-    echo "pre-commit: REFUSED. A format command changed more than the selection. See above." >&2
-    exit 1
-fi
-if ! node tests/edit-keeps-source-browser.mjs; then
-    echo "pre-commit: REFUSED. An edit changed more than it should. See above." >&2
+if ! node tests/key-smoke-browser.mjs; then
+    echo "pre-commit: REFUSED. A core editing key failed. See above." >&2
     exit 1
 fi
 exit 0

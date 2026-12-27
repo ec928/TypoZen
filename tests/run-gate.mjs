@@ -1,31 +1,19 @@
 /**
- * The test gate: every suite in tests/, run the way run-tests.ps1 and Build_TypoZen.ps1 both
- * need, from one place.
+ * The lean test gate and 15-minute release check (docs/testing-strategy.md).
  *
- * Headless suites (*-selftest, *-browser and the rest) run several at a time. Each one is
- * its own node process with its own headless Chrome and nothing shared, and run one after
- * another the gate took 7.5 minutes while the machine sat mostly idle (453 s, 2026-10-06). A page suite
- * runs three of its own groups at a time as well (page-suite.mjs). They start longest-first, from the
- * timings of the last run, so a long suite is not left to finish on its own at the end.
+ *   node tests/run-gate.mjs                   # lean core checks (~25 s, no window)
+ *   node tests/run-gate.mjs --release         # full release check (hard 15-min cap):
+ *                                             #   1. quick core checks (~25 s)
+ *                                             #   2. random editing + selection attack (5-10 min; skipped if page code unchanged)
+ *                                             #   3. real-app session: core-smoke + app-chaos-fuzz (~2-3 min, hidden desktop)
+ *   node tests/run-gate.mjs --release --fuzz-minutes 8
+ *   node tests/run-gate.mjs --only "controls|docx"
+ *   RUN_APP_E2E=1 node tests/run-gate.mjs     # core checks + real-app session
  *
- * *-app.mjs suites launch the real TypoZen.exe, which is single-instance, so they never run
- * in parallel: one at a time, after the rest, and only with RUN_APP_E2E=1.
- *
- *   node tests/run-gate.mjs              # the gate (template regenerated first)
- *   node tests/run-gate.mjs --tier fast  # fast core (<45s): syntax, roundtrip, editing core
- *   node tests/run-gate.mjs --tier fast --also "table|source"   # and the suites named like these
- *   node tests/run-gate.mjs --only "table|marks"                # those alone
- *   node tests/run-gate.mjs --jobs 1     # one at a time, as before
- *   node tests/run-gate.mjs --app-filter pdf   # with RUN_APP_E2E=1, run matching *-app.mjs only
- *   TZ_GATE_JOBS=6 node tests/run-gate.mjs
- *   node tests/run-gate.mjs --quiet      # PASS lines suppressed (the build uses this)
- *
- * A suite fails only on a non-zero exit. A sandbox crash on launch (TargetCloseError,
- * Protocol error) is retried up to three times, as run-tests.ps1 did; anything else is not.
+ * No directory-globbing of helper files: every active suite is listed explicitly below.
+ * A new bug becomes a move in random editing or a step in app-chaos-fuzz, never a new file.
  */
 import { spawn, spawnSync } from 'child_process';
-import fs from 'fs';
-import os from 'os';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { faultWatchEnv } from './fault-watch.mjs';
@@ -34,65 +22,62 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.join(here, '..');
 const args = process.argv.slice(2);
 const argVal = (flag) => { const i = args.indexOf(flag); return i >= 0 && i + 1 < args.length ? args[i + 1] : ''; };
-const argJobs = +argVal('--jobs') || 0;
-const tier = argVal('--tier') || process.env.TZ_TEST_TIER || 'full';
-const only = argVal('--only');
-const also = argVal('--also') || only;
-// An option it did not know was passed over, and a few suites became the full set.
-const KNOWN = ['--tier', '--also', '--only', '--jobs', '--app-filter', '--quiet'];
+
+const KNOWN = ['--tier', '--also', '--only', '--jobs', '--app-filter', '--quiet', '--release', '--fuzz-minutes', '--force-fuzz'];
 const unknown = args.find(a => a.startsWith('--') && !KNOWN.includes(a));
 if (unknown) { console.log('No option ' + unknown + '. There are ' + KNOWN.join(', ')); process.exit(2); }
+
+const release = args.includes('--release');
+const forceFuzz = args.includes('--force-fuzz');
+const fuzzMinutes = Number(argVal('--fuzz-minutes') || process.env.FUZZ_MINUTES || 5);
+const only = argVal('--only');
+const also = argVal('--also');
 const appFilter = argVal('--app-filter') || process.env.TZ_APP_FILTER || '';
-const jobs = Math.max(1, argJobs || +process.env.TZ_GATE_JOBS || 4);
+const jobs = Math.max(1, +argVal('--jobs') || +process.env.TZ_GATE_JOBS || 4);
 const quiet = args.includes('--quiet');
-const HEADLESS_LIMIT_MS = 600000, APP_LIMIT_MS = 600000;
-const timesFile = path.join(os.tmpdir(), 'typozen-gate-times.json');
 
-const FAST_CORE = new Set([
-    'parse-check.mjs',
-    'modules-selftest.mjs',
-    'one-path-selftest.mjs',
+const RELEASE_BUDGET_MS = 15 * 60 * 1000;
+const SUITE_LIMIT_MS = 300000;
+
+// Explicit active checks (longest first so 4 parallel lanes finish together).
+const CORE_SUITES = [
+    'controls-browser.mjs',
+    'real-files-properties-browser.mjs',
     'real-files-roundtrip-browser.mjs',
-    'keyboard-editing-browser.mjs',
-    'source-browser.mjs',
-    'edit-keeps-source-browser.mjs',
-    'format-marks-browser.mjs', 'paste-browser.mjs', 'find-browser.mjs',
-    'caret-browser.mjs',       // panels, jumps, ticks and links give the caret back
-    'basic-features-browser.mjs',      // each common feature used the ordinary way
-    'controls-browser.mjs',            // every control pressed once
-]);
+    'key-smoke-browser.mjs',
+    'docx-reader-selftest.mjs',
+    'one-path-selftest.mjs',
+    'modules-selftest.mjs',
+    'parse-check.mjs',
+];
 
-// Helpers and generators, not suites; the same rule run-tests.ps1 and the build used.
-const helpers = new Set(['app-harness.mjs', 'build-test-template.mjs', 'engine-source.mjs', 'settle.mjs', 'layouts.mjs', 'epub-zip.mjs',
-    'fonts-ab.mjs', 'scripts-ab.mjs', 'cm-ab.mjs', 'narrator-sidecar.mjs', 'run-gate.mjs', 'compare-release.mjs', 'version-smoke.mjs', 'shared-rules.mjs', 'large-pad.mjs', 'fault-watch.mjs', 'page-suite.mjs', 'page-rest.mjs', 'app-suite.mjs',
-    // Random, run by hand before a release with new seeds (docs/testing-strategy.md).
-    'edit-fuzz.mjs', 'edit-fuzz-mixed.mjs', 'edit-fuzz-all.mjs']);
-const all = fs.readdirSync(here).filter(f => f.endsWith('.mjs') && !helpers.has(f)
-    && !f.startsWith('make-') && !f.startsWith('_')).sort();
-const pending = all.filter(f => f.endsWith('-pending.mjs'));
-let app = all.filter(f => f.endsWith('-app.mjs'));
-if (appFilter) {
+// Explicit real-app suites (hidden desktop, single-instance, run sequentially).
+const APP_SUITES = [
+    'core-smoke-app.mjs',
+    'app-chaos-fuzz.mjs',
+];
+
+let headless = CORE_SUITES.slice();
+if (only) {
+    const re = new RegExp(only, 'i');
+    headless = headless.filter(f => re.test(f));
+} else if (also) {
+    // Kept for Build_TypoZen.ps1 -Also compatibility; all active core suites already run.
+    const re = new RegExp(also, 'i');
+    const extra = ['selection-attack.mjs'].filter(f => re.test(f));
+    headless = headless.concat(extra);
+}
+
+let app = (release || process.env.RUN_APP_E2E === '1') ? APP_SUITES.slice() : [];
+if (appFilter && app.length) {
     const re = new RegExp(appFilter, 'i');
     app = app.filter(f => re.test(f));
 }
-let headless = all.filter(f => !f.endsWith('-pending.mjs') && !f.endsWith('-app.mjs'));
-if (tier === 'fast' || only) {
-    const re = also ? new RegExp(also, 'i') : null;
-    if (re && !headless.some(f => re.test(f))) { console.log('--also ' + also + ' matches no suite'); process.exit(2); }
-    headless = headless.filter(f => (!only && FAST_CORE.has(f)) || (re && re.test(f)));
-}
-else if (process.env.RUN_PENDING_E2E === '1') headless = headless.concat(pending);
-// Large documents are the default (Ed, 2026-11-22): a suite that calls padPage (large-pad.mjs)
-// runs its cases in a long file, once. The small file is not run again per suite (that doubled
-// the gate's editing time); TZ_DOC_SIZE=small runs one by hand, and the keyboard cases keep
-// their small-file part ("Preview, short file").
 
-let past = {};
-try { past = JSON.parse(fs.readFileSync(timesFile, 'utf8')); } catch (e) { }
-// The slowest first; one with no time yet may be slow, and last it kept the whole run waiting.
-headless.sort((a, b) => (past[b] || 1e9) - (past[a] || 1e9) || a.localeCompare(b));
+// On battery Windows throttles headless processes unless Full-Speed.ps1 boosts this tree.
+spawn('powershell', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', path.join(root, 'tools', 'Full-Speed.ps1'),
+    '-RootPid', String(process.pid)], { stdio: 'ignore', windowsHide: true }).unref();
 
-console.log('Running TypoZen self-tests (' + headless.length + ' suites, ' + jobs + ' at a time)...');
 const regen = spawnSync('node', [path.join(here, 'build-test-template.mjs')], { cwd: root, encoding: 'utf8' });
 if (regen.status !== 0) {
     console.log('Could not regenerate TypoZen_Template_Test.html - aborting.');
@@ -100,59 +85,96 @@ if (regen.status !== 0) {
     process.exit(1);
 }
 
-function runOnce(name, limitMs) {
+function runOnce(script, scriptArgs, limitMs, extraEnv) {
     return new Promise((resolve) => {
         const t0 = Date.now();
-        const child = spawn('node', [path.join(here, name)], { cwd: root, env: faultWatchEnv(process.env) });
+        const env = faultWatchEnv({ ...process.env, ...extraEnv });
+        const child = spawn('node', [path.join(here, script), ...scriptArgs], { cwd: root, env });
         let out = '', err = '';
         child.stdout.on('data', d => { out += d; });
         child.stderr.on('data', d => { err += d; });
         const timer = setTimeout(() => {
-            err += '\n[run-gate] over ' + (limitMs / 1000) + ' s - stopped';
+            err += '\n[run-gate] over ' + Math.round(limitMs / 1000) + ' s - stopped';
             try { spawnSync('taskkill', ['/PID', String(child.pid), '/T', '/F']); } catch (e) { child.kill(); }
         }, limitMs);
         child.on('close', (code) => { clearTimeout(timer); resolve({ code, out, err, ms: Date.now() - t0 }); });
     });
 }
-async function runSuite(name, limitMs) {
+
+async function runSuite(name, scriptArgs = [], limitMs = SUITE_LIMIT_MS, extraEnv = {}) {
     let r;
     for (let i = 0; i < 3; i++) {
-        r = await runOnce(name, limitMs);
+        r = await runOnce(name, scriptArgs, limitMs, extraEnv);
         if (r.code === 0 || !/TargetCloseError|Protocol[Ee]rror|Protocol error/.test(r.err)) break;
         console.log('  RETRY ' + name + ' (sandbox crash, attempt ' + (i + 1) + ' of 3)');
     }
     return r;
 }
 
-const failed = [], took = {};
-function report(name, r) {
-    took[name] = r.ms;
-    if (r.code === 0) { if (!quiet) console.log('  PASS ' + name + '  (' + (r.ms / 1000).toFixed(1) + ' s)'); return; }
-    failed.push(name);
-    console.log('  FAIL ' + name);
+const failed = [];
+let ran = 0;
+function report(label, r) {
+    ran++;
+    if (r.code === 0) {
+        if (!quiet) console.log('  PASS ' + label + '  (' + (r.ms / 1000).toFixed(1) + ' s)');
+        return true;
+    }
+    failed.push(label);
+    console.log('  FAIL ' + label + '  (' + (r.ms / 1000).toFixed(1) + ' s)');
     for (const l of (r.out + '\n' + r.err).split(/\r?\n/)) if (l.trim()) console.log('      ' + l);
+    return false;
 }
-
-// On battery Windows runs a program with no window at a third of the speed (Full-Speed.ps1).
-spawn('powershell', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', path.join(root, 'tools', 'Full-Speed.ps1'),
-    '-RootPid', String(process.pid)], { stdio: 'ignore', windowsHide: true }).unref();
 
 const t0 = Date.now();
+const leftMs = () => Math.max(1000, RELEASE_BUDGET_MS - (Date.now() - t0));
+
+console.log('Running TypoZen ' + (release ? 'release check (15-min cap)' : 'core checks')
+    + ' (' + headless.length + ' core suites, ' + jobs + ' at a time)...');
+
 const queue = headless.slice();
 await Promise.all(Array.from({ length: Math.min(jobs, queue.length) }, async () => {
-    while (queue.length) { const name = queue.shift(); report(name, await runSuite(name, HEADLESS_LIMIT_MS)); }
+    while (queue.length) {
+        const name = queue.shift();
+        report(name, await runSuite(name, [], SUITE_LIMIT_MS));
+    }
 }));
-if (process.env.RUN_APP_E2E === '1') {
-    for (const name of app) report(name, await runSuite(name, APP_LIMIT_MS));
-}
-try { fs.writeFileSync(timesFile, JSON.stringify(Object.assign(past, took))); } catch (e) { }
 
-if (process.env.RUN_PENDING_E2E !== '1' && pending.length)
-    console.log('\n  SKIPPED, not built yet (set RUN_PENDING_E2E=1): ' + pending.join(', '));
-if (process.env.RUN_APP_E2E !== '1' && app.length)
-    console.log('\n  SKIPPED, drives the real .exe (set RUN_APP_E2E=1): ' + app.length + ' suites');
-const secs = Math.round((Date.now() - t0) / 1000);
-const ran = headless.length + (process.env.RUN_APP_E2E === '1' ? app.length : 0);
-if (failed.length) { console.log('FAILED (' + failed.length + ' of ' + ran + ', ' + secs + ' s): ' + failed.join(', ')); process.exit(1); }
-console.log('All ' + ran + ' suites passed in ' + secs + ' s.');
+if (release && !failed.length) {
+    const check = spawnSync('node', [path.join(here, 'edit-fuzz-all.mjs'), '--check'], { cwd: root, encoding: 'utf8' });
+    if (check.status === 0 && !forceFuzz) {
+        console.log('  SKIP random editing: ' + check.stdout.trim());
+    } else {
+        const mins = Math.max(5, Math.min(10, fuzzMinutes));
+        console.log('\nRunning adversarial fuzzing (' + mins + ' min edit-fuzz-all + selection-attack)...');
+        report('edit-fuzz-all.mjs (' + mins + 'm)', await runSuite('edit-fuzz-all.mjs', [String(mins)], Math.min(leftMs(), (mins + 3) * 60 * 1000)));
+        if (!failed.length && leftMs() > 90000) {
+            report('selection-attack.mjs', await runSuite('selection-attack.mjs', [], Math.min(leftMs(), 180000)));
+        }
+    }
+}
+
+if (app.length && !failed.length) {
+    spawnSync('powershell', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', path.join(root, 'tools', 'Unload-Waiting.ps1')], { stdio: 'ignore' });
+    const open = spawnSync('tasklist', ['/FI', 'IMAGENAME eq TypoZen.exe', '/NH'], { encoding: 'utf8' }).stdout.indexOf('TypoZen.exe') >= 0;
+    if (open) {
+        console.log('\n  SKIP real-app session: a TypoZen is open. THE REAL APP WAS NOT TESTED.');
+    } else {
+        console.log('\nRunning real-app session (' + app.join(', ') + ')...');
+        for (const name of app) {
+            const limit = release ? Math.min(leftMs(), 300000) : 300000;
+            if (!report(name, await runSuite(name, [], limit, { RUN_APP_E2E: '1' }))) break;
+        }
+    }
+}
+
+const elapsed = Date.now() - t0;
+const secs = Math.round(elapsed / 1000);
+if (release && elapsed > RELEASE_BUDGET_MS) {
+    failed.push('over 15-minute release budget (' + secs + ' s)');
+}
+if (failed.length) {
+    console.log('\nFAILED (' + failed.length + ' of ' + ran + ', ' + secs + ' s): ' + failed.join(', '));
+    process.exit(1);
+}
+console.log('\nAll ' + ran + ' checks passed in ' + secs + ' s.');
 process.exit(0);

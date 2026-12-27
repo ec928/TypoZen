@@ -199,24 +199,22 @@ Shell / host: `TypoZen_App.cs`, `TypoZen.xaml`, `EpubReader.cs`, `TypoZen_Launch
 
 ## Tests
 
+The legacy 155-suite / 41,066-line suite was archived at git tag `archive/legacy-tests-2026-12-27` (Ed, 2026-12-27). Release testing is hard-capped at **15 minutes**, with **5–10 minutes** reserved for adversarial fuzzing (`docs/testing-strategy.md`):
+
 ```powershell
-node tests\run-gate.mjs --tier fast             # the core suites, ~2 min; --also "table" adds an area
-node tests\edit-fuzz-all.mjs                   # random editing, 5 min: finds the most; before every release
-.\tests\run-tests.ps1                          # every headless suite, 14 min; not a step before a release
-$env:RUN_APP_E2E = '1'; .\tests\run-tests.ps1  # + real TypoZen.exe (slow; only if you changed the WPF shell / pagination that Chrome cannot see)
+node tests\version-smoke.mjs                   # 20s build smoke (exe version, one-path, roundtrip, key-smoke, core-smoke-app)
+node tests\run-gate.mjs                        # lean core checks (~25 s, no window)
+node tests\run-gate.mjs --release              # full release check (hard 15-min cap: core + fuzzing + app-chaos-fuzz)
+node tests\edit-fuzz-all.mjs                   # 5 min random editing standalone (required before Build-Installer.ps1)
 ```
 
-- **Do not run `RUN_APP_E2E` to "be thorough"** after a JS/CSS change. The default gate already includes headless Chrome (`*-browser.mjs`). The `*-app.mjs` suites launch `TypoZen.exe` and take minutes; they exist because column switching was green in Chrome and broken in the app. They are not a general confidence ritual.
-- **Never `await sleep(n)` for synchronisation.** Import `settled` / `settledApp` / `untilPage` from `tests/settle.mjs` and poll the condition. `launchApp({ settleMs })` is a **timeout cap**, not a mandatory pause — do not add `settleMs: 6000` to "make it safe".
-- **Never park `await sleep` inside `app.eval` / `page.evaluate`.** One CDP call, one short question. Do not raise `protocolTimeout` (tried at 600s; it does not work). `evalPatiently` waits out an in-flight evaluate; it must not send another while the first is still running (that stacked remounts and was the Xeelee density stall).
-
-- **`*-app.mjs` run against a throwaway profile**, one directory per suite (`TYPOZEN_PROFILE_DIR`, set by `app-harness.mjs`; use `profileFile('bookmarks.txt')`, never `%LOCALAPPDATA%`). Suites used to share the reader's real profile, which made them order-dependent — `bookmark-store` and `book-position` passed or failed on what had run before them — and left fixture bookmarks and reading positions in the reader's own data. A suite needing two tabs must **open** two; it can no longer inherit them from someone's last session. `launchApp({ env })` is for per-launch stubs (`TYPOZEN_DISK_PROMPT`); the harness profile directory still wins.
-- `page-map-app.mjs` — Preview: arrows = caret, PageDown pages; Reader: arrows page. Does **not** fully cover search-mode Left/Right.
-- **Never wait for a search with a fixed sleep.** `SIDEBAR_SEARCH_DEBOUNCE_MS` is 2000 and `runFind` then crosses the whole document. One suite slept 1200ms and so could *never* pass — it reported nothing about search for as long as it was written that way — and `search-highlight-app` slept 2600ms, having already been re-tuned once from 1500. Poll for the state the assertions need (`findState.query === q && findState.matches.length > 0`); a sleep that was re-tuned once is a sleep that will be re-tuned again.
-- **A red suite is more often a stale contract than a defect.** Of six failing app suites investigated in this tree, one was a product bug; three were suite debt and one asserted behaviour the product had deliberately superseded (image-only search results navigate now — the suite still demanded "the view does not move"). Read the assertion against current product truth before believing it.
-- **`epub-open-app` stall is NOT a product hang.** Isolated, the omnibus is fine: windowing mounts **800 of 45,486** blocks, a 60% seek arrives in ~120 ms. The suite **relaunches between Matter and Xeelee on a wiped profile**, fires seeks once, and skips the find walk on the 8.1 MB book (one sync pass; CDP cannot wait it out). Do not raise `protocolTimeout`. See `docs/archive/health-review-2026-08-28-combined.md`.
-- **Unhandled UI faults stop automatic writes.** `DocumentStateSuspect` is set from `DispatcherUnhandledException` (and AppDomain). Autosave and session persist return without touching disk; File > Save still works. Proved by `tests/fault-autosave-app.mjs` (`debug_throw_ui`, `--debug` only). Do not add a shipped throw-switch.
-- Prefer characterising failures over deleting suites. Skip only when the environment truly cannot run (missing fixture / no display) — document why.
+- **A new bug becomes a new move in random editing (`edit-fuzz-mixed.mjs` / `selection-attack.mjs`) or a step in `app-chaos-fuzz.mjs`, never a new file.** Fix the design/owner first (and enforce in `one-path-selftest.mjs` when possible).
+- **If the release check goes over 15 minutes, something comes out** — never raise the cap.
+- **The commit hook runs only quick checks**, never minutes of tests per commit.
+- **Every check fails on any logged fault** (`fault-watch.mjs`, `page-suite.mjs`, and `app-harness.mjs` reading `debug.log`).
+- **Never `await sleep(n)` for synchronisation** — poll for the condition (`settle.mjs`) or wait for page rest (`page-rest.mjs`).
+- **`*-app.mjs` run on a hidden desktop against a throwaway profile** (`TYPOZEN_PROFILE_DIR` via `app-harness.mjs`), never touching `%LOCALAPPDATA%`.
+- **Never use `TYPOZEN_E2E_KILL=1`** — never kill the user's open editor.
 
 ## Large documents are the default for editing tests (Ed, 2026-11-22)
 

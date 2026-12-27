@@ -37,12 +37,11 @@ the change touches. A release only when it holds something Ed would notice.
 2. **One owner for each fact. Done** (after 0.33.8): `architecture.md`, "The keyboard and the layout: one owner each". The 43 places in 16 files that
    moved the keyboard call one of four functions; the layout's seven copies in the page and the window are gone, and so is one of the two messages
    that told the window of it. In the window, calls that named the editor sent the keyboard behind a PDF. `one-path-selftest` refuses another owner.
-3. **Fewer tests: the ones that find things. Done** (after 0.33.8). 272 suites became 155, and 48,600 lines 40,900.
-   - Suites that repeated others are gone, each looked through first for anything only it covered. Those that measure and check nothing are in `tools/measure`.
-   - Every page suite uses one set-up, `page-suite.mjs`, one file for a subject: about 110 files are 30. No check was lost (counted). What waits, waits
-     for the page to be at rest (`page-rest.mjs`), not for a time. A fault the page reports fails any of them.
-   - Of the real-app suites ten became three (`app-suite.mjs`); the other 84 open files or start the app in ways of their own, so one set-up would save little.
-   - The installer is not built until random editing has passed on that code (`Build-Installer.ps1`), and there is no full run before a release.
+3. **Fewer tests: archive the bloated suite & adopt a 15-minute fuzz-first budget. Done** (2026-12-27, Ed).
+   - The 155-suite / 41,066-line legacy suite is preserved at git tag `archive/legacy-tests-2026-12-27` and removed from active `tests/` (~29 `.mjs` files / ~4,300 lines stay: static/design guards, real-file corpus, fuzzers, and core real-app/MSIX smokes).
+   - One release command: `node tests/run-gate.mjs --release`, hard-capped at **15 minutes** (with **5–10 minutes** reserved for adversarial fuzzing: widened `edit-fuzz-mixed.mjs`, `edit-fuzz.mjs`, `selection-attack.mjs`, plus the new single-session real-app chaos fuzzer `app-chaos-fuzz.mjs`). Skips random editing (~3.5 min total) when page code has not changed since the last pass.
+   - `[switch]$Full` is gone from `Build_TypoZen.ps1`; `Build-Installer.ps1` refuses code without `edit-fuzz-all.mjs --check` passing; `pre-commit` runs quick checks only.
+   - Rules going forward (`docs/testing-strategy.md`): a new bug becomes a new move in random editing or a step in `app-chaos-fuzz.mjs`, never a new file; if the release check goes over 15 minutes, something comes out.
 4. **The two largest functions. Done** (after 0.33.8). What a page tells the window is a table in `TypoZen_PageMessages.cs`, and what the window asks
    of a page is `PAGE_COMMANDS` in `03-shell.js`: one entry for each message, each with its own function. They were one function of 1,064 lines
    and one of 643. The code was moved, not rewritten. The other large functions wait until work takes us there.

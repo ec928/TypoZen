@@ -112,6 +112,10 @@ async function run({ name, cases, o }, lane) {
             await page.evaluateOnNewDocument(watchRest);
             await page.setViewport({ width: p.width, height: p.height });
             page.on('pageerror', e => running.run(now, () => ok(false, name + ': page threw: ' + e.message.slice(0, 300))));
+            page.on('console', m => {
+                const text = m.text();
+                if (/^TZ FAULT (?!uncaught|unhandled)/.test(text)) running.run(now, () => ok(false, name + ': page fault: ' + text.slice(9, 309)));
+            });
             if (p.host) await page.evaluateOnNewDocument(() => {
                 window.__L = []; window.__sent = [];
                 window.chrome = { webview: { postMessage: (m) => window.__sent.push(String(m)), addEventListener: (t, fn) => { if (t === 'message') window.__L.push(fn); }, removeEventListener() { } } };

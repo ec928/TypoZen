@@ -19,8 +19,8 @@ One version number, one build, one deploy target. In order:
 | Step | Command | Notes |
 | --- | --- | --- |
 | Bump | edit `AppVersion` in `TypoZen_App.cs` | the single authority; everything else derives from it |
-| Random editing | `node tests\edit-fuzz-all.mjs` | ~5 min, no window. See **What to test** below |
-| Build | `.\Build_TypoZen.ps1` (`-Also "table\|source"`) | runs the core suites and any you add, compiles, stages assets to `bin/` |
+| Build | `.\Build_TypoZen.ps1` | runs the lean core checks (~25 s), compiles, stages assets to `bin/` |
+| Release check | `node tests\run-gate.mjs --release` | hard 15-min cap: core checks + 5-10 min adversarial fuzzing + real-app chaos session (`docs/testing-strategy.md`) |
 | Portable | `.\tools\Build-Portable.ps1` | assembles `dist/` |
 | Installer | `.\tools\Build-Installer.ps1` | writes `dist-installer\TypoZen-Setup-X.Y.Z.exe` |
 | Verify it | `.\tools\Test-Installer.ps1` | ~15s; installs, hash-checks, uninstalls |
@@ -46,37 +46,15 @@ Quality comes from the design (`architecture.md`, "Design principles"); these ch
 to the change, not everything every time (Ed, 2026-12-24). The full suite had passed 0.33.0 and 0.33.4 with their faults in them; looking at the
 app and random editing found those.
 
-**Every release, the minimum** (about 10 minutes, most of it unattended):
+**Every release — hard 15-minute cap** (`docs/testing-strategy.md`):
 
-1. `.\Build_TypoZen.ps1`: the core suites, about 2 minutes. Saving leaves real files as they were, the
-   ordinary writing keys, undo, each common feature used once, every control pressed once.
-2. `node tests\edit-fuzz-all.mjs`: 5 minutes of random editing with new seeds. **Never skip it: it finds the most.**
-   `Build-Installer.ps1` refuses code it has not passed on (`node tests\edit-fuzz-all.mjs --check`).
-3. Look at the app: a narrow and a wide window; a document, a book, a PDF and an image; switch between them.
-4. `core-smoke` on the installed copy: 10 seconds. It also fails if the app logged a fault of its own while it ran.
-5. **Review the code for reuse** (Ed, 2026-12-25). `node tests\reuse-review.mjs` lists every function and listener that
-   is new since the last release. For each: does something already do this job? If so, use that and delete the new
-   one. Write up what was found in `docs/reuse-review.md` under the heading it prints. `Build-Installer.ps1` refuses
-   without it, and refuses again if code is added afterwards. Tests find what a change broke; this finds what
-   will break next, when one of two copies is fixed and the other is not.
+1. `.\Build_TypoZen.ps1`: compiles, stages `bin/`, and runs the ~25 s core checks (syntax, module load, single-owner/copy/error checks, Word golden test, real-files roundtrip & properties, key smoke, visible controls).
+2. `node tests\run-gate.mjs --release`: one command with a hard 15-minute stop — quick checks (~25 s), **5–10 minutes of adversarial fuzzing** (`edit-fuzz-all.mjs` + `selection-attack.mjs`; skipped automatically if page code hasn't changed since last pass), and **one real-app session** (`core-smoke-app.mjs` + `app-chaos-fuzz.mjs`, ~2–3 min on hidden desktop). `Build-Installer.ps1` refuses code without `edit-fuzz-all.mjs --check` passing.
+3. Look at the app (~1 min): narrow and wide window; a document, a book, a PDF and an image; switch between them.
+4. `core-smoke-app` on the installed copy (~15 s) and `Test-Installer.ps1` (~15 s); `Test-Packaged.ps1` + `packaged-smoke-app.mjs` before Microsoft Store submission.
+5. **Review the code for reuse** (Ed, 2026-12-25). `node tests\reuse-review.mjs` lists every function and listener new since the last release; write up findings in `docs/reuse-review.md` (`Build-Installer.ps1` refuses without `reuse-review.mjs --check`).
 
-**Then add what the change could have broken:**
-
-| Changed | Add |
-| --- | --- |
-| How lines are typed, joined, pasted or saved | random editing for 15 minutes; `-Also "line-joins\|paste\|undo\|large-"` |
-| Tables, lists, formatting | `-Also "table"`, `"list\|bullet\|ol-"`, `"format\|mark"` |
-| Source view | `-Also "source"` |
-| Columns, pages, scrolling, what Preview mounts | `-Also "page\|pagin\|twocol\|virt\|scroll"`; `long-edit-sweep.mjs` |
-| Books | `-Also "epub\|book\|read"`; app suites `--app-filter "epub\|book"` |
-| PDF | app suites `--app-filter pdf` |
-| Read Aloud | `-Also "narrat\|speech\|voice\|kokoro"`; listen to a page |
-| Window, menus, Settings, Fast Start | the app suite of that name |
-| Tabs, opening and closing files | app suites `--app-filter "tab"` |
-| The installer or package | `Test-Installer.ps1`, `Test-Packaged.ps1` |
-
-**The full set (`-Full`, 172 suites, about 14 minutes on the laptop) is not a step before a release** (Ed, 2026-12-26). For a change that reaches most of
-these, such as the document model or the page's layout, run random editing for 15 minutes and the areas above.
+**The legacy 155-suite / 41,066-line suite is archived at git tag `archive/legacy-tests-2026-12-27`** and `-Full` has been removed from `Build_TypoZen.ps1` (Ed, 2026-12-27). New bugs become a new move in random editing or a step in `app-chaos-fuzz.mjs`, never a new file.
 
 **`bin/` is staging, not disposable.** It exists so a build can be proven before it
 reaches the run location. `obj/` is the disposable one.
@@ -186,34 +164,11 @@ must not be shipped; a zip containing it is shipping a stale artefact.
 
 ## 3. Tests
 
-Two tiers (plus a fast `--tier fast` core mode — see [testing-strategy.md](testing-strategy.md)), and the distinction matters more than the count.
+Two fast layers under a **hard 15-minute release budget** — see [testing-strategy.md](testing-strategy.md). The legacy 155-suite / 41,066-line suite was archived at git tag `archive/legacy-tests-2026-12-27` (Ed, 2026-12-27).
 
-**The headless suites** — 172 of them, to be cut (`backlog.md`, "Code health plan"), invisible, run by `tests/run-gate.mjs` four at a time
-(`TZ_GATE_JOBS` to change it). `Build_TypoZen.ps1` runs the core ones, and more when asked
-(**What to test**, above); `tests/run-tests.ps1` runs them all.
-Everything that can be tested this way should be.
+**Core & adversarial fuzzing (headless, no window)** — `tests/run-gate.mjs` runs the 8 lean core checks in ~25 s (`parse-check`, `modules-selftest`, `one-path-selftest`, `docx-reader-selftest`, `real-files-roundtrip-browser`, `real-files-properties-browser`, `key-smoke-browser`, `controls-browser`). Before a release, `node tests/run-gate.mjs --release` adds 5–10 minutes of adversarial fuzzing (`edit-fuzz-all.mjs` + `selection-attack.mjs`) and the real-app session.
 
-The suites grew one per bug that had already happened, so they covered nothing that had not
-broken yet: the table toolbar was dead from 0.13.15 to 0.14.12 behind a green gate.
-`controls-browser` is the broad check underneath them -- every toolbar and menu message, and
-every button the page shows in each state that shows it, pressed once; each must not throw
-and must visibly do something, and each state must put its own surface on screen. Proven
-against the toolbar bug put back: it fails. A new control needs nothing added there unless it
-lives in a state the suite does not yet enter.
-
-"Did something" is not "did the right thing" -- Highlight selection made two marks and passed
-that sweep. `basic-features-browser` uses each common writing feature the ordinary way and
-checks the result: headings, lists, quote, bold/italic/strike, Insert link through its
-dialog, undo/redo, Preview/Source round trip, word count, the focus/typewriter
-toggles, choosing a theme, Export as HTML. Not edge cases -- the basic use of what was built.
-
-**The app tier** — `tests/*-app.mjs`, run with `RUN_APP_E2E=1`. These launch the real
-executable and drive a **visible window on the developer's screen** for minutes. They are
-not part of the gate and must not be run casually.
-
-Risk-based, not exhaustive: run the app-tier suites that cover what you changed. Running
-the native-reader suite because you edited a wheel handler wastes someone's machine for
-twenty minutes and tells you nothing.
+**The real-app session (hidden desktop)** — `core-smoke-app.mjs` (~15 s) and `app-chaos-fuzz.mjs` (~2 min), covering huge files, odd encodings, book/Word/PDF/image/HTML tabs + Read Aloud, randomized tab/layout/Find/Library chaos, Privacy Mode, and crash recovery. Every real-app run fails automatically on any `FAULT` line in `debug.log`.
 
 ### Things that have made app-tier suites lie
 
