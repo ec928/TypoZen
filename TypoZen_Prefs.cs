@@ -142,6 +142,8 @@ namespace TypoZen
             public double Width, Height, Left, Top;
             public bool IsTwoCol;
             public double W1, H1, L1, T1, W2, H2, L2, T2;   // the window's place in each layout
+            public bool IsCode;
+            public double CodeW, CodeH;                     // its size for code files, in any layout
             public double Zoom = 1.0;
             public string Chrome = "always";                // "auto": hidden until the pointer nears the top
             public bool StatusBar = true;
@@ -191,15 +193,17 @@ namespace TypoZen
                 set { Chrome = value ? "auto" : "always"; }
             }
 
-            public Rect? ColumnRect(bool two)
+            public Rect? ColumnRect(bool two, bool code)
             {
+                if (code) return CodeW > 0 && CodeH > 0 ? new Rect(0, 0, CodeW, CodeH) : (Rect?)null;
                 if (two) return W2 > 0 && H2 > 0 ? new Rect(L2, T2, W2, H2) : (Rect?)null;
                 return W1 > 0 && H1 > 0 ? new Rect(L1, T1, W1, H1) : (Rect?)null;
             }
 
-            public void SetColumnRect(bool two, Rect r)
+            public void SetColumnRect(bool two, bool code, Rect r)
             {
-                if (two) { L2 = r.Left; T2 = r.Top; W2 = r.Width; H2 = r.Height; }
+                if (code) { CodeW = r.Width; CodeH = r.Height; }
+                else if (two) { L2 = r.Left; T2 = r.Top; W2 = r.Width; H2 = r.Height; }
                 else { L1 = r.Left; T1 = r.Top; W1 = r.Width; H1 = r.Height; }
             }
         }

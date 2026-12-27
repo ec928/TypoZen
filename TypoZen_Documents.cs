@@ -518,6 +518,8 @@ namespace TypoZen
                     SendMsg("new_document");
                 }
                 if (kind != DocKind.Native) SendBookmarksForCurrentDocument();
+                // After the document is on its way: resizing first would hold up a book.
+                FitWindowToTab(tab.Columns == 2 && tab.ViewMode != "source" ? 2 : 1);
             }
             catch (Exception ex)
             {

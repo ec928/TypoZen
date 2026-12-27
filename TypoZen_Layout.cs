@@ -42,7 +42,7 @@ namespace TypoZen
         private void ShowColumns(int columns)
         {
             if (columns == _viewColumns) return;
-            try { ApplyColumnWindowGeometry(columns); } catch (Exception fault) { Fault.Report(fault); }
+            try { ApplyColumnWindowGeometry(columns, _prefs.IsCode); } catch (Exception fault) { Fault.Report(fault); }
             _viewColumns = columns;
         }
 

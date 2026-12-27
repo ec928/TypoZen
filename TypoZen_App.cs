@@ -1955,6 +1955,9 @@ namespace TypoZen
 
         private void TypoZenWindow_StateChangedForResizeInset(object sender, EventArgs e)
         {
+            // Tabs changed while maximized: the size is taken once there is one again.
+            if (WindowState == WindowState.Normal)
+                Dispatcher.BeginInvoke(new Action(() => FitWindowToTab(_viewColumns)), DispatcherPriority.Background);
             UpdateContentResizeInset();
         }
 
@@ -5252,8 +5255,9 @@ namespace TypoZen
             this.Left = l;
             this.WindowStartupLocation = WindowStartupLocation.Manual;
 
-            _prefs.SetColumnRect(false, new Rect(l, t, w1, h));
-            _prefs.SetColumnRect(true, new Rect(l, t, w2, h));
+            _prefs.SetColumnRect(false, false, new Rect(l, t, w1, h));
+            _prefs.SetColumnRect(true, false, new Rect(l, t, w2, h));
+            _prefs.CodeW = _prefs.CodeH = 0;
             _columnAnchor = null;
         }
 
@@ -5521,17 +5525,18 @@ namespace TypoZen
         /// from the other (say, twice the width at the same height) breaks down as soon as
         /// the monitor, the margins or the font size differ. Each size is simply stored.
         /// The position is not: both layouts share the corner the user last put the
-        /// window at.
+        /// window at. Code files have one size of their own, whatever the layout (Ed, 2026-12-27).
         /// </summary>
-        private void ApplyColumnWindowGeometry(int toColumns)
+        private void ApplyColumnWindowGeometry(int toColumns, bool toCode)
         {
             Program.PerfMark("window geometry: to " + toColumns + " cols from width " + this.Width + " (" + this.WindowState + ")");
             if (this.WindowState != WindowState.Normal) return; // maximized/fullscreen: leave alone
 
             CaptureColumnRect();
             _prefs.IsTwoCol = (toColumns == 2);
+            _prefs.IsCode = toCode;
 
-            Rect? next = _prefs.ColumnRect(_prefs.IsTwoCol);
+            Rect? next = _prefs.ColumnRect(_prefs.IsTwoCol, toCode);
             if (!next.HasValue || next.Value.Width <= 0) return;   // nothing saved yet: keep the current size
 
             // The corner to keep. If the last switch had to pull the window in to fit the
@@ -5555,6 +5560,15 @@ namespace TypoZen
             this.Top = top;
             _columnAnchor = anchor;
             _columnAnchorShown = new Point(left, top);
+        }
+
+        /// <summary>Going between code and anything else: the window takes the other's size.</summary>
+        private void FitWindowToTab(int columns)
+        {
+            var tab = ActiveTab();
+            if (tab == null) return;
+            bool code = GetDocType(tab.FilePath) == DocType.Code;
+            if (code != _prefs.IsCode) ApplyColumnWindowGeometry(columns, code);
         }
 
         // The corner the user chose, and where ApplyColumnWindowGeometry actually put the
@@ -5587,7 +5601,7 @@ namespace TypoZen
         {
             if (this.WindowState != WindowState.Normal) return;
             var r = new Rect(this.Left, this.Top, this.Width, this.Height);
-            _prefs.SetColumnRect(_prefs.IsTwoCol, r);
+            _prefs.SetColumnRect(_prefs.IsTwoCol, _prefs.IsCode, r);
         }
 
         private void SetToolbarActive(Button b, bool active)
@@ -6483,8 +6497,8 @@ namespace TypoZen
         {
             dw = 0; dh = 0;
             if (columns != 1 && columns != 2) return;
-            if (columns == _viewColumns || this.WindowState != WindowState.Normal) return;
-            Rect? next = _prefs.ColumnRect(columns == 2);
+            if ((columns == _viewColumns && !_prefs.IsCode) || this.WindowState != WindowState.Normal) return;
+            Rect? next = _prefs.ColumnRect(columns == 2, false);   // only a book asks
             if (!next.HasValue || next.Value.Width <= 0) return;
             dw = next.Value.Width - this.Width;
             dh = next.Value.Height - this.Height;
@@ -7532,7 +7546,7 @@ namespace TypoZen
 
             SafeFile.Delete(WindowStatePath());
             ApplyDefaultWindowBounds();
-            ApplyColumnWindowGeometry(_viewColumns);
+            ApplyColumnWindowGeometry(_viewColumns, _prefs.IsCode);
 
             if (ActiveTab() != null) ApplyTabView(ActiveTab());
             // As at startup: the setters show each value, and must not save it as the choice for
