@@ -68,9 +68,10 @@ namespace TypoZen
             {
                 case "host_tts_play":
                     ShowReadAloudState(true);
-                    // The page decides when the reading is over: a paragraph's end is only told to it.
+                    // The page decides when the reading is over: a paragraph's end is only told to it, and the
+                    // Library may be over it.
                     _ = TypoZen_TTS.PlayAsync(SettingsFile.Text(arg, "text"), _ttsVoiceId, _ttsSpeed,
-                                              () => Later(() => SendMsg("tts_finished")), () => Later(OnlineVoiceFailed));
+                                              () => Later(() => SendToAllPages("tts_finished")), () => Later(OnlineVoiceFailed));
                     return true;
                 case "host_tts_pause": TypoZen_TTS.Pause(); return true;
                 case "host_tts_resume": TypoZen_TTS.Resume(); return true;
@@ -123,7 +124,7 @@ namespace TypoZen
                 merged => Later(() => { if (_currentFilePath == book && !SuppressDocumentTraces()) SendMsg("cmd:narrator_script_merge:" + merged); }),
                 // Every way out, so the read bar does not keep saying "Scripting..." after a failure, a
                 // missing key, or a chapter with nothing to script.
-                () => Later(() => SendMsg("cmd:narrator_script_done")));
+                () => Later(() => SendToAllPages("cmd:narrator_script_done")));
         }
 
         /// <summary>

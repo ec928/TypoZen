@@ -42,6 +42,7 @@ namespace TypoZen
         {
             public string Id;
             public PdfExportChoices Want;
+            public DocTab Tab;                  // the PDF it is of
             public int Files;
             public bool Finished;
             // Pictures read straight from the file (PdfPictures): the host's part of the job,
@@ -227,7 +228,7 @@ namespace TypoZen
 
         private void StartPdfExport(PdfExportChoices want)
         {
-            var job = new PdfExportJob { Id = Guid.NewGuid().ToString("N"), Want = want };
+            var job = new PdfExportJob { Id = Guid.NewGuid().ToString("N"), Want = want, Tab = ActiveTab() };
             _pdfExportJobs[job.Id] = job;
             ShowPdfExportProgress(job);
             if (!want.OfPages && want.Method != "viewer") StartDirectPictureExport(job);
@@ -238,6 +239,14 @@ namespace TypoZen
         private void SendViewerExport(PdfExportJob job, List<int> pages, Dictionary<string, object> only)
         {
             var w = job.Want;
+            if (ActiveTab() != job.Tab)
+            {
+                // The page has another document by now, and would save its pictures as this one's.
+                job.ViewerPictures = 0;
+                job.HostNote = "The rest can only be saved with the PDF on screen, and another tab was opened.";
+                PdfExportFinish(job, new Dictionary<string, object> { { "job", job.Id }, { "cancelled", true } });
+                return;
+            }
             var run = new Dictionary<string, object>
             {
                 { "job", job.Id }, { "kind", w.Kind }, { "pages", pages }, { "format", w.OfPages && w.Jpeg ? "jpeg" : "png" }, { "dpi", w.Dpi },

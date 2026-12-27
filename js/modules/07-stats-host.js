@@ -290,41 +290,33 @@
          */
         function getDocumentDirtyFlag() {
             try {
-                if (DocumentModel.kind === 'epub')
-                    return '0';
-                if (state.mode === 'source' && sourceEditor) {
-                    return ((sourceEditor.value || '') !== (state.lastSavedContent || '')) ? '1' : '0';
-                }
-                flushActiveBlockToRaw();
-                let md = '';
-                try {
-                    if (DocumentModel.blocks)
-                        md = DocumentModel.toMarkdown();
-                    else
-                        md = getMarkdownContent();
-                } catch (eM) { window.tzLogException('is it edited, text', eM);
-                    return '1';
-                }
-                return (md !== (state.lastSavedContent || '')) ? '1' : '0';
+                if (DocumentModel.kind === 'epub') return '0';
+                const text = documentTextNow();
+                // Edited, taken, and undone since: as saved, but the window still has the edited text.
+                return text === state.lastSavedContent && text === _hostText ? '0' : '1';
             } catch (e) { window.tzLogException('is it edited', e);
                 return '1';
             }
         }
 
-        function getDocumentStateTagged() {
+        /** The text the window has: what it sent, or last took. A save writes that, whatever has been typed since. */
+        let _hostText = '';
+
+        function documentTextNow() {
             // Always flush active before host pull (Save / close / tab leave).
             // Prefer model join when possible (faster than full DOM serialize).
-            let content;
             flushActiveBlockToRaw();
-            if (state.mode === 'source' && sourceEditor) {
-                content = sourceEditor.value || '';
-            } else if (DocumentModel.kind !== 'epub'
-                && DocumentModel.blocks && DocumentModel.blocks.length) {
-                content = DocumentModel.toMarkdown();
-            } else {
-                content = getMarkdownContent();
-            }
-            _contentCache = content;
+            if (state.mode === 'source' && sourceEditor) return sourceEditor.value || '';
+            return DocumentModel.kind !== 'epub' && DocumentModel.blocks && DocumentModel.blocks.length
+                ? DocumentModel.toMarkdown() : getMarkdownContent();
+        }
+
+        function getDocumentStateTagged() {
+            // It is being saved or left: the marks as they are now. Source reads its text into lines again as it is typed.
+            if (state.mode === 'source') { invalidateMarkCaches(); resolveMarksAfterDocumentLoad(); }
+            if (_marksDue) settleMarks();
+            const content = documentTextNow();
+            _contentCache = _hostText = content;
             // Books are read-only: never report dirty. Comparing to lastSavedContent used
             // to flip dirty on every tab leave and the close dialog offered to "save" an .epub.
             if (DocumentModel.kind === 'epub') {
@@ -343,8 +335,7 @@
         /** @returns {"0"|"1"}:length  dirty flag + character length of the cached body */
         function prepareDocumentStateForHost() {
             const content = getMarkdownContent({ flushActive: true });
-            _contentCache = content;
-            _hostDocCache = content;
+            _contentCache = _hostText = _hostDocCache = content;
             if (DocumentModel.kind === 'epub') {
                 _hostDocDirty = '0';
             } else {
@@ -887,7 +878,37 @@
             t.addEventListener('click', function () { window.switchTab(t.getAttribute('data-tab')); });
         });
 
-        function generateExportHtml() {
+        /**
+         * The pictures of a copy to be exported, written into it. The export left out a book's, and those further down a
+         * long document than had been read (2026-12-27).
+         */
+        async function writePicturesInto(holder) {
+            tzRequestPendingImages(holder);
+            for (let i = 0; i < 100 && holder.querySelector('img[data-pending]'); i++) {
+                await new Promise(function (done) { setTimeout(done, 100); });
+                tzRequestPendingImages(holder);
+            }
+            const got = new Map();
+            const asData = async function (url) {
+                const blob = await (await fetch(url)).blob();
+                return new Promise(function (done) {
+                    const r = new FileReader();
+                    r.onloadend = function () { done(r.result); };
+                    r.readAsDataURL(blob);
+                });
+            };
+            for (const el of holder.querySelectorAll('img, image')) {
+                const at = el.localName === 'img' ? 'src' : 'href', url = el.getAttribute(at) || '';
+                if (!/^https:\/\/localbooks/.test(url)) continue;
+                if (!got.has(url)) got.set(url, await window.tzMayFail('a book can name a picture it does not have', function () { return asData(url); }));
+                if (!got.get(url)) continue;
+                el.setAttribute(at, got.get(url));
+                el.removeAttribute('srcset');
+                el.removeAttributeNS('http://www.w3.org/1999/xlink', 'href');
+            }
+        }
+
+        async function generateExportHtml() {
             // The model is the document. editor.innerHTML is a window under
             // virtualisation or page windowing — the same projection Print refuses
             // and Copy already answers from DocumentModel.
@@ -915,6 +936,7 @@
             } else if (editor) {
                 holder.innerHTML = editor.innerHTML;
             }
+            await writePicturesInto(holder);
             const content = holder.innerHTML;
             const themeEl = document.getElementById('theme-styles');
             const theme = themeEl ? themeEl.innerHTML : '';

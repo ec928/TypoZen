@@ -123,6 +123,48 @@ A tab with unsaved text, opened and left again before the page had it, was asked
 edited", so it was marked saved, and closing it asked nothing. 3 times in 4 tries with 2,600 lines. The text itself was still in the tab until then.
 Every question about a tab (its text, place and cursor) is now answered only when the page shows that tab (`UnlessOnPage`). Random use has the move.
 
+### Faults found by reading the whole app at once (2026-12-27) -- **fixed**
+
+Six read-only agents each read one part of the app. All were in 0.33.9 and most long before. The ones that lost or changed text:
+
+- **"Don't save" on one tab, then Cancel on the next, when closing:** the first tab's text was already gone. It goes only once the window closes.
+- **Paste dropped the last paragraph** when it was like one of the first four, a clean-up meant for one browser's web pages. Plain text goes in as it is.
+- **Text on a PDF typed and left at once** (another tab, or closing) was thrown away as no change. Writing a copy is not a save.
+- **Text undone could be saved** after a change of tab and an undo; **letters typed while a save was written** were marked saved. The page keeps
+  the text the window has (`_hostText`), and both questions go by it.
+- **Replace changed another match** than the marked one, after an edit above it. A match is kept by its place, not its number. Replace is not for Reader.
+- **A file opened from Explorer as TypoZen started** could get another tab's text under its name.
+- **A file changed by another program** while the question about it was up, or twice within two seconds at the same length, was not noticed.
+- **A picture another document in the folder uses** was recycled when the one it was pasted in let it go.
+- **Chinese, Japanese and Korean typing** over a selection, or with the caret scrolled away, in a long file: lines came back, or letters were lost.
+- **Text dropped from another program** was drawn but mostly not saved. It is a paste now, where it is let go. Several pictures at once all go in.
+- **Typing in the document still shown while the first PDF starts**, and filling in a form while the PDF is being saved, was lost. Both are held.
+- **"Save as..." when the file had changed on disk** wrote the text as it was before the last typing.
+- **Undo after the first save of a document with a pasted picture** brought back the old link, and the next save recycled the picture. After that
+  save the next letters also went to the wrong place.
+- **A picture cut and not yet pasted** was recycled by autosave. Autosave recycles nothing now, and the clipboard and every open tab are asked.
+- **Marks did not follow edits.** A line put in above a highlight showed it on the wrong paragraph, and a corrected word lost it. A new document's marks
+  were lost with a change of tab, and Save As left them behind.
+- **Another document's picture was shown** when two folders have a picture of the same name, and Export as HTML wrote the wrong one.
+- **Export as HTML left out pictures**: a book's, and those further down a long document.
+- **"Save known text"**, when the page has stopped answering, wrote the text as last saved and removed the good recovery copy.
+- **Clear Stored Data deleted pictures** pasted into a new document still open.
+- **A settings or marks file that could not be read for a moment** counted as empty, and the next change wrote the rest away. It is tried again, and
+  never written over unread.
+- **Settings changed in full screen**, Privacy Mode too, were lost when TypoZen was closed there.
+- **The 25th tab, and tabs on a drive not there at the start**, were dropped from the session.
+- **Word**: a file open in Word could not be opened; of grouped text boxes only the last was shown; text moved with Track Changes was shown twice.
+- **ePub**: text beside a container's children was left out, and a note link could go to another chapter's note.
+- **Ctrl+S, then Ctrl+Tab at once**, on a PDF being written, could save the next tab instead.
+
+And the ones that did not: Save, Library, Ctrl+Tab, Ctrl+N and moving a tab did nothing while a tab was changing (they wait their turn); Ctrl+S, F11,
+Ctrl+W and Ctrl+Tab did nothing in Find and the sidebar's search; Enter, Escape and Ctrl+Z in a dialog went to Find or the document; a finished search
+came back with the next document; a search from ZenSeek ran in the wrong document or took the keyboard back; Save All Images could save another PDF's;
+a PDF came back at the wrong page; the Library stopped a PDF being read aloud; Ctrl+U underlined on screen only; Enter before an item's words in Source
+took its marker; and three ways a change of layout lost the place.
+
+Random editing now uses an input method, pastes a repeated paragraph and drops text.
+
 ### The window's X did nothing while the page was busy (2026-12-27) -- **fixed**
 
 Clicked while TypoZen was waiting for the page's text (a save, a change of tab), the X was ignored, and the window stayed until it was

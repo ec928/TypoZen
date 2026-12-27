@@ -122,9 +122,12 @@
             setTimeout(function() { window.__tzExternalSearchActive = false; }, 9000);
             stopResuming();
 
+            let pressed = -1;
             const run = function () {
                 if (gen !== _externalFindGen) return;
                 if (window._isFetching) return;
+                if (pressed >= 0 && pressed !== _pressed) return;       // tried once, and the reader has gone on
+                pressed = _pressed;
                 try {
                     // ZenSeek / Phase 6: Run find, jump to match N.
                     // DO NOT open the sidebar or switch tabs. Let the user read.
@@ -146,11 +149,7 @@
                     if (findState.matches && findState.matches.length) {
                         _externalFindGen++; // cancel remaining retries once matches are found
                         const idx = Math.min(matchIndex, findState.matches.length - 1);
-                        if (typeof window.findJumpTo === 'function') window.findJumpTo(idx);
-                        else {
-                            findState.index = idx;
-                            runFind(query, true, { navigate: true });
-                        }
+                        window.findJumpTo(idx);
                         hideFindBarChrome();
                         window.__tzExternalSearchActive = false;
                     }
@@ -176,8 +175,11 @@
 
         /** Phase 6 — jump to a 1-based document line when there is no search string. */
         function applyExternalGotoLine(line1Based) {
-            const line = Math.max(1, line1Based | 0);
+            const line = Math.max(1, line1Based | 0), gen = ++_externalFindGen;
+            let pressed = -1;
             const go = function () {
+                if (gen !== _externalFindGen || (pressed >= 0 && pressed !== _pressed)) return;
+                pressed = _pressed;
                 goToModelBlock(modelLocationFromDocumentLine(line).blockIndex, { line: line });
             };
             setTimeout(go, 80);
@@ -219,7 +221,7 @@
             if (!hosted) {
                 loadMarkdownContent(initialContent, { replaceBook: true });
                 tzMark('(page) initial content rendered');
-                state.lastSavedContent = DocumentModel.toMarkdown();
+                state.lastSavedContent = _hostText = DocumentModel.toMarkdown();
             }
             tzMark('(page) baseline set');
 
@@ -690,6 +692,9 @@
             cancelResumeAt();
             _resumeShown = _resumeOver = false;
             _resumeTo = 0;
+            _externalFindGen++;             // nor a search or a line another program asked for
+            _externalFindActiveUntil = 0;
+            window.__tzExternalSearchActive = false;
         }
 
         /**
@@ -700,9 +705,18 @@
             window.__shownGen = window.__docGen || 0;
             // Its look is put on before it is, and starts corrections to the last document's place (applySpacing).
             forgetReadingAnchor();
+            tzForgetImages();
+            marksNewDocument();
             recoveryDocumentLoaded();
             _lastProgressPosted = -1;
             _lastChapterPosted = null;
+        }
+
+        function holdTyping(e) {
+            if (/^(pointer|click)/.test(e.type) && !(e.target.closest && e.target.closest('#pdfView'))) return;      // a form's boxes
+            if (e.type === 'keydown' && (e.ctrlKey || e.metaKey || e.altKey || /^F\d/.test(e.key))) return;     // the window's
+            e.preventDefault();
+            e.stopImmediatePropagation();
         }
 
         /** Tell the host something about the document on the page. It drops what is about the last one (AboutShown). */
@@ -950,6 +964,14 @@
                 const p = JSON.parse(text);
                 pasteLikeCtrlV(p.html || '', p.text || '', false);
             },
+            'busy:': function (text) {
+                // The first PDF is starting: its tab is chosen, and this document is only still on screen. What was
+                // typed in it was lost.
+                ['keydown', 'beforeinput', 'paste', 'cut', 'drop', 'pointerdown', 'click'].forEach(function (type) {
+                    if (text === '1') window.addEventListener(type, holdTyping, true);
+                    else window.removeEventListener(type, holdTyping, true);
+                });
+            },
             'new_document': function () {
                 // Empty on purpose. Fake "Untitled Document" / "Start typing here..."
                 // was real markdown: deleting it still left a CSS ::before on the
@@ -963,7 +985,18 @@
                 // save_success records this text as saved.
                 const pairs = text.split('\n').map(l => l.split('\t')).filter(p => p.length === 2 && p[0]);
                 const swap = (s) => { let t = s; for (const p of pairs) t = t.split(p[0]).join(p[1]); return t; };
-                if (state.mode === 'source' && sourceEditor) sourceEditor.value = swap(sourceEditor.value);
+                _hostText = swap(_hostText);
+                _contentCache = null;
+                // Undo too: it brought the old links back, and the next save recycled the picture (2026-12-27).
+                HistoryManager.undoStack.concat(HistoryManager.redoStack).forEach(s => { s.content = swap(s.content); });
+                // The caret stays where it was: the next letters went to the end of the text, or in front of the picture.
+                const at = typingInText() && currentSelection();
+                if (state.mode === 'source') {
+                    const was = sourceEditor.value, place = n => swap(was.slice(0, n)).length;
+                    const from = place(sourceEditor.selectionStart), to = place(sourceEditor.selectionEnd);
+                    sourceEditor.value = swap(was);
+                    sourceEditor.setSelectionRange(from, to);
+                }
                 for (let i = 0; i < DocumentModel.blocks.length; i++) {
                     const raw = String(DocumentModel.blocks[i].raw == null ? '' : DocumentModel.blocks[i].raw);
                     const next = swap(raw);
@@ -972,17 +1005,18 @@
                     const el = lineOnPage(i);
                     if (el) { el.setAttribute('data-raw', next); renderBlockPreview(el, next); }
                 }
+                if (at && state.mode !== 'source') drawSelection(at.a, at.f);
             },
             'save_success': function () {
-                state.lastSavedContent = getMarkdownContent();
+                state.lastSavedContent = _hostText;      // not what is here now: letters typed as it was written are not in it
                 updateStatsNow();
             },
             'save_noted:': function (text) {
                 handleSaveNoted('save_noted:' + text);
             },
             'export_html': function () {
-                const html = generateExportHtml();
-                postMsg("export_html_content:" + html);
+                generateExportHtml().then(function (html) { postMsg('export_html_content:' + html); })
+                    .catch(function (e) { window.tzLogException('export as HTML', e); });
             },
             'table:': function (text) {
                 // Table edits act on the table holding the caret. WPF has focus while
@@ -1885,8 +1919,9 @@
                                 : { deferPaint: true, stickyLine: stickyLine });
                             HistoryManager.isRestoring = restoreHistory;
                         } else if (!_pagedTarget) {
+                            const paint = window.__tzPaintGen;
                             requestAnimationFrame(function () {
-                                restoreStickyDocumentLine(stickyLine);
+                                if (window.__tzPaintGen === paint) restoreStickyDocumentLine(stickyLine);
                             });
                         }
                     }

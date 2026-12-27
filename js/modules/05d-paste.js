@@ -22,7 +22,7 @@
             return true;
         }
 
-        /** First image on the clipboard/drop payload, or null. */
+        /** First image on the clipboard, or null. */
         function firstImageFile(dataTransfer) {
             if (!dataTransfer) return null;
             const items = dataTransfer.items;
@@ -53,12 +53,16 @@
                 if (img) sendImageToHost(img);
                 else pasteLikeCtrlV(e.clipboardData.getData('text/html'), e.clipboardData.getData('text/plain'));
             });
-            into.addEventListener('dragover', function (e) {
-                if (mine() && firstImageFile(e.dataTransfer)) { e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; }
-            });
             into.addEventListener('drop', function (e) {
-                const img = mine() && firstImageFile(e.dataTransfer);
-                if (img) { e.preventDefault(); sendImageToHost(img); }
+                const files = Array.from(e.dataTransfer.files), preview = into === editor;
+                if (!mine() || (preview ? !editor.isContentEditable : !files.length)) return;     // Source takes text itself
+                e.preventDefault();
+                const at = preview && document.caretRangeFromPoint(e.clientX, e.clientY);
+                keyboardToText();
+                if (at && editor.contains(at.startContainer)) { selectRange(at); rememberSelection(true); }
+                // Left to the browser, text made lines inside the line, and all but the first went at the next save.
+                if (files.length) files.forEach(sendImageToHost);
+                else pasteLikeCtrlV(e.dataTransfer.getData('text/html'), e.dataTransfer.getData('text/plain'));
             });
         });
 
@@ -119,14 +123,11 @@
             scheduleSavePreferences();
         }
 
-        /** The clean-up trims and drops a repeated lead block (stripClipboardLeadRepeat). Plain text keeps
-         *  the spaces and line breaks at its ends, as in Notepad; one line of formatted text its spaces. */
+        /** Plain text goes in as it is, as in Notepad: a last paragraph like the first was taken for a web page's
+         *  repeat and dropped (2026-12-27). One line of formatted text keeps the spaces at its ends. */
         function cleanPastedText(was, fromHtml) {
-            const text = stripClipboardLeadRepeat(was);
-            if (!text && was.trim()) return '';
-            if (!fromHtml && text === was.trim()) return was.replace(/\r\n?/g, '\n');
-            const lead = /^\s*/.exec(was)[0], trail = /\s*$/.exec(was)[0], breaks = function (s) { return s.replace(/[^\n]/g, ''); };
-            if (!fromHtml && /\n/.test(lead + trail)) return breaks(lead) + text + breaks(trail);
+            if (!fromHtml) return was.replace(/\r\n?/g, '\n');
+            const text = was.trim(), lead = /^\s*/.exec(was)[0], trail = /\s*$/.exec(was)[0];
             return text.indexOf('\n') < 0 ? lead.replace(/[^ \t]/g, '') + text + trail.replace(/[^ \t]/g, '') : text;
         }
 

@@ -1597,7 +1597,8 @@
         // Unsaved changes: the host marks the tab and guards closing it.
         // (AnnotationStorage keeps its own flag private, so the page keeps one too.)
         doc.annotationStorage.onSetModified = () => { if (S.doc === doc) S.modified = true; postMsg('pdf_modified:1'); };
-        doc.annotationStorage.onResetModified = () => { if (S.doc === doc) S.modified = false; postMsg('pdf_modified:0'); };
+        // Not onResetModified: PDF.js calls it whenever it writes the PDF, and a copy kept for a change of tab is not a
+        // save. The text box just kept was thrown away as no change (2026-12-27). tzPdfSaved says when it is one.
     }
 
     /** Edit > Annotate PDF: "highlight", "text", "draw", "picture", or "none" to read again. */
@@ -1682,7 +1683,7 @@
     /** Saved to a file: the PDF on screen is now that file, with nothing unsaved. */
     window.tzPdfSaved = function (url) {
         if (url) S.url = url;
-        S.editedCopy = false;
+        S.editedCopy = S.modified = false;
         if (S.doc) S.doc.annotationStorage.resetModified();
     };
 

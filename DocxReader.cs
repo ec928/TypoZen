@@ -322,9 +322,15 @@ namespace TypoZen
             });
         }
 
+        /// <summary>A Word file, which Word may have open.</summary>
+        private static ZipArchive OpenZip(string path)
+        {
+            return new ZipArchive(new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete));
+        }
+
         private static void WritePrintLayout(string docxPath, string dir, string dest, string stamp)
         {
-            using (var zip = ZipFile.OpenRead(docxPath))
+            using (var zip = OpenZip(docxPath))
             {
                 var docEntry = FindEntry(zip, "word/document.xml");
                 if (docEntry == null || docEntry.Length > MaxXmlBytes) return;
@@ -371,7 +377,7 @@ namespace TypoZen
         private static void DrawMetafiles(string docxPath, string dir, string list, string stamp)
         {
             string[] lines = File.ReadAllLines(list);
-            using (var zip = ZipFile.OpenRead(docxPath))
+            using (var zip = OpenZip(docxPath))
             {
                 foreach (string line in lines)
                 {
@@ -441,7 +447,7 @@ namespace TypoZen
                 assetDir = dir;
 
                 var fi = new FileInfo(docxPath);
-                string wantStamp = "docx21:" + fi.Length + ":" + fi.LastWriteTimeUtc.Ticks;
+                string wantStamp = "docx22:" + fi.Length + ":" + fi.LastWriteTimeUtc.Ticks;
                 string stampPath = Path.Combine(dir, StampFile);
                 string payloadPath = Path.Combine(dir, ".typozen-payload.json");
 
@@ -463,12 +469,11 @@ namespace TypoZen
                     catch (Exception fault) { Fault.Report(fault); }
                 }
 
-                Folders.MakeEmpty(dir);
-
-                using (var zip = ZipFile.OpenRead(docxPath))
+                using (var zip = OpenZip(docxPath))
                 {
                     var docEntry = FindEntry(zip, "word/document.xml");
                     if (docEntry == null || docEntry.Length > MaxXmlBytes) return null;
+                    Folders.MakeEmpty(dir);
 
                     var ctx = new ParseContext { Zip = zip, CacheDir = dir };
 
@@ -816,7 +821,7 @@ namespace TypoZen
                 // carries its own in its last paragraph, ReadParaProps.)
                 ctx.Page.Type = ReadSectPr(xr, ctx.Page);
             }
-            else if (ln == "del" || ln == "sectPr" || ln == "bookmarkStart" || ln == "bookmarkEnd")
+            else if (ln == "del" || ln == "moveFrom" || ln == "sectPr" || ln == "bookmarkStart" || ln == "bookmarkEnd")
             {
                 // Skip deleted track changes and section layout props.
                 SkipSubtree(xr);
@@ -1111,7 +1116,7 @@ namespace TypoZen
                     return true;
                 case "ins": case "smartTag": case "sdt": case "sdtContent":
                     return ReadInlineContainer(xr, ctx, rels, inline, plain, textBoxes, out pageBreak);
-                case "del": case "rPr": case "sdtPr":
+                case "del": case "moveFrom": case "rPr": case "sdtPr":     // moved text is shown where it went
                     SkipSubtree(xr);
                     return false;
             }
@@ -1415,7 +1420,7 @@ namespace TypoZen
                             ctx.NoFloat--; ctx.TextBoxDepth--;
                             ctx.Above = above;
                         }
-                        if (tbBuf.Length > 0) tbHtml = tbBuf.ToString();
+                        if (tbBuf.Length > 0) tbHtml += tbBuf;      // several, when they are grouped
                     }
                 }
                 else if (ln == "Fallback")

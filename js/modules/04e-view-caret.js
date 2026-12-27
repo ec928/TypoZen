@@ -229,7 +229,8 @@
 
         /** Is the caret drawn inside the visible text area? */
         function viewCaretIsShown() {
-            const box = mainContainer.getBoundingClientRect();
+            // In Pages, the page: the next one starts in its margin.
+            const box = (state.mode !== 'source' && isPaginatedLayout() ? editor : mainContainer).getBoundingClientRect();
             let r = null;
             if (state.mode === 'source') r = sourceEditor.view.coordsAtPos(sourceEditor.view.state.selection.main.head);
             else {

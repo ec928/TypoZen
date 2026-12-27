@@ -483,17 +483,13 @@ namespace TypoZen
             if (!queuedFileOpen)
             {
                 RebuildTabStrip();
-                int applyIdx = _activeTabIndex;
-                Dispatcher.BeginInvoke(new Action(() =>
-                {
-                    if (applyIdx < 0 || applyIdx >= _tabs.Count) return;
-                    ShowTab(_tabs[applyIdx]);
-                }), DispatcherPriority.Normal);
+                Dispatcher.BeginInvoke(new Action(() => ShowTab(ActiveTab())), DispatcherPriority.Normal);
             }
 
             _editorReady = true;
             ShowRecoveryNotice();
-            FlushPendingHandoffPaths();
+            // After the tab above is up: opened from in here, a file got that tab's text under its name (2026-12-27).
+            Dispatcher.BeginInvoke(new Action(FlushPendingHandoffPaths), DispatcherPriority.Background);
             bool fastStart = _fastStart;
             Task.Run(() => FastStart.SyncSignInEntry(fastStart));
         }
@@ -763,18 +759,15 @@ namespace TypoZen
 
         private void MsgMarksSet(string msg)
         {
-            // The page owns the format and sends the whole list; the host keys it
-            // by path and writes it. Not while a tab operation is in flight, for the
-            // same reason book_position is not: a report armed by the document being
-            // left can arrive after _currentFilePath already points at the new one,
-            // which would file one document's marks against another's path.
-            if (_tabOpInProgress) return;
-            string p = _currentFilePath;
-            if (!string.IsNullOrEmpty(p))
-            {
-                try { RememberBookmarks(Path.GetFullPath(p), msg.Substring(10)); }
-                catch (Exception fault) { Fault.Report(fault); }
-            }
+            // The page owns the format and sends the whole list; the host keys it by path and writes it. One about
+            // the document before is dropped (AboutShown); one sent as this one is being left counts.
+            if (ActiveTab().Kind == DocKind.Native && !ActiveIsPdf()) return;       // a picture or a web page has none: the tab before's
+            string p = _currentFilePath, marks = msg.Substring(10);
+            bool kept = !string.IsNullOrEmpty(p) && !SuppressDocumentTraces();
+            ActiveTab().Marks = kept ? null : marks;
+            if (!kept) return;
+            try { RememberBookmarks(Path.GetFullPath(p), marks); }
+            catch (Exception fault) { Fault.Report(fault); }
         }
 
         private void MsgViewState(string msg)

@@ -321,13 +321,18 @@ function tzDecodeUrl(s, otherwise) {
                     }
                     
                     setLayout({ pages: wantAdvance });
+                    if (anchorBlockIndex >= 0) rememberStickyLine(anchorLineNumber);      // what a reload goes back to
                     syncPaginationClass();
+                    const paint = window.__tzPaintGen;
                     
                     if (anchorBlockIndex >= 0) {
                         if (wantAdvance) {
                             goToPageHoldingBlock(anchorBlockIndex);
                         } else if (!wantAdvance) {
-                            requestAnimationFrame(function() { restoreStickyDocumentLine(anchorLineNumber, true, 0); });
+                            requestAnimationFrame(function() {
+                                // Not in the next document, if one has come (a change of tab).
+                                if (window.__tzPaintGen === paint) restoreStickyDocumentLine(anchorLineNumber, true, 0);
+                            });
                         }
                     }
                 } else {
@@ -403,6 +408,7 @@ function tzDecodeUrl(s, otherwise) {
         const PAGE_HEAD = 11;
         const BLOCK_SIDE_PAD = 8;   // .block { padding: 2px 8px } in typozen.css
         function applyEditorChromeForMode() {
+            syncFindReplaceAvailability();
             const wrapper = document.getElementById('editor-wrapper');
             if (!wrapper) return;
             wrapper.style.maxWidth = 'none';

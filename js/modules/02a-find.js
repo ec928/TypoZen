@@ -89,8 +89,7 @@
         }
 
         function isReadOnlyFindSurface() {
-            if (window.tzPdfActive) return true;
-            return DocumentModel.kind === 'epub';
+            return !!window.tzPdfActive || DocumentModel.kind === 'epub' || state.mode === 'reader';
         }
 
         function syncFindReplaceAvailability() {
@@ -168,7 +167,8 @@
             const side = document.getElementById('sidebarSearchInput');
             const sideQ = side ? String(side.value || '').trim() : '';
             const searchPane = document.getElementById('tab-search');
-            const searchActive = !!(searchPane && searchPane.classList.contains('active'));
+            const searchActive = !!(searchPane && searchPane.classList.contains('active'))
+                && !document.getElementById('sidebar').classList.contains('collapsed');
             // Only fall back to the sidebar's query if the sidebar is actually open.
             // Otherwise, closing the find bar would resurrect old searches instead of exiting search mode.
             const keepQ = searchActive ? (sideQ || (findState.query ? String(findState.query) : '')) : '';
@@ -1055,6 +1055,7 @@
             _searchAgain = 0;
             findState.unseen = false;
             const q = (query == null ? '' : String(query));
+            const was = keepIndex ? findState.matches[findState.index] : null, before = findState.hay;
             findState.query = q;
             clearFindHighlights();
             findState.matches = [];
@@ -1077,10 +1078,17 @@
 
             const surface = getFindHaystack();
             findState.kind = surface.kind || 'visual';
+            findState.hay = surface.haystack;
             findState.matches = findAllIndices(surface.haystack, q, opts);
-            if (!keepIndex || findState.index < 0 || findState.index >= findState.matches.length) {
-                findState.index = findState.matches.length > 0 ? 0 : -1;
+            let at = 0;
+            if (was) {
+                // Kept by where it is, not by its number: a match typed or deleted above it made the next one along
+                // the current one, and Replace changed that (2026-12-27).
+                const rest = before.slice(was.start);
+                at = findState.hay.endsWith(rest) ? findState.hay.length - rest.length : was.start;
             }
+            findState.index = findState.matches.findIndex(m => m.start >= at);
+            if (findState.index < 0 && findState.matches.length) findState.index = 0;
             // Force sidebar list rebuild (empty-state sig must not stick when hits arrive).
             forgetSearchList();
 
@@ -1131,29 +1139,19 @@
             const q = (document.getElementById('findInput') || {}).value || '';
             const rep = (document.getElementById('replaceInput') || {}).value;
             if (rep === undefined) return;
-            if (!q) {
-                runFind(q, false, { navigate: true });
-                return;
-            }
-            // Same surface as Find (model/source), not a separate DOM serialize.
-            const opts = getFindOptions();
-            const hay = (getFindHaystack().haystack) || '';
-            const matches = findAllIndices(hay, q, opts);
-            if (!matches.length) {
-                runFind(q, false, { navigate: false });
-                setFindStatus('No results');
-                return;
-            }
-            let idx = findState.index;
-            if (idx < 0 || idx >= matches.length) idx = 0;
-            const m = matches[idx];
-            const next = hay.slice(0, m.start) + rep + hay.slice(m.end);
-            applyReplacedDocument(next);
+            // The one that is marked, in the text as it is now.
+            const same = findState.query === q;
+            runFind(q, same, { navigate: false });
+            if (!same) findFromHere();
+            const m = findState.matches[findState.index], hay = findState.hay;
+            if (!m) return;
+            applyReplacedDocument(hay.slice(0, m.start) + rep + hay.slice(m.end));
             // On to the next hit after what was put in. It went back to the first in the document, and
             // "the" -> "then" changed the same word again each time (2026-12-25).
-            const on = findAllIndices(next, q, opts).findIndex(x => x.start >= m.start + rep.length);
-            findState.index = on < 0 ? 0 : on;
-            runFind(q, true, { navigate: true });
+            runFind(q, false, { navigate: false });
+            const on = findState.matches.findIndex(x => x.start >= m.start + rep.length);
+            if (on > 0) findState.index = on;
+            if (findState.matches.length) showCurrentMatch(false);
             setFindStatus('Replaced 1');
             focusFindInput(false);
         }
@@ -1320,14 +1318,12 @@
                 }
             }, true);
 
-            bar.addEventListener('keydown', (e) => { e.stopPropagation(); }, false);
-            bar.addEventListener('keypress', (e) => { e.stopPropagation(); }, false);
-            bar.addEventListener('keyup', (e) => { e.stopPropagation(); }, false);
             bar.addEventListener('mousedown', (e) => { e.stopPropagation(); });
 
             let debounce = null;
             const search = () => {
                 debounce = null;
+                if (!isFindBarOpen()) return;
                 runFind(input.value, false, { navigate: false });
                 findFromHere();
             };
@@ -1343,7 +1339,7 @@
 
             if (prev) prev.addEventListener('click', (e) => { e.preventDefault(); findStep(-1); });
             if (next) next.addEventListener('click', (e) => { e.preventDefault(); findStep(1); });
-            if (close) close.addEventListener('click', (e) => { e.preventDefault(); closeFindBar(); });
+            if (close) close.addEventListener('click', (e) => { e.preventDefault(); closeFindBarToText(); });
             // The notice is only words: a click on it leaves the keyboard in the text.
             document.getElementById('searchModeNotice').addEventListener('mousedown', (e) => e.preventDefault());
             const searchModeClear = document.getElementById('searchModeNoticeClear');
@@ -1422,10 +1418,11 @@
                     if (e.key === 'F8') { e.preventDefault(); handleCommand('toggle_focus'); return; }
                     if (e.key === 'F9') { e.preventDefault(); handleCommand('toggle_typewriter'); return; }
                 }
+                // A dialog's keys and the sidebar's are their own.
+                if (e.target && e.target.closest && e.target.closest('.tz-help-overlay, #sidebar')) return;
                 // Enter goes to the next hit, but not from text being edited: there it is a new line, as in any editor.
                 const editing = typingInText() && (state.mode === 'source' || editor.isContentEditable);
                 if (isFindBarOpen() && e.key === 'Enter' && !editing && e.target && e.target.closest && !e.target.closest('#findBar')) {
-                    if (e.target.closest && e.target.closest('#tableModal, #helpModal, #aboutModal, #narrHelpModal')) return;
                     e.preventDefault();
                     e.stopPropagation();
                     findStep(e.shiftKey ? -1 : 1);

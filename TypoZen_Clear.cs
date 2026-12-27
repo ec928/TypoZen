@@ -44,10 +44,13 @@ namespace TypoZen
             {
                 ExtensionInstaller.Purge(TabSessionBodiesDir(), true);
                 PurgeRecovery();
-                // Images pasted into unsaved documents belong with their unsaved text.
-                ExtensionInstaller.Purge(PendingImagesDir(false), true);
+                // Images pasted into unsaved documents belong with their unsaved text: an open one keeps its own.
+                string pasted = PendingImagesDir(false);
+                if (Directory.Exists(pasted) && SyncActiveTabFromEditor())
+                    foreach (string dir in Directory.GetDirectories(pasted))
+                        if (!_tabs.Exists(t => (t.Content ?? "").Contains(Path.GetFileName(dir)))) Folders.DeleteFolder(dir);
             });
-            add("tabs", "The list of open tabs", null, true, "open tabs", () => File.Delete(TabSessionPath()));
+            add("tabs", "The list of open tabs", null, true, "open tabs", () => { _awayTabs.Clear(); File.Delete(TabSessionPath()); });
             add("recent", "Recent files and favourites",
                 CountLines(RecentFilesPath()) + CountLines(FavouriteFilesPath()) > 0 ? "" : "empty", true, "recent files", () =>
             {
@@ -100,6 +103,7 @@ namespace TypoZen
             add("bookmarks", "Bookmarks", CountLines(BookmarksPath()) + " document(s) with marks", false, "bookmarks", () =>
             {
                 _bookmarks = null;
+                foreach (var t in _tabs) t.Marks = null;
                 File.Delete(BookmarksPath());
             });
             add("words", "Words you added to the dictionary", UserWordCountLabel(), false, "added words",

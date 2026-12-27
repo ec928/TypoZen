@@ -79,12 +79,17 @@
             return markNameFromRaw((!pdfMarks() && blockIsMarkdown(block) && shownTextOfLine(raw.split('\n', 1)[0])) || raw);
         }
 
+        /** The words of a fingerprint, to compare: "3. milk" is still that item as "4. milk". */
+        function markKey(fp) {
+            return (fp.replace(/^\d+[.)]/, '') || fp).slice(0, MARK_FP_CHARS - 8);
+        }
+
         /** text → every block index holding that text, plus the block count it was built for. */
         function buildMarkFingerprintIndex(raws) {
             const n = raws ? raws.length : 0;
             const byFp = Object.create(null);
             for (let i = 0; i < n; i++) {
-                const fp = markFingerprint(raws[i]);
+                const fp = markKey(markFingerprint(raws[i]));
                 if (!fp) continue;
                 if (!byFp[fp]) byFp[fp] = [];
                 byFp[fp].push(i);
@@ -147,7 +152,7 @@
 
                 const want = m.fp ? String(m.fp) : '';
                 // No fingerprint: a mark stored before they existed. The index is all it has.
-                const next = want ? nearestOccurrence(idx.byFp[want], hint)
+                const next = want ? nearestOccurrence(idx.byFp[markKey(want)], hint)
                                   : (hint < n ? hint : -1);
                 m.block = next;
                 if (next >= 0) m.hint = next;
@@ -274,6 +279,9 @@
             // The gutter must work whether or not the pane has ever been opened, so it
             // is wired on every document rather than when the tab is first shown.
             wireMarkGutter();
+            clearTimeout(_marksDue);
+            _marksDue = null;
+            _linesTouched.clear();
             _marks = parseMarks(payload);
             sortMarks();
             renderMarks();
@@ -358,11 +366,116 @@
             if (!_marks || !_marks.length) return;
             if (!modelBlockCount()) return;
             resolveMarksAgainstModel(false);
-            // One that names itself says what is there now, not what was stored with it.
+            const raws = markBlockRaws(), again = _marksRedrawn === raws.length;
+            _marksRedrawn = -1;
+            let changed = false;
+            _marks.forEach(function (m) {
+                if (m.was == null) return;
+                if (m.block < 0 && again) m.block = m.hint;         // no line came or went: it is the one there, corrected
+                if (m.block < 0 || raws[m.block] === m.was) m.was = null;
+                else changed = true;
+            });
+            if (changed) settleMarksSoon();
+            nameMarks();
+            sortMarks();
+            renderMarks();
+        }
+
+        /** One that names itself says what is there now, not what was stored with it. */
+        function nameMarks() {
             _marks.forEach(function (m) {
                 if (m.block >= 0 && !m.named && !(m.e > m.s)) m.name = markNameAt(m.block);
             });
+        }
+
+        /* Marks follow the text as it is edited. They kept their line number and the words they were set on, so a line
+           put in above showed them on the wrong paragraph, and a corrected word lost them (2026-12-27). */
+        let _marksDue = null;
+        const _linesTouched = new Set();        // the lines written or put in since the marks were last settled
+
+        /* How many lines there were before the text was read into lines again (fromMarkdown); -1 for a new document. */
+        let _marksRedrawn = -1;
+        let _marksNewDocument = false;
+
+        /** Another document is on its way to the page: the marks here are still the last one's. */
+        function marksNewDocument() {
+            _marksNewDocument = true;
+            _marksRedrawn = -1;
+            _marks.forEach(function (m) { m.was = null; });
+        }
+
+        /** The whole text is about to be read into lines again. */
+        function marksBeforeReread(blocks) {
+            const fresh = _marksNewDocument;
+            _marksNewDocument = false;
+            if (fresh || !_marks.length || pdfMarks()) return;
+            if (_marksRedrawn < 0) _marksRedrawn = blocks.length;
+            _marks.forEach(function (m) {
+                const b = blocks[m.block];
+                if (b && m.was == null && markKey(markFingerprint(b.raw)) === markKey(m.fp)) m.was = b.raw;
+            });
+        }
+
+        /** Lines came (delta > 0) or went, from `from` on. A mark whose own line went is looked for by its words. */
+        function marksMoved(from, delta) {
+            if (!_marks.length || pdfMarks()) return;
+            const touched = Array.from(_linesTouched);
+            _linesTouched.clear();
+            touched.forEach(function (i) { if (i < from + Math.min(0, delta)) _linesTouched.add(i); else if (i >= from) _linesTouched.add(i + delta); });
+            for (let i = from; i < from + delta; i++) _linesTouched.add(i);
+            _marks.forEach(function (m) {
+                if (m.block >= from) m.block += delta;
+                else if (m.block >= from + delta) { m.hint = Math.max(0, from + delta); m.block = -1; m.was = null; }
+            });
+            settleMarksSoon();
+        }
+
+        /** Line `index` said `was` until now. */
+        function markedLineChanged(index, was) {
+            if (!_marks.length || pdfMarks()) return;
+            _linesTouched.add(index);
+            _marks.forEach(function (m) { if (m.block === index && m.was == null) m.was = was; });
+            settleMarksSoon();
+        }
+
+        function settleMarksSoon() {
+            const gen = window.__shownGen;
+            clearTimeout(_marksDue);
+            _marksDue = setTimeout(function () { if (gen === window.__shownGen) settleMarks(); }, 300);
+        }
+
+        function settleMarks() {
+            clearTimeout(_marksDue);
+            _marksDue = null;
+            invalidateMarkCaches();
+            const raws = markBlockRaws(), idx = markFingerprintIndex();
+            _marks.forEach(function (m) {
+                if (m.block < 0 || m.was == null) return;
+                // Its words on another line written just now: lines changed places, or a list was numbered again.
+                const key = markKey(markFingerprint(m.was));
+                if (markKey(markFingerprint(raws[m.block])) !== key) {
+                    const next = nearestOccurrence((idx.byFp[key] || []).filter(function (i) { return _linesTouched.has(i); }), m.block);
+                    if (next >= 0) m.block = next;
+                }
+                const now = String(raws[m.block] || ''), fp = markFingerprint(now);
+                // What it covered in each text the line has had: undo gives back a highlight whose words were deleted.
+                m.had = (m.had || []).slice(-50).concat({ raw: m.was, s: m.s, e: m.e, name: m.name });
+                const back = m.had.find(function (h) { return h.raw === now; });
+                if (back) { m.s = back.s; m.e = back.e; if (!m.named) m.name = back.name; }
+                else if (m.e > m.s) {
+                    const a = shownTextOfLine(m.was), b = shownTextOfLine(now), s = m.s, e = m.e;
+                    // What is put in right before or right after the words is not highlighted.
+                    m.s = b.endsWith(a.slice(s)) ? b.length - a.length + s : formatCaretMapOffset(a, b, s);
+                    m.e = b.startsWith(a.slice(0, e)) ? e : formatCaretMapOffset(a, b, e);
+                }
+                m.was = null;
+                if (fp) m.fp = fp;
+            });
+            _linesTouched.clear();
+            resolveMarksAgainstModel(true);
+            nameMarks();
             sortMarks();
+            persistMarks();
             renderMarks();
         }
 

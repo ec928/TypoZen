@@ -81,11 +81,28 @@
                 if (!e.repeat) postMsg(e.key === 'F11' ? 'shortcut:fullscreen' : 'shortcut:zen');
                 return;
             }
-            // Do not handle editor shortcuts while typing in Find
-            if (isFindBarOpen()) {
-                const t = e.target;
-                if (t && (t.id === 'findInput' || (t.closest && t.closest('#findBar')))) return;
+            // Zoom: host owns WebView2.ZoomFactor — page only requests (reliable when editor focused)
+            if ((e.ctrlKey || e.metaKey) && zoomOfKey(e)) {
+                e.preventDefault();
+                e.stopPropagation();
+                postMsg('zoom:' + zoomOfKey(e));
+                return;
             }
+            // Tabs: host owns DocTab list
+            if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'w') {
+                e.preventDefault();
+                e.stopPropagation();
+                postMsg('tab:close');
+                return;
+            }
+            if ((e.ctrlKey || e.metaKey) && e.key === 'Tab') {
+                e.preventDefault();
+                e.stopPropagation();
+                postMsg(e.shiftKey ? 'tab:prev' : 'tab:next');
+                return;
+            }
+            // The rest edit the document: not from a box, a dialog or the Find bar, whose keys are their own.
+            if (isTextUiInput(e.target) || (e.target && e.target.closest && e.target.closest('.tz-help-overlay, #findBar'))) return;
             // Insert switches between inserting and overwriting, as in Notepad. One mode
             // for both views; the caret turns into a block while overwriting.
             if (e.key === 'Insert' && !e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey) {
@@ -151,23 +168,6 @@
             else if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && /^Digit[1-6]$/.test(e.code || '')) {
                 e.preventDefault();
                 applyFormatting('h' + e.code.slice(5));
-            }
-            // Zoom: host owns WebView2.ZoomFactor — page only requests (reliable when editor focused)
-            else if ((e.ctrlKey || e.metaKey) && zoomOfKey(e)) {
-                e.preventDefault();
-                e.stopPropagation();
-                postMsg('zoom:' + zoomOfKey(e));
-            }
-            // Tabs: host owns DocTab list
-            else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'w') {
-                e.preventDefault();
-                e.stopPropagation();
-                postMsg('tab:close');
-            }
-            else if ((e.ctrlKey || e.metaKey) && e.key === 'Tab') {
-                e.preventDefault();
-                e.stopPropagation();
-                postMsg(e.shiftKey ? 'tab:prev' : 'tab:next');
             }
         });
 

@@ -39,8 +39,8 @@ namespace TypoZen
         }
 
         /// <summary>
-        /// What was asked for while a tab was changing, in the order asked. Asked for again, it goes last: that is the one to
-        /// end on. It kept its first turn, so a tab clicked last was not the one shown, and a click was dropped (2026-12-27).
+        /// What was asked for while a tab was changing, in the order asked. The same twice in a row is once. Nothing overtakes:
+        /// save, the next tab, save is two documents saved (2026-12-27).
         /// </summary>
         private readonly List<KeyValuePair<object, Action>> _tabOpsAsked = new List<KeyValuePair<object, Action>>();
         private bool _itsTurn;
@@ -55,7 +55,8 @@ namespace TypoZen
         private bool WaitsItsTurn(object what, Action run)
         {
             if (!TabsHeld && (_itsTurn || _tabOpsAsked.Count == 0)) return false;
-            _tabOpsAsked.RemoveAll(a => a.Key.Equals(what));
+            int n = _tabOpsAsked.Count;
+            if (n > 0 && _tabOpsAsked[n - 1].Key.Equals(what)) _tabOpsAsked.RemoveAt(n - 1);
             _tabOpsAsked.Add(new KeyValuePair<object, Action>(what, run));
             return true;
         }
@@ -204,7 +205,7 @@ namespace TypoZen
 
         private void NewTab()
         {
-            if (WaitsItsTurn("new tab", NewTab)) return;
+            if (WaitsItsTurn(new object(), NewTab)) return;      // each one asked for is another
             BeginTabOp();
             try
             {
@@ -380,12 +381,14 @@ namespace TypoZen
                 if (choice == WinForms.DialogResult.Cancel) return;
                 if (choice == WinForms.DialogResult.No)
                 {
-                    StampTabDisk(open, path, text);     // not asked about again until it changes once more
+                    open.DiskFingerprint = ContentFingerprint(text);     // not asked about again until it changes once more
                     text = null;
                 }
+                else text = ReadTextFileDetect(path, out encoding);      // it may have changed again behind the question
             }
 
             DocTab tab = ActivateTabForOpen(at);
+            if (open == null) tab.Marks = null;             // a blank tab, put to use
             if (kind != DocKind.Engine)
             {
                 tab.FilePath = path;
@@ -480,18 +483,18 @@ namespace TypoZen
         }
 
         /// <summary>The file changed on disk: the tab takes it, on screen at the place being read.</summary>
-        private void ReloadEngineTabFromDisk(DocTab tab, string diskText, string encodingName)
+        private bool ReloadEngineTabFromDisk(DocTab tab)
         {
-            if (tab == null || string.IsNullOrEmpty(tab.FilePath) || !File.Exists(tab.FilePath)) return;
+            if (tab == null || string.IsNullOrEmpty(tab.FilePath) || !File.Exists(tab.FilePath)) return false;
             try
             {
                 bool active = tab == ActiveTab();
                 if (active) SnapshotActiveTabView();
-                if (diskText == null) LoadTabFromDisk(tab);
-                else SetTabText(tab, diskText, string.IsNullOrEmpty(encodingName) ? tab.SourceEncoding ?? "UTF-8" : encodingName);
+                LoadTabFromDisk(tab);       // as it is now: it may have changed again since it was looked at
                 if (active) ShowTab(tab); else RebuildTabStrip();
+                return true;
             }
-            catch (Exception ex) { LogFault("reload from disk", ex); }
+            catch (Exception ex) { LogFault("reload from disk", ex); return false; }
         }
 
         // ---- Showing a tab ---------------------------------------------------------------
@@ -666,7 +669,12 @@ namespace TypoZen
             // it here, before this open is counted, so the sixth open is the slow one
             // and is open 1 of the next five. A theme redraw never reaches this method.
             if (_pdfOpens >= PdfRendererRefreshOpens) RetirePdfSurface();
-            if (!await EnsurePdfSurfaceAsync())
+            bool up;
+            BumpDocGen();                       // what it says from here is not about this tab
+            SendToAllPages("busy:1");           // the last document is still on screen, and no longer to be typed in
+            try { up = await EnsurePdfSurfaceAsync(); }
+            finally { SendToAllPages("busy:0"); }
+            if (!up)
             {
                 ShowSurface(Surface.Editor);
                 TellOpenFailed("Could not open the PDF reader.");
@@ -679,7 +687,7 @@ namespace TypoZen
             // and the file both land on that page.
             BumpDocGen();
             string path = FullPathOr(tab.FilePath);
-            int page = RememberedBookPosition(path);
+            int page = tab.ResumeBlock > 0 ? tab.ResumeBlock : RememberedBookPosition(path);     // as a book's (ShowBook)
             // Coming back to a PDF with unsaved changes: open the copy that holds them.
             string serve = tab.PdfEdited && !string.IsNullOrEmpty(tab.PdfStashPath) && File.Exists(tab.PdfStashPath)
                 ? tab.PdfStashPath : path;

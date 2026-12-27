@@ -32,10 +32,7 @@
             ['typewriterMode', () => !!state.typewriterMode, v => { state.typewriterMode = !!v; }],
             ['searchHistory', () => _searchHistory.slice(0, SEARCH_HISTORY_MAX), v => { if (Array.isArray(v)) setSearchHistory(v); }],
             ['lastSearchQuery', () => _lastSearchQuery || '', v => {
-                if (typeof v !== 'string') return;
-                _lastSearchQuery = v;
-                const box = document.getElementById('sidebarSearchInput');
-                if (box && !box.value) box.value = v;
+                if (typeof v === 'string') _lastSearchQuery = v;      // Alt+S puts it in the box; there already, it was searched for
             }],
             ['findMatchCase', () => findOption('findMatchCase').checked, v => { findOption('findMatchCase').checked = !!v; }],
             ['findWholeWord', () => findOption('findWholeWord').checked, v => { findOption('findWholeWord').checked = !!v; syncSearchOptionButtons(); }],

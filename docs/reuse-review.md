@@ -3,7 +3,7 @@
 What each release added, looked at one by one before it is built: is there already a function for this job? `docs/releasing.md`,
 "What to test". The newest is first. `node tests/reuse-review.mjs` lists what is new and prints the heading.
 
-## 0.33.9 since v0.33.9: 28 new, code ed67d0d9
+## 0.33.9 since v0.33.9: 47 new, code c7cfce36
 
 Installed on Ed's PC only, not released. About 740 lines fewer: the test code that only the archived tests used.
 
@@ -22,6 +22,18 @@ Installed on Ed's PC only, not released. About 740 lines fewer: the test code th
 - `stopResuming`: the same lines were in three places, stopping the return to a place. `readerMoved`: the one place that says when the reader
   has taken over, for every page turn, jump, key, click and wheel. Only typing had one (`tabCaretOvertaken`), which also keeps the cursor.
 - `CloseWindow`: the X, the Exit menu and the queue closed the window each on its own; not while it is closing already.
+- `documentTextNow`: the document's text for the window. The question "is it edited" and the taking of the text each read it their own way.
+- `holdTyping`: keys and drops held while a PDF starts or is written, when what is typed would be in no document. One message, `busy:`, for both.
+- `compositionstart` has work to do now: an input method's first letter is a letter typed, with the same calls as any other.
+- `marksMoved`, `markedLineChanged`: called from the two places where the model's lines move and change, so every edit is covered by one
+  path. `settleMarksSoon`, `settleMarks`: the marks put right once typing pauses, with the matcher and the caret mapping there already were.
+  `nameMarks`: written out in the load, needed by both. `markKey`: a line's words without its list number, for every comparison.
+  `marksBeforeReread`, `marksNewDocument`: the text read into lines again, of the same document or another.
+- `writePicturesInto` (`asData`): waits for a copy's pictures as printing does, and writes them into it.
+- `tzForgetImages` was `tzForgetMissingImages`: it forgets all three lists, not one.
+- `parts` (`end`) in `bookBlocksFromHtml`: the same loop was there twice; it keeps the container's own text now. `fileOf`: which file of a book.
+- `WriteKept`, `LinesIfThere`: beside `ReadIfThere`, which the settings, marks, places, recent files and session now all read through.
+- `OpenZip`: a Word file was opened in three places, none of which let Word have it open too.
 - `hasSearchHits`: whether a key belongs to the search. Three key handlers and the results list each read the matches, out of date after an edit.
 - `turnToPageOf`: three places each found an element's page and turned to it, and Find needed it too. One function for the four.
 - `refitPages`, with its `resize` listener and `refitSoon`: the pages laid out for a new size, still on the line being read. It replaces two

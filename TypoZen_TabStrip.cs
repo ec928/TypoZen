@@ -603,14 +603,14 @@ namespace TypoZen
         /// <summary>Move the tab at `from` to insertion slot `slot`; the active tab stays active.</summary>
         private void MoveTabToSlot(int from, int slot)
         {
-            if (_tabOpInProgress) return;
             if (from < 0 || from >= _tabs.Count) return;
+            DocTab moving = _tabs[from];
+            if (WaitsItsTurn("move", () => MoveTabToSlot(_tabs.IndexOf(moving), slot))) return;
             int to = slot > from ? slot - 1 : slot;
             if (to < 0) to = 0;
             if (to >= _tabs.Count) to = _tabs.Count - 1;
             if (to == from) { RebuildTabStrip(); return; }
             DocTab active = ActiveTab();
-            DocTab moving = _tabs[from];
             _tabs.RemoveAt(from);
             _tabs.Insert(to, moving);
             if (active != null) _activeTabIndex = _tabs.IndexOf(active);

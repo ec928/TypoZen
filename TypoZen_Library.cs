@@ -51,7 +51,7 @@ namespace TypoZen
         /// <summary>Show the Library surface over the active document without adding a tab.</summary>
         private void OpenLibrary()
         {
-            if (_tabOpInProgress) return;
+            if (WaitsItsTurn("library", OpenLibrary)) return;
             if (_librarySurfaceVisible)
             {
                 ShowLibrarySurface();

@@ -679,7 +679,7 @@
                 return;
             }
             if (isBook) {
-                if (!bookGoToHref(target, a.innerText || a.textContent || '')) {
+                if (!bookGoToHref(target, a.innerText || a.textContent || '', DocumentModel.modelIndexOfEl(a.closest('.block')))) {
                     window.showDebugTelemetry('book link went nowhere: ' + target);
                 }
                 return;

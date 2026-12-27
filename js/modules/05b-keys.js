@@ -46,7 +46,8 @@
         function onEditorKey(e) {
             // The browser's own spelling menu replaced the marker it had stored, not the word on
             // screen, and deleted paragraphs (2026-10-05). TypoZen's popover replaces words itself.
-            if (e.inputType === 'insertReplacementText') { e.preventDefault(); return; }
+            // Nor its own formatting (Ctrl+U): drawn, never saved.
+            if (/^(insertReplacementText|format)/.test(e.inputType)) { e.preventDefault(); return; }
             const k = keyPress(e);
             if (!k) return;
             noteCaretDirection(k);
@@ -470,7 +471,16 @@
         // ---- What the browser typed --------------------------------------------------------------
 
         // An input method shows half-formed text while its window is open: nothing is read until it is done.
-        editor.addEventListener('compositionstart', function () { window.isComposing = true; });
+        // Its first letter is a letter typed: the caret comes back on screen, and what is selected goes, as the
+        // document has it and not only the page (a long file has only part of itself on the page, 2026-12-27).
+        editor.addEventListener('compositionstart', function () {
+            if (editor.isContentEditable && !window.isComposing) {
+                bringCaretBack();
+                const edit = selectionEdit();
+                if (edit) { edit.typing = true; applyEdit(edit); }
+            }
+            window.isComposing = true;
+        });
         editor.addEventListener('compositionend', function () { window.isComposing = false; readTyping(); });
         editor.addEventListener('input', function (e) { if (!e.isComposing) readTyping(); });
 
@@ -571,7 +581,8 @@
                 from = start;
             } else if (item) {
                 const number = /^\d/.test(item[2]) ? parseInt(item[2], 10) + 1 + item[2].slice(-1) : item[2];
-                if (item[5].trim()) put = '\n' + item[1] + number + item[3] + (item[4] ? '[ ] ' : '');
+                // Before its words they go down as the item they are, tick and all.
+                if (item[5].trim() || after.trim()) put = '\n' + item[1] + number + item[3] + (item[4] && item[5].trim() ? '[ ] ' : item[4] || '');
                 else { from = start; put = '\n'; }
             } else if (quote && !inFence) {
                 if (quote[3].trim() || after.trim()) put = '\n' + quote[1] + quoteContinuation(quote[2]);

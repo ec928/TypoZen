@@ -74,6 +74,7 @@
                 syncModeSurface();
                 postViewState(currentViewState());
                 handleCommand('view_set:mode:source');
+                _hostText = content;
                 state.lastSavedContent = markDirty ? '\0__session_unsaved__' : content;
                 // Seed undo baseline immediately so typing before a deferred timer cannot
                 // leave the stack without a "loaded file" frame.
@@ -99,11 +100,8 @@
             // Baseline from the model after mount (matches later dirty checks) without
             // a full DOM walk via getMarkdownContent. Raw host string alone caused false
             // Unsaved when markdown round-trip differed only by trailing newlines.
-            if (markDirty) {
-                state.lastSavedContent = '\0__session_unsaved__';
-            } else {
-                state.lastSavedContent = DocumentModel.toMarkdown();
-            }
+            _hostText = DocumentModel.toMarkdown();
+            state.lastSavedContent = markDirty ? '\0__session_unsaved__' : _hostText;
             if (state.mode === 'source' && sourceEditor) {
                 sourceEditor.value = content;
                 // A new document starts at its top, caret included, as Preview's load does
@@ -357,6 +355,7 @@
             },
 
             fromMarkdown: function (text) {
+                marksBeforeReread(this.blocks);
                 const raws = splitMarkdownToBlockRaws(text);
                 this.partDrawn = false;
                 this.blocks = [];
@@ -399,7 +398,7 @@
                     coerceBlockRaw(raw);
                 const prev = this.blocks[index].raw;
                 this.blocks[index].raw = next;
-                if (next !== prev) warmPageChunkChanged(index);
+                if (next !== prev) { warmPageChunkChanged(index); markedLineChanged(index, prev); }
                 // Only discard a measured height when the text actually CHANGED.
                 // mountVirtWindow() calls syncMountedToModel() on every scroll frame,
                 // which lands here for every mounted block with identical text. Always
@@ -598,6 +597,7 @@
              */
             shiftMountedModelIndices: function (fromIndex, delta) {
                 if (!delta) return;
+                marksMoved(fromIndex, delta);
                 const nodes = editor.querySelectorAll('.block[data-model-index]');
                 for (let i = 0; i < nodes.length; i++) {
                     const v = parseInt(nodes[i].getAttribute('data-model-index'), 10);
@@ -1098,6 +1098,9 @@
                     HistoryManager.startWith(text);
                 }
                 _contentCache = text;
+                // Marks may have arrived before this document did, and an edit that draws it again moves lines.
+                invalidateMarkCaches();
+                resolveMarksAfterDocumentLoad();
             }
 
             /** The part of a long document that is on screen is laid out: the rest of the load. */
@@ -1110,9 +1113,6 @@
                 seedHistoryAndCache();
                 syncScratchEmpty();
                 updateOutline();
-                // Marks may have arrived before this document did; rescue any that had
-                // nothing to resolve against at the time.
-                resolveMarksAfterDocumentLoad();
                 tzRequestPendingImages(editor); tzScheduleImageRescan();
                 if (stickyWanted) restoreStickyDocumentLine(stickyWanted, false, stickyPad, stickyExact, stickyCaret);
             }

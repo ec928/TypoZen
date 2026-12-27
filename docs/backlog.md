@@ -14,6 +14,9 @@ back at line 31, and line 62, on screen before, was not. The layout and window s
 Tried by hand and not seen: 15 runs of typing at 31, Find or a jump, another tab, Source and back, in Scroll, Page and 2 Pages.
 Not looked at: full screen, which that run went in and out of. Line 31 is where the cursor was, so what puts the cursor back after a change of view
 (`placeHeldViewCaret`) is the first suspect. When looking, wait 2 seconds after a change of view: the window takes its size in two steps.
+Read since: a cursor at the start of the next page counted as on screen, and the view went to it (`viewCaretIsShown`, fixed 2026-12-27), which may
+have been this. If it comes again, the other suspect is that Source opens at the page's top line, so the line gone to lower on that page is forgotten
+(`_readingAnchor`, set again by `set_column_mode`) and a page that holds less by the time of coming back does not reach it.
 
 ## Delete ux-tour one day (Ed, 2026-12-27) -- **not now**
 

@@ -511,7 +511,8 @@
             return map;
         }
 
-        function bookGoToHref(href, linkText) {
+        /** `from`: the block the link is in. */
+        function bookGoToHref(href, linkText, from) {
             const raw = String(href == null ? '' : href);
             const file = bookNormalizeHref(raw);
             const hash = raw.indexOf('#') >= 0 ? raw.slice(raw.indexOf('#') + 1) : '';
@@ -532,7 +533,7 @@
             }
             // A bare "#id" means somewhere in the document already open.
             if (hash) {
-                const byId = findBookBlockWithId(hash);
+                const byId = findBookBlockWithId(hash, idx >= 0 ? idx : from);
                 if (byId >= 0) { idx = byId; hashHit = true; }
             }
 
@@ -578,20 +579,27 @@
                 re.lastIndex = 0;
                 while ((m = re.exec(r))) {
                     const id = m[1] || m[2] || m[3];
-                    // First wins: an anchor repeated later in the book is still first
-                    // encountered where the reader would expect to land.
-                    if (id && !Object.prototype.hasOwnProperty.call(map, id)) map[id] = i;
+                    if (!id) continue;
+                    if (!Object.prototype.hasOwnProperty.call(map, id)) map[id] = [];
+                    map[id].push(i);
                 }
             }
             return map;
         }
 
-        /** The block carrying a given anchor, or -1. */
-        function findBookBlockWithId(id) {
+        /**
+         * The block carrying a given anchor, or -1. An anchor belongs to one file of the book, and every chapter may have
+         * its "fn1": the one in the same file as block `near` first, or the first in the book.
+         */
+        function findBookBlockWithId(id, near) {
             if (!id || DocumentModel.kind !== 'epub') return -1;
             if (!_bookAnchorIndex) _bookAnchorIndex = buildBookAnchorIndex();
-            return Object.prototype.hasOwnProperty.call(_bookAnchorIndex, id)
-                ? _bookAnchorIndex[id] : -1;
+            const at = Object.prototype.hasOwnProperty.call(_bookAnchorIndex, id) ? _bookAnchorIndex[id] : [-1];
+            if (at.length === 1 || !(near >= 0)) return at[0];
+            const starts = Object.keys(_bookDocStarts).map(Number);
+            const fileOf = function (i) { return starts.filter(function (s) { return s <= i; }).length; };
+            const here = at.find(function (i) { return fileOf(i) === fileOf(near); });
+            return here == null ? at[0] : here;
         }
 
         /**
@@ -650,6 +658,24 @@
             if (!body) return out;
 
             const WRAP = /^(DIV|SECTION|ARTICLE|MAIN|BODY)$/;
+            const BLOCK = /^(DIV|SECTION|ARTICLE|MAIN|P|H[1-6]|UL|OL|DL|TABLE|BLOCKQUOTE|PRE|FIGURE|HR|ASIDE|NAV|HEADER|FOOTER)$/;
+            // Text of the container's own, between its children, is a paragraph too: it was left out of the book (2026-12-27).
+            const parts = function (el, depth) {
+                const own = Array.prototype.some.call(el.childNodes, function (n) { return n.nodeType === 3 && n.nodeValue.trim(); });
+                if (!own) {
+                    for (let i = 0; i < el.children.length; i++) push(el.children[i], depth + 1);
+                    return;
+                }
+                let run = null;
+                const end = function () { if (run && (run.textContent.trim() || run.querySelector(':not(br)'))) out.push(run.outerHTML); run = null; };
+                el.childNodes.forEach(function (n) {
+                    if (n.nodeType === 1 && BLOCK.test(n.tagName)) { end(); push(n, depth + 1); return; }
+                    if (!run) run = doc.createElement('div');
+                    if (!run.className && el.className) run.className = el.className;
+                    run.appendChild(n.cloneNode(true));
+                });
+                end();
+            };
             const push = function (el, depth) {
                 const kids = el.children;
                 // Descend through pure wrappers. Depth is capped because a book that nests
@@ -664,14 +690,14 @@
                     return;
                 }
                 if (depth < 3 && tagOk && kids.length > 3) {
-                    for (let i = 0; i < kids.length; i++) push(kids[i], depth + 1);
+                    parts(el, depth);
                     return;
                 }
                 // The text length only decides this last case, so it is measured only here.
                 // It used to be read for every element visited -- a full walk and a string
                 // for each of an omnibus's 45,000 paragraphs, used for none of them.
                 if (depth < 3 && tagOk && kids.length >= 2 && (el.textContent || '').length > 8000) {
-                    for (let i = 0; i < kids.length; i++) push(kids[i], depth + 1);
+                    parts(el, depth);
                     return;
                 }
                 const frag = el.outerHTML;

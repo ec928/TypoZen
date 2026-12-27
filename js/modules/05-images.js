@@ -41,9 +41,18 @@
             }
         }
 
-        /** A new document: anything it lacks gets one fresh request. */
+        /** Drawn again: anything it lacks gets one fresh request. */
         function tzForgetMissingImages() {
             for (const k in _tzImageMissing) delete _tzImageMissing[k];
+        }
+
+        /**
+         * A new document: its pictures are its own. "images/1.png" in another folder showed the last document's
+         * picture, and exported it (2026-12-27).
+         */
+        function tzForgetImages() {
+            tzForgetMissingImages();
+            [_tzImageData, _tzImageAsked].forEach(function (kept) { for (const k in kept) delete kept[k]; });
         }
 
         /** Apply bytes the host returned to every image referencing that path. */

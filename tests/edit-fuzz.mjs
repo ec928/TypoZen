@@ -67,6 +67,7 @@ try {
             return [+b.getAttribute('data-model-index'), r.toString().replace(/[\u200b\ufeff\n]/g, '').length];
         };
         const s = getSelection();
+        window.__spot = at;
         return { lines: DocumentModel.blocks.map(b => b.raw), a: at(s.anchorNode, s.anchorOffset), f: at(s.focusNode, s.focusOffset), text: s.toString().length,
             typing: document.activeElement === editor };
     });
@@ -97,6 +98,23 @@ try {
         return !!pt;
     }
     const slow = await page.createCDPSession();
+
+    // Every line about there that has words has its number highlighted. A mark stays with its line whatever is done
+    // round it: it kept its place in the count instead (2026-12-27).
+    await page.evaluate(() => {
+        for (let i = 1340; i < 1500; i++) {
+            const raw = DocumentModel.blocks[i].raw;
+            if (raw) _marks.push({ block: i, named: false, fp: markFingerprint(raw), name: raw.split(' ')[0], s: 0, e: raw.indexOf(' '), note: '' });
+        }
+    });
+    const checkMarks = async () => {
+        await new Promise(r => setTimeout(r, 700));
+        const wrong = await page.evaluate(() => _marks.filter(m => m.block >= 0 && m.e > m.s).map(m => {
+            const raw = (DocumentModel.blocks[m.block] || { raw: '' }).raw, own = DocumentModel.blocks.findIndex(b => b.raw.startsWith(m.name + ' '));
+            return own >= 0 && (own !== m.block || raw.slice(m.s, m.e) !== m.name) ? m.name + ' is line ' + own + ', its mark ' + m.block + ' [' + raw.slice(m.s, m.e) + ']' : '';
+        }).filter(Boolean));
+        if (wrong.length) problem(wrong.length + ' marks are not on their lines', wrong.slice(0, 4).join('; '));
+    };
 
     await page.evaluate(i => goToModelBlock(i), 1400);
     await settled(page);
@@ -140,6 +158,10 @@ try {
             const c = pick(WORDS) + ' ' + pick(WORDS); name = 'burst "' + c + '" Enter Backspace';
             run = async () => { for (const ch of c) await kb.press(ch === ' ' ? 'Space' : ch); await kb.press('Enter'); await kb.press('Backspace'); }; want = cut([c]);
             if (!L[e[0]].slice(e[1]).trim()) want = cut([c]), want.lines[want.caret[0]] = want.lines[want.caret[0]].slice(0, want.caret[1]);
+        } else if (k < 11) {        // an input method: its text is on the page before it is chosen (2026-12-27)
+            if (unseen) continue;
+            name = 'input method'; want = cut(['日本']);
+            run = async () => { await slow.send('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: 'Process', windowsVirtualKeyCode: 229 }); await slow.send('Input.imeSetComposition', { text: 'に', selectionStart: 1, selectionEnd: 1 }); await slow.send('Input.insertText', { text: '日本' }); };
         } else if (k < 26) { const c = pick('abcdefghijklmnopqrstuvwxyz'.split('')); name = 'type ' + c; run = () => kb.press(c); want = cut([c]); }
         else if (k < 31) { if (unseen) continue; name = 'space'; run = () => kb.press('Space'); want = cut([' ']); }
         else if (k < 40) { if (unseen) continue; name = 'Enter'; run = () => kb.press('Enter'); want = cut(['', '']); if (!L[e[0]].slice(e[1]).trim()) want.lines[want.caret[0]] = ''; }
@@ -158,11 +180,22 @@ try {
             name = 'Shift+' + key + ' x' + n; run = async () => { for (let i = 0; i < n; i++) await chord(['Shift'], key); }; want = { lines: L, caret: null };
         } else if (k < 86) {
             if (unseen) continue;
-            const t = pick([['one'], ['one', 'two'], ['one', '', 'three'], ['one', 'two', 'three', 'four']]);
+            const t = pick([['one'], ['one', 'two'], ['one', '', 'three'], ['one', 'two', 'three', 'four'],
+                ['Please reply before Friday afternoon.', '', 'Details below.', '', 'Please reply before Friday afternoon.']]);
             name = 'paste ' + t.length; run = async () => { await page.evaluate(x => navigator.clipboard.writeText(x), t.join('\n')); await chord(['Control'], 'v'); }; want = cut(t);
         } else if (k < 88) { if (!sel) continue; name = 'Ctrl+X'; run = () => chord(['Control'], 'x'); want = cut(['']); }
         else if (k < 93) { const n = 1 + int(3); name = 'undo then redo x' + n; run = async () => { for (let i = 0; i < n; i++) await chord(['Control'], 'z'); await settled(page); for (let i = 0; i < n; i++) await chord(['Control'], 'y'); }; want = { lines: L, caret: null }; if (!log.some(x => /type|Enter|paste/.test(x))) continue; }
         else if (k < 95) { const key = pick(['PageDown', 'PageUp']); name = key; run = () => kb.press(key); want = { lines: L, caret: null }; }
+        else if (k < 96) {          // text dropped from another program goes where it is let go
+            const pt = await pointSomewhere(); if (!pt) continue;
+            const to = await page.evaluate(p => { const r = document.caretRangeFromPoint(p.x, p.y); return r && __spot(r.startContainer, r.startOffset); }, pt);
+            if (!to || !L[to[0]].slice(to[1]).trim()) continue;
+            s = e = to; want = cut(['dropped', 'here ']); name = 'drop at ' + to.join(':');
+            run = () => page.evaluate(p => {
+                const d = new DataTransfer(); d.setData('text/plain', 'dropped\nhere ');
+                document.elementFromPoint(p.x, p.y).dispatchEvent(new DragEvent('drop', { dataTransfer: d, clientX: p.x, clientY: p.y, bubbles: true, cancelable: true }));
+            }, pt);
+        }
         else if (k < 97) { name = 'click'; run = clickSomewhere; want = { lines: L, caret: null }; }
         else if (k < 98) {
             // A search's only match is edited away and a key pressed at once, before it is searched again (2026-12-27).
@@ -217,6 +250,7 @@ try {
 
     const now = (await read()).lines.join('\n'), saved = await page.evaluate(() => getMarkdownContent(false));
     if (saved !== now) problem('what would be saved is not the document');
+    await checkMarks();
     await slow.send('Emulation.setCPUThrottlingRate', { rate: 1 });
     await page.evaluate(() => { closeFindBar(); handleCommand('clear_search'); });
     // A long file keeps its last 48 steps (HistoryManager), so undo is checked on 25 more edits: every
@@ -237,6 +271,7 @@ try {
         const g = now2.split('\n'), w = before.split('\n'); let i = 0; while (g[i] === w[i] && i < g.length) i++;
         problem('undo did not give back the document (' + steps + ' undos)', `line ${i}: got ${JSON.stringify(g.slice(i, i + 3)).slice(0, 200)} want ${JSON.stringify(w.slice(i, i + 3)).slice(0, 200)}\n         ` + log.join(' '));
     }
+    await checkMarks();
 } finally {
     await browser.close();
 }

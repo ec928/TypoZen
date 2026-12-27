@@ -135,6 +135,7 @@
             for (let i = 0; i < at && i < lines.length; i++) sticky += linesInBlockRaw(lines[i]);
             const was = HistoryManager.isRestoring;
             HistoryManager.isRestoring = true;
+            if (_marksDue) settleMarks();
             try {
                 loadMarkdownContent(lines.join('\n'), {
                     stickyLine: sticky, stickyCaret: opts.offset | 0,

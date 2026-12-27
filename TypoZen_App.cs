@@ -751,6 +751,8 @@ namespace TypoZen
             public string FilePath;   // null = untitled
             /// <summary>Folder key for images pasted before the document had a path.</summary>
             public string PendingKey;
+            /// <summary>Its marks while they are in no file: no name yet, or Privacy Mode. They were lost with a change of tab.</summary>
+            public string Marks;
             public string Content;   // last known markdown (empty for Book / Native)
             public bool IsDirty;
             /// <summary>This tab across a restart: in the session file, and its recovery copy's name.</summary>
@@ -797,7 +799,6 @@ namespace TypoZen
             public DateTime DiskWriteTimeUtc = DateTime.MinValue;
             public long DiskLength = -1;
             public int DiskFingerprint;
-            public bool DiskConflict; // dirty + disk newer; prompt when the tab is shown
             /// <summary>
             /// A PDF with annotations or form entries not yet saved (Phase 4). Separate from
             /// IsDirty, which every read-only rule forces false for a PDF.
@@ -836,7 +837,9 @@ namespace TypoZen
         private readonly HashSet<string> _pendingDiskChecks =
             new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         private DispatcherTimer _diskDebounceTimer;
-        private const int MaxSessionTabs = 24;
+        /// <summary>Tabs of the last session whose file could not be reached: path, and its lines in the session file.</summary>
+        private readonly List<KeyValuePair<string, string>> _awayTabs = new List<KeyValuePair<string, string>>();
+        private const int MaxSessionTabs = 500;      // a damaged file's count; it was 24, and the 25th tab did not come back
 
         // File → Open Recent (persisted separately from prefs JSON regex patches)
         private const int MaxRecentFiles = 12;
@@ -1488,6 +1491,13 @@ namespace TypoZen
             LaunchRequest req = _pendingLaunch;
             if (req == null || !req.HasOpenHints) return;
             if (_webView == null || _webView.CoreWebView2 == null) return;
+            if (WaitsItsTurn("hints", ApplyPendingLaunchHints)) return;
+            // Its file only: it is not up yet, or the reader has gone to another.
+            if (!string.IsNullOrEmpty(req.FilePath) && IndexOfTabPath(req.FilePath) != _activeTabIndex)
+            {
+                if (_launchHintPasses > 0) _pendingLaunch = null;
+                return;
+            }
 
             if (req.Reader)
                 SendMsg("cmd:view_set:mode:reader");
@@ -2663,6 +2673,7 @@ namespace TypoZen
                 }
 
                 var pending = GetDirtyTabs();
+                var declined = new List<DocTab>();      // let go only once it is closing: Cancel on the next one keeps them
                 for (int i = 0; i < pending.Count; i++)
                 {
                     var tab = pending[i];
@@ -2681,7 +2692,7 @@ namespace TypoZen
                     }
                     if (res == WinForms.DialogResult.No)
                     {
-                        DiscardTabEdits(tab);
+                        declined.Add(tab);
                         continue;
                     }
                     // Active dirty tab: require a successful pull before write when possible.
@@ -2702,6 +2713,8 @@ namespace TypoZen
                             }
                             if (sure != WinForms.DialogResult.Yes)
                                 continue;
+                            // Sent as it was typed; the other is from the last save.
+                            if (!synced && tab.RecoveryText != null) tab.Content = tab.RecoveryText;
                         }
                     }
                     if (!SaveTabNow(tab, false))
@@ -2718,6 +2731,7 @@ namespace TypoZen
                     return;
                 }
 
+                foreach (var tab in declined) DiscardTabEdits(tab);
                 _isDirty = false;
                 _unsavedTextSettled = true;   // the only way out that has asked about all of it
                 SaveWindowState();
@@ -3212,8 +3226,8 @@ namespace TypoZen
                 string.Equals(path, FullPathOr(tab.FilePath), StringComparison.OrdinalIgnoreCase);
             if (overwritingOwnFile)
             {
-                string ignored, ignoredEnc;
-                if (EngineDiskTextChanged(tab, path, out ignored, out ignoredEnc))
+                string ignored;
+                if (EngineDiskTextChanged(tab, path, out ignored))
                 {
                     WinForms.DialogResult overwrite;
                     if (!TryDiskPromptStub(out overwrite)) overwrite = ThemedPrompt.Show(
@@ -3262,11 +3276,18 @@ namespace TypoZen
                     foreach (var kv in imgRewrites) { SafeFile.Delete(Path.Combine(dir, kv.Value.Replace('/', '\\'))); }
                 }
                 catch (Exception fine) { Fault.Expected("the file may be gone or in use", fine); }
+                if (_autosaving) throw;         // says so once, not at every pause
                 ThemedPrompt.Show("Error saving file: " + ex.Message, "Error",
                     WinForms.MessageBoxButtons.OK, WinForms.MessageBoxIcon.Error);
                 return false;
             }
 
+            if (!string.Equals(path, FullPathOr(tab.FilePath), StringComparison.OrdinalIgnoreCase))
+            {
+                string marks = tab.Marks ?? RememberedBookmarks(FullPathOr(tab.FilePath));
+                if (marks.Length > 0) RememberBookmarks(path, marks);
+                if (!SuppressDocumentTraces()) tab.Marks = null;
+            }
             tab.FilePath = path;
             tab.IsDirty = false;
             // Written as UTF-8: what is on disk now reads back as plain UTF-8.
@@ -3277,7 +3298,8 @@ namespace TypoZen
             try { SyncDiskWatchers(); } catch (Exception fault) { Fault.Report(fault); }
             // Images removed from the document are now unreferenced — recycle them. Not for
             // HTML or code: TypoZen put no pictures there, so they are not its to remove.
-            if (!IsCodePath(path)) PruneOrphanedAssets(path, tab.Content);
+            // Nor by itself: what was cut may be about to be pasted. Nor with another tab on screen, whose text is not known here.
+            if (!_autosaving && tab == ActiveTab() && !IsCodePath(path)) PruneOrphanedAssets(path, tab.Content);
 
             bool isActive = (ActiveTab() != null && ActiveTab() == tab);
             // The page's own copy of the text still has the pending links; rewrite them
@@ -3339,9 +3361,7 @@ namespace TypoZen
             _bookPositionsOrder.Clear();
             try
             {
-                string path = BookPositionsPath();
-                if (!File.Exists(path)) return;
-                foreach (string line in File.ReadAllLines(path))
+                foreach (string line in LinesIfThere(BookPositionsPath()))
                 {
                     // "<block>\t<path>", newest first
                     int tab = line.IndexOf('\t');
@@ -3368,7 +3388,7 @@ namespace TypoZen
                 var sb = new StringBuilder();
                 foreach (string key in _bookPositionsOrder.Newest(_bookPositions.Keys, MaxRememberedBooks))
                     sb.AppendLine(_bookPositions[key] + "\t" + key);
-                SafeFile.Write(BookPositionsPath(), sb.ToString());
+                WriteKept(BookPositionsPath(), sb.ToString());
             }
             catch (Exception fault) { Fault.Report(fault); }
         }
@@ -3823,9 +3843,7 @@ namespace TypoZen
             _bookmarksOrder.Clear();
             try
             {
-                string path = BookmarksPath();
-                if (!File.Exists(path)) return;
-                foreach (string line in File.ReadAllLines(path))
+                foreach (string line in LinesIfThere(BookmarksPath()))
                 {
                     // "<path>\t<payload>" — path first here, unlike book_positions, because
                     // the payload is the variable-length part and a split on the first tab
@@ -3853,7 +3871,7 @@ namespace TypoZen
                 var sb = new StringBuilder();
                 foreach (string key in _bookmarksOrder.Newest(_bookmarks.Keys, MaxBookmarkDocs))
                     sb.AppendLine(key + "\t" + _bookmarks[key]);
-                SafeFile.Write(BookmarksPath(), sb.ToString());
+                WriteKept(BookmarksPath(), sb.ToString());
             }
             catch (Exception fault) { Fault.Report(fault); }
         }
@@ -3901,8 +3919,8 @@ namespace TypoZen
         private void SendBookmarksForCurrentDocument()
         {
             string p = _currentFilePath;
-            string payload = "";
-            if (!string.IsNullOrEmpty(p))
+            string payload = ActiveTab().Marks;
+            if (payload == null && !string.IsNullOrEmpty(p))
             {
                 try { payload = RememberedBookmarks(Path.GetFullPath(p)); } catch (Exception fault) { Fault.Report(fault); }
             }
@@ -3968,7 +3986,6 @@ namespace TypoZen
         private void StampTabDisk(DocTab tab, string path, string diskText)
         {
             if (tab == null) return;
-            tab.DiskConflict = false;
             tab.DiskFingerprint = ContentFingerprint(diskText ?? "");
             if (string.IsNullOrEmpty(path) || !File.Exists(path))
             {
@@ -4025,24 +4042,23 @@ namespace TypoZen
         }
 
         /// <summary>
-        /// Fast path: length and write-time still match the stamp. 2 s slop covers FAT
-        /// resolution and OneDrive restamping a file it did not rewrite.
+        /// Fast path: length and write-time still match the stamp. Any other time and the text is compared, which is
+        /// what tells OneDrive's restamping from a change. Two seconds' grace hid a change of the same length (2026-12-27).
         /// </summary>
         private static bool DiskStampMatches(DocTab tab, FileInfo fi)
         {
             if (tab == null || fi == null || tab.DiskLength < 0) return false;
             if (fi.Length != tab.DiskLength) return false;
-            return Math.Abs((fi.LastWriteTimeUtc - tab.DiskWriteTimeUtc).TotalSeconds) < 2.0;
+            return fi.LastWriteTimeUtc == tab.DiskWriteTimeUtc;
         }
 
         /// <summary>
         /// True when the file's text is not the text we last loaded or saved.
         /// OneDrive mtime-only noise is restamped and returns false.
         /// </summary>
-        private bool EngineDiskTextChanged(DocTab tab, string path, out string diskText, out string encodingName)
+        private bool EngineDiskTextChanged(DocTab tab, string path, out string diskText)
         {
             diskText = null;
-            encodingName = null;
             if (!IsEngineDiskTab(tab) || string.IsNullOrEmpty(path)) return false;
             if (!File.Exists(path)) return false;
             FileInfo fi;
@@ -4051,12 +4067,14 @@ namespace TypoZen
             if (DiskStampMatches(tab, fi)) return false;
             try
             {
-                diskText = ReadTextFileDetect(path, out encodingName);
+                string encoding;
+                diskText = ReadTextFileDetect(path, out encoding);
             }
             catch (Exception fine) { Fault.Expected("the file may be gone or in use", fine); return false; }
             if (ContentFingerprint(diskText ?? "") == tab.DiskFingerprint)
             {
-                StampTabDisk(tab, path, diskText);
+                tab.DiskWriteTimeUtc = fi.LastWriteTimeUtc;     // from before it was read: a change since is still to be seen
+                tab.DiskLength = fi.Length;
                 return false;
             }
             return true;
@@ -4098,8 +4116,7 @@ namespace TypoZen
         }
 
         /// <summary>
-        /// Background dirty tabs only raise DiskConflict; the prompt waits until
-        /// that tab is shown. Clean tabs reload without asking.
+        /// A background tab with unsaved text is asked about when it is shown. Clean tabs reload without asking.
         /// </summary>
         private void CheckAllEngineTabsDisk()
         {
@@ -4122,12 +4139,7 @@ namespace TypoZen
 
             string path = tab.FilePath;
             string diskText;
-            string encodingName;
-            if (!EngineDiskTextChanged(tab, path, out diskText, out encodingName))
-            {
-                tab.DiskConflict = false;
-                return;
-            }
+            if (!EngineDiskTextChanged(tab, path, out diskText)) return;
 
             bool active = (ActiveTab() != null
                 && ActiveTab() == tab);
@@ -4151,18 +4163,17 @@ namespace TypoZen
 
             if (looksClean)
             {
-                ReloadEngineTabFromDisk(tab, diskText, encodingName);
+                ReloadEngineTabFromDisk(tab);
                 return;
             }
 
-            tab.DiskConflict = true;
             if (!canPrompt) return;
             BeginTabOp();           // no close, and no other tab, behind the question
-            try { PromptDiskNewer(tab, diskText, encodingName); }
+            try { PromptDiskNewer(tab, diskText); }
             finally { EndTabOp(); }
         }
 
-        private void PromptDiskNewer(DocTab tab, string diskText, string encodingName)
+        private void PromptDiskNewer(DocTab tab, string diskText)
         {
             if (tab == null) return;
             WinForms.DialogResult choice;
@@ -4182,17 +4193,17 @@ namespace TypoZen
             try
             {
                 if (choice == WinForms.DialogResult.Yes)
-                    ReloadEngineTabFromDisk(tab, diskText, encodingName);
+                {
+                    if (!ReloadEngineTabFromDisk(tab)) TellOpenFailed("It could not be read just now: " + Path.GetFileName(tab.FilePath) + "\n\nYour text is as it was.");
+                }
                 else if (choice == WinForms.DialogResult.No)
-                    StampTabDisk(tab, tab.FilePath, diskText); // accept; don't nag until another change
-                else
+                    tab.DiskFingerprint = ContentFingerprint(diskText); // this text is known; a later one is asked about
+                else if (SyncActiveTabFromEditor())         // only the tab on screen is asked about
                     SaveTabNow(tab, true);
+                else
+                    NotifyEditorSyncFailedForSave();
             }
-            finally
-            {
-                _diskCheckBusy = false;
-                tab.DiskConflict = false;
-            }
+            finally { _diskCheckBusy = false; }
         }
 
         private void QueueDiskPathCheck(string path)
@@ -4350,7 +4361,8 @@ namespace TypoZen
                 var sb = new StringBuilder();
                 sb.AppendLine("TZTABS1");
                 sb.AppendLine("active=" + active);
-                sb.AppendLine("count=" + n);
+                _awayTabs.RemoveAll(a => IndexOfTabPath(a.Key) >= 0);
+                sb.AppendLine("count=" + (n + _awayTabs.Count));
                 sb.AppendLine();
 
                 var writes = new List<TabBodyWriteInfo>();
@@ -4395,12 +4407,14 @@ namespace TypoZen
                     sb.AppendLine();
                 }
 
+                for (int i = 0; i < _awayTabs.Count; i++) sb.AppendLine("[tab " + (n + i) + "]").AppendLine(_awayTabs[i].Value);
                 string indexText = sb.ToString();
 
                 Action writeAct = () =>
                 {
                     lock (_sessionWriteLock)
                     {
+                        if (_unread.Contains(sessionPath)) return;      // the texts it names go with it
                         try
                         {
                             if (!Directory.Exists(cache)) Directory.CreateDirectory(cache);
@@ -4517,8 +4531,7 @@ namespace TypoZen
             try
             {
                 string path = TabSessionPath();
-                if (!File.Exists(path)) return false;
-                string text = File.ReadAllText(path, Encoding.UTF8);
+                string text = ReadIfThere(path);
                 if (string.IsNullOrEmpty(text) || !text.StartsWith("TZTABS1", StringComparison.Ordinal)) return false;
 
                 string bodyDir = TabSessionBodiesDir();
@@ -4535,8 +4548,11 @@ namespace TypoZen
                 if (count > MaxSessionTabs) count = MaxSessionTabs;
 
                 var restored = new List<DocTab>();
+                int land = 0;
+                _awayTabs.Clear();
                 for (int t = 0; t < count; t++)
                 {
+                    if (t == active) land = restored.Count;      // some may not come back
                     string prefix = "[tab " + t + "]";
                     int start = -1;
                     for (int i = 0; i < lines.Length; i++)
@@ -4558,10 +4574,12 @@ namespace TypoZen
                     string scrollTok = "";
                     string bookTitle = "";
                     string tabKey = "";
+                    var asWritten = new StringBuilder();
                     for (int i = start; i < lines.Length; i++)
                     {
                         string line = lines[i].TrimEnd();
                         if (line.StartsWith("[tab ", StringComparison.Ordinal)) break;
+                        if (line.Length > 0 && !line.StartsWith("body=", StringComparison.Ordinal)) asWritten.AppendLine(line);
                         if (line.StartsWith("path=", StringComparison.Ordinal)) tabPath = line.Substring(5);
                         else if (line.StartsWith("dirty=", StringComparison.Ordinal)) dirty = line.Substring(6) == "1";
                         else if (line.StartsWith("kind=", StringComparison.Ordinal)) kindTok = line.Substring(5);
@@ -4577,6 +4595,13 @@ namespace TypoZen
                         else if (line.StartsWith("key=", StringComparison.Ordinal)) tabKey = line.Substring(4).Trim();
                     }
 
+                    // On a drive that is not there now, or held by another program: kept in the list for the next start.
+                    Action away = () => _awayTabs.Add(new KeyValuePair<string, string>(tabPath, asWritten.ToString()));
+                    if (bodyName.Length == 0 && Path.IsPathRooted(tabPath) && !Directory.Exists(Path.GetPathRoot(tabPath)))
+                    {
+                        away();
+                        continue;
+                    }
                     var tab = new DocTab
                     {
                         Id = _nextTabId++,
@@ -4672,7 +4697,8 @@ namespace TypoZen
                         catch (Exception fine)
                         {
                             Fault.Expected("the file may be gone or in use", fine);
-                            continue; // skip unreadable file
+                            away();
+                            continue;
                         }
                     }
                     else
@@ -4695,9 +4721,7 @@ namespace TypoZen
                 _tabs.Clear();
                 for (int i = 0; i < restored.Count; i++)
                     _tabs.Add(restored[i]);
-                if (active < 0) active = 0;
-                if (active >= _tabs.Count) active = _tabs.Count - 1;
-                _activeTabIndex = active;
+                _activeTabIndex = Math.Min(land, _tabs.Count - 1);
                 // Do not ShowTab here. This runs inside WebMessageReceived
                 // ("ready"), and posting load_content from that handler can leave the
                 // page on its onload Welcome while the strip already names the file.
@@ -4731,13 +4755,15 @@ namespace TypoZen
                 CloseLibrary(disposeWebView: false);
                 return;
             }
-            if (WaitsItsTurn("tab " + delta, () => CycleTab(delta))) return;
+            // Pressed three times while a tab is changing, three tabs on, in one step. What was asked for in between
+            // (close this one) is not overtaken.
+            var last = _tabOpsAsked.Count == 0 || _itsTurn ? null : _tabOpsAsked[_tabOpsAsked.Count - 1].Key as int[];
+            if (last != null) { last[0] += delta; return; }
+            var by = new[] { delta };
+            if (WaitsItsTurn(by, () => CycleTab(by[0]))) return;
             EnsureAtLeastOneTab();
-            if (_tabs.Count <= 1) return;
-            int n = _tabs.Count;
-            int next = (_activeTabIndex + delta) % n;
-            if (next < 0) next += n;
-            SwitchToTab(next);
+            int n = _tabs.Count, next = ((_activeTabIndex + delta) % n + n) % n;
+            if (next != _activeTabIndex) SwitchToTab(next);
         }
 
         private string RecentFilesPath()
@@ -4762,8 +4788,8 @@ namespace TypoZen
             into.Clear();
             try
             {
-                if (!File.Exists(path)) return;
-                string json = File.ReadAllText(path, Encoding.UTF8);
+                string json = ReadIfThere(path);
+                if (json == null) return;
                 // Simple ["path1","path2"] parser — no nested objects
                 foreach (Match m in Regex.Matches(json, @"\""((?:\\.|[^\""])*)\"""))
                 {
@@ -4807,7 +4833,7 @@ namespace TypoZen
                     sb.Append('"').Append(p).Append('"');
                 }
                 sb.Append(']');
-                SafeFile.Write(path, sb.ToString());
+                WriteKept(path, sb.ToString());
             }
             catch (Exception fault) { Fault.Report(fault); }
         }
@@ -6953,29 +6979,30 @@ namespace TypoZen
                 var referenced = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
                 CollectAssetNames(savedContent, assetDirName, files, referenced);
                 if (referenced.Count == files.Count) return;
+                long toRead = 20000000;
                 foreach (string sibling in Directory.GetFiles(docDir))
                 {
                     if (string.Equals(Path.GetFullPath(sibling), full, StringComparison.OrdinalIgnoreCase)) continue;
+                    // Every other document here too: a paragraph copied into one brings its picture's link (2026-12-27).
                     if (!Path.GetFileName(sibling).StartsWith(baseName + ".", StringComparison.OrdinalIgnoreCase)
-                        && !string.Equals(AssetFolderName(sibling), assetDirName, StringComparison.OrdinalIgnoreCase)) continue;
+                        && !IsHtmlPath(sibling)
+                        && Array.IndexOf(new[] { ".md", ".markdown", ".txt" }, Path.GetExtension(sibling).ToLowerInvariant()) < 0) continue;
                     // A book, a PDF, a picture or a video of the same name links to nothing here.
                     if (IsBookPath(sibling) || IsPdfPath(sibling)
                         || (IsNativePath(sibling) && !IsHtmlPath(sibling))) continue;
-                    // Too big to read during a save (notes.zip): not known, so nothing is recycled.
-                    if (new FileInfo(sibling).Length > 20000000) return;
+                    // Too much to read during a save (notes.zip, hundreds of notes), or in the cloud only: not known,
+                    // so nothing is recycled.
+                    var info = new FileInfo(sibling);
+                    toRead -= info.Length + 40000;
+                    if (toRead < 0 || (info.Attributes & FileAttributes.Offline) != 0) return;
                     string enc;
                     CollectAssetNames(ReadTextFileDetect(sibling, out enc), assetDirName, files, referenced);
                 }
-                // Open tabs may still hold unsaved image refs for this asset folder.
-                for (int ti = 0; ti < _tabs.Count; ti++)
-                {
-                    var t = _tabs[ti];
-                    if (t == null || string.IsNullOrEmpty(t.FilePath)) continue;
-                    string tFull = Path.GetFullPath(t.FilePath);
-                    if (string.Equals(tFull, full, StringComparison.OrdinalIgnoreCase)) continue;
-                    if (!string.Equals(Path.GetDirectoryName(tFull), docDir, StringComparison.OrdinalIgnoreCase)) continue;
-                    CollectAssetNames(t.Content, assetDirName, files, referenced);
-                }
+                // Moved to another tab, which may not have a file yet, or cut and not pasted yet.
+                foreach (var t in _tabs)
+                    if (IndexOfTabPath(full) != _tabs.IndexOf(t)) CollectAssetNames(t.Content, assetDirName, files, referenced);
+                try { CollectAssetNames(WinForms.Clipboard.GetText(), assetDirName, files, referenced); }
+                catch (Exception fine) { Fault.Expected("another program can hold the clipboard", fine); return; }
 
                 int recycled = 0;
                 foreach (string file in Directory.GetFiles(assetDir))
@@ -8386,11 +8413,10 @@ namespace TypoZen
             // Saving refuses a read-only file with a message; autosave must not raise it
             // every few seconds. Ctrl+S still explains.
             if (IsReadOnlyFile(tab.FilePath)) return;
-            string ignored, ignoredEnc;
-            if (EngineDiskTextChanged(tab, tab.FilePath, out ignored, out ignoredEnc))
+            string ignored;
+            if (EngineDiskTextChanged(tab, tab.FilePath, out ignored))
             {
                 // Never unattended-overwrite an external edit. Prompt if we can.
-                tab.DiskConflict = true;
                 CheckEngineTabDisk(tab, true);
                 return;
             }
@@ -9239,15 +9265,9 @@ namespace TypoZen
                 if (_webView == null || _webView.CoreWebView2 == null) return null;
                 if (timeoutMs > 15000) timeoutMs = 15000;
 
-                // Fast path: source mode returns textarea value in one shot (large docs open there).
+                // Fast path: all of it in one shot.
                 string tagged = ExecuteScriptBlocking(
-                    PageScript(UnlessOnPage() +
-                    "  if (state && state.mode === 'source' && sourceEditor) {" +
-                    "    var c = sourceEditor.value || '';" +
-                    "    return (c !== state.lastSavedContent ? '1' : '0') + c;" +
-                    "  }" +
-                    "  return getDocumentStateTagged();", "null"),
-                    timeoutMs);
+                    PageScript(UnlessOnPage() + "return getDocumentStateTagged();", "null"), timeoutMs);
                 if (tagged != null) return tagged;
 
                 // Chunked fallback with tight budget (save path only typically).
@@ -9976,6 +9996,7 @@ namespace TypoZen
             clean = false;
             string job = Guid.NewGuid().ToString("N");
             _pdfWriteJobs[job] = target;
+            SendToAllPages("busy:1");       // a form filled in as it is written was not in it, and was marked saved
             try
             {
                 string started = ExecuteScriptBlocking(
@@ -9994,7 +10015,7 @@ namespace TypoZen
                 error = "it took longer than " + (timeoutMs / 1000) + " seconds";
                 return false;
             }
-            finally { _pdfWriteJobs.Remove(job); }
+            finally { _pdfWriteJobs.Remove(job); SendToAllPages("busy:0"); }
         }
 
         /// <summary>A PDF the page is handing over for a save or a stash: written atomically.</summary>
@@ -10977,11 +10998,11 @@ namespace TypoZen
         /// </summary>
         private void SaveFromShortcut(bool asNew)
         {
+            // What it saves is asked when its turn comes, of the tab on screen then.
+            if (WaitsItsTurn(asNew ? "save as" : "save", () => SaveFromShortcut(asNew))) return;
             bool native, book;
             ActiveDocumentKind(out native, out book);
             if (native || (book && !ActiveIsPdf())) return;
-            // A PDF with nothing changed has nothing for Save to do (its menu item is greyed).
-            if (!asNew && ActiveIsPdf() && !ActivePdfEdited()) return;
             if (asNew) SaveFileAs(); else SaveFile();
         }
 
@@ -11002,16 +11023,15 @@ namespace TypoZen
         /// </summary>
         private void SaveActiveTab(bool saveAs)
         {
+            if (WaitsItsTurn(saveAs ? "save as" : "save", () => SaveActiveTab(saveAs))) return;
             EnsureAtLeastOneTab();
-            if (!SyncActiveTabFromEditor())
+            BeginTabOp();           // no close, and no other tab, while the page is asked, nor behind the questions
+            try
             {
-                NotifyEditorSyncFailedForSave();
-                return;
+                var tab = ActiveTab();
+                if (!SyncActiveTabFromEditor()) NotifyEditorSyncFailedForSave();
+                else if (SaveTabNow(tab, saveAs)) AnnounceExplicitSave(tab);
             }
-            var tab = ActiveTab();
-            if (tab == null) return;
-            BeginTabOp();           // no close, and no other tab, behind its questions
-            try { if (SaveTabNow(tab, saveAs)) AnnounceExplicitSave(tab); }
             finally { EndTabOp(); }
         }
 

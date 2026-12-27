@@ -2195,7 +2195,8 @@
                     ok = this.stepLocal(dir < 0 ? -1 : 1);
                 }
                 if (ok) {
-                    const t = topLeftModelIndexTwoCol();
+                    let t = topLeftModelIndexTwoCol();
+                    if (t < 0) t = (firstVisibleTextPosition() || { block: -1 }).block;    // inside a paragraph longer than a page
                     if (t >= 0) _readingAnchor = t;
                     scheduleWarmAdjacentPageChunks();
                 }

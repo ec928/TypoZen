@@ -213,10 +213,38 @@ namespace TypoZen
         /// <summary>Loaded first of all in the constructor, so everything after can read it.</summary>
         private WindowPrefs _prefs;
 
+        /// <summary>
+        /// A file of TypoZen's own, or null. A virus scan or a backup can hold one for a moment, so it is tried for a moment.
+        /// One that still could not be read is not written over (WriteKept): read as empty, the next change to a setting or a
+        /// mark wrote every other one away.
+        /// </summary>
         private static string ReadIfThere(string path)
         {
-            try { return File.Exists(path) ? File.ReadAllText(path, Encoding.UTF8) : null; }
-            catch (Exception fault) { Fault.Report(fault); return null; }
+            for (int tries = 1; ; tries++)
+            {
+                try
+                {
+                    string text = File.Exists(path) ? File.ReadAllText(path, Encoding.UTF8) : null;
+                    _unread.Remove(path);
+                    return text;
+                }
+                catch (Exception fault)
+                {
+                    if (tries < 5) { System.Threading.Thread.Sleep(40); continue; }
+                    Fault.Report(fault);
+                    _unread.Add(path);
+                    return null;
+                }
+            }
+        }
+
+        private static readonly HashSet<string> _unread = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        private static void WriteKept(string path, string text) { if (!_unread.Contains(path)) SafeFile.Write(path, text); }
+
+        private static string[] LinesIfThere(string path)
+        {
+            return (ReadIfThere(path) ?? "").Split(new[] { "\r\n", "\n" }, StringSplitOptions.RemoveEmptyEntries);
         }
 
         private HostPrefs LoadHostPrefs() { return new HostPrefs(ReadIfThere(PrefsPath())); }
@@ -228,7 +256,7 @@ namespace TypoZen
             {
                 var p = LoadHostPrefs();
                 change(p);
-                SafeFile.Write(PrefsPath(), p.ToJson());
+                WriteKept(PrefsPath(), p.ToJson());
             }
             catch (Exception ex) { LogFault("settings", ex); }
         }
@@ -250,21 +278,23 @@ namespace TypoZen
             SavePdfZooms();
             try
             {
-                if (WindowStyle == WindowStyle.None) return; // Do not overwrite state with fullscreen dimensions
-
-                // Fold the live size into the slot for the column count currently showing,
-                // so quitting saves it as well as switching layouts does.
-                CaptureColumnRect();
-                bool max = WindowState == WindowState.Maximized;
-                _prefs.State = max ? "Maximized" : "Normal";
-                _prefs.Width = max ? RestoreBounds.Width : Width;
-                _prefs.Height = max ? RestoreBounds.Height : Height;
-                _prefs.Left = max ? RestoreBounds.Left : Left;
-                _prefs.Top = max ? RestoreBounds.Top : Top;
+                // Full screen is not a size to come back to. The rest is kept: Privacy Mode turned on there was off the next time.
+                if (WindowStyle != WindowStyle.None)
+                {
+                    // Fold the live size into the slot for the column count currently showing,
+                    // so quitting saves it as well as switching layouts does.
+                    CaptureColumnRect();
+                    bool max = WindowState == WindowState.Maximized;
+                    _prefs.State = max ? "Maximized" : "Normal";
+                    _prefs.Width = max ? RestoreBounds.Width : Width;
+                    _prefs.Height = max ? RestoreBounds.Height : Height;
+                    _prefs.Left = max ? RestoreBounds.Left : Left;
+                    _prefs.Top = max ? RestoreBounds.Top : Top;
+                }
 
                 var sb = new StringBuilder();
                 SettingsFile.Write(sb, _prefs);
-                SafeFile.Write(WindowStatePath(), "{" + sb + "}");
+                WriteKept(WindowStatePath(), "{" + sb + "}");
             }
             catch (Exception ex) { LogFault("window state", ex); }
         }

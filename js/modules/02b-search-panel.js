@@ -481,7 +481,7 @@
             const side = document.getElementById('sidebarSearchInput');
             const findIn = document.getElementById('findInput');
             const sideQ = side ? String(side.value || '').trim() : '';
-            const barQ = findIn ? String(findIn.value || '').trim() : '';
+            const barQ = findIn && isFindBarOpen() ? String(findIn.value || '').trim() : '';
             const q = sideQ || barQ || '';
             if (q) {
                 // Prefer the sidebar field as the live query when both differ.
@@ -579,8 +579,6 @@
             });
 
             input.addEventListener('keydown', (e) => {
-                // The editor's global shortcut handlers must not see ordinary typing here.
-                e.stopPropagation();
                 if (_searchHistOpen) {
                     if (e.key === 'ArrowDown') {
                         e.preventDefault();
