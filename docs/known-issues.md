@@ -6,6 +6,7 @@ Baseline inventory of **user-visible** residual risk for the current tree.
   still to do. This file keeps product limits (not to be "fixed"), product notes, and the
   history of fixed defects so a regression is recognised.
 - Suite-only failures belong in the harness, not here. See `docs/for-agents.md`.
+- Most tests named below are archived, at git tag `archive/legacy-tests-2026-12-27`.
 - This file is the living record. The health reviews are archived snapshots of older
   trees (`docs/archive/`) and do not describe current state, whatever their own text says.
 
@@ -76,36 +77,36 @@ Books, PDFs and Reader are not checked.
 
 ## Fixed / mitigated (kept briefly so regressions are recognized)
 
-### PageDown onto a table, then a letter: it went to the line below the table -- **fixed** (after 0.33.8)
+### PageDown onto a table, then a letter: it went to the line below the table -- **fixed** (0.33.9)
 
 The caret came down beside the cells, where a letter goes to the line under the table. It goes to the nearest cell on screen now. It depended on
 where the page ended, so `large-move-browser` failed one time in three and was first taken for the test's timing. In 0.33.8 and before.
 
-### In 1-column, a jump to a line below a very long table went 80 lines too far -- **fixed** (after 0.33.8)
+### In 1-column, a jump to a line below a very long table went 80 lines too far -- **fixed** (0.33.9)
 
 In a long document. A line's height was counted as 1200 pixels at most; a table, code block or picture taller than that put everything
 below it out by the rest. The limit is gone. In every release up to 0.33.8. Found while looking into the fault above.
 
-### A pause after typing "1." or " - " wrote the marker twice -- **fixed** (after 0.33.8)
+### A pause after typing "1." or " - " wrote the marker twice -- **fixed** (0.33.9)
 
 In Preview, "1." then half a second then "5" was shown as "1.5" and saved as "1. 5"; space, "-", space at the start
 of a line was saved "-  - ", and an indented item typed by hand the same way. A line still showing its marker as
 text is now saved as it shows, wherever the marker is. In every release up to 0.33.8. Found by random editing;
 guarded by `line-joins-browser`.
 
-### A picture went from the document after typing in front of it -- **fixed** (after 0.33.8)
+### A picture went from the document after typing in front of it -- **fixed** (0.33.9)
 
 Delete the words in front of a picture, type others, then open Source or press Ctrl+Z somewhere else: the picture was gone, and the next save
 wrote the file without it. A step that "repaired" lines before the document was read took the browser's own break beside the picture for
 the end of a line. The same step had damaged books and code before. It is removed: nothing puts a break inside a line any more, and every
 read of the document is now the one Save uses. In 0.33.8 and before. Found by checking what is saved in every case of `line-joins-browser`.
 
-### A paste onto a line of only spaces took the spaces -- **fixed** (after 0.33.8)
+### A paste onto a line of only spaces took the spaces -- **fixed** (0.33.9)
 
 A space typed on an empty line, then a word pasted after it: the space went. The spaces before and after the caret now stay.
 Found by random editing; guarded by `line-joins-browser`.
 
-### With Find open, what was typed in the text went into the Find box — **fixed** (after 0.33.8)
+### With Find open, what was typed in the text went into the Find box — **fixed** (0.33.9)
 
 Click back into the text and press Enter, and it went to the next hit and gave Find the keyboard; so did the search that runs just after a
 letter typed in Find, if the click came first. Now Enter there is a new line, a click or a later request for the keyboard always wins, and
@@ -117,13 +118,13 @@ In Pages, Down to a hit in a long file and then a letter at once put the letter 
 painted again a moment later, was selected again, so the next letter replaced it. What finishes late now moves nothing once there has
 been another key or click. Clicking the "Search mode" notice no longer takes the keyboard from the text.
 
-### Unsaved text marked as saved after going quickly through its tab — **fixed** (after 0.33.9)
+### Unsaved text marked as saved after going quickly through its tab — **fixed** (0.40.0)
 
 A tab with unsaved text, opened and left again before the page had it, was asked about while the page still showed the document before: "not
 edited", so it was marked saved, and closing it asked nothing. 3 times in 4 tries with 2,600 lines. The text itself was still in the tab until then.
 Every question about a tab (its text, place and cursor) is now answered only when the page shows that tab (`UnlessOnPage`). Random use has the move.
 
-### Faults found by reading the whole app at once (2026-12-27) -- **fixed**
+### Faults found by reading the whole app at once (2026-12-27) -- **fixed** (0.40.0)
 
 Six read-only agents each read one part of the app. All were in 0.33.9 and most long before. The ones that lost or changed text:
 
@@ -165,7 +166,7 @@ took its marker; and three ways a change of layout lost the place.
 
 Random editing now uses an input method, pastes a repeated paragraph and drops text.
 
-### A second reading of the whole app (2026-12-27) -- **fixed**
+### A second reading of the whole app (2026-12-27) -- **fixed** (0.40.0)
 
 Editing:
 - In a table cell with a line break or a `\|`, Ctrl+B and what was typed over a selection landed one or more letters off.
@@ -177,9 +178,11 @@ Editing:
 Files and the window:
 - Ctrl+S on a file moved or deleted outside put it back without a word. It asks now, and a pause in typing no longer does it at all.
 - Only the first of several files opened together was shown.
-- When the editor's page crashed, the window stayed blank until TypoZen was started again.
+- When the editor's page crashed, the window stayed blank until TypoZen was started again. A second crash within a minute asks before loading it again.
+- A click in the gap between two lines or columns could leave no cursor in the text.
 - Closing with an editor that did not answer, "Save known text", then Cancel on the next tab: the first was marked as saved, and what was typed last was not.
 - A bookmark was lost when its line was corrected in Source together with a line added or removed.
+- A voice chosen while the Library covered a reading was not used. Editing a narrator voice said it had failed, or worked, when the opposite was true.
 - A narrator changed while the first passage was being prepared stopped the reading. Stop, after a narrator did not start, started it again.
 - A folder on the network that did not answer froze the window. A window saved on a larger screen opened partly off this one.
 - An empty new tab came back marked as unsaved. Books found while the Library was still scanning could not be opened.
@@ -193,12 +196,15 @@ PDF, Word and ePub:
 - Printing left out what had just been written on a PDF. Closing the PDF during an export left its window waiting.
 - Word: symbols, emoji and embedded objects were missing; formatting from before a tracked change was shown; numbering started again at 1
   after a paragraph, or did not where it should; links inside the document went nowhere.
-- ePub: a chapter whose file name has an `&` was left out.
+- ePub: a chapter whose file name has an `&` was left out. A contents entry for a place inside a chapter went to the chapter's top; the pages still
+  start only at chapters.
+- PDF: a highlight or a search hit after "fi" or "fl" printed as one letter was a letter or two off. One made before this fix in such a line can now
+  show a letter or two from where it was put.
 
 Read Aloud: Stop while the first words were being made did nothing; turning End of chapter off again did not read on; a voice that failed part way
 said nothing; Privacy Mode did not stop a cast being written in the background; Start and Stop spoke to the document on screen, not the one read.
 
-### The window's X did nothing while the page was busy (2026-12-27) -- **fixed**
+### The window's X did nothing while the page was busy (2026-12-27) -- **fixed** (0.40.0)
 
 Clicked while TypoZen was waiting for the page's text (a save, a change of tab), the X was ignored, and the window stayed until it was
 clicked again. A second click while it was closing could close it without asking about unsaved text, which was then only in the recovery
@@ -206,7 +212,7 @@ copy; that way of forcing it shut is gone, as every wait for the page has a limi
 warning, without the question; now it is asked about (found by reading). Now a click waits its turn with the tab changes (`WaitsItsTurn`) and closes once the page has answered. Random
 use of the app found it, and now closes during a save every time.
 
-### Typing put on line 1, or into the Find box, after a search's last match was edited away (2026-12-27) -- **fixed**
+### Typing put on line 1, or into the Find box, after a search's last match was edited away (2026-12-27) -- **fixed** (0.40.0)
 
 An edit is searched again 0.3 seconds later, and until then the keys went by the old matches. With the last one edited away, Up or Down put
 the next letter on line 1 (in a long file it only hid the cursor), F3 put it in the Find box, and Escape in Source selected the old place,
@@ -214,7 +220,7 @@ so that the next letter replaced what was there. All of it in 0.33.9 and before.
 that it was worse in short files and in Pages. Whether a key belongs to the search is now asked in one place, `hasSearchHits`, which searches
 again first; Escape leaves the cursor alone when the text was being typed in. Random editing (`edit-fuzz.mjs`) now does this on purpose.
 
-### A paste lost by changing tab at once, and a file cut to 400 lines — **fixed** (after 0.33.9)
+### A paste lost by changing tab at once, and a file cut to 400 lines — **fixed** (0.40.0)
 
 - **Text pasted, or typed within a second of a save, then another tab at once: gone** (6 of 6, at normal speed). The window left a tab
   unread when it had not been told of an edit. It asks the page now, every time; closing a tab does too. An unsaved text sent back
@@ -229,7 +235,7 @@ again first; Escape leaves the cursor alone when the text was being typed in. Ra
 - In Pages, Down, Up and Shift with them stopped at the last line drawn, every 400 lines.
 - In Pages, typing on to a later page and changing tab came back at the page before; so did another height inside a long paragraph.
 
-### Word's pages, windows and searching, looked over — **fixed** (after 0.33.9)
+### Word's pages, windows and searching, looked over — **fixed** (0.40.0)
 
 - **Word documents in print layout:** search painted and scrolled the Reader hidden behind the pages, so a match was never highlighted and a long
   table stopped at its first row. Progress and the heading in the status bar followed that Reader too. Leaving a long file while its pages
@@ -260,25 +266,25 @@ again first; Escape leaves the cursor alone when the text was being typed in. Ra
 - **Shift+Left and Shift+Right with a search on, in Pages,** turned the page instead of selecting, and could lose the caret. Random editing found it.
 - **The current match, in Pages,** did not follow a jump back up the document, so Up went to a match far below.
 
-### A line of only spaces lost letters, or a space came back — **fixed** (after 0.33.8)
+### A line of only spaces lost letters, or a space came back — **fixed** (0.33.9)
 
 Random editing found two faults with one cause: such a line was drawn empty while its text kept the spaces, so the screen and the file
 disagreed about where the cursor was. Fast typing on one could lose a letter, and a space that was selected survived Enter. Backspace at its
 end and Delete at its start also acted on the line above or below. It is now drawn with its spaces, as tall as an empty line.
 Test: `line-joins-browser`; `edit-fuzz` no longer steps round these lines.
 
-### Ctrl+Z in a short Word file or book put the last document on the page — **fixed** (after 0.33.8)
+### Ctrl+Z in a short Word file or book put the last document on the page — **fixed** (0.33.9)
 
 With a document edited and then a Word file or a book opened, Ctrl+Z or Edit > Undo showed that document in its place. Only on the page:
 the file was not touched. In 0.33.7 and 0.33.8, seen in the installed app with a Word file of 29 lines; a book of 800 stayed as it was, being past
 `REDRAW_MOST`. Opening one clears the undo history with a function that 0.33.7 had taken out, and an empty `catch` hid the error. They now
 have no undo, as they are read-only. `basic-features-browser`
 
-### With a PDF on screen, Edit > Copy copied from the document behind it — **fixed** (after 0.33.8)
+### With a PDF on screen, Edit > Copy copied from the document behind it — **fixed** (0.33.9)
 
 Or nothing, if nothing was selected there. Ctrl+C was right. The window asked the editor's page, not the one on screen. `focus-handover-app`
 
-### Two faults that empty catches hid — **fixed** (after 0.33.8)
+### Two faults that empty catches hid — **fixed** (0.33.9)
 
 Both showed as soon as the page's errors were reported (`backlog.md`, "Code health plan", step 1).
 

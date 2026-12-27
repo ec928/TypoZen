@@ -666,14 +666,17 @@
                 addOutlineEntry(idx, h.level, h.title);
             }
 
-            function addOutlineEntry(idx, level, title) {
+            function addOutlineEntry(idx, level, title, link) {
                 found++;
                 _chapterEntries.push({ bi: idx | 0, title: String(title || '') });
                 const item = document.createElement('div');
                 item.className = 'outline-item outline-h' + level;
                 item.innerText = title;
                 item.setAttribute('data-bi', idx | 0);
-                item.onclick = function () { jumpToModelBlock(idx); };
+                item.onclick = function () {
+                    const at = link && link.id ? findBookBlockWithId(link.id, link.file) : -1;      // a place inside the chapter
+                    jumpToModelBlock(at >= 0 && _bookBlockFile[at] === _bookBlockFile[link.file] ? at : idx);
+                };
                 outlineList.appendChild(item);
             }
 
@@ -686,7 +689,7 @@
                 for (let i = 0; i < bookToc.length; i++) {
                     const e = bookToc[i];
                     if (!e || !e.title) continue;
-                    addOutlineEntry(e.blockIndex | 0, Math.max(1, Math.min(6, e.level || 1)), e.title);
+                    addOutlineEntry(e.blockIndex | 0, Math.max(1, Math.min(6, e.level || 1)), e.title, e);
                 }
             } else if (useModel) {
                 for (let idx = 0; idx < count; idx++) {

@@ -359,26 +359,16 @@ Rebuild after changing any `.cs` source. The build also parses `TypoZen.xaml` be
 
 ### Tests
 
+[testing-strategy.md](testing-strategy.md) has every check and what it covers. `app-harness.mjs` drives the real `TypoZen.exe` on a hidden desktop, with a
+profile of its own; everything else runs in headless Chrome or in Node.
+
 ```powershell
-.\tests\run-tests.ps1                          # default gate — jsdom + browser suites
-$env:RUN_APP_E2E = '1'; .\tests\run-tests.ps1  # + the suites driving the real TypoZen.exe
+node tests\version-smoke.mjs        # 20 s, run by every build
+node tests\run-gate.mjs             # the core checks, no window
+node tests\run-gate.mjs --release   # before a release, at most 15 minutes
 ```
 
-Tests are split into four tiers depending on what they need to observe:
-
-| Tier | Naming | Runs by default | Sees |
-| --- | --- | --- | --- |
-| jsdom | `*-selftest.mjs`, `*-e2e.mjs` | yes | model, string and DOM-structure logic |
-| browser | `*-browser.mjs` | yes | real layout, via headless Chrome |
-| application | `*-app.mjs` | `RUN_APP_E2E=1` | the shipped `.exe` — WPF shell, real window |
-| pending | `*-pending.mjs` | `RUN_PENDING_E2E=1` | behaviour not built yet |
-
-- **jsdom** covers the document model, parse checks, and logic that doesn't depend on a layout engine.
-- **Browser** suites load `TypoZen_Template.html` in headless Chrome to assert real layout, geometry, and search performance.
-- **Application** suites use `puppeteer-core` to attach to `TypoZen.exe --debug` via the DevTools protocol, verifying WPF shell interactions and complex paginated layout behaviours. `disk-conflict-app.mjs` is the one that can see the dirty-tab disk prompt: a `MessageBox` pumps the UI thread, so the suite answers it with `TYPOZEN_DISK_PROMPT=Yes|No|Cancel` rather than clicking the dialog.
-- The bookmark, annotation and privacy suites (`marks-surfaces-app`, `annotations-app`, `privacy-app`) are written against one recurring failure shape rather than against their features: **two things deciding one answer**. They assert that _pressing a control does what the control said it would_, and — for anything that claims to suppress a write — they run a **control** first, so a green result means the suppression did something rather than that the trace was never written.
-- `book-to-markdown-app.mjs` guards the transition that put a Markdown document into a book's column: **leaving a book leaves nothing behind**, and **a pane that cannot be measured is refused rather than invented**. It deliberately does _not_ assert the rendering — `column-width` is a preferred width, so a single leaked column stretches to fill the pane and looks perfectly healthy; two earlier versions of that assertion passed with the bug present. The geometry checks are strictly more sensitive, because the leak has to happen before it can fragment anything.
-- Some of them also drive the **chrome from outside the process** through `tests/shell-ui.ps1`, which reports menus, tab chips, dialogs and — via `-Command controls` — whether each toolbar control is actually enabled, over UI Automation as JSON. `format-availability-app.mjs` is the one that needs that last part: "greyed out" is a claim about the running window that no page-level suite can see. That is the only tier that can see what is actually painted: the page knows nothing about tabs, and the session file is written from the same model the model tests read, so both agreed with each other while the tab strip disagreed with both — see `tab-strip-paint-app.mjs`.
+The 155 suites there were until 2026-12-27 are at git tag `archive/legacy-tests-2026-12-27`. Documents that name one mean that tag.
 
 ### Known issues and agent notes
 Open defects and deliberate limitations: [docs/known-issues.md](docs/known-issues.md) — reproduced and characterised only (not bare suite names).

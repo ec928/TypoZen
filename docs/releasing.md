@@ -184,8 +184,8 @@ Two fast layers under a **hard 15-minute release budget** — see [testing-strat
   path.
 - **Control-verify anything load-bearing.** Break the fix, rebuild, watch the suite go
   red, restore. A test that passes against a broken build is worse than no test.
-- **Seeding state at launch is not the same as exercising the control.** `privacy-app.mjs`
-  writes `window_state.json` and launches with Privacy Mode already set. It proves the
+- **Seeding state at launch is not the same as exercising the control.** An archived
+  suite wrote `window_state.json` and launched with Privacy Mode already set. It proved the
   flags are honoured, and it passed for months while *toggling* the mode mid-session broke
   document loading in both directions. Nothing tested the switch a reader actually flips.
 - **`TogglePattern.Toggle()` on a checkable WPF menu item does not raise `Click`.** It
@@ -205,24 +205,7 @@ Two fast layers under a **hard 15-minute release budget** — see [testing-strat
 
 ---
 
-## 3a0. Favourites and the native menu
-
-    RUN_APP_E2E=1 node tests/favourites-app.mjs
-    RUN_APP_E2E=1 FAV_REAL_MOUSE=1 node tests/favourites-app.mjs
-
-A WPF menu cannot open on a hidden desktop (it needs mouse capture), so this shows a window and takes focus for about two minutes: run it when no one is using the machine. The second form moves the real pointer, and refuses if anyone has touched the machine in the last 20 seconds. It is worth the trouble: automation pressing the star's button passed while a real click closed the menu every time.
-
-## 3a. What changed in editing since the last release
-
-    node tests/compare-release.mjs
-
-The same keys at every kind of block, on this tree and on the last GitHub release, about two
-and a half minutes. It lists every case where the saved text differs. **Read each one**: a
-difference is not a failure, some are the point of the release, but each has to be something
-you meant. It exits 1 only for a broken invariant the release did not have. 0.19.2 changed how
-quotes behave under Enter and Backspace and nothing said so; this would have.
-
-## 3b. The sixty seconds before a submission
+## 3a. The sixty seconds before a submission
 
 Run this by hand, in the build that is about to go out. Not because automation could not
 do it, but because these are the things that keep reaching Ed *after* a green suite, and

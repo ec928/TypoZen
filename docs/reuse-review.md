@@ -3,9 +3,9 @@
 What each release added, looked at one by one before it is built: is there already a function for this job? `docs/releasing.md`,
 "What to test". The newest is first. `node tests/reuse-review.mjs` lists what is new and prints the heading.
 
-## 0.33.9 since v0.33.9: 71 new, code aa1f4c58
+## 0.40.0 since v0.33.9: 74 new, code 47b64f0a
 
-Installed on Ed's PC only, not released. About 740 lines fewer: the test code that only the archived tests used.
+Released as 0.40.0. About 740 lines fewer: the test code that only the archived tests used.
 
 - `FitWindowToTab`: asks whether the tab is code, and calls `ApplyColumnWindowGeometry`, which does the work as it did for one column
   and two. Needed because two places ask: a tab being shown, and the window coming back from maximized.
@@ -60,6 +60,10 @@ Installed on Ed's PC only, not released. About 740 lines fewer: the test code th
 - `listLineLike`: a new item in the marks and spacing of the one above, which Enter, Tab and paste each built.
 - `partialCellMarkdown`: part of a cell copied as Markdown, with the serializer that saves it.
 - `shownInCell`: a cell's text as drawn, for every offset taken in a cell. `boldRunsOn`: is this line drawn with bold from its neighbour.
+
+- `SendToReader`: a command for the page that is reading, which the Library may cover; `SendMsg` is for the page on screen and drops it there.
+- `drawnToText`, `textToDrawn`: a PDF's printed letters against its text, once in each direction, for highlights, search and selecting alike.
+- `TabSymbolFor`: draws the symbol `TabGlyph` names, which was in `TabChip`; the code symbol is a shape, not a letter.
 
 ## 0.33.9 since v0.33.8: 85 new, code 1dcd63bf
 

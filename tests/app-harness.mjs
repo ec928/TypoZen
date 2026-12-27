@@ -499,6 +499,11 @@ async function launchAppOnce(options) {
             try { await browser.disconnect(); } catch (e) { }
             requestClose(child.pid, hidden);
             const exited = await waitForExit(child.pid, timeoutMs || 10000);
+            if (!exited) {      // its logs go with the profile: kept, or nobody can say why
+                const kept = fs.mkdtempSync(path.join(os.tmpdir(), 'typozen-stuck-'));
+                for (const f of fs.readdirSync(profileDir)) if (f.endsWith('.log')) fs.copyFileSync(path.join(profileDir, f), path.join(kept, f));
+                console.log('  ..   it did not close; its logs are in ' + kept);
+            }
             if (!exited) killOwn(child);
             checkLog();
             return exited;

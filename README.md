@@ -407,7 +407,7 @@ Avoid the Mono column (Dracula, Nord, Tokyo Night, Monokai) for immersion; fine 
 
 Bundled OFL faces: Inter, Source Sans 3, Merriweather, Literata. Every face that ships is openly licensed, so there is nothing to strip before handing a build to anyone.
 
-> **Merriweather ships as two variable faces**, regular and italic, 662 KB and 667 KB (`fonts/Merriweather.woff2`, `fonts/Merriweather-Italic.woff2`). Each declares weights 300 to 900, so a bold weight is the font's own rather than one the browser synthesises. `tests/fonts-selftest.mjs` checks that a variable family declares its weight range.
+> **Merriweather ships as two variable faces**, regular and italic, 662 KB and 667 KB (`fonts/Merriweather.woff2`, `fonts/Merriweather-Italic.woff2`). Each declares weights 300 to 900, so a bold weight is the font's own rather than one the browser synthesises.
 
 > Earlier versions pulled these from Google Fonts via a `<link>` in `<head>`. That was a render-blocking network round trip on every cold start of a local editor, and because Google's CSS omits `local()`, it shadowed already-installed copies and re-downloaded them. Bundling removed both problems.
 
@@ -793,11 +793,11 @@ TypoZen is a hybrid native-web application: a **C# WPF host shell** wrapping a *
 # Validate TypoZen.xaml, run self-tests, and compile TypoZen.exe
 .\Build_TypoZen.ps1
 
-# Run the default verification gate (jsdom *-selftest.mjs + headless Chrome *-browser.mjs)
-.\tests\run-tests.ps1
+# Run the core checks (no window)
+node tests\run-gate.mjs
 
-# Run full application E2E suites (drives TypoZen.exe via CDP + UI Automation in throwaway profiles)
-$env:RUN_APP_E2E = '1'; .\tests\run-tests.ps1
+# Before a release: the core checks, random editing, and the real app on a hidden desktop (at most 15 minutes)
+node tests\run-gate.mjs --release
 ```
 
 - **Diagnostics:** Errors are always written to `debug.log`. Start TypoZen with `--debug` for more detail there, or set `$env:TYPOZEN_PERF = '1'` to profile cold-start milestones in `perf.log`.
@@ -806,6 +806,7 @@ $env:RUN_APP_E2E = '1'; .\tests\run-tests.ps1
   - [docs/for-agents.md](docs/for-agents.md) — Keyboard matrix, WebView2 virtual-host navigation rules, test harness conventions, and non-goals.
   - [docs/narrator-cues.md](docs/narrator-cues.md) — Complete specification of bracket tags, speech-tag cues, and Qwen/Breeze prompt assembly.
   - [docs/releasing.md](docs/releasing.md) — Portable zip, Inno Setup installer, MSIX packaging, and install-identity rules.
+  - [docs/testing-strategy.md](docs/testing-strategy.md) — Every check, what it covers and when it runs.
   - [docs/known-issues.md](docs/known-issues.md) — Characterised product limits and platform edge cases.
 
 ## Licence

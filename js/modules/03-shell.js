@@ -606,7 +606,7 @@
                         return;
                     }
                     focusBlock(hit.block);
-                    if (e.target === editor || state.mode === 'source' || !editor.isContentEditable) return;
+                    if ((e.target === editor && !caretIsLost()) || state.mode === 'source' || !editor.isContentEditable) return;
                     {
                         const r = hit.r;
                         const x = Math.min(Math.max(e.clientX, r.left + 1), r.right - 1);
@@ -918,9 +918,9 @@
                 // This document's stored marks. Deferred a beat: the host sends it in the
                 // same breath as the content, and resolving a fingerprint against a model
                 // that has not been built yet would unresolve every one of them.
-                const payload = text;
+                const payload = text, gen = window.__docGen;
                 setTimeout(function () {
-                    loadMarksPayload(payload);
+                    if (gen === window.__docGen) loadMarksPayload(payload);       // else another document's are on their way
                 }, 0);
             },
             'external_find:': function (text) {

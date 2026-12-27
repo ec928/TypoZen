@@ -118,7 +118,7 @@ window.mergeNarratorScript = function (json) {
 window.setNarratorSettings = function (json) {
     try {
         const s = typeof json === 'string' ? JSON.parse(json) : json;
-        const before = JSON.stringify([_narrVoice, _narrStyle, _narrInstruction, _narrCue, _narrCast, _narrCastSay, _narrDirect, _narrCastScript, _narrCastAliases, _narrAudioHost]);
+        const before = JSON.stringify([_narrVoice, _narrStyle, _narrInstruction, _narrCue, _narrCast, _narrCastSay, _narrDirect, _narrCastScript, _narrCastAliases, _narrAudioHost, _narrStrength, _narrCastStrength]);
         _narrVoice = s.voice || '';
         _narrVoiceName = s.voiceName || '';
         _narrStyle = s.style || '';
@@ -145,7 +145,7 @@ window.setNarratorSettings = function (json) {
         if (_renderedAudio) _renderedAudio.playbackRate = _narrSpeed;
         // A new voice, style or cast while narrating: start again at the paragraph being read,
         // in the new voice, rather than play out what was already rendered in the old one.
-        if (before !== JSON.stringify([_narrVoice, _narrStyle, _narrInstruction, _narrCue, _narrCast, _narrCastSay, _narrDirect, _narrCastScript, _narrCastAliases, _narrAudioHost]) && _narrActive && readingUnderway()) {
+        if (before !== JSON.stringify([_narrVoice, _narrStyle, _narrInstruction, _narrCue, _narrCast, _narrCastSay, _narrDirect, _narrCastScript, _narrCastAliases, _narrAudioHost, _narrStrength, _narrCastStrength]) && _narrActive && readingUnderway()) {
             narrLog('settings changed while narrating: restarting at the current paragraph');
             restartReadingAt();
         }

@@ -169,6 +169,14 @@ namespace TypoZen
         private string _readBook;
         private string ReadingBook() { return _readBarLive ? _readBook : _currentFilePath; }
 
+        private CoreWebView2 _readCore;     // the page reading it, which the Library or a picture may cover
+        /// <summary>To the page that is reading, else the one messages go to. SendMsg drops a command while the Library is up.</summary>
+        private void SendToReader(string msg)
+        {
+            var core = _readBarLive ? _readCore : CoreOnScreen();
+            try { if (core != null) core.PostWebMessageAsString(msg); } catch (Exception fault) { Fault.Report(fault); }
+        }
+
         /// <summary>
         /// The page that is reading is leaving the screen for another page: its reading ends there. It
         /// went on unseen, and the bar and Stop then spoke to the wrong page.
@@ -447,7 +455,7 @@ namespace TypoZen
                 btn.ToolTip = "Read aloud (the selection, or the page)";
                 _readAloudHold = false;
             }
-            if (reading && !_readBarLive) _readBook = _currentFilePath;
+            if (reading && !_readBarLive) { _readBook = _currentFilePath; _readCore = CoreOnScreen(); }
             _readBarLive = reading;
             PushReadBar();
         }
@@ -542,7 +550,7 @@ namespace TypoZen
             _stopAtChapter = on;
             SetMenuChecked("mStopAtChapter", on);
             ChangePrefs(p => p.StopAtChapter = on);
-            try { SendMsg("cmd:stop_at_chapter:" + (on ? "on" : "off")); } catch (Exception fault) { Fault.Report(fault); }
+            SendToAllPages("cmd:stop_at_chapter:" + (on ? "on" : "off"));
             PushReadBar();
         }
 

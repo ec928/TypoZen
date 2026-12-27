@@ -867,6 +867,17 @@
     };
     window.tzPdfPageOfOffset = function (off) { return pageOf(off) + 1; };
 
+    // The page is drawn with "\uFB01" as one letter where its text has "fi": an offset in one is not that in the other.
+    function drawnToText(node, len, off) {
+        return Math.min(len, node.length === len ? off : S.lib.normalizeUnicode(node.data.slice(0, off)).length);
+    }
+    function textToDrawn(node, len, off, isEnd) {
+        if (node.length === len) return Math.min(off, node.length);
+        let i = 0;
+        while (i < node.length && drawnToText(node, len, i) < off) i++;
+        return i && !isEnd && drawnToText(node, len, i) > off ? i - 1 : i;        // inside one: all of it
+    }
+
     /** A DOM Range over [start, end) of a page's text, on its text layer; null if not drawn. */
     function rangeOnPage(p, start, end) {
         const layer = document.querySelector('#pdfView .page[data-page-number="' + (p + 1) + '"] ' + (S.ocrPages[p] ? '.tzOcrLayer' : '.textLayer'));
@@ -881,7 +892,7 @@
                 const it = items[k];
                 if (off < it.start + it.len || (isEnd && off === it.start + it.len)) {
                     const local = Math.max(0, Math.min(it.len, off - it.start));
-                    return { node: nodes[k], off: Math.min(local, nodes[k].length) };
+                    return { node: nodes[k], off: textToDrawn(nodes[k], it.len, local, isEnd) };
                 }
             }
             const last = items.length - 1;
@@ -1196,7 +1207,7 @@
         let t, k = 0;
         while ((t = tw.nextNode())) {
             if (k >= items.length) break;
-            if (t === node) return { page: p, off: items[k].start + Math.min(offset || 0, items[k].len) };
+            if (t === node) return { page: p, off: items[k].start + drawnToText(t, items[k].len, offset || 0) };
             if (node.nodeType === 1 && node.contains(t)) return { page: p, off: items[k].start };
             k++;
         }

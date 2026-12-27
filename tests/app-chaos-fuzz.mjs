@@ -181,9 +181,17 @@ async function randomUse() {
         if (!await until(() => isAt(want), 4000)) wrong(what, 'line ' + await place() + ', was ' + want);
     }
     /** The line another view must still show: in pages the one last gone to (a match, a jump) if it is on screen, else the top one. */
-    async function kept() { const went = await ed.evaluate(() => isPaginatedLayout() ? _readingAnchor : -1); return went >= 0 && await shows(went) ? went : place(); }
+    async function kept() { caretSeen = await ed.evaluate(() => viewCaretIsShown()); const went = await ed.evaluate(() => isPaginatedLayout() ? _readingAnchor : -1); return went >= 0 && await shows(went) ? went : place(); }
+    /** Two pages hold more than Scroll: a cursor that was in view stays in view, so the lines above it may go, no more than it needs. */
+    let caretSeen = false;
+    const caretAtFoot = (want) => ed.evaluate(w => {
+        if (state.mode === 'source' || isPaginatedLayout() || !viewCaretIsShown() || currentReadingBlock() < w) return false;
+        const line = getAncestorBlock(getSelection().focusNode).getBoundingClientRect(), foot = mainContainer.getBoundingClientRect().bottom;
+        return Math.abs(foot - 40 - line.bottom) < 40;
+    }, want);
     async function checkShown(want, what) {
-        if (!await until(() => shows(want), 3000)) wrong(what, 'line ' + await place() + ', was ' + want);
+        if (await until(() => shows(want), 3000) || caretSeen && await caretAtFoot(want)) return;
+        wrong(what, 'line ' + await place() + ', was ' + want + ', cursor ' + await ed.evaluate(() => { const b = getAncestorBlock(getSelection().focusNode); return b ? DocumentModel.modelIndexOfEl(b) + ' at ' + Math.round(b.getBoundingClientRect().bottom) + ' of ' + Math.round(mainContainer.getBoundingClientRect().bottom) : 'nowhere'; }) + (caretSeen ? '' : ', not in view before'));
     }
     const open = (t) => ed.evaluate(p => postMsg('open_file_path:' + p), t.path);
     /** On a tab, however it was reached: its place, its text and the window are its own. */
@@ -507,6 +515,10 @@ try {
     }, unsavedMarker), 10000, 150);
     ok(restored, 'after hard kill, relaunch recovered unsaved text');
     ok(fs.readFileSync(crashPath, 'utf8') === originalBody, 'original file on disk is still untouched after recovery');
+    // Saved, as its owner would: left unsaved, TypoZen rightly asks about it when random use closes it (2026-12-27).
+    await app.eval(() => postMsg('debug_save'));
+    ok(await until(() => fs.readFileSync(crashPath, 'utf8').includes(unsavedMarker)
+        && !fs.readdirSync(recDir).some(f => fs.readFileSync(path.join(recDir, f), 'utf8').includes(unsavedMarker)), 8000, 150), 'the recovered text can be saved, and its recovery copy goes');
     await app.close();
     app = null;
     await waitPortFree();

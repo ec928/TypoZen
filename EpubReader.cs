@@ -401,14 +401,15 @@ namespace TypoZen
         /// </summary>
         private static string RelativeToOpf(string fromDir, string opfDir, string href)
         {
-            string h = System.Net.WebUtility.HtmlDecode(href).Split('#')[0];
+            string whole = System.Net.WebUtility.HtmlDecode(href), h = whole.Split('#')[0];
+            string place = whole.Substring(h.Length);       // "#id", which the page finds in the file
             try { h = Uri.UnescapeDataString(h); } catch (Exception fine) { Fault.Expected("a % that starts no escape", fine); }
             string full = Join(fromDir, h);
             if (opfDir.Length > 0 && full.StartsWith(opfDir, StringComparison.OrdinalIgnoreCase))
             {
-                return full.Substring(opfDir.Length);
+                return full.Substring(opfDir.Length) + place;
             }
-            return full;
+            return full + place;
         }
 
         // --- extraction -----------------------------------------------------------------
@@ -421,8 +422,8 @@ namespace TypoZen
         {
             string stamp = Path.Combine(dir, ".typozen-stamp");
             // "f2:" -- the extraction also unscrambles obfuscated fonts (RestoreObfuscatedFonts), and "&amp;" in a
-            // file's name is read. A cache stamped before that must not match.
-            string want = "f2:" + zip.Entries.Count + ":" + zip.Entries.Sum(e => (long)e.Length);
+            // file's name is read, and a contents link keeps its "#id". A cache stamped before that must not match.
+            string want = "f3:" + zip.Entries.Count + ":" + zip.Entries.Sum(e => (long)e.Length);
             if (File.Exists(stamp))
             {
                 try { if (File.ReadAllText(stamp) == want) return; } catch (Exception fault) { Fault.Report(fault); }

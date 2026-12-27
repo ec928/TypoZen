@@ -6,12 +6,18 @@ defects live in `known-issues.md`; this file is what is still to do.
 Open: a place lost once in Source and back, resuming Read Aloud, two checks on the main PC (Fast Start, below), and one day deleting `ux-tour`. Everything else is built or decided,
 kept so it is not redone.
 
+## Tab symbols (Ed, 2026-12-27) -- **built**
+
+They overpowered the names. Smaller (10) and fainter (80% on the tab you are in, 50% on the others); 9 with 70% and 40% was tried, and too faint.
+Three lines for Markdown and text, a size smaller, as that symbol fills its square. Code is `</>`, drawn, because typed it takes twice the width.
+
 ## Left open by the second reading of the app (2026-12-27)
 
-- **A book's contents links that point inside a chapter go to its top.** The part after `#` is dropped (`RelativeToOpf`, `bookTocToBlockIndices`).
-  Keeping it is easy; but every contents entry starts a page (`bookSections`), so a textbook would break its pages at each sub-section. Decide that first.
-- **In a PDF, a highlight can be a letter or two off after "fi" or "fl" printed as one letter.**
-- **A bookmark made on a line already edited is lost if the edits are then thrown away.** Its words were never in the file.
+- **A book's contents entry for a section goes to the chapter's top when the id is on a box round the section** (`<section id="s2">`, usual in ePub 3).
+  The box is split into its lines (`bookBlocksFromHtml`) and its id goes with it. An id on a heading, a paragraph or a link works (0.40.0). Give the box's id
+  to its first line as `data-id`, which `buildBookAnchorIndex` already reads; check first that marks do not compare that line's markup.
+- **A bookmark made on a line already edited is lost if the edits are then thrown away.** Its words were never in the file, and
+  guessing the line it came from could put it on the wrong one: left as it is, shown as not found.
 
 ## The place lost in Source and back (2026-12-27) -- **open, seen once, no text lost**
 
@@ -24,6 +30,8 @@ Not looked at: full screen, which that run went in and out of. Line 31 is where 
 Read since: a cursor at the start of the next page counted as on screen, and the view went to it (`viewCaretIsShown`, fixed 2026-12-27), which may
 have been this. If it comes again, the other suspect is that Source opens at the page's top line, so the line gone to lower on that page is forgotten
 (`_readingAnchor`, set again by `set_column_mode`) and a page that holds less by the time of coming back does not reach it.
+A reading of the code (2026-12-27) found the same: two pages showing lines 31 to 65 open Source at 31, and come back at 31; if the window then holds
+less, 62 is on the next page. That Source opens at the top line is meant, so this is left.
 
 ## Delete ux-tour one day (Ed, 2026-12-27) -- **not now**
 
@@ -31,7 +39,7 @@ have been this. If it comes again, the other suspect is that Source opens at the
 look of the app is being worked on. When it goes, so does the code only it uses: the `debug_capture:` message (`TypoZen_PageMessages.cs`) and
 `DebugCaptureWindowAsync` with `RenderToGdi` (`TypoZen_DebugCapture.cs`). `DebugMenu` in that file stays: `app-chaos-fuzz` uses it.
 
-## Code health plan (2026-12-26, revised the same day) -- **done** (released in 0.33.9)
+## Code health plan (2026-12-26, revised the same day) -- **done** (released in 0.33.9; what it brought to light, in 0.40.0)
 
 Steps 2 and 4 follow step 1 without a release between them, so that the long test runs are done once; step 3 is then decided on what
 those runs show (Ed, 2026-12-26). **The aim (Ed): quality by design, not a look of quality from testing before a release.** Make a

@@ -425,20 +425,23 @@ namespace TypoZen
                 meta["description"] = newDesc;
                 SafeFile.Write(metaPath, Json.Text(meta), System.Text.Encoding.UTF8);
 
-                if (_side.Engine.Ready())
+                bool told = _side.Engine.Ready();
+                if (told)
                 {
                     try
                     {
                         _side.Engine.Call("POST", "/voices/update", Json.Text(
                             new Dictionary<string, object> { { "id", v.Id }, { "name", newName }, { "description", newDesc } }), 10000);
                     }
-                    catch (Exception fault) { Fault.Report(fault); }
+                    catch (Exception fault) { Fault.Report(fault); told = false; }
                 }
 
+                // Its own list would have the old name.
                 string keptId = v.Id;
-                LoadVoices();
+                if (told) LoadVoices();
+                else { v.Name = newName; v.Description = newDesc; FillVoices(); }
                 SelectVoice(keptId);
-                Say("Updated voice \"" + newName + "\".");
+                Say(told ? "Updated voice \"" + newName + "\"." : "Saved \"" + newName + "\". " + _side.Engine.Name + " uses it from its next start.");
             }
             catch (Exception ex)
             {

@@ -77,7 +77,7 @@ namespace TypoZen
             catch (Exception ex) { LogFault("choose voice", ex); }
             _readingVoice = narrator != null ? narrator.VoiceId : IsKokoroVoiceId(id) ? id : WindowsVoice;
             ShowChosenVoice();
-            SendMsg("cmd:kokoro_voice:" + _readingVoice + ":" + name);
+            SendToReader("cmd:kokoro_voice:" + _readingVoice + ":" + name);
             if (narrator != null)
             {
                 SendNarratorSettings();

@@ -377,7 +377,7 @@
             let changed = false;
             _marks.forEach(function (m) {
                 if (m.was == null) return;
-                if (m.block < 0 && delta != null) m.block = delta ? mostLikeLine(raws, m.was, [m.hint, m.hint + delta], _marksLines) : m.hint;    // it is the one there, corrected
+                if (m.block < 0 && delta != null) m.block = delta ? mostLikeLine(raws, m.was, m.hint + Math.min(0, delta), m.hint + Math.max(0, delta), _marksLines) : m.hint;    // it is the one there, corrected
                 if (m.block < 0 || raws[m.block] === m.was) m.was = null;
                 else changed = true;
             });
@@ -388,17 +388,17 @@
             renderMarks();
         }
 
-        /** Which of these lines still starts and ends as `was` did, by half of it or more; -1 when none does. One of the lines there before (`old`) is not it. */
-        function mostLikeLine(raws, was, at, old) {
+        /** Which of lines first..last still starts and ends as `was` did, by half of it or more; -1 when none does. One of the lines there before (`old`) is not it. */
+        function mostLikeLine(raws, was, first, last, old) {
             let best = -1, most = was.length / 2;
-            at.forEach(function (i) {
-                if (old.has(raws[i])) return;
+            for (let i = Math.max(0, first); i <= last && i < raws.length; i++) {
+                if (old.has(raws[i])) continue;
                 const now = raws[i] || '', max = Math.min(now.length, was.length);
                 let pre = 0, post = 0;
                 while (pre < max && now[pre] === was[pre]) pre++;
                 while (post < max - pre && now[now.length - 1 - post] === was[was.length - 1 - post]) post++;
                 if (pre + post && pre + post >= most) { best = i; most = pre + post + 1; }
-            });
+            }
             return best;
         }
 
@@ -540,6 +540,7 @@
 
         /** Hand the whole list back to the host, which keys it by the document's path. */
         function persistMarks() {
+            if (_marksGen !== (window.__docGen || 0)) return;       // the last document's, and another is on its way
             postAboutDocument('marks_set:' + serializeMarks(_marks));
         }
 

@@ -64,7 +64,8 @@ function geometrySample() {
         Math.round(ed.clientWidth), Math.round(ed.clientHeight),
         Math.round(main.scrollTop), Math.round(main.scrollHeight),
         ed.querySelectorAll('.block').length,
-        (typeof PageMap !== 'undefined' && PageMap.count) ? PageMap.count() : -1
+        (typeof PageMap !== 'undefined' && PageMap.count) ? PageMap.count() : -1,
+        typeof _gotoPending !== 'undefined' && _gotoPending     // a jump that has not drawn its page yet
     ].join(',');
 }
 

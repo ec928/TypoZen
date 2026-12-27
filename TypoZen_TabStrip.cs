@@ -146,7 +146,8 @@ namespace TypoZen
         }
 
         // What a tab takes besides its name: its symbol, its sides, and for the others a divider.
-        private const double TabSymbol = 15, TabSide = 6, ActiveTabSide = 9;
+        // The symbol is small and faint, so that the names are what is seen first (Ed, 2026-12-27).
+        private const double TabSymbolSize = 10, TabSymbol = 14, TabSide = 6, ActiveTabSide = 9;
         private const double LeastTabName = 56, MostTabName = 240;
 
         /// <summary>
@@ -272,9 +273,39 @@ namespace TypoZen
                 if (tab.NativeRole == NativeRole.Image) return "\uE91B";
                 if (tab.NativeRole == NativeRole.Video) return "\uE714";
                 if (tab.NativeRole == NativeRole.Audio) return "\uE8D6";
-                if (tab.NativeRole == NativeRole.Page) return "\uE943";
+                if (tab.NativeRole == NativeRole.Page) return CodeSymbol;
             }
-            return GetDocType(tab.FilePath) == DocType.Code ? "\uE943" : "\uE8C4";
+            return GetDocType(tab.FilePath) == DocType.Code ? CodeSymbol : LinesSymbol;
+        }
+
+        // Windows has no </> in its icon fonts, and typed it is twice as wide as a symbol: drawn, it is as wide as the rest.
+        private const string CodeSymbol = "</>";
+        private const string LinesSymbol = "\uE700";     // fills its square, where the rest do not: a little smaller
+        private static readonly Geometry CodeShape = Geometry.Parse("M 2.9,2.4 L 0.5,5 L 2.9,7.6 M 5.9,1.7 L 4.1,8.3 M 7.1,2.4 L 9.5,5 L 7.1,7.6");
+
+        private FrameworkElement TabSymbolFor(DocTab tab, Brush colour)
+        {
+            string glyph = TabGlyph(tab);
+            if (glyph != CodeSymbol) return new TextBlock
+            {
+                Text = glyph,
+                FontFamily = TabIconFont,
+                FontSize = glyph == LinesSymbol ? TabSymbolSize - 1 : TabSymbolSize,
+                Foreground = colour,
+                Width = TabSymbolSize,
+                TextAlignment = TextAlignment.Center
+            };
+            return new System.Windows.Shapes.Path
+            {
+                Data = CodeShape,
+                Stroke = colour,
+                StrokeThickness = 0.8,
+                StrokeStartLineCap = PenLineCap.Round,
+                StrokeEndLineCap = PenLineCap.Round,
+                StrokeLineJoin = PenLineJoin.Round,
+                Width = TabSymbolSize,
+                Height = TabSymbolSize
+            };
         }
 
         private void RebuildTabStrip()
@@ -380,16 +411,11 @@ namespace TypoZen
             WindowChrome.SetIsHitTestVisibleInChrome(chip, true);
 
             var row = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Top };
-            row.Children.Add(new TextBlock
-            {
-                Text = TabGlyph(tab),
-                FontFamily = TabIconFont,
-                FontSize = 12,
-                Foreground = active ? _tabText : _tabTextMuted,
-                Opacity = active ? 0.9 : 0.6,
-                Margin = new Thickness(0, 1, 3, 0),
-                VerticalAlignment = VerticalAlignment.Center
-            });
+            FrameworkElement symbol = TabSymbolFor(tab, active ? _tabText : _tabTextMuted);
+            symbol.Opacity = active ? 0.8 : 0.5;
+            symbol.Margin = new Thickness(0, 1, TabSymbol - TabSymbolSize, 0);
+            symbol.VerticalAlignment = VerticalAlignment.Center;
+            row.Children.Add(symbol);
 
             // A name too long for its room fades out: three dots took the room of a letter or two.
             // The star of a tab with unsaved changes stays in sight after it.

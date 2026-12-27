@@ -944,6 +944,7 @@
 
         /** Block indices that begin a spine document. */
         let _bookDocStarts = {};
+        let _bookBlockFile = [];        // which file of the book each block is from
         /**
          * The book's sections as a reader names them -- chapters, and front and back matter by
          * their own names -- in order: [{ start, end, label }] over block indices (bookBuildUnits).

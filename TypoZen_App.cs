@@ -45,7 +45,7 @@ namespace TypoZen
         /// with it when the template is prepared for navigation, so a bump here reaches
         /// the file properties and the UI together. Nothing else may hold a copy.
         /// </remarks>
-        internal const string AppVersion = "0.33.9";
+        internal const string AppVersion = "0.40.0";
 
         /// <summary>
         /// Where "Report a problem or suggest a feature" in About goes.
@@ -3327,7 +3327,7 @@ namespace TypoZen
             // Images removed from the document are now unreferenced — recycle them. Not for
             // HTML or code: TypoZen put no pictures there, so they are not its to remove.
             // Nor by itself: what was cut may be about to be pasted. Nor with another tab on screen, whose text is not known here.
-            if (!_autosaving && tab == ActiveTab() && !IsCodePath(path)) PruneOrphanedAssets(path, tab.Content);
+            if (!_autosaving && !_savingKnownText && tab == ActiveTab() && !IsCodePath(path)) PruneOrphanedAssets(path, tab.Content);
 
             bool isActive = (ActiveTab() != null && ActiveTab() == tab);
             // The page's own copy of the text still has the pending links; rewrite them
@@ -6266,26 +6266,31 @@ namespace TypoZen
 
         /// <summary>
         /// The editor's page has died. Load it again; MsgReady then gives it the tab that was on screen, with the
-        /// text last heard from it. One that dies again within the minute is left.
+        /// text last heard from it. One that dies again within the minute is loaded only if the reader says so, or
+        /// when a tab is next shown.
         /// </summary>
         private void EditorPageFailed(object sender, CoreWebView2ProcessFailedEventArgs e)
         {
             if (_waiting) { LeaveWaiting(); return; }
             LogFault("editor page: " + e.ProcessFailedKind, null);
-            if (e.ProcessFailedKind != CoreWebView2ProcessFailedKind.RenderProcessExited
-                || (DateTime.UtcNow - _pageLoadedAgain).TotalSeconds < 60) return;
+            if (e.ProcessFailedKind != CoreWebView2ProcessFailedKind.RenderProcessExited) return;
+            bool again = (DateTime.UtcNow - _pageLoadedAgain).TotalSeconds < 60;
             _pageLoadedAgain = DateTime.UtcNow;
             Later(() =>
             {
                 EndReading();
+                _editorPageLoading = false;
                 var tab = ActiveTab();
-                if (_editorReady && tab != null && SurfaceOf(tab) == Surface.Editor)
+                if (_editorReady && tab != null && tab != _awaitingPageTab && SurfaceOf(tab) == Surface.Editor)
                 {
                     if (tab.IsDirty && tab.RecoveryText != null) tab.Content = tab.RecoveryText;
                     _awaitingPageTab = tab;         // the tab's text is the only copy until the page has it
                 }
                 _editorPageDead = true;
-                if (!_pdfSurfaceVisible && !_nativeSurfaceVisible && !_librarySurfaceVisible) LoadDeadPageAgain();
+                if (_pdfSurfaceVisible || _nativeSurfaceVisible || _librarySurfaceVisible) return;
+                if (again && ThemedPrompt.ShowChoices("The editor stopped twice within a minute. Your text is kept.\n\nLoad the editor again?",
+                    "The editor stopped", "Load again", "Not now", null, WinForms.MessageBoxDefaultButton.Button1) != WinForms.DialogResult.Yes) return;
+                LoadDeadPageAgain();
             });
         }
 
@@ -8505,6 +8510,7 @@ namespace TypoZen
                 CheckEngineTabDisk(tab, true);
                 return;
             }
+            BeginTabOp();       // saving may ask something: no other tab comes up behind the question
             try
             {
                 _autosaving = true;
@@ -8520,7 +8526,7 @@ namespace TypoZen
                     "Your edits are still in this window. Save with Ctrl+S.\n\n" + ex.Message,
                     ref _autosaveFailNotified);
             }
-            finally { _autosaving = false; }
+            finally { _autosaving = false; EndTabOp(); }
         }
 
         /// <summary>

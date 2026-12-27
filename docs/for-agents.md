@@ -242,24 +242,8 @@ the page. Delete and Backspace on an empty line, or at a line's ends, did exactl
 left no caret at all, the next letter going nowhere -- in a release, after a day of attacks
 that all ran on ten-line documents. After an edit, re-find the line by its model index
 (`lineOnPage`) before putting the caret in it, and check the caret is in the page
-(`editor.contains(anchorNode)`). `tests/caret-browser.mjs` and
-`tests/large-edit-browser.mjs` hold this; add a case there for any new edit.
-
-**The gate runs editing suites in a long file by default.** An editing suite that loads a
-small document asks for `pad: true` in its group (`tests/page-suite.mjs`, `large-pad.mjs`): every
-`loadMarkdownContent` from the test then loads the case followed by 2,400 paragraphs (4,805
-blocks, windowed), and `getMarkdownContent` / `sourceEditor.value` read by the test return the
-case's part -- or "PADDING ... CHANGED" if an edit reached outside it. The gate runs each such
-suite once, in the long file; `TZ_DOC_SIZE=small` runs one on its small file by hand, and the
-keyboard cases keep their small-file part. `pad: { above: true }`
-puts padding above too (the case in the middle); suites that find lines by model index or as
-"the first block" cannot use it. The keyboard cases pad both sides
-(`keyboard-editing-browser`), and the `large-*-browser` suites
-attack selections, navigation, formatting and Source on `large-scroll-mixed.md`. A case about
-the start or end of the FILE runs small only (`if (!LARGE)`). Write a new editing suite with
-`pad` from the start. This found two bugs on its first run that small files hid: Backspace
-/ Delete joins losing the caret (0.22.8), and Undo after a Source edit putting the caret past
-the change (0.22.11).
+(`editor.contains(anchorNode)`). Random editing
+(`tests/edit-fuzz-mixed.mjs`) holds this; add a move there for any new edit.
 
 ## Rules kept once, and the sweeps that hold them (2026-11-22)
 
@@ -272,11 +256,7 @@ the change (0.22.11).
   of it drifted once (it reordered a table before a code block).
 - **In Source, the Preview blocks are stale.** `syncMountedToModel` does nothing in Source.
   Anything new that reads the document (an export, a reader, a scan) must work from Source
-  without a switch: add it to `tests/source-browser.mjs`.
-- **`tests/caret-browser.mjs`** presses real keys on the README in every layout
-  and checks what must always hold (Undo gives the file back, nearby lines only, Preview
-  and Source agree). `print-browser` and `print-browser` read every
-  page of a PDF and the whole exported HTML. Add a case there for a new edit or output.
+  without a switch.
 - **A line's block marker: `tzMarkerPrefix` / `TZ_MARKER_PREFIX_RE` (the marker in front of
   a line's text, to step over) and `tzStartsWithMarker` / `TZ_STARTS_WITH_MARKER_RE` (does a
   line open with a marker and its space), in `01-core.js`.** They were copied 7 and 3 times.
@@ -411,4 +391,4 @@ Opening and saving changes nothing. An edit changes only what was edited: other 
 - **One quote line is one block**, callouts included. Enter, Backspace, the quote toggle and Read Aloud all work line by line. 0.19.2 merged them and Backspace deleted a callout's body.
 - **Changing how lines become blocks, or how a block is saved, needs Ed's approval first**, as a table of what people write, what they see and what each key does. Then a test that presses the keys.
 - `tests/real-files-roundtrip-browser.mjs` puts every line of every Markdown and text file in the development folder through the save logic, with no exceptions, in the gate. If it fails, the code is wrong: never add an exception for a "harmless" difference.
-- `tools/hooks/pre-commit` runs it and `edit-keeps-source-browser` when editor code is staged, for whoever commits. Set up once per clone: `git config core.hooksPath tools/hooks`. Do not use `--no-verify`.
+- `tools/hooks/pre-commit` runs it and `key-smoke-browser` when editor code is staged, for whoever commits. Set up once per clone: `git config core.hooksPath tools/hooks`. Do not use `--no-verify`.

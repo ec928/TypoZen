@@ -257,6 +257,7 @@
             _bookAssetsBase = String(data.assetsBase || '');
             _bookDocIndex = split.docStart;
             _bookBlockDirs = split.dirs || [];
+            _bookBlockFile = split.files;
 
             // A different book is arriving: the scroller must start at the beginning.
             //
@@ -589,17 +590,17 @@
 
         /**
          * The block carrying a given anchor, or -1. An anchor belongs to one file of the book, and every chapter may have
-         * its "fn1": the one in the same file as block `near` first, or the first in the book.
+         * its "fn1": the one in the same file as block `near` first, or the first in the book. One in the blank lines
+         * before a chapter means the chapter: those lines are at the end of the page before it.
          */
         function findBookBlockWithId(id, near) {
             if (!id || DocumentModel.kind !== 'epub') return -1;
             if (!_bookAnchorIndex) _bookAnchorIndex = buildBookAnchorIndex();
             const at = Object.prototype.hasOwnProperty.call(_bookAnchorIndex, id) ? _bookAnchorIndex[id] : [-1];
-            if (at.length === 1 || !(near >= 0)) return at[0];
-            const starts = Object.keys(_bookDocStarts).map(Number);
-            const fileOf = function (i) { return starts.filter(function (s) { return s <= i; }).length; };
-            const here = at.find(function (i) { return fileOf(i) === fileOf(near); });
-            return here == null ? at[0] : here;
+            const file = _bookBlockFile, here = at.find(function (i) { return file[i] === file[near]; });
+            const hit = here == null ? at[0] : here;
+            const start = Object.keys(_bookDocStarts).find(function (s) { return file[s] === file[hit]; });
+            return Math.max(hit, start == null ? -1 : +start);
         }
 
         /**
@@ -746,12 +747,12 @@
             // OEBPS/Text/cover_page.xhtml and points at ../Images/cover.jpeg; resolving that
             // against one shared base lands a level too high and the image 404s. Matter is
             // flat at the root, which is the only reason a shared base ever appeared to work.
-            const dirs = [];
+            const dirs = [], files = [];
             for (let i = 0; i < (docs ? docs.length : 0); i++) {
                 const href = String(docs[i].href || '').replace(/\\/g, '/');
                 const dir = href.indexOf('/') >= 0 ? href.slice(0, href.lastIndexOf('/') + 1) : '';
                 const bs = bookBlocksFromHtml(docs[i].html);
-                for (let j = 0; j < bs.length; j++) dirs.push(dir);
+                for (let j = 0; j < bs.length; j++) { dirs.push(dir); files.push(i); }
                 // A spine document is a chapter, and a chapter starts a page. Without this
                 // a book runs continuously and a chapter heading turns up halfway down a
                 // column, which no printed book does and no reader expects.
@@ -781,7 +782,7 @@
                 docStart[bookNormalizeHref(docs[i].href)] = anchor;
                 for (let j = 0; j < bs.length; j++) blocks.push(bs[j]);
             }
-            return { blocks: blocks, docStart: docStart, docStarts: starts, dirs: dirs };
+            return { blocks: blocks, docStart: docStart, docStarts: starts, dirs: dirs, files: files };
         }
         /**
          * When a book's TOC hrefs are useless, match its chapter titles instead.
@@ -926,7 +927,9 @@
                 out.push({
                     title: bookReadableTocTitle(String(e.title).replace(/\s+/g, ' ').trim()),
                     level: Math.max(1, Math.min(6, (e.level | 0) || 1)),
-                    blockIndex: idx
+                    blockIndex: idx,                    // its file: where a chapter, and its page, starts
+                    file: idx,                          // the same, whatever bookRepairTocByTitle makes of blockIndex
+                    id: tzDecodeUrl(String(e.href || '').split('#')[1] || '')      // and the place in it, for the outline
                 });
             }
             return out;
@@ -1511,6 +1514,7 @@
             _bookDocIndex = {};
             _bookBlockDirs = [];
             _bookDocStarts = {};
+            _bookBlockFile = [];
             _bookUnits = []; _bookUnitStarts = {}; PageChunks.setBounds(null);
             _bookPlateBlocks = null;
             _bookCssTexts = []; _bookCssDirs = []; _bookEmDivisor = 1;
