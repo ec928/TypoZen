@@ -143,7 +143,8 @@ function hiddenErrors(text) {
     }
     return out;
 }
-for (const f of [...page, library, ...shell]) {
+const worker = { name: 'kokoro-worker.js', text: read('js/kokoro-worker.js') };
+for (const f of [...page, library, worker, ...shell]) {
     if (f.name === '00-faults.js') continue;                     // where they end
     if (/\.cs$/.test(f.name)) {
         for (const line of hiddenErrors(f.text)) fail(`${f.name}:${line} hides an error. Fault.Report(fault), or if failing is normal there Fault.Expected("when", fine).`);

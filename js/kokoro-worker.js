@@ -76,7 +76,8 @@ self.onmessage = async function(e) {
             
             // Set ONNX WASM path
             if (module.env) {
-                try { module.env.wasmPaths = ext.base; } catch (err) {}
+                try { module.env.wasmPaths = ext.base; }
+                catch (err) { self.postMessage({ type: 'fault', error: 'wasmPaths: ' + (err.message || err) }); }     // it may still start
             }
             
             _kokoroEngine = await KokoroTTS.from_pretrained(ext.model, {

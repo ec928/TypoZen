@@ -492,7 +492,11 @@ function resumeReading() {
     if (!isPlaying || !_ttsPaused) return;
     _ttsPaused = false;
     postReadAloudTransport('playing');
-    if (_renderedAudio) _renderedAudio.play().catch(function () { if (isPlaying && !_ttsPaused) playNextChunk(); });
+    if (_renderedAudio) _renderedAudio.play().catch(function (err) {
+        if (!isPlaying || _ttsPaused) return;       // stopped, or paused again, before it went on
+        narrLog('play() REFUSED after a pause: ' + (err && err.message || err));
+        playNextChunk();
+    });
     else if (kokoroBusy()) resumeKokoro();
     else if (_ttsAwaitingNative) postMsg('host_tts_resume');
     else playNextChunk();

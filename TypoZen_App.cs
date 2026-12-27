@@ -5910,7 +5910,11 @@ namespace TypoZen
                     }
                 }
             }
-            catch (Exception ex) { Program.PerfMark("hyphenation dictionary not placed: " + ex.Message); }
+            catch (Exception ex)
+            {
+                Program.PerfMark("hyphenation dictionary not placed: " + ex.Message);
+                Fault.Report(ex);
+            }
         }
 
         private Task<CoreWebView2Environment> StartWebView2Environment()
@@ -5927,6 +5931,7 @@ namespace TypoZen
             catch (Exception ex)
             {
                 Program.PerfMark("WebView2 environment could not be started early: " + ex.Message);
+                Fault.Report(ex);
                 return null;
             }
         }
@@ -9160,6 +9165,17 @@ namespace TypoZen
             return _webView != null ? _webView.CoreWebView2 : null;
         }
 
+        /// <summary>
+        /// Code for a page to run: what it returns, or <paramref name="orElse"/> if it fails, and then the page
+        /// reports the fault.
+        /// </summary>
+        private static string PageScript(string body, string orElse)
+        {
+            return "(function(){ try { " + body + " } catch (e) {"
+                + " if (window.tzLogException) window.tzLogException('asked by the window', e);"
+                + " return " + orElse + "; } })()";
+        }
+
         private string ExecuteScriptBlocking(string script, int timeoutMs, CoreWebView2 core = null)
         {
             if (_scriptBlockDepth > 0) return null;
@@ -9240,19 +9256,18 @@ namespace TypoZen
 
                 // Fast path: source mode returns textarea value in one shot (large docs open there).
                 string tagged = ExecuteScriptBlocking(
-                    "(function(){ try {" +
+                    PageScript(
                     "  if (state && state.mode === 'source' && sourceEditor) {" +
                     "    var c = sourceEditor.value || '';" +
                     "    return (c !== state.lastSavedContent ? '1' : '0') + c;" +
                     "  }" +
-                    "  return getDocumentStateTagged();" +
-                    "} catch(e) { try { return getMarkdownContent(); } catch(e2) { return null; } } })()",
+                    "  return getDocumentStateTagged();", "null"),
                     timeoutMs);
                 if (tagged != null) return tagged;
 
                 // Chunked fallback with tight budget (save path only typically).
                 string meta = ExecuteScriptBlocking(
-                    "(function(){ try { return prepareDocumentStateForHost(); } catch(e) { return null; } })()",
+                    PageScript("return prepareDocumentStateForHost();", "null"),
                     Math.Min(timeoutMs, 5000));
                 if (meta == null || meta.Length < 3
                     || (meta[0] != '0' && meta[0] != '1') || meta[1] != ':')
@@ -9263,9 +9278,7 @@ namespace TypoZen
                 // Too large to pull within close budget — fail fast, use host buffer.
                 if (len > 2 * 1024 * 1024 && timeoutMs <= DocStateCloseTimeoutMs)
                 {
-                    ExecuteScriptBlocking(
-                        "(function(){ try { releaseDocumentStateForHost(); } catch(e) {} return ''; })()",
-                        500);
+                    ExecuteScriptBlocking(PageScript("releaseDocumentStateForHost(); return '';", "''"), 500);
                     return null;
                 }
 
@@ -9279,17 +9292,14 @@ namespace TypoZen
                     int remaining = timeoutMs - (int)sw.ElapsedMilliseconds;
                     if (remaining < 500) break;
                     string chunk = ExecuteScriptBlocking(
-                        "(function(){ try { return getDocumentStateChunk(" + offset + "," + n + "); }" +
-                        " catch(e) { return null; } })()",
+                        PageScript("return getDocumentStateChunk(" + offset + "," + n + ");", "null"),
                         Math.Min(remaining, 5000));
                     if (chunk == null || (n > 0 && chunk.Length == 0)) break;
                     sb.Append(chunk);
                     offset += chunk.Length;
                     if (chunk.Length < n) break;
                 }
-                ExecuteScriptBlocking(
-                    "(function(){ try { releaseDocumentStateForHost(); } catch(e) {} return ''; })()",
-                    500);
+                ExecuteScriptBlocking(PageScript("releaseDocumentStateForHost(); return '';", "''"), 500);
                 if (offset == len) return sb.ToString();
                 return null;
             }
@@ -9333,7 +9343,7 @@ namespace TypoZen
             if (IsPdfTab(activeTab) && _scriptBlockDepth == 0)
             {
                 bool pending = (activeTab.PdfEdited && _pdfStashStale)
-                    || ExecuteScriptBlocking("(function(){ try { return window.tzPdfPending ? window.tzPdfPending() : '0'; } catch (e) { return '0'; } })()", 1500, PdfScriptCore()) == "1";
+                    || ExecuteScriptBlocking(PageScript("return window.tzPdfPending ? window.tzPdfPending() : '0';", "'0'"), 1500, PdfScriptCore()) == "1";
                 if (pending && !StashActivePdf(activeTab)) return false;
             }
             if (activeIsBook || activeIsNative)
@@ -9374,10 +9384,7 @@ namespace TypoZen
             try
             {
                 string flag = ExecuteScriptBlocking(
-                    "(function(){ try {" +
-                    "  if (typeof getDocumentDirtyFlag === 'function') return getDocumentDirtyFlag();" +
-                    "  return '1';" +
-                    "} catch(e) { return '1'; } })()",
+                    PageScript("return typeof getDocumentDirtyFlag === 'function' ? getDocumentDirtyFlag() : '1';", "'1'"),
                     Math.Min(Math.Max(timeoutMs, 200), 800));
                 if (flag == "0")
                 {
@@ -10185,7 +10192,7 @@ namespace TypoZen
         }
 
         // Tests (--debug only): save the active PDF to a path in the temp folder, without the
-        // dialog. Answers with pdf_test_saved:<1|0> through the page.
+        // dialog. The test reads the file.
         private void SavePdfForTest(string path)
         {
             if (!Program.DebugLogEnabled || !ActiveIsPdf()) return;
@@ -10193,8 +10200,7 @@ namespace TypoZen
             {
                 path = Path.GetFullPath(path);
                 if (!path.StartsWith(Path.GetFullPath(Path.GetTempPath()), StringComparison.OrdinalIgnoreCase)) return;
-                bool ok = SavePdfTabTo(ActiveTab(), path, true);
-                SendMsg("cmd:pdf_test_saved:" + (ok ? "1" : "0"));
+                SavePdfTabTo(ActiveTab(), path, true);
             }
             catch (Exception ex) { LogFault("pdf save test", ex); }
         }

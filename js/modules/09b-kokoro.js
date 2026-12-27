@@ -122,6 +122,8 @@ async function setupKokoro(silent = false, successMsg = "Kokoro is ready. Pick a
                     resolve();
                 } else if (data.type === 'init_error') {
                     reject(new Error(data.error));
+                } else if (data.type === 'fault') {
+                    window.tzLogException('the Kokoro worker', new Error(data.error));
                 } else if (data.type === 'generate_done') {
                     const p = pendingGenerate[data.id];
                     if (p) {
