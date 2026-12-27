@@ -3,7 +3,7 @@
 What each release added, looked at one by one before it is built: is there already a function for this job? `docs/releasing.md`,
 "What to test". The newest is first. `node tests/reuse-review.mjs` lists what is new and prints the heading.
 
-## 0.33.8 since v0.33.8: 85 new, code 1dcd63bf
+## 0.33.9 since v0.33.8: 85 new, code 1dcd63bf
 
 Code health plan Steps 1, 2, and 4 plus follow-up audit fixes (`81ff529` through `bb7d952`). All 85 additions were audited against existing owners; none duplicates an existing job:
 

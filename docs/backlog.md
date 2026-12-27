@@ -6,7 +6,7 @@ defects live in `known-issues.md`; this file is what is still to do.
 Open: resuming Read Aloud and two checks on the main PC (Fast Start, below). Everything else is built or decided,
 kept so it is not redone.
 
-## Code health plan (2026-12-26, revised the same day) -- **done** (after 0.33.8; not released)
+## Code health plan (2026-12-26, revised the same day) -- **done** (released in 0.33.9)
 
 Steps 2 and 4 follow step 1 without a release between them, so that the long test runs are done once; step 3 is then decided on what
 those runs show (Ed, 2026-12-26). **The aim (Ed): quality by design, not a look of quality from testing before a release.** Make a
