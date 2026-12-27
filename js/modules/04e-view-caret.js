@@ -248,11 +248,7 @@
             const el = lineOnPage(index);
             // Its line can be the next range of a long document, which is not drawn.
             if (!el) { bringCaretBack(); return; }
-            if (isPaginatedLayout()) {
-                const page = twoColPageOfElement(el);
-                if (page != null) PageMap.gotoLocal(page);
-                return;
-            }
+            if (isPaginatedLayout()) { turnToPageOf(el); return; }
             const box = mainContainer.getBoundingClientRect(), r = el.getBoundingClientRect();
             mainContainer.scrollTop += r.top < box.top ? r.top - box.top - 40 : Math.min(r.top - box.top - 40, r.bottom - box.bottom + 40);
         }

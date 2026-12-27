@@ -15,13 +15,26 @@
         let _externalFindTimers = [];
         let _externalFindActiveUntil = 0;
 
+        function stopResuming() {
+            clearTimeout(_resumeAtTimer);
+            _resumeAtTimer = null;
+        }
+        /**
+         * The reader has moved (a page turned, the wheel, a key, a click) or gone somewhere (`went`: a link, a search).
+         * Going back to their place is over, for this document. A page turned in its first second was turned back
+         * (2026-12-27). Moving counts only once the place has been shown: before that it is still to come.
+         */
+        let _resumeShown = false, _resumeOver = false, _resumeTo = 0;
+        function readerMoved(went) {
+            if (!went && !_resumeShown) return;
+            _resumeOver = true;
+            stopResuming();
+        }
+
         function scheduleResumeAtBlock(resumeAt) {
-            if (!(resumeAt > 0)) return;
-            if (_resumeAtTimer) {
-                clearTimeout(_resumeAtTimer);
-                _resumeAtTimer = null;
-            }
-            _bookPosLast = resumeAt;
+            if (!(resumeAt > 0) || _resumeOver) return;
+            stopResuming();
+            _bookPosLast = _resumeTo = resumeAt;
             // Wait for the document rather than betting on a delay. The host sends this
             // straight after the content, and a large document arrives as a staged fetch
             // that is still being parsed 400ms later -- at which point resumeAt is past the
@@ -32,7 +45,8 @@
                 // Search handoff wins over last-read restore.
                 if (Date.now() < _externalFindActiveUntil) return;
                 if (tabCaretOvertaken()) return;       // already typing: the view is at the caret
-                if (resumeAt >= DocumentModel.blocks.length) {
+                // Nor in the last document, which stays up until this one has come.
+                if ((window.__shownGen || 0) !== (window.__docGen || 0) || resumeAt >= DocumentModel.blocks.length) {
                     if (++tries < 12) { _resumeAtTimer = setTimeout(attempt, 400); }
                     return;
                 }
@@ -71,10 +85,7 @@
          * document's own resume after its load message, so cancelling here cannot drop it.
          */
         function cancelResumeAt() {
-            if (_resumeAtTimer) {
-                clearTimeout(_resumeAtTimer);
-                _resumeAtTimer = null;
-            }
+            stopResuming();
             setTabCaret('');
             // And the anchor a remount would put the new document on. See forgetReadingAnchor.
             forgetReadingAnchor();
@@ -109,10 +120,7 @@
             // Block resume-at for long enough that late book-position restore cannot fight us.
             _externalFindActiveUntil = Date.now() + 4000;
             setTimeout(function() { window.__tzExternalSearchActive = false; }, 9000);
-            if (_resumeAtTimer) {
-                clearTimeout(_resumeAtTimer);
-                _resumeAtTimer = null;
-            }
+            stopResuming();
 
             const run = function () {
                 if (gen !== _externalFindGen) return;
@@ -268,7 +276,6 @@
             // closing the sidebar on page 5 showed half of page 3 and half of page 4.
             // A ResizeObserver catches every cause, including the window and zoom.
             if (typeof ResizeObserver !== 'undefined' && editor) {
-                let _lastPageW = 0;
                 let _roPending = false;
                 // Out of the callback, into the next frame.
                 //
@@ -280,24 +287,7 @@
                 // in the same frame. Idempotent writes do not help -- the first pass after
                 // any real change still mutates, and that is enough. A frame later the
                 // layout is settled and the same work is quiet.
-                const applyGeometry = function () {
-                    _roPending = false;
-                    if (!isPaginatedLayout()) { _lastPageW = 0; return; }
-                    PageGeometry.relayout();
-                    const w = Math.round(PageGeometry.stride());
-                    if (w === _lastPageW) return;
-                    const first = !_lastPageW;
-                    _lastPageW = w;
-                    checkWideTables();
-                    if (first) return;
-                    // Pane width changed (sidebar, zoom, host resize): re-lock geometry and
-                    // re-anchor so we do not keep an old scrollLeft against a new stride.
-                    const anchor = (_readingAnchor >= 0) ? _readingAnchor : topLeftModelIndexTwoCol();
-                    if (anchor >= 0) goToPageHoldingBlock(anchor);
-                    else {
-                        PageGeometry.snap(); updatePageIndicator();
-                    }
-                };
+                const refitSoon = function () { _roPending = false; refitPages(); };
                 // Scrolling: a new width wraps every line above differently, and the text being
                 // read slid away -- up to thousands of pixels in a long file when the window was
                 // resized or the sidebar opened (0.33.6). So the block at the top is noted once
@@ -316,7 +306,10 @@
                 editor.addEventListener('input', noteViewSoon);
                 document.addEventListener('selectionchange', noteViewSoon);
                 // The reader moving, or a jump, makes the note old at once.
-                const dropView = function () { _heldView = null; noteViewSoon(); };
+                const dropView = function (e) {
+                    _heldView = null; noteViewSoon();
+                    if (!e.ctrlKey && !e.altKey && !e.metaKey) readerMoved();       // Ctrl+Tab is no move in this document
+                };
                 ['wheel', 'keydown', 'pointerdown', 'touchstart'].forEach(function (ev) {
                     window.addEventListener(ev, dropView, { capture: true, passive: true });
                 });
@@ -329,7 +322,7 @@
                 };
                 const ro = new ResizeObserver(function () {
                     if (!isPaginatedLayout()) {
-                        _lastPageW = 0;
+                        refitPages();
                         const w = editor.clientWidth;
                         if (w !== _heldW && _heldW && w && _heldView && !_holdPending) {
                             _holdPending = true;
@@ -342,7 +335,7 @@
                     checkWideTables();
                     if (_roPending) return;
                     _roPending = true;
-                    requestAnimationFrame(applyGeometry);
+                    requestAnimationFrame(refitSoon);
                 });
                 ro.observe(editor);
             }
@@ -695,6 +688,26 @@
         function documentLeaving() {
             cancelPositionReport();
             cancelResumeAt();
+            _resumeShown = _resumeOver = false;
+            _resumeTo = 0;
+        }
+
+        /**
+         * Another document is on the page: from here what the page says is about this one. Not from doc_gen: the
+         * host announces the next document's number while the last is still up.
+         */
+        function documentArrived() {
+            window.__shownGen = window.__docGen || 0;
+            // Its look is put on before it is, and starts corrections to the last document's place (applySpacing).
+            forgetReadingAnchor();
+            recoveryDocumentLoaded();
+            _lastProgressPosted = -1;
+            _lastChapterPosted = null;
+        }
+
+        /** Tell the host something about the document on the page. It drops what is about the last one (AboutShown). */
+        function postAboutDocument(msg) {
+            postMsg(msg + '|gen=' + (window.__shownGen || 0));
         }
 
         /** "<url>|at=12|dirty=1" as { url, at, dirty }: the address, and what goes with it, as text. */
@@ -711,24 +724,26 @@
         function fetchDocument(text, put) {
             documentLeaving();
             const spec = loadSpec(text), gen = window.__docGen;
-            window._isFetching = true;
+            const mine = window._isFetching = {};
+            // Another document was sent while this one was on its way: it is not what the tab shows any more.
+            const over = function () {
+                if (window._isFetching === mine) window._isFetching = false;
+                return window.__docGen !== gen;
+            };
             fetch(spec.url, { cache: 'no-store' })
                 .then(function (r) {
                     if (!r.ok) throw new Error('fetch ' + r.status);
                     return r.text();
                 })
                 .then(function (got) {
-                    window._isFetching = false;
-                    // Another document was sent while this one was on its way: it is not what
-                    // the tab shows any more.
-                    if (window.__docGen !== gen) return;
+                    if (over()) return;
                     put(got, spec);
                     scheduleResumeAtBlock(parseInt(spec.at, 10));
                     applyTabCaret();
-                    postMsg('load_done');
+                    postAboutDocument('load_done');
                 })
                 .catch(function (err) {
-                    window._isFetching = false;
+                    if (over()) return;
                     // It is not coming; its look still belongs to this tab.
                     takePendingViewProfile(true);
                     window.tzLogException('a document did not load', err);
@@ -788,6 +803,14 @@
             'load_content_plain:': function (text) {
                 documentLeaving();
                 finishLoadContent(text, false, true);
+            },
+            'load_content_plain_unsaved:': function (text) {
+                documentLeaving();
+                finishLoadContent(text, true, true);
+            },
+            'load_content_unsaved:': function (text) {
+                documentLeaving();
+                finishLoadContent(text, true, false);
             },
             'load_content:': function (text) {
                 documentLeaving();
@@ -902,12 +925,6 @@
                 // itself -- word count, line and characters are the page's to know.
                 updateStatsNow();
                 updateOutline();
-            },
-            'mark_dirty': function (text) {
-                // Host restored an unsaved session buffer — force dirty without changing text.
-                // lastSavedContent must never equal a real serialize (empty doc is valid content).
-                state.lastSavedContent = '\0__session_unsaved__';
-                updateStatsNow();
             },
             'image_data:': function (text) {
                 // image_data:<relative path>\n<data uri>
@@ -1248,8 +1265,8 @@
             // first, least-settled seek chose became final -- close to the paragraph, on
             // the wrong page, which is how it was reported after a theme change.
             const token = ++_spacingSeekToken;
-            let readerMoved = false;
-            const onReader = function () { readerMoved = true; };
+            let takenOver = false;
+            const onReader = function () { takenOver = true; };
             const readerEvents = ['wheel', 'keydown', 'pointerdown', 'touchstart'];
             readerEvents.forEach(function (ev) {
                 window.addEventListener(ev, onReader, { capture: true, passive: true });
@@ -1261,7 +1278,7 @@
             }, 3000);
             const seek = function () {
                 if (token !== _spacingSeekToken) return;
-                if (readerMoved) {
+                if (takenOver) {
                     _spacingSeekToken++;
                     return;
                 }
@@ -1782,6 +1799,7 @@
                         // tab's look (held by view_profile), not the book's.
                         takePendingViewProfile();
                         DocumentModel.kind = 'text';
+                        DocumentModel.partDrawn = false;        // nothing is drawn: the layout set next draws no part of the book
                         setLayout({ mode: 'wysiwyg' }); // Fast-forward past slow toggle_mode cycles
                     }
                     change.mode = value;
@@ -1816,14 +1834,7 @@
                 // Use the reading anchor if we have one. Only fall back to measuring the
                 // current view when there is none -- measuring it on every switch is what
                 // made the anchor decay to the top of whatever page we had just landed on.
-                let _anchorBlock = 0;
-                if (isPaginatedLayout() && _readingAnchor >= 0) {
-                    _anchorBlock = _readingAnchor;
-                } else {
-                    _anchorBlock = isPaginatedLayout()
-                        ? topLeftModelIndexTwoCol()
-                        : modelLocationFromDocumentLine(Math.max(1, stickyLine | 0)).blockIndex;
-                }
+                let _anchorBlock = isPaginatedLayout() ? lineBeingRead() : -1;
                 if (!(_anchorBlock >= 0)) {
                     _anchorBlock = modelLocationFromDocumentLine(Math.max(1, stickyLine | 0)).blockIndex;
                 }

@@ -13,6 +13,8 @@
 # in z-order -- returned True, and the app never closed (measured 2026-09-25). Here the
 # target is the visible, unowned, titled WPF window (class HwndWrapper[...]).
 #
+# -Size 800x640 gives the window that size instead, as dragging its corner would (random use, tests/app-chaos-fuzz.mjs).
+#
 # -LogPath records every window seen and what was posted, for diagnosis.
 #
 # ASCII only. Windows PowerShell 5.1 reads a BOM-less file as ANSI, and one smart quote
@@ -21,6 +23,7 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory = $true)][int] $ProcessId,
+    [string] $Size = '',
     [string] $LogPath = ''
 )
 
@@ -39,6 +42,7 @@ public static class AppWindow {
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetWindowText(IntPtr hwnd, StringBuilder s, int n);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetClassName(IntPtr hwnd, StringBuilder s, int n);
     [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr hwnd, uint msg, IntPtr w, IntPtr l);
+    [DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr hwnd, IntPtr after, int x, int y, int cx, int cy, uint flags);
 
     public static List<IntPtr> TopLevel(uint pid) {
         var found = new List<IntPtr>();
@@ -65,5 +69,11 @@ foreach ($h in [AppWindow]::TopLevel([uint32]$ProcessId)) {
 }
 
 if ($target -eq [IntPtr]::Zero) { Log 'no visible titled WPF window; nothing posted'; exit 1 }
+if ($Size) {
+    $w, $h = $Size.Split('x')
+    $ok = [AppWindow]::SetWindowPos($target, [IntPtr]::Zero, 0, 0, [int]$w, [int]$h, 0x0016)   # not moved, raised or activated
+    Log "sized $target to $Size ok=$ok"
+    exit 0
+}
 $ok = [AppWindow]::PostMessage($target, 0x0010, [IntPtr]::Zero, [IntPtr]::Zero)   # WM_CLOSE
 Log "posted WM_CLOSE to $target ok=$ok"

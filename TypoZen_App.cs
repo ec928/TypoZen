@@ -1395,8 +1395,6 @@ namespace TypoZen
         {
             try
             {
-                if (WindowState == WindowState.Minimized)
-                    WindowState = WindowState.Normal;
                 Show();
                 Activate();
                 
@@ -1909,26 +1907,24 @@ namespace TypoZen
         {
             try
             {
-                const double captionH = 36;
                 // contentRoot Margin (XAML = 6) leaves a WPF strip outside the WebView HWND.
                 // Without it, WinFormsHost covers the client and WindowChrome never sees
                 // left/right/bottom edge hits — only status-bar/corners worked.
                 const double resizeInset = 6;
                 var chrome = new WindowChrome
                 {
-                    CaptionHeight = captionH,
                     ResizeBorderThickness = new Thickness(resizeInset + 2),
                     GlassFrameThickness = new Thickness(1),
                     CornerRadius = new CornerRadius(0),
                     UseAeroCaptionButtons = false
                 };
                 WindowChrome.SetWindowChrome(this, chrome);
+                SetCaptionHeight();
                 try { this.ResizeMode = ResizeMode.CanResize; } catch (Exception fault) { Fault.Report(fault); }
 
                 var tabBand = FindElement("tabBar") as FrameworkElement;
                 if (tabBand != null)
                 {
-                    tabBand.Height = captionH;
                     // Do NOT set IsHitTestVisibleInChrome on the band: empty space must drag.
                     // Double-click caption area still maximizes via chrome.
                     tabBand.MouseLeftButtonDown -= TitleBar_MouseLeftButtonDown;
@@ -1955,9 +1951,9 @@ namespace TypoZen
 
         private void TypoZenWindow_StateChangedForResizeInset(object sender, EventArgs e)
         {
-            // Tabs changed while maximized: the size is taken once there is one again.
+            // The tab or its columns changed while maximized: the size is taken once there is one again.
             if (WindowState == WindowState.Normal)
-                Dispatcher.BeginInvoke(new Action(() => FitWindowToTab(_viewColumns)), DispatcherPriority.Background);
+                Dispatcher.BeginInvoke(new Action(() => FitWindowToTab(_viewColumns, true)), DispatcherPriority.Background);
             UpdateContentResizeInset();
         }
 
@@ -2656,6 +2652,7 @@ namespace TypoZen
             }
 
             _closePromptActive = true;
+            BeginTabOp();           // no other tab comes up behind the questions
             try
             {
                 // Pull live text: allow stale only when the tab looks clean.
@@ -2734,14 +2731,23 @@ namespace TypoZen
                     }
                 }
 
+                // A file opened from Explorer meanwhile: it comes up here, not lost with the window.
+                if (_tabOpsAsked.Exists(a => a.Key is string && File.Exists((string)a.Key)))
+                {
+                    e.Cancel = true;
+                    _closeClickCount = 0;
+                    return;
+                }
+
                 _isDirty = false;
                 _unsavedTextSettled = true;   // the only way out that has asked about all of it
                 SaveWindowState();
                 TakePagePrefs(null);
                 PersistTabSession();
+                _tabOpsAsked.Clear();
                 Program.PerfMark("close: Closing handler done, session saved");
             }
-            finally { _closePromptActive = false; }
+            finally { _closePromptActive = false; EndTabOp(); }
         }
 
         /// <summary>
@@ -2751,8 +2757,7 @@ namespace TypoZen
         {
             try
             {
-                if (SyncActiveTabFromEditor(allowStaleIfClean: true, timeoutMs: 5000))
-                    return true;
+                if (TakeActiveTab(5000)) return true;      // with its place, for opening it again
             }
             catch (Exception fault) { Fault.Report(fault); }
             if (ActiveTabLooksClean()) return true;
@@ -3316,7 +3321,7 @@ namespace TypoZen
 
         private static string DecodeJsStringResult(string encoded)
         {
-            if (string.IsNullOrEmpty(encoded) || encoded == "null") return "";
+            if (string.IsNullOrEmpty(encoded) || encoded == "null") return null;      // no answer, not an empty text
             // WebView2 wraps script results as JSON values
             try
             {
@@ -4109,7 +4114,7 @@ namespace TypoZen
             // A menu closed while a dialog had the window. The caret return waited.
             if (_returnEditorFocusPending)
                 Dispatcher.BeginInvoke(new Action(TryReturnEditorFocus), DispatcherPriority.ContextIdle);
-            if (!_editorReady || _tabOpInProgress || _diskCheckBusy) return;
+            if (!_editorReady || TabsHeld || _diskCheckBusy) return;
             CheckAllEngineTabsDisk();
         }
 
@@ -4132,7 +4137,7 @@ namespace TypoZen
         private void CheckEngineTabDisk(DocTab tab, bool canPrompt)
         {
             if (tab == null) return;
-            if (_tabOpInProgress || _diskCheckBusy) return;
+            if (TabsHeld || _diskCheckBusy) return;
             if (!IsEngineDiskTab(tab)) return;
             if (DateTime.UtcNow < _ignoreDiskWatchUntil) return;
 
@@ -4224,6 +4229,7 @@ namespace TypoZen
                 _diskDebounceTimer.Tick += (s, e) =>
                 {
                     _diskDebounceTimer.Stop();
+                    if (TabsHeld || _diskCheckBusy) { _diskDebounceTimer.Start(); return; }     // a question is up: after it
                     var pending = new List<string>(_pendingDiskChecks);
                     _pendingDiskChecks.Clear();
                     for (int i = 0; i < pending.Count; i++)
@@ -4732,6 +4738,7 @@ namespace TypoZen
                 CloseLibrary(disposeWebView: true);
                 return;
             }
+            if (WaitsItsTurn("close", CloseActiveTab)) return;      // the tab on screen by then: after Ctrl+Tab, the new one
             EnsureAtLeastOneTab();
             CloseTabAt(_activeTabIndex);
         }
@@ -4743,6 +4750,7 @@ namespace TypoZen
                 CloseLibrary(disposeWebView: false);
                 return;
             }
+            if (WaitsItsTurn("tab " + delta, () => CycleTab(delta))) return;
             EnsureAtLeastOneTab();
             if (_tabs.Count <= 1) return;
             int n = _tabs.Count;
@@ -5410,30 +5418,36 @@ namespace TypoZen
                 // Engine HTML (Source): Reader opens the real rendered page.
                 if (!IsNativeTab(tab) && !IsBookTab(tab) && mode == "reader")
                 {
-                    if (!SyncActiveTabFromEditor(allowStaleIfClean: true, timeoutMs: 3000))
-                        return true;
-                    if (tab.IsDirty)
+                    if (TabsHeld) return true;
+                    BeginTabOp();           // no other tab comes up behind the question
+                    try
                     {
-                        // The page is drawn from the file, so unsaved markup would not be in it.
-                        WinForms.DialogResult res;
-                        if (!TryDiskPromptStub(out res))
-                            res = ThemedPrompt.ShowChoices(
-                                "Save changes to " + TabDisplayName(tab) + "?\n\n" +
-                                "Reader shows the saved file.",
-                                "Unsaved Changes",
-                                "Save", "Don't save", "Cancel",
-                                WinForms.MessageBoxDefaultButton.Button1);
-                        if (res == WinForms.DialogResult.Yes)
+                        if (!SyncActiveTabFromEditor(allowStaleIfClean: true, timeoutMs: 3000))
+                            return true;
+                        if (tab.IsDirty)
                         {
-                            if (!SaveTabNow(tab, false)) return true;
+                            // The page is drawn from the file, so unsaved markup would not be in it.
+                            WinForms.DialogResult res;
+                            if (!TryDiskPromptStub(out res))
+                                res = ThemedPrompt.ShowChoices(
+                                    "Save changes to " + TabDisplayName(tab) + "?\n\n" +
+                                    "Reader shows the saved file.",
+                                    "Unsaved Changes",
+                                    "Save", "Don't save", "Cancel",
+                                    WinForms.MessageBoxDefaultButton.Button1);
+                            if (res == WinForms.DialogResult.Yes)
+                            {
+                                if (!SaveTabNow(tab, false)) return true;
+                            }
+                            else if (res == WinForms.DialogResult.No) DiscardTabEdits(tab);
+                            else return true;
                         }
-                        else if (res == WinForms.DialogResult.No) DiscardTabEdits(tab);
-                        else return true;
+                        tab.Kind = DocKind.Native;
+                        tab.NativeRole = NativeRole.Page;
+                        ShowTab(tab);
+                        return true;
                     }
-                    tab.Kind = DocKind.Native;
-                    tab.NativeRole = NativeRole.Page;
-                    ShowTab(tab);
-                    return true;
+                    finally { EndTabOp(); }
                 }
             }
             catch (Exception fault) { Fault.Report(fault); }
@@ -5563,12 +5577,12 @@ namespace TypoZen
         }
 
         /// <summary>Going between code and anything else: the window takes the other's size.</summary>
-        private void FitWindowToTab(int columns)
+        private void FitWindowToTab(int columns, bool restored = false)
         {
             var tab = ActiveTab();
             if (tab == null) return;
             bool code = GetDocType(tab.FilePath) == DocType.Code;
-            if (code != _prefs.IsCode) ApplyColumnWindowGeometry(columns, code);
+            if (code != _prefs.IsCode || (restored && (columns == 2) != _prefs.IsTwoCol)) ApplyColumnWindowGeometry(columns, code);
         }
 
         // The corner the user chose, and where ApplyColumnWindowGeometry actually put the
@@ -6630,7 +6644,6 @@ namespace TypoZen
                 var topMenu = FindElement("topMenu") as Menu;
                 if (topMenu != null)
                 {
-                    topMenu.Background = Brushes.Transparent;
                     topMenu.Foreground = txBrush;
                     foreach (object item in topMenu.Items)
                     {
@@ -6672,7 +6685,6 @@ namespace TypoZen
                 if (tabBand != null)
                 {
                     tabBand.Background = bgBrush;
-                    tabBand.BorderThickness = new Thickness(0);
                 }
                 var seam = FindElement("tabSeam") as System.Windows.Shapes.Rectangle;
                 if (seam != null)
@@ -7340,8 +7352,6 @@ namespace TypoZen
             if (band != null)
             {
                 band.Visibility = Visibility.Visible;
-                band.Height = hidden ? CaptionHeightCollapsed : CaptionHeightExpanded;
-                band.BorderThickness = new Thickness(0);
             }
             foreach (string capName in new[] { "btnWinMin", "btnWinMax", "btnWinClose" })
             {
@@ -7352,12 +7362,19 @@ namespace TypoZen
             if (seam != null)
                 seam.Visibility = hidden ? Visibility.Collapsed : Visibility.Visible;
 
-            // Keep WindowChrome caption height in sync so drag/double-click still match the strip.
+            SetCaptionHeight();
+        }
+
+        /// <summary>The one place that sets the tab bar's height, and the strip that drags the window with it.</summary>
+        private void SetCaptionHeight()
+        {
             try
             {
+                double h = _chromeHidden ? CaptionHeightCollapsed : CaptionHeightExpanded;
+                var band = FindElement("tabBar") as FrameworkElement;
+                if (band != null) band.Height = h;
                 var chrome = WindowChrome.GetWindowChrome(this);
-                if (chrome != null)
-                    chrome.CaptionHeight = hidden ? CaptionHeightCollapsed : CaptionHeightExpanded;
+                if (chrome != null) chrome.CaptionHeight = h;
             }
             catch (Exception fault) { Fault.Report(fault); }
         }
@@ -8700,7 +8717,7 @@ namespace TypoZen
         {
             return !string.IsNullOrEmpty(msg)
                 && (Array.IndexOf(PdfMessages, msg) >= 0 || StartsWithAny(msg, PdfMessageStarts) || IsReadAloudMessage(msg)
-                    || (msg.StartsWith("stats:", StringComparison.Ordinal) && msg.EndsWith(",pdf", StringComparison.Ordinal)));
+                    || (msg.StartsWith("stats:", StringComparison.Ordinal) && msg.Contains(",pdf|")));
         }
 
         private static readonly string[] PdfMessages =
@@ -8849,8 +8866,7 @@ namespace TypoZen
             {
                 if (content.Length <= LoadContentInlineMaxChars)
                 {
-                    SendMsg((plain ? "load_content_plain:" : "load_content:") + content);
-                    if (markDirty) SendMsg("mark_dirty");
+                    SendInline(content, plain, markDirty);
                     // Inline loads resume via RequestTabResume after ApplyTabView.
                     return;
                 }
@@ -8862,8 +8878,8 @@ namespace TypoZen
                 string url = StageLoadPayload(fileName, content) + (plain ? "|plain=1" : "");
                 if (resumeAt > 0 && !plain)
                     url += "|at=" + resumeAt;
-                // With the load, not a mark_dirty after it: that arrived while the text was
-                // still being fetched, and the load then recorded the unsaved text as saved.
+                // With the load, as SendInline has it: told after it, the load had
+                // recorded the unsaved text as saved by then.
                 // Coming back to an unsaved tab over 96 KB showed it as clean, and closing it
                 // asked nothing.
                 if (markDirty) url += "|dirty=1";
@@ -8873,8 +8889,7 @@ namespace TypoZen
             {
                 try
                 {
-                    SendMsg((plain ? "load_content_plain:" : "load_content:") + content);
-                    if (markDirty) SendMsg("mark_dirty");
+                    SendInline(content, plain, markDirty);
                 }
                 catch (Exception fault)
                 {
@@ -8888,7 +8903,13 @@ namespace TypoZen
             }
         }
 
-        /// <summary>True when the active tab has no unsaved edits (skip editor sync on open).</summary>
+        /// <summary>Text for the page in the message itself, and whether it is unsaved: told apart, the load reported it saved in between.</summary>
+        private void SendInline(string content, bool plain, bool unsaved)
+        {
+            SendMsg("load_content" + (plain ? "_plain" : "") + (unsaved ? "_unsaved" : "") + ":" + content);
+        }
+
+        /// <summary>True when the active tab has no unsaved edits, as far as the window has been told.</summary>
         private bool ActiveTabLooksClean()
         {
             if (_isDirty) return false;
@@ -9147,6 +9168,17 @@ namespace TypoZen
                 + " return " + orElse + "; } })()";
         }
 
+        /// <summary>
+        /// For a question about the active tab: the page answers <see cref="NotOnPage"/> while it still shows the
+        /// last document (this one is on its way, or it has not heard of it). What the tab has then stands. Without
+        /// it, a tab left at once took the last one's place, and unsaved text was marked saved (2026-12-27).
+        /// </summary>
+        private string UnlessOnPage()
+        {
+            return "if ((window.__shownGen || 0) !== " + _docGen + ") return '" + NotOnPage + "'; ";
+        }
+        private const string NotOnPage = "not on the page";
+
         private string ExecuteScriptBlocking(string script, int timeoutMs, CoreWebView2 core = null)
         {
             if (_scriptBlockDepth > 0) return null;
@@ -9211,6 +9243,7 @@ namespace TypoZen
             finally
             {
                 if (_scriptBlockDepth > 0) _scriptBlockDepth--;
+                NextTabOp();
             }
         }
 
@@ -9227,7 +9260,7 @@ namespace TypoZen
 
                 // Fast path: source mode returns textarea value in one shot (large docs open there).
                 string tagged = ExecuteScriptBlocking(
-                    PageScript(
+                    PageScript(UnlessOnPage() +
                     "  if (state && state.mode === 'source' && sourceEditor) {" +
                     "    var c = sourceEditor.value || '';" +
                     "    return (c !== state.lastSavedContent ? '1' : '0') + c;" +
@@ -9238,8 +9271,9 @@ namespace TypoZen
 
                 // Chunked fallback with tight budget (save path only typically).
                 string meta = ExecuteScriptBlocking(
-                    PageScript("return prepareDocumentStateForHost();", "null"),
+                    PageScript(UnlessOnPage() + "return prepareDocumentStateForHost();", "null"),
                     Math.Min(timeoutMs, 5000));
+                if (meta == NotOnPage) return meta;
                 if (meta == null || meta.Length < 3
                     || (meta[0] != '0' && meta[0] != '1') || meta[1] != ':')
                     return null;
@@ -9333,15 +9367,6 @@ namespace TypoZen
             // file with the app marked restored unsaved text as saved this way.
             if (activeTab == _awaitingPageTab) return true;
 
-            // Clean leave: keep the last in-memory buffer and skip the WebView round trip.
-            // Typing sets _isDirty / tab.IsDirty immediately (msg "typing"), so this does
-            // not drop unsaved work. Dirty tabs still pull the full body below.
-            if (allowStaleIfClean && ActiveTabLooksClean())
-            {
-                if (!string.IsNullOrEmpty(_currentFilePath)) activeTab.FilePath = _currentFilePath;
-                return true;
-            }
-
             // If already inside a blocking script, do not nest — treat as stale/fail.
             if (_scriptBlockDepth > 0)
             {
@@ -9349,25 +9374,27 @@ namespace TypoZen
                 return false;
             }
 
-            // Cheap dirty probe before a full body pull. Host may still say dirty after
-            // undo-to-saved or a lagging flag; page Source compare / model join is enough
-            // to clear that without marshalling multi‑MB markdown.
+            // Whether it is edited is the page's to say, and cheap to ask before the whole text. What the window has been
+            // told lags both ways: a paste, or typing within a second of a save, and another tab at once lost the text,
+            // left unread because the tab still looked clean (2026-12-27).
             try
             {
                 string flag = ExecuteScriptBlocking(
-                    PageScript("return typeof getDocumentDirtyFlag === 'function' ? getDocumentDirtyFlag() : '1';", "'1'"),
-                    Math.Min(Math.Max(timeoutMs, 200), 800));
+                    PageScript(UnlessOnPage() + "return typeof getDocumentDirtyFlag === 'function' ? getDocumentDirtyFlag() : '1';", "'1'"),
+                    allowStaleIfClean && ActiveTabLooksClean() ? timeoutMs : Math.Min(Math.Max(timeoutMs, 200), 800));
+                if (flag == null && allowStaleIfClean && ActiveTabLooksClean()) return true;
+                if (flag == NotOnPage) return true;      // the tab's own text is the only copy
                 if (flag == "0")
                 {
                     activeTab.IsDirty = false;
                     _isDirty = false;
-                    if (!string.IsNullOrEmpty(_currentFilePath)) activeTab.FilePath = _currentFilePath;
                     return true;
                 }
             }
             catch (Exception fault) { Fault.Report(fault); }
 
             string tagged = FetchDocumentStateBlocking(timeoutMs);
+            if (tagged == NotOnPage) return true;
             if (tagged == null)
             {
                 if (allowStaleIfClean && ActiveTabLooksClean()) return true;
@@ -9386,9 +9413,8 @@ namespace TypoZen
                 content = tagged.Substring(1);
             }
 
-            var tab = ActiveTab();
+            var tab = activeTab;        // the one that was asked about
             tab.Content = content;
-            tab.FilePath = _currentFilePath;
             // Books and PDFs never dirty, even if the page snapshot disagrees with lastSavedContent.
             if (IsBookTab(tab) || IsPdfTab(tab)
                 || IsBookPath(_currentFilePath)
@@ -9445,6 +9471,9 @@ namespace TypoZen
             {
                 IntPtr ours = new System.Windows.Interop.WindowInteropHelper(this).Handle;
                 if (ours == IntPtr.Zero) return false;
+                // Back to what it was before, maximized or not. Only when minimized: done to any window, opening a file
+                // from Explorer took it out of maximized and full screen (2026-12-27).
+                if (WindowState == WindowState.Minimized) ShowWindow(ours, 9);      // SW_RESTORE
                 if (GetForegroundWindow() == ours) return true;
 
                 IntPtr fg = GetForegroundWindow();
@@ -9455,7 +9484,6 @@ namespace TypoZen
                 if (fgThread != 0 && fgThread != self) attached = AttachThreadInput(fgThread, self, true);
                 try
                 {
-                    ShowWindow(ours, 9); // SW_RESTORE
                     SetForegroundWindow(ours);
                     Activate();
                 }
@@ -9492,7 +9520,6 @@ namespace TypoZen
         private void SnapshotActiveTabView()
         {
             var tab = ActiveTab();
-            if (tab == null) return;
             if (tab == null || IsNativeTab(tab) || tab == _awaitingPageTab) return;
 
             // Mode and columns are NOT written here.
@@ -9519,11 +9546,13 @@ namespace TypoZen
             // to show Ln 1 while sticky held the real place).
             try
             {
-                string r = ExecuteScriptBlocking(
-                    "(function(){ var at = (function(){ try {" +
-                    "  if (typeof currentReadingBlock === 'function') {" +
-                    "    var b = currentReadingBlock();" +
-                    "    if (b >= 0) return String(b);" +
+                string r = IsPdfTab(tab)
+                    ? ExecuteScriptBlocking(PageScript(UnlessOnPage() + "return String(window.tzPdfUnreported ? tzPdfUnreported() : -1);", "'-1'"), LeaveTimeoutMs, PdfScriptCore())
+                    : ExecuteScriptBlocking(
+                    "(function(){ " + UnlessOnPage() + "var at = (function(){ try {" +
+                    "  if (typeof lineBeingRead === 'function') {" +
+                    "    var b = lineBeingRead();" +
+                    "    if (b >= 0) return String(b);" +       // the top is a place too
                     "  }" +
                     "  if (typeof _readingAnchor === 'number' && _readingAnchor >= 0)" +
                     "    return String(_readingAnchor|0);" +
@@ -9534,14 +9563,17 @@ namespace TypoZen
                     "      if (loc && loc.blockIndex >= 0) return String(loc.blockIndex|0);" +
                     "    } catch (eL) {}" +
                     "  }" +
-                    "  return '0';" +
-                    "} catch(e) { return '0'; } })();" +
-                    " return at + '|' + (" + (IsBookTab(tab) || IsPdfTab(tab) ? "''" : "window.tzTabCaret ? tzTabCaret() : ''") + "); })()",
-                    400);
+                    "  return '-1';" +
+                    "} catch(e) { return '-1'; } })();" +
+                    " return at + '|' + (" + (IsBookTab(tab) ? "''" : "window.tzTabCaret ? tzTabCaret() : ''") + "); })()",
+                    LeaveTimeoutMs);
                 string[] place = (r ?? "").Split('|');
                 int bi;
-                if (int.TryParse(place[0], out bi) && bi > 0)
+                if (int.TryParse(place[0], out bi) && bi >= 0)
+                {
                     tab.ResumeBlock = bi;
+                    if (!string.IsNullOrEmpty(tab.FilePath)) RememberBookPosition(FullPathOr(tab.FilePath), bi);
+                }
                 // Reader has no caret: keep the one from before it.
                 if (place.Length > 1 && place[1].Length > 0) tab.Caret = place[1];
             }
@@ -10131,15 +10163,21 @@ namespace TypoZen
                     return false;
                 }
             }
-            return SavePdfTabTo(tab, target, active);
+            return SavePdfTabTo(tab, target, tab == ActiveTab());     // as it is now: a file opened from Explorer comes up behind the dialog
         }
 
         private bool SavePdfTabTo(DocTab tab, string target, bool active)
         {
             string error;
-            bool ok = active ? WriteActivePdfTo(target, 60000, out error)
+            bool ok;
+            BeginTabOp();           // the page writes it in turns, and another tab would come up between them
+            try
+            {
+                ok = active ? WriteActivePdfTo(target, 60000, out error)
                     : (tab.PdfEdited ? CopyPdf(tab.PdfStashPath, target, out error)
                                      : CopyPdf(tab.FilePath, target, out error));
+            }
+            finally { EndTabOp(); }
             if (!ok)
             {
                 ThemedPrompt.Show("The PDF could not be saved: " + error, "Save",
@@ -11256,6 +11294,8 @@ namespace TypoZen
             catch (Exception fault) { Fault.Report(fault); return ""; }
         }
 
+        private bool _maximizedBeforeFullscreen;
+
         private void ToggleFullscreen()
         {
             if (this.WindowState == WindowState.Maximized && this.WindowStyle == WindowStyle.None)
@@ -11263,9 +11303,11 @@ namespace TypoZen
                 this.WindowStyle = WindowStyle.SingleBorderWindow;
                 ApplyNotepadTitleChrome();
                 this.WindowState = WindowState.Normal;
+                if (_maximizedBeforeFullscreen) this.WindowState = WindowState.Maximized;
             }
             else
             {
+                _maximizedBeforeFullscreen = this.WindowState == WindowState.Maximized;
                 this.WindowStyle = WindowStyle.None;
                 this.WindowState = WindowState.Maximized;
                 UpdateContentResizeInset();   // already maximized: no change of state to do it

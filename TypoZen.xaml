@@ -437,7 +437,7 @@
           active tab can paint over the line; a Border's stroke sits outside the child
           arrange rect and can never be covered.
         -->
-        <Border x:Name="tabBar" DockPanel.Dock="Top" Height="36" BorderThickness="0" Padding="2,0,0,0"
+        <Border x:Name="tabBar" DockPanel.Dock="Top" BorderThickness="0" Padding="2,0,0,0"
                 ClipToBounds="False">
             <Grid ClipToBounds="False">
                 <Grid.ColumnDefinitions>

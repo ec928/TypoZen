@@ -117,6 +117,58 @@ In Pages, Down to a hit in a long file and then a letter at once put the letter 
 painted again a moment later, was selected again, so the next letter replaced it. What finishes late now moves nothing once there has
 been another key or click. Clicking the "Search mode" notice no longer takes the keyboard from the text.
 
+### Unsaved text marked as saved after going quickly through its tab — **fixed** (after 0.33.9)
+
+A tab with unsaved text, opened and left again before the page had it, was asked about while the page still showed the document before: "not
+edited", so it was marked saved, and closing it asked nothing. 3 times in 4 tries with 2,600 lines. The text itself was still in the tab until then.
+Every question about a tab (its text, place and cursor) is now answered only when the page shows that tab (`UnlessOnPage`). Random use has the move.
+
+### A paste lost by changing tab at once, and a file cut to 400 lines — **fixed** (after 0.33.9)
+
+- **Text pasted, or typed within a second of a save, then another tab at once: gone** (6 of 6, at normal speed). The window left a tab
+  unread when it had not been told of an edit. It asks the page now, every time; closing a tab does too. An unsaved text sent back
+  to the page says so in the same message: told after it, the load had reported it saved.
+- **A file of 800 to 1,999 lines, from Pages to Scroll, showed 400 lines**, and the first edit took those for the whole file. The save
+  guard asked before that was written. Whether a part is drawn is recorded where it is drawn (`partDrawn`), not worked out from the
+  length and the layout, which also went wrong for a file cut below 800 lines in Pages.
+- **A tab could be given the text or path of another**, when the tab changed while the window waited for the page. Tabs keep still for
+  such a wait, a question on closing, and a PDF being written (`TabsHeld`).
+- Closing two tabs quickly gave an error, and ended autosave for the run.
+- The corrections after a new look or column count went on into the next document, and moved it. They end with their document.
+- In Pages, Down, Up and Shift with them stopped at the last line drawn, every 400 lines.
+- In Pages, typing on to a later page and changing tab came back at the page before; so did another height inside a long paragraph.
+
+### Word's pages, windows and searching, looked over — **fixed** (after 0.33.9)
+
+- **Word documents in print layout:** search painted and scrolled the Reader hidden behind the pages, so a match was never highlighted and a long
+  table stopped at its first row. Progress and the heading in the status bar followed that Reader too. Leaving a long file while its pages
+  were still being laid out came back a line early.
+- **Going to the top of a document and changing tab within a second** came back to the place before.
+- **A short document left at its top, in Scroll,** came back as far down as the tab looked at in between. Leaving a tab again while it was
+  still opening could save an old cursor's line as its place. Each return to a tab in Source could go back a line. Random use of the app found these three.
+- **A Word document left in the moment before its text arrived** was given the last document's line as its place, and could reopen at the top.
+- **A tab closed, or a PDF left, within a second of moving in it** came back at the place before: only changing tab asked the page where it was,
+  and never a PDF. Closing now leaves the tab the same way (`TakeActiveTab`), and a PDF is asked too. Random use found the first.
+- **A page turned, or a jump made, in the first second after a document opened** was undone: the app was still putting the reader back at their
+  place, twice, and only typing stopped it. Now anything the reader does stops it, once the place has been shown (`readerMoved`).
+- **A tab left just after full screen, a new window size or a jump, in Pages,** could come back hundreds of lines away or at the start. Two pieces of
+  code laid the pages out for a new size, and one kept the page number, another place at that size; there is one now (`refitPages`). While pages
+  move, the place is the line being gone to. And the page, busy with the new size, was given only 0.4 s to say where it was.
+- **A tab left and shown again at several window sizes** slid from its place, up to a page each time: what was kept was the top line of the page,
+  another one at every size. It is the line gone to now, as long as that page is up (`lineBeingRead`).
+- **The last tab asked for was not always the one shown.** A file asked for again while tabs were changing kept its first turn, so going to one, another
+  and back ended on the other; a click on a tab, Ctrl+Tab or Ctrl+N meanwhile did nothing. There is one queue for all of them (`WaitsItsTurn`).
+- **A file in Source, scrolled to its end,** gave its last line as the place, not the top one, so a tab seen in full screen came back at the end.
+- **Leaving full screen** made the tab bar 6 taller and the page that much shorter: three places set its height. One does now.
+- **Pages in a window less than about 530 high inside** printed the last line over the page number and the slider: the page was never under 500 high.
+- **Find in Pages,** when the match's paragraph ran on to the next page, showed the page it began on. 8 of 53 matches in one book.
+- **2 Pages chosen while maximized or full screen:** once restored, the window kept the one-column size, and resizing it changed that size.
+- **Opening a file from Explorer, or the file already on screen,** took the window out of maximized and full screen: it was always "restored" to
+  bring it to the front. Now only a minimized one is, and to what it was before. Random use found it.
+- **Leaving full screen** always gave a normal window, even when it had been maximized.
+- **Shift+Left and Shift+Right with a search on, in Pages,** turned the page instead of selecting, and could lose the caret. Random editing found it.
+- **The current match, in Pages,** did not follow a jump back up the document, so Up went to a match far below.
+
 ### A line of only spaces lost letters, or a space came back — **fixed** (after 0.33.8)
 
 Random editing found two faults with one cause: such a line was drawn empty while its text kept the spaces, so the screen and the file
@@ -1083,9 +1135,9 @@ several rounds of fixes that were each correct as far as they went:
 the reader who reported it. Guarded by `typing-browser` (~12s, headless), which fails
 all three cases on 0.2.48 and the third on 0.2.50.
 
-The generation stamp on `book_position` reports (`doc_gen`, 0.2.48) was added for a
-suspected misattributed report and never shown to matter; it is kept because it closes a
-real, if unobserved, window. When measuring anything here in two-column mode, read the
+Every message about the document on the page carries its number (`postAboutDocument`, 03-shell.js), and the host drops
+one about the last document (`AboutShown`). Until 2026-12-27 only the place did: a late word count marked the unsaved
+text of the tab just opened as saved. When measuring anything here in two-column mode, read the
 `.page-num` spans individually: the indicator's `textContent` runs pages 9 and 10 together
 as `910`, and that produced two false reproductions.
 

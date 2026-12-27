@@ -63,6 +63,18 @@ for (const [files, what, re, allowed] of OWNERS) {
     if (extra.length) fail(`only ${allowed[0]} ${what}: also ${extra.join(', ')}. Call the one there is.`);
     else if (!found.includes(allowed[0])) fail(`${allowed[0]} no longer ${what}: correct this list`);
 }
+// One place in the whole app, the page and the layout file included: two in one file pass the list above. The tab bar was 30 high, and 36
+// after leaving full screen, set by three places (2026-12-27).
+const SET_ONCE = [
+    ['the tab bar\'s height', /\b(?:band|tabBand|tabBar)\.Height = |<Border x:Name="tabBar"[^>]*\sHeight="/g],
+    ['the height of the strip that drags the window', /\bCaptionHeight = (?!\d)/g],
+    ['the document number put on a message (postAboutDocument)', /'\|gen='/g],
+    ['the document number read off a message (AboutShown)', /"\|gen="/g],
+];
+for (const [what, re] of SET_ONCE) {
+    const found = [...shell, ...page, { name: 'TypoZen.xaml', text: read('TypoZen.xaml') }].flatMap(f => (f.text.match(re) || []).map(() => f.name));
+    if (found.length !== 1) fail(`${what} is set in ${found.length} places, not one: ${found.join(', ')}`);
+}
 
 // ---- Copies ------------------------------------------------------------------------------------
 /** The code as tokens, its text and numbers made alike: [token, line]. */
@@ -153,4 +165,4 @@ for (const f of [...page, library, worker, ...shell]) {
     for (const line of hiddenErrors(f.text)) fail(`${f.name}:${line} hides an error. Let it go up, report it (tzLogException), or if failing is normal there say so (tzMayFail).`);
 }
 if (failed) { console.error('ONE PATH: FAILED'); process.exit(1); }
-console.log(`ONE PATH: ${OWNERS.length} jobs with one owner, no code twice, no error hidden`);
+console.log(`ONE PATH: ${OWNERS.length + SET_ONCE.length} jobs with one owner, no code twice, no error hidden`);

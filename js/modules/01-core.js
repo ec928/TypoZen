@@ -47,7 +47,7 @@ function tzDecodeUrl(s, otherwise) {
 
         // Runtime marks, sent as they happen (startup marks above are batched). Same switch.
         function tzPerfNow(label) {
-            if (!TZ_PERF) return;
+            if (!TZ_PERF || typeof postMsg !== 'function') return;      // a slow frame before 03-shell.js is in
             postMsg('perf:' + Math.round(performance.now()) + '|' + label);
         }
         // Every frame that took 50 ms or more -- the stalls a reader feels -- with how long

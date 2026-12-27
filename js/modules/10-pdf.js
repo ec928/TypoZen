@@ -145,6 +145,7 @@
 
     function teardown() {
         clearTimeout(S.reportTimer);
+        S.reportTimer = 0;
         // An export of this PDF stops with it (runExport reports it cancelled).
         for (const k in exportJobs) exportJobs[k].cancelled = true;
         // Reading this PDF aloud ends with it: its paragraphs are about to stop existing.
@@ -320,7 +321,7 @@
         if (list && list.length) for (const e of list) { if (e.page <= page) title = e.title; else break; }
         if (title === S.outlinePosted) return;
         S.outlinePosted = title;
-        postMsg('chapter:-1\t' + title);
+        postAboutDocument('chapter:-1\t' + title);
     }
 
     function reportPage(page) {
@@ -328,11 +329,13 @@
         refreshStats();
         refreshScrubber();
         clearTimeout(S.reportTimer);
-        const gen = window.__docGen || 0;
         S.reportTimer = setTimeout(() => {
-            postMsg('book_position:' + page + '|gen=' + gen);
+            S.reportTimer = 0;
+            postAboutDocument('book_position:' + page);
         }, 800);
     }
+    /** The page turned to and not yet reported, for a PDF left at once; -1 when the host has it. */
+    window.tzPdfUnreported = () => S.reportTimer && S.viewer ? S.viewer.currentPageNumber : -1;
 
     /**
      * view: the tab's own layout, { cols, scroll }, either may be absent. Absent means the
@@ -375,6 +378,7 @@
             // this still held the previous document: the status bar counted its words, and
             // Read Aloud or Bookmark This Page acted on text that was not on screen. From a
             // book, replaceBook also takes the book's styles and layout down.
+            documentArrived();
             S.clearingModel = true;
             try { loadMarkdownContent('', { replaceBook: true }); }
             catch (e) { window.tzLogException('clearing the page for a PDF', e); }
@@ -684,7 +688,7 @@
     /** The zoom to come back to on this PDF: a scale set by hand, or 0 for the fit. */
     function keepZoom(scale) {
         S.zoom = scale;
-        postMsg('pdf_zoom_kept:' + (+scale.toFixed(4)) + '|gen=' + (window.__docGen || 0));
+        postAboutDocument('pdf_zoom_kept:' + (+scale.toFixed(4)));
     }
 
     /**

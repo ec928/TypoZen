@@ -168,9 +168,9 @@ try {
             const word = pick(['', '', 'fox', 'zz']), out = pick(['click', 'click', 'Escape']);
             name = 'Find ' + JSON.stringify(word) + ' then ' + out; want = { lines: L, caret: null };
             run = async () => {
-                const pt = await pointSomewhere();
                 await page.evaluate(() => handleCommand('find'));
                 if (word) await kb.type(word);
+                const pt = await pointSomewhere();      // now: the "Search mode" notice is up, and is not the text
                 if (out === 'click' && pt) await page.mouse.click(pt.x, pt.y); else await kb.press('Escape');
             };
         }

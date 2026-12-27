@@ -377,7 +377,7 @@
 
         /** Hand the whole list back to the host, which keys it by the document's path. */
         function persistMarks() {
-            postMsg('marks_set:' + serializeMarks(_marks));
+            postAboutDocument('marks_set:' + serializeMarks(_marks));
         }
 
         function markIndexAtBlock(block) {

@@ -580,14 +580,22 @@
             else sourceEditor.setSearchMarks(matches, cur);
         }
 
-        function scrollRangeIntoMain(range) {
-            if (!range || !mainContainer) return;
+        function scrollRangeIntoMain(range, box) {
+            box = box || mainContainer;
+            if (!range || !box) return;
+            // In pages the match's own page: its paragraph may begin on the one before.
+            if (box === mainContainer && isPaginatedLayout()) {
+                const first = range.getClientRects()[0];
+                if (first) turnToPageOf({ getBoundingClientRect: function () { return first; } });
+                holdTextForCurrentGoto({ node: range.startContainer, offset: range.startOffset });     // where the jump to it ends too
+                return;
+            }
             const rect = range.getBoundingClientRect();
-            const cRect = mainContainer.getBoundingClientRect();
+            const cRect = box.getBoundingClientRect();
             const pad = 80;
             if (rect.top < cRect.top + pad || rect.bottom > cRect.bottom - pad) {
                 const delta = rect.top - cRect.top - cRect.height / 3;
-                mainContainer.scrollTop += delta;
+                box.scrollTop += delta;
             }
         }
 
@@ -795,7 +803,11 @@
 
             const ranges = [];
             let currentRange = -1;
-            const mounted = editor.querySelectorAll('.block[data-model-index]');
+            // A Word document's pages lie over the Reader: those are the lines on screen.
+            const word = window.tzPrintLayout && window.tzPrintLayout.active ? window.tzPrintLayout : null;
+            const mounted = word ? word.lines() : editor.querySelectorAll('.block[data-model-index]');
+            const indexOf = function (el) { return parseInt(el.getAttribute(word ? 'data-bi' : 'data-model-index'), 10); };
+            let before = 0;      // matches in earlier parts of the current line, which a page can cut
             const paintBlock = function (el, idx, requireKnown) {
                 if (requireKnown) {
                     const globals = byBlock.get(idx);
@@ -805,14 +817,15 @@
                 const localMatches = findAllIndices(local.haystack, q, opts);
                 if (!localMatches.length) return;
                 const built = rangesFromWysiwygMatches(localMatches, local.map);
-                if (idx === curBlock && built.length && currentRange < 0) {
-                    currentRange = ranges.length + Math.min(curOrdinal, built.length - 1);
+                if (idx === curBlock && built.length && (currentRange < 0 || curOrdinal >= before)) {
+                    currentRange = ranges.length + Math.min(curOrdinal - before, built.length - 1);
+                    before += built.length;
                 }
                 for (let k = 0; k < built.length; k++) ranges.push(built[k]);
             };
             for (let n = 0; n < mounted.length; n++) {
                 const el = mounted[n];
-                const idx = parseInt(el.getAttribute('data-model-index'), 10);
+                const idx = indexOf(el);
                 if (!isFinite(idx)) continue;
                 paintBlock(el, idx, true);
             }
@@ -820,9 +833,10 @@
             // scan every mounted block for the query so something still lights up on screen.
             if (!ranges.length && q) {
                 currentRange = -1;
+                before = 0;
                 for (let n = 0; n < mounted.length; n++) {
                     const el = mounted[n];
-                    const idx = parseInt(el.getAttribute('data-model-index'), 10);
+                    const idx = indexOf(el);
                     if (!isFinite(idx)) continue;
                     paintBlock(el, idx, false);
                 }
@@ -844,9 +858,8 @@
             const active = (currentRange >= 0 && ranges[currentRange])
                 ? ranges[currentRange] : null;
             if (active) {
-                // Paginated layout: mainContainer does not scroll; page turn already moved
-                // the view. Only nudge the scroll surface in continuous mode.
-                if (!isPaginatedLayout() && navigate) scrollRangeIntoMain(active);
+                if (navigate) scrollRangeIntoMain(active, word ? word.box() : mainContainer);
+                if (word) return true;
                 // Select the match only when the text already has the keyboard. Selecting takes the
                 // focus: from the find bar, the next Backspace deleted the hit from the document
                 // (2026-12-25). Replace works from the match, and closing the bar selects it.
@@ -956,7 +969,8 @@
             }
         };
 
-        window.syncSearchIndexToLocation = function() {
+        /** The current match is the first from where the reader is, or from `line`, where a jump is taking them. */
+        window.syncSearchIndexToLocation = function(line) {
             if (!findState.matches || findState.matches.length === 0) return;
 
             // Prefer sticky / viewport reading line over a poisoned caret (Ln 1 while
@@ -981,6 +995,8 @@
                     targetLine = live;
                 }
             }
+            // The page may not have turned yet, and the line of the old page is not where they are going.
+            if (line) targetLine = line;
 
             // Find the first match whose document line is >= targetLine
             let bestIdx = 0; // default to first match

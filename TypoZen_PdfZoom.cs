@@ -53,17 +53,15 @@ namespace TypoZen
         }
 
         /// <summary>
-        /// The page's "pdf_zoom_kept:&lt;scale, 0 for the fit&gt;|gen=&lt;n&gt;". The tab has it at
+        /// The page's "pdf_zoom_kept:&lt;scale, 0 for the fit&gt;". The tab has it at
         /// once, for coming back to it; the file is written with the window state, a beat after
         /// the last notch. In Privacy Mode only the tab has it.
         /// </summary>
         private void KeepPdfZoom(string arg)
         {
-            int bar = arg.IndexOf("|gen=", StringComparison.Ordinal), gen;
-            if (bar < 0 || !int.TryParse(arg.Substring(bar + 5), out gen) || gen != _docGen) return;
             if (_tabOpInProgress || !ActiveIsPdf()) return;
             var tab = ActiveTab();
-            double scale = ReadPdfScale(arg.Substring(0, bar));
+            double scale = ReadPdfScale(arg);
             tab.PdfZoom = scale;
             if (SuppressDocumentTraces() || string.IsNullOrEmpty(tab.FilePath)) return;
             LoadPdfZooms();

@@ -706,10 +706,12 @@
                 /**
                  * The 1-based document line at the top of the visible part: from CodeMirror's
                  * own layout, so a wrapped paragraph counts once however many rows it takes
-                 * (a textarea could only estimate this from the scroll fraction).
+                 * (a textarea could only estimate this from the scroll fraction). A line with 2 pixels
+                 * or less in view is not it: scrollToOffset can stop a little over one short, and
+                 * each return to a tab then went back a line.
                  */
                 topLine() {
-                    const top = view.scrollDOM.getBoundingClientRect().top - view.documentTop + 1;
+                    const top = view.scrollDOM.getBoundingClientRect().top - view.documentTop + 2;
                     const block = view.lineBlockAtHeight(Math.max(0, top));
                     return view.state.doc.lineAt(block.from).number;
                 },

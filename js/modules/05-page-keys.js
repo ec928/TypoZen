@@ -274,6 +274,8 @@
                     // Search mode: Left/Right page; Up/Down already returned above.
                     // Reader / book: Space still turns the page (for-agents.md). Preview
                     // types the space, so it falls through the return below.
+                    // With Shift they select, as they do with no search on.
+                    if (e.shiftKey && !readerLike) return;
                     if (e.key === 'ArrowRight') dir = 1;
                     else if (e.key === 'ArrowLeft') dir = -1;
                     else if (readerLike && e.key === ' ') dir = e.shiftKey ? -1 : 1;

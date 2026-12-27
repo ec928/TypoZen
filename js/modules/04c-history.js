@@ -390,9 +390,6 @@
                     const d = Math.round(keep.getBoundingClientRect().top - mainContainer.getBoundingClientRect().top) - keepTop;
                     if (Math.abs(d) > 1) mainContainer.scrollTop += d;
                 }
-                if (isPaginatedLayout()) {
-                    const page = twoColPageOfElement(block);
-                    if (page != null) PageMap.gotoLocal(page);
-                }
+                if (isPaginatedLayout()) turnToPageOf(block);
             }
         };

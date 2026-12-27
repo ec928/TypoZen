@@ -431,15 +431,26 @@
             const down = m[1] === 'Down' || m[1] === 'Right', upDown = m[1] === 'Down' || m[1] === 'Up';
             const node = k.sel.focusNode, block = node && editor.contains(node) ? getAncestorBlock(node) : null;
             if (!block || block.parentElement !== editor) return false;
-            const beside = down ? block.nextElementSibling : block.previousElementSibling;
-            if (beside && !beside.hasAttribute('data-virt-spacer')) return false;
+            const next = function (b) { return down ? b.nextElementSibling : b.previousElementSibling; };
+            let edge = block, beside = next(block);
+            while (isRuleBlock(beside)) { edge = beside; beside = next(beside); }      // the caret does not stop on one
+            if (beside && beside.classList.contains('block')) return false;
             if (!(upDown && k.e.ctrlKey) && !(upDown ? onEdgeRow(block, node, k.sel.focusOffset, down)
                 : atLineEdge(block, down, node, k.sel.focusOffset))) return false;
-            const i = DocumentModel.modelIndexOfEl(block);
-            const inFile = i >= 0 && (down ? i < DocumentModel.blocks.length - 1 : i > 0);
-            if (inFile) {
-                if (k.shift || !DocumentModel.virtEnabled) return false;      // the browser extends, and the window follows
-                placeCaret({ line: down ? i + 1 : i - 1, end: !down });
+            const i = DocumentModel.modelIndexOfEl(edge), step = down ? 1 : -1, inFile = function (n) { return n >= 0 && n < DocumentModel.blocks.length; };
+            if (i >= 0 && inFile(i + step)) {
+                let to = i + step;
+                // A selection ends in text: an end in a blank line has nothing to show it (extendShiftPastBlankLine).
+                while (k.shift && inFile(to + step) && !visibleTextOfModelLine(to).trim()) to += step;
+                if (!k.shift) placeCaret({ line: to, end: !down });
+                else if (DocumentModel.virtEnabled) return false;      // the browser extends, and the window follows
+                else {
+                    const from = currentSelection();
+                    if (!from) return false;
+                    showLine(to);
+                    drawSelection(from.a, { index: to, offset: !down ? -1 : upDown ? from.f.offset : 0 });
+                    ensureCaretVisible(lineOnPage(to));
+                }
             } else if (k.shift) {
                 const to = lineEdgePoint(block, down);
                 k.sel.extend(to.node, to.offset);

@@ -6,14 +6,20 @@
  *   1. Huge file responsiveness (large-scroll-mixed.md: mode & layout switches stay responsive)
  *   2. Saving odd encodings (UTF-8 BOM + CRLF, UTF-16 LE round-trip to disk)
  *   3. Multi-surface tabs (.md, .epub, .docx, .pdf, .png, .html) + Read Aloud start/stop
- *   4. Randomized tab/surface/layout/Find/Library chaos + typing into the editable .md tab
- *   5. Privacy Mode toggle on/off with a book and document open (no Failed-to-fetch, no faults)
- *   6. Crash recovery (unsaved edit -> recovery file on disk -> hard kill -> relaunch -> restored)
+ *   4. Privacy Mode toggle on/off with a book and document open (no Failed-to-fetch, no faults)
+ *   5. Crash recovery (unsaved edit -> recovery file on disk -> hard kill -> relaunch -> restored)
+ *   6. Random use (randomUse, below): tabs (also several at once, not waiting, and closed and reopened), layouts, Source,
+ *      full screen, window sizes, Find, typing, pasting, undo and the Library in any order, and after each move what must
+ *      be true of any order: the place, the window's size, the text, the match on screen
  *
  * Any FAULT line written to debug.log fails the suite automatically (app-harness.mjs).
  *
  *   RUN_APP_E2E=1 node tests/app-chaos-fuzz.mjs [seed]
+ *   RUN_APP_E2E=1 node tests/app-chaos-fuzz.mjs --random [seed]     random use alone, a minute or more. Build-Installer.ps1
+ *                                                                   runs it on every build (Ed, 2026-12-27), most of it on
+ *                                                                   what changed since it last passed
  */
+import crypto from 'crypto';
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
@@ -22,7 +28,8 @@ import { settledApp, sleep } from './settle.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const appDir = path.join(here, '..');
-let seed = Number(process.argv[2] || (Date.now() % 1000000));
+const randomOnly = process.argv[2] === '--random';
+let seed = Number(process.argv[randomOnly ? 3 : 2] || (Date.now() % 1000000));
 const rnd = () => { seed = (seed * 1103515245 + 12345) % 2147483648; return seed / 2147483648; };
 const int = (n) => Math.floor(rnd() * n);
 const pick = (a) => a[int(a.length)];
@@ -81,11 +88,267 @@ async function openTabCount(app) {
     return m ? m.tabs : -1;
 }
 
+// ---- Random use ----
+
+/** What each part of the app is made of. A part that changed since this last passed gets most of the moves. */
+const PARTS = {
+    word: /^(DocxReader|js\/modules\/11-)/, find: /^js\/modules\/02[abg]-/, type: /^js\/modules\/0[45]/,
+    window: /^(TypoZen_(App|Prefs|Layout|Documents)\.cs|TypoZen\.xaml|js\/modules\/0[23]-)/, library: /^(TypoZen_Library\.cs|js\/library|css\/library)/,
+    pdf: /^(TypoZen_Pdf|js\/modules\/10-)/,
+};
+const RECORD = path.join(here, 'random-use.json');
+function partCodes() {
+    const files = [];
+    for (const dir of ['', 'js', 'js/modules', 'css']) for (const f of fs.readdirSync(path.join(appDir, dir))) if (/\.(cs|js|css|xaml)$/.test(f)) files.push(dir ? dir + '/' + f : f);
+    const codes = {};
+    for (const [part, of] of Object.entries(PARTS)) {
+        const hash = crypto.createHash('sha256');
+        for (const f of files.filter(x => of.test(x)).sort()) hash.update(f + fs.readFileSync(path.join(appDir, f), 'utf8').replace(/\r\n/g, '\n'));
+        codes[part] = hash.digest('hex').slice(0, 16);
+    }
+    return codes;
+}
+
+/** At least a minute, and longer the more parts have changed (Ed, 2026-12-27: by risk, not one length for all). */
+async function randomUse() {
+    console.log('\n=== 6. Random use ===');
+    const now = partCodes(), last = fs.existsSync(RECORD) ? JSON.parse(fs.readFileSync(RECORD, 'utf8')) : {};
+    const changed = Object.keys(PARTS).filter(p => now[p] !== last[p]);
+    const needed = Math.min(150, 60 + 20 * changed.length), seconds = Number(process.env.RANDOM_SECONDS || needed);   // a shorter try is never a pass
+    info(seconds + ' s, mostly: ' + (changed.join(', ') || 'nothing changed, all alike'));
+    // Three window sizes, so a tab that takes another's shows.
+    fs.writeFileSync(profileFile('window_state.json'), JSON.stringify({ state: 'Normal', width: 700, height: 600, left: 20, top: 20,
+        w1: 700, h1: 600, l1: 20, t1: 20, w2: 1100, h2: 600, l2: 20, t2: 20, codeW: 900, codeH: 600 }));
+    const words = 'amber birch cedar delta ember fjord grove heron'.split(' ');
+    const lines = (n, f) => Array.from({ length: n }, (_, i) => f(i)).join('\n') + '\n';
+    // 1,000 lines: Pages draws a part of it, Scroll all of it.
+    const note = { name: 'note', last: 'Note 499 ', part: 'type', path: profileFile('use-note.md'), find: 'heron', layouts: ['scroll', 'page', 'pages'], text: lines(500, i => 'Note ' + i + ' ' + words[i % 8] + ' and some more words to read.\n') };
+    const code = { name: 'code', last: 'delta299', part: 'window', path: profileFile('use-code.js'), find: 'heron', layouts: ['scroll'], text: lines(300, i => 'let ' + words[i % 8] + i + ' = ' + i + ';') };
+    const word = { name: 'word', last: 'Commerce', part: 'word', path: path.join(appDir, 'tests', 'Ed Chan - CV (programme).docx'), find: 'the', layouts: [] };
+    const book = { name: 'book', last: 'END OF THE PROJECT', part: 'window', path: path.join(appDir, 'tests', 'alices-adventures-in-wonderland3.epub'), find: 'rabbit', layouts: ['page', 'pages'] };
+    const pdf = { name: 'pdf', part: 'pdf', path: path.join(appDir, 'tests', 'pdf-sample.pdf') };
+    // Long enough to be fetched, and always unsaved: gone through at once, it must still be both.
+    const draft = { name: 'draft', last: 'Draft 1999 ', part: 'type', path: profileFile('use-draft.md'), find: 'heron', layouts: ['scroll', 'page', 'pages'], text: lines(2000, i => 'Draft ' + i + ' ' + words[i % 8] + ' and some more words, for a file that is long.\n') };
+    const tabs = [note, code, word, book, draft];
+    for (const t of [note, code, draft]) fs.writeFileSync(t.path, t.text);
+
+    const log = [], typed = [], widths = {}, counts = {};
+    let at = null, full = false, moves = 0, bad = 0;
+    app = await launchApp({ file: note.path });
+    let ed = await editorPage(app);
+    const wrong = (what, detail) => { bad++; ok(false, what, (detail ? detail + '; ' : '') + 'after ' + log.slice(-12).join(' > ')); };
+    const place = () => ed.evaluate(() => currentReadingBlock());
+    const press = async (item) => { const m = await menuClick(app, item); return m && m.clicked === 'yes'; };
+    // The tab's own text on the page (after several at once, the last one's is there for a second), laid out, and still.
+    const still = async () => {
+        const up = (last) => window.__shownGen === window.__docGen && !window._isFetching && !_resumeAtTimer && DocumentModel.blocks.slice(-3).some(b => b.raw.includes(last));
+        if (!await until(() => ed.evaluate(up, at ? at.last : ''), 6000, 50)) wrong(at.name + ' did not come up');
+        let was = '';
+        await until(async () => { const n = await ed.evaluate(() => [currentReadingBlock(), innerWidth, state.columns, editor.scrollWidth, DocumentModel.blocks.length].join()); const same = n === was; was = n; return same; }, 6000, 220);
+    };
+    const area = () => ed.evaluate(() => [innerWidth, innerHeight].map(n => Math.round(n * devicePixelRatio)));
+    /** The window has one size for code, one for one column and one for two; and full screen. */
+    async function checkWindow() {
+        const cols = await ed.evaluate(() => state.columns), kind = full ? 'full screen' : at === code ? 'code' : cols === 2 ? 'two columns' : 'one column';
+        if (widths[kind] == null) {
+            widths[kind] = await area();
+            const twin = Object.keys(widths).find(k => k !== kind && Math.abs(widths[k][0] - widths[kind][0]) < 20);
+            if (twin) wrong(kind + ' has the window of ' + twin, widths[kind][0] + ' wide');
+        } else if (!await until(async () => (await area()).every((n, i) => Math.abs(n - widths[kind][i]) < 3), 2500)) wrong('the page area is not the size for ' + kind, (await area()).join(' x ') + ', was ' + widths[kind].join(' x '));
+        const under = await ed.evaluate(() => {
+            const foot = document.getElementById('page-indicator').getBoundingClientRect();
+            if (!isPaginatedLayout() || tzPrintLayout.active || !foot.height) return 0;
+            const low = Math.max(0, ...[...editor.querySelectorAll('.block')].flatMap(b => [...b.getClientRects()]).filter(r => r.right > 0 && r.left < innerWidth && r.height).map(r => r.bottom));
+            return low > foot.top + 14 ? Math.round(low - foot.top) : 0;
+        });
+        if (under) wrong('the last line of ' + at.name + ' is under the footer', under + ' pixels');
+        if (at === word && cols !== 1) wrong('a Word document in ' + cols + ' columns');
+    }
+    /** Is a line on screen, in whichever view? */
+    const shows = (want) => ed.evaluate(w => {
+        const top = currentReadingBlock();
+        if (state.mode === 'source') return w >= top && w <= top + sourceEditor.clientHeight / 14;
+        const pages = tzPrintLayout.active, box = (pages ? tzPrintLayout.box() : mainContainer).getBoundingClientRect();
+        return top === w || [...(pages ? tzPrintLayout.lines() : editor.querySelectorAll('.block'))].some(b => {
+            if ((pages ? +b.dataset.bi : DocumentModel.modelIndexOfEl(b)) !== w) return false;
+            return [...b.getClientRects()].some(r => r.right > box.left && r.left < box.right && r.bottom > box.top && r.top < box.bottom);
+        });
+    }, want);
+    /** The line at the top. Another size in full screen can have it further down: on its page, or near the end of a file in Source. */
+    const isAt = async (want) => await place() === want || (await ed.evaluate(() => isPaginatedLayout() || (state.mode === 'source' && sourceEditor.scrollTop >= sourceEditor.scrollHeight - sourceEditor.clientHeight - 2)) && await shows(want));
+    const leaving = async () => { if (at) { at.place = await kept(); } };
+    async function checkPlace(want, what) {
+        if (!await until(() => isAt(want), 4000)) wrong(what, 'line ' + await place() + ', was ' + want);
+    }
+    /** The line another view must still show: in pages the one last gone to (a match, a jump) if it is on screen, else the top one. */
+    async function kept() { const went = await ed.evaluate(() => isPaginatedLayout() ? _readingAnchor : -1); return went >= 0 && await shows(went) ? went : place(); }
+    async function checkShown(want, what) {
+        if (!await until(() => shows(want), 3000)) wrong(what, 'line ' + await place() + ', was ' + want);
+    }
+    const open = (t) => ed.evaluate(p => postMsg('open_file_path:' + p), t.path);
+    /** On a tab, however it was reached: its place, its text and the window are its own. */
+    async function arrived() {
+        await sleep(250); await still();
+        if (at.place != null) await checkPlace(at.place, at.name + ' did not come back at its place');
+        if (at === note) await checkNote();
+        if (at === draft) {
+            if (!draft.edited) { await ed.evaluate(() => { keyboardToText(); placeCaret({ line: Math.max(0, currentReadingBlock()), offset: 0 }); }); await ed.keyboard.type('unsaved '); draft.edited = true; await sleep(400); }
+            // One look, at text and flag together, once the draft is up: another tab may still be passing through.
+            await until(() => ed.evaluate(() => !window._isFetching && DocumentModel.blocks[0].raw.includes('Draft 0 ')), 2000);
+            const now = await ed.evaluate(() => { const t = getMarkdownContent(); return { edited: getDocumentDirtyFlag(), mine: t.split('unsaved ').length === 2 && t.includes('Draft 1999'), what: [DocumentModel.kind, DocumentModel.blocks.length, window.__shownGen, window.__docGen, t.slice(0, 50), t.slice(-50)].join(' | ') }; });
+            if (now.edited !== '1' || !now.mine) wrong('the unsaved draft is ' + (now.mine ? 'marked saved' : 'not its own text'), now.what);
+        }
+        await checkWindow();
+    }
+    async function checkNote() {
+        const text = await ed.evaluate(() => getMarkdownContent()), gone = typed.filter(w => text.split(w).length !== 2);
+        if (gone.length) wrong('typed words are not in the note once each', gone.join(' '));
+    }
+    const MOVES = {
+        async tab(there) {
+            const to = there || pick(tabs.filter(t => t !== at).flatMap(t => changed.includes(t.part) ? [t, t, t] : [t]));
+            await leaving();
+            log.push(to.name); await open(at = to); await arrived();
+        },
+        /** Several tabs, and full screen, without waiting for any: each is still where it was left. */
+        async rush() {
+            await leaving();
+            for (let n = 2 + int(4); n > 0; n--) {
+                if (int(5) === 0) { log.push('at once full screen'); await ed.evaluate(() => postMsg('debug_menu:click:mFullscreen')); full = !full; }
+                const to = pick([...tabs, pdf].filter(t => t !== at && (n > 1 || t !== pdf)));
+                log.push('at once ' + to.name); await open(at = to); await sleep(int(500));
+            }
+            await arrived();
+        },
+        async reopen() {
+            if (at === draft || !tabs.some(t => t !== at && t.place != null)) await MOVES.tab(pick([code, book, word]));   // closing the draft would ask
+            if (at === note) { await ed.evaluate(() => postMsg('debug_save')); if (!await until(() => ed.evaluate(() => getDocumentDirtyFlag() === '0'), 4000)) return wrong('the note was not saved'); }
+            await leaving(); log.push('close and reopen ' + at.name);
+            await ed.evaluate(() => postMsg('tab:close')); await sleep(int(600)); await open(at); await arrived();
+        },
+        async source() {
+            if (at !== draft) await MOVES.tab(note);
+            const text = await ed.evaluate(() => getMarkdownContent()), was = await kept(), away = int(2) === 1; log.push('Source' + (away ? ', another tab' : '') + ' and back');
+            const same = async (where) => { if (await ed.evaluate(() => getMarkdownContent()) !== text) wrong('the text changed ' + where); };
+            await press('mViewSource'); if (!await until(() => ed.evaluate(() => state.mode === 'source'), 4000)) return wrong('Source did not open');
+            await still(); await same('in Source');
+            if (away) { await open(code); await sleep(int(600)); await open(at); await sleep(250); await still(); if (!await until(() => ed.evaluate(() => state.mode === 'source'), 3000)) wrong('the tab did not stay in Source'); await same('in Source, after another tab'); }
+            await press('mViewPreview'); if (!await until(() => ed.evaluate(() => state.mode !== 'source'), 4000)) return wrong('Preview did not come back');
+            await still(); await same('back from Source'); await checkShown(was, 'Source and back moved ' + at.name);
+        },
+        async resize() {
+            if (full) await MOVES.fullscreen();
+            const cols = await ed.evaluate(() => state.columns), kind = at === code ? 'code' : cols === 2 ? 'two columns' : 'one column', was = await kept();
+            const size = ({ code: 900, 'one column': 700, 'two columns': 1100 }[kind] - 60 + int(120)) + 'x' + (520 + int(160)), before = await area(); log.push('window ' + size);
+            app.resize(size); await until(async () => String(await area()) !== String(before), 9000, 150);
+            await sleep(500); await still(); widths[kind] = await area();       // the size for this kind of tab from here on
+            await checkShown(was, 'another window size moved ' + at.name); await checkWindow();
+        },
+        async move() {
+            const how = pick(['PageDown', 'PageDown', 'PageUp', 'top', 'far']);
+            log.push(how);
+            if (how === 'far' || how === 'top') {
+                await ed.evaluate(f => goToModelBlock(Math.floor(f * (DocumentModel.blocks.length - 1))), how === 'top' ? 0 : rnd());
+                await sleep(120);     // a book's jump lands a frame or two later: before that the old line is still read
+            }
+            else for (let i = 0; i < 3; i++) { await ed.keyboard.press(how); await sleep(180); }
+            if (int(3)) await still();        // or straight on, as a reader does
+        },
+        async layout() {
+            if (!at.layouts.length) { log.push('2 Pages'); if (await press('mLayoutPages')) wrong('2 Pages can be had for ' + at.name); return checkWindow(); }
+            const l = pick(at.layouts), was = await kept(); log.push('layout ' + l);
+            await press({ scroll: 'mLayoutScroll', page: 'mLayoutPage', pages: 'mLayoutPages' }[l]);
+            await sleep(300); await still(); await checkShown(was, 'another layout moved ' + at.name); await checkWindow();
+        },
+        async fullscreen() {
+            const was = await kept(); log.push(full ? 'leave full screen' : 'full screen');
+            await press('mFullscreen'); full = !full; await sleep(400); await still(); await checkShown(was, 'full screen moved ' + at.name); await checkWindow();
+        },
+        async library() {
+            const was = await place(); log.push('Library');
+            await ed.evaluate(() => postMsg('shortcut:library')); await sleep(350); await ed.evaluate(() => postMsg('shortcut:library')); await sleep(300); await still();
+            await checkPlace(was, 'the Library moved ' + at.name);
+        },
+        async find() {
+            log.push('Find ' + at.find);
+            await ed.evaluate(() => { handleCommand('find'); document.getElementById('findInput').select(); }); await ed.keyboard.type(at.find); await sleep(450);
+            const n = 1 + int(4); for (let i = 0; i < n; i++) { await ed.keyboard.press('Enter'); await sleep(200); }
+            const seen = () => ed.evaluate(() => {
+                const h = CSS.highlights.get('typozen-find-current'), r = h && [...h][0];
+                if (!r) return state.mode === 'source' ? 'source' : 'nothing painted, ' + findState.matches.length + ' matches';
+                const b = r.getBoundingClientRect(), x = b.left + b.width / 2, y = b.top + b.height / 2, top = document.elementsFromPoint(x, y).filter(e => !e.closest('#findBar, #page-scrubber'))[0];
+                return top && (top.contains(r.startContainer) || r.startContainer.parentElement.contains(top)) ? 'shown' : 'not on screen, at ' + Math.round(x) + ',' + Math.round(y);
+            });
+            if (!await until(async () => /^(shown|source)$/.test(await seen()), 2500)) wrong('Find does not show its match in ' + at.name, await seen());
+            await ed.keyboard.press('Escape'); await ed.evaluate(() => { if (typeof exitSearchMode === 'function') exitSearchMode(); }); await still();
+        },
+        async type() {
+            if (at !== note) await MOVES.tab(note);
+            const w = 'typed' + (typed.length + 1) + 'x'; log.push('type ' + w);
+            if (int(3) === 0) { log.push('just saved'); await ed.evaluate(() => postMsg('debug_save')); await until(() => ed.evaluate(() => getDocumentDirtyFlag() === '0'), 3000, 30); }
+            await ed.evaluate(() => { keyboardToText(); placeCaret({ line: Math.max(0, currentReadingBlock()), offset: 0 }); });
+            const text = () => ed.evaluate(() => getMarkdownContent());
+            // Pasted now and then (an event of our own: the real clipboard is the reader's), and undone and redone.
+            if (int(3) === 0) { log.push('pasted'); await ed.evaluate(s => { const d = new DataTransfer(); d.setData('text/plain', s); document.activeElement.dispatchEvent(new ClipboardEvent('paste', { clipboardData: d, bubbles: true, cancelable: true })); }, w + ' '); }
+            else await ed.keyboard.type(w + ' ');
+            typed.push(w);
+            // Away at once: the window has not heard of the edit yet.
+            if (int(3) === 0) { await MOVES.tab(); return MOVES.tab(note); }
+            await checkNote();
+            if (int(3) === 0) {
+                const after = await text(), key = async (k) => { await ed.keyboard.down('Control'); await ed.keyboard.press(k); await ed.keyboard.up('Control'); await sleep(60); };
+                let n = 0; log.push('undo and redo');
+                while (n < 12 && (await text()).includes(w)) { await key('z'); n++; }      // with the word before it, if typed at once
+                if ((await text()).includes(w) || !(await text()).includes('Note 159 ')) wrong('Undo did not take the word back');
+                for (; n > 0; n--) await key('y');
+                if (await text() !== after) wrong('Redo did not bring the typing back');
+            }
+        },
+        async pdf() {
+            await leaving();
+            log.push('PDF'); await open(pdf); at = null;
+            let view = null;
+            const shown = async () => { for (const p of await ed.browser().pages()) if (await p.evaluate(() => !!(window.tzPdfActive && tzPdfStats() && tzPdfStats().pages)).catch(() => false)) return view = p; };
+            if (!await until(shown, 6000)) return wrong('the PDF did not open');
+            const page = () => view.evaluate(() => (tzPdfStats() || {}).page);
+            if (pdf.place && !await until(async () => await page() === pdf.place, 3000)) wrong('the PDF did not come back at its page', 'page ' + await page() + ', was ' + pdf.place);
+            // A page turned to, and left before it has been reported.
+            await sleep(300); await view.evaluate(n => tzPdfGotoPage(1 + n % tzPdfStats().pages), int(50)); await sleep(100 + int(400));
+            pdf.place = await page(); log[log.length - 1] += ' page ' + pdf.place;
+            await MOVES.tab();
+        },
+    };
+    await still(); at = note; await checkWindow();
+    const bag = ['tab', 'tab', 'tab', 'tab', 'move', 'move', 'move', 'layout', 'layout', 'fullscreen', 'find', 'type', 'library', 'pdf', 'rush', 'rush', 'rush', 'reopen', 'source', 'resize']
+        .concat(changed.includes('window') ? ['layout', 'fullscreen', 'tab'] : [], changed.includes('find') ? ['find', 'find'] : [],
+            changed.includes('type') ? ['type', 'type'] : [], changed.includes('library') ? ['library', 'library'] : [], changed.includes('pdf') ? ['pdf'] : []);
+    for (const end = Date.now() + seconds * 1000; Date.now() < end && bad < 4; moves++) { const m = pick(bag); counts[m] = (counts[m] || 0) + 1; await MOVES[m](); log[log.length - 1] += '@' + await place(); }
+    info(Object.entries(counts).map(([m, n]) => m + ' ' + n).join(', '));
+
+    // Closed and opened again: the tab, its place, and what was typed. The draft is saved first, or closing asks.
+    if (full) await MOVES.fullscreen();
+    if (draft.edited) {
+        await MOVES.tab(draft); await ed.evaluate(() => postMsg('debug_save'));
+        if (!await until(() => { const t = fs.readFileSync(draft.path, 'utf8'); return t.split('unsaved ').length === 2 && t.includes('Draft 1999'); }, 5000)) wrong('the draft was not saved with its text');
+    }
+    if (at !== note) { await leaving(); await ed.evaluate(p => postMsg('open_file_path:' + p), note.path); at = note; await sleep(300); await still(); }
+    await ed.evaluate(() => postMsg('debug_save'));
+    if (!await until(() => { const t = fs.readFileSync(note.path, 'utf8'); return typed.every(w => t.split(w).length === 2); }, 5000)) wrong('typed words are not in the saved file once each');
+    const was = await place(); log.push('restart');
+    if (!await app.closeGracefully(10000)) wrong('TypoZen did not close');
+    app = null; await waitPortFree();
+    app = await launchApp({}); ed = await editorPage(app);
+    await still(); await checkPlace(was, 'the note did not reopen at its place'); await checkNote();
+    if (!bad) ok(true, moves + ' random moves, ' + typed.length + ' words typed');
+    if (!bad && !failed && seconds >= needed) fs.writeFileSync(RECORD, JSON.stringify(now, null, 2) + '\n');
+}
+
 const started = Date.now();
 info('seed=' + seed);
 let app;
 
 try {
+    if (!randomOnly) {
     // ------------------------------------------------------------------ 1. HUGE FILE
     console.log('\n=== 1. Huge file responsiveness ===');
     // TYPOZEN_DISK_PROMPT=No answers ChooseSaveFormat ("Keep original format") for odd encodings without a modal dialog.
@@ -183,58 +446,13 @@ try {
         }
     }
 
-    // ------------------------------------------------------------------ 4. RANDOMIZED CHAOS LOOP
-    console.log('\n=== 4. Randomized tab / surface / layout / Find chaos ===');
+    // ------------------------------------------------------------------ 4. PRIVACY MODE TOGGLE
     const notePath = profileFile('chaos-note.md');
-    fs.writeFileSync(notePath, '# Chaos Note\n\nInitial paragraph for chaos typing.\n', 'utf8');
+    fs.writeFileSync(notePath, '# Chaos Note\n\nInitial paragraph.\n', 'utf8');
     await openFile(app, notePath);
-    await until(() => app.eval(() => (document.getElementById('editor').innerText || '').includes('Chaos Note')), 8000);
-
     const tabsBefore = await openTabCount(app);
     ok(tabsBefore >= 6, 'multiple surface tabs open together (' + tabsBefore + ' tabs)');
-
-    const ed = await editorPage(app);
-    let chaosSteps = 0;
-    for (let step = 0; step < 22; step++) {
-        const move = int(100);
-        if (move < 42) {
-            await ed.evaluate((dir) => postMsg(dir ? 'tab:next' : 'tab:prev'), int(2));
-            await sleep(250);
-        } else if (move < 56) {
-            const lay = pick(['scroll', 'page', 'pages']);
-            await app.eval((l) => handleCommand('view_set:layout:' + l), lay);
-            await sleep(200);
-        } else if (move < 68) {
-            await ed.evaluate(() => postMsg('shortcut:library'));
-            await sleep(300);
-            await ed.evaluate(() => postMsg('shortcut:library'));
-            await sleep(250);
-        } else if (move < 82) {
-            await app.eval(() => handleCommand('find'));
-            await sleep(150);
-            await app.eval(() => { if (typeof exitSearchMode === 'function') exitSearchMode(); });
-        } else {
-            // Switch back to our editable note and type a marker, proving edits still land cleanly
-            await openFile(app, notePath);
-            const stamp = 'CHAOS-' + step;
-            await app.eval(() => handleCommand('view_set:mode:source'));
-            const ready = await until(() => app.eval(() => state.mode === 'source' && sourceEditor.value.includes('Chaos Note')), 5000);
-            if (ready) {
-                await app.eval((s) => {
-                    sourceEditor.setRangeText('\n' + s, sourceEditor.value.length, sourceEditor.value.length, 'end');
-                    sourceEditor.dispatchEvent(new Event('input', { bubbles: true }));
-                }, stamp);
-            }
-        }
-        chaosSteps++;
-    }
-    await openFile(app, notePath);
-    await app.eval(() => postMsg('debug_save'));
-    const chaosSaved = await until(() => fs.readFileSync(notePath, 'utf8').includes('Chaos Note'), 5000);
-    ok(chaosSteps === 22 && chaosSaved, '22 randomized multi-surface chaos steps completed and note saved cleanly');
-
-    // ------------------------------------------------------------------ 5. PRIVACY MODE TOGGLE
-    console.log('\n=== 5. Privacy Mode toggle with open book & doc ===');
+    console.log('\n=== 4. Privacy Mode toggle with open book & doc ===');
     const privOn = await menuClick(app, 'mPrivacyMode');
     ok(privOn && privOn.clicked === 'yes', 'Privacy Mode toggled ON');
     await openFile(app, 'tests/alices-adventures-in-wonderland3.epub');
@@ -251,8 +469,8 @@ try {
     app = null;
     await waitPortFree();
 
-    // ------------------------------------------------------------------ 6. CRASH RECOVERY
-    console.log('\n=== 6. Crash recovery ===');
+    // ------------------------------------------------------------------ 5. CRASH RECOVERY
+    console.log('\n=== 5. Crash recovery ===');
     const crashPath = profileFile('crash-recovery-doc.md');
     const originalBody = '# Recovery Base\n\nSaved on disk before crash.\n';
     const unsavedMarker = 'UNSAVED-BEFORE-CRASH-' + seed;
@@ -287,6 +505,13 @@ try {
     }, unsavedMarker), 10000, 150);
     ok(restored, 'after hard kill, relaunch recovered unsaved text');
     ok(fs.readFileSync(crashPath, 'utf8') === originalBody, 'original file on disk is still untouched after recovery');
+    await app.close();
+    app = null;
+    await waitPortFree();
+    }
+
+    // ------------------------------------------------------------------ 6. RANDOM USE
+    await randomUse();
 
     const secs = Math.round((Date.now() - started) / 1000);
     console.log('\npassed=' + passed + ' failed=' + failed + '  (' + secs + 's)');

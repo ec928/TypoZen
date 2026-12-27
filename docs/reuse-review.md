@@ -3,7 +3,7 @@
 What each release added, looked at one by one before it is built: is there already a function for this job? `docs/releasing.md`,
 "What to test". The newest is first. `node tests/reuse-review.mjs` lists what is new and prints the heading.
 
-## 0.33.9 since v0.33.9: 3 new, code 219962ee
+## 0.33.9 since v0.33.9: 26 new, code de79c74d
 
 Installed on Ed's PC only, not released. About 740 lines fewer: the test code that only the archived tests used.
 
@@ -12,6 +12,27 @@ Installed on Ed's PC only, not released. About 740 lines fewer: the test code th
 - The Word pages' own `scroll` listener: they scroll in a box of their own, which nothing reported. It calls `reportBookPosition`, and
   `currentReadingBlock` now answers for them too, so a Word document's place is kept by the same path as a book's.
 - `InWordPages`: the one question "is this a Word document in print layout", asked by the layout buttons, the tab's columns and the setting.
+- `SetCaptionHeight`: the tab bar's height was set in three places, two of them wrong. The one there is now; `one-path-selftest` counts them.
+- `UnlessOnPage`: every question to the page about a tab asks first whether the page shows it. Place, cursor and text shared no check before.
+- `AboutShown` (window) and `postAboutDocument` (page): the document's number on a message, put on in one place and read in one. The place,
+  the PDF's zoom and the recovery copy each had their own way of doing it, and the word count, "typing", marks, progress and heading had none.
+- `documentArrived`: the other half of `documentLeaving`. A book, a text and a PDF each say here that they are on the page.
+- `tzPdfUnreported`: the page a PDF was turned to and has not reported yet, asked when its tab is left. `tzPdfStats` has the page the status
+  bar names, which in two pages is the right-hand one.
+- `stopResuming`: the same lines were in three places, stopping the return to a place. `readerMoved`: the one place that says when the reader
+  has taken over, for every page turn, jump, key, click and wheel. Only typing had one (`tabCaretOvertaken`), which also keeps the cursor.
+- `turnToPageOf`: three places each found an element's page and turned to it, and Find needed it too. One function for the four.
+- `refitPages`, with its `resize` listener and `refitSoon`: the pages laid out for a new size, still on the line being read. It replaces two
+  pieces of code that did this in two ways, one keeping the line and one the page number. `refitSoon` is the same call a frame later, for the
+  size observer, which may not change sizes while it is reporting one.
+- `lineBeingRead`: "the line gone to, else the top one" was written out in three places, and the two that keep a tab's place had only the top
+  line. All five ask here now.
+- `WaitsItsTurn`, `NextTabOp`: the queue there was for files only (`EnqueuePendingOpen`, `DrainPendingOpen`, both gone), made to take a click on a
+  tab, Ctrl+Tab, Ctrl+N and closing as well, which were dropped.
+- `SendInline`: the text in the message itself was sent from three places, each with "unsaved" in a second message. One now, in one message.
+- `over` in `fetchDocument`: is this load still the one wanted, asked when it lands and when it fails.
+- `showPlace`: `postBookProgress` and `postChapterLabel` together, for when Word's pages scroll or have just been laid out.
+- `indexOf` in `highlightModelMatchInMountedDom`: a line's number, which Word's pages keep under another name. The same painter does both.
 
 ## 0.33.9 since v0.33.8: 85 new, code 1dcd63bf
 

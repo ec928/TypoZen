@@ -20,6 +20,7 @@ namespace TypoZen
     /// </summary>
     public static class GeminiDirector
     {
+        private const int QuotesPerRequest = 40;
         public const string DefaultModel = "gemini-3.8-flash";
 
         public sealed class VoiceOption
@@ -894,9 +895,8 @@ Remember to return ONLY the JSON object.",
                 model = !string.IsNullOrEmpty(config.model) ? config.model : DefaultModel;
             }
 
-            const int chunkSize = 40;
             int totalToAnalyze = Math.Min(dialogueBlocks.Count, 200);
-            int totalQuoteBatches = (totalToAnalyze + chunkSize - 1) / chunkSize;
+            int totalQuoteBatches = (totalToAnalyze + QuotesPerRequest - 1) / QuotesPerRequest;
             int totalSteps = 1 + totalQuoteBatches;
 
             string modelUsed = model;
@@ -931,8 +931,8 @@ Remember to return ONLY the JSON object.",
             for (int b = 0; b < totalQuoteBatches; b++)
             {
                 cancel.ThrowIfCancellationRequested();
-                int startIdx = b * chunkSize;
-                int count = Math.Min(chunkSize, totalToAnalyze - startIdx);
+                int startIdx = b * QuotesPerRequest;
+                int count = Math.Min(QuotesPerRequest, totalToAnalyze - startIdx);
                 var chunkBlocks = dialogueBlocks.GetRange(startIdx, count);
 
                 int stepNumber = b + 2;
@@ -1335,17 +1335,16 @@ Remember to return ONLY the JSON object.",
             var knownList = new List<CharacterCast>(charsDict.Values);
             var catalog = GetConsolidatedVoiceCatalog(null);
 
-            const int chunkSize = 40;
             int totalToAnalyze = Math.Min(blocksList.Count, 200);
-            int totalBatches = (totalToAnalyze + chunkSize - 1) / chunkSize;
+            int totalBatches = (totalToAnalyze + QuotesPerRequest - 1) / QuotesPerRequest;
             string modelUsed = DefaultModel;
             var allQuotes = new List<QuoteAttribution>();
 
             for (int b = 0; b < totalBatches; b++)
             {
                 token.ThrowIfCancellationRequested();
-                int startIdx = b * chunkSize;
-                int count = Math.Min(chunkSize, totalToAnalyze - startIdx);
+                int startIdx = b * QuotesPerRequest;
+                int count = Math.Min(QuotesPerRequest, totalToAnalyze - startIdx);
                 var chunkBlocks = blocksList.GetRange(startIdx, count);
                 if (onProgress != null)
                     onProgress(b + 1, totalBatches + 1, string.Format("Gemini Script Director: Attributing chapter dialogue (batch {0} of {1})...", b + 1, totalBatches));

@@ -16,7 +16,19 @@ node tests\run-gate.mjs --release
 | One real-app session (`core-smoke-app.mjs` + `app-chaos-fuzz.mjs`) | ~2–3 min | 4 min | Huge file responsiveness, odd encodings (UTF-8 BOM+CRLF, UTF-16 LE), book/Word/PDF/image/HTML tabs + Read Aloud, randomized multi-surface chaos, Privacy Mode toggle, crash recovery |
 | **Total** | **~8.5 min** | **≤ 15 min** | Hard stop at 15 min — going over fails the release check |
 
-If the page code (`TypoZen_Template.html`, `css/`, `js/`, `js/modules/`, `js/vendor/codemirror/`) has not changed since `edit-fuzz-all.mjs` last passed (`random-editing.json`), `--release` skips random editing automatically (~3.5 min total).
+If the code editing uses (`TypoZen_Template.html`, `js/`, `js/modules/` without Read Aloud, PDF and Word's pages, `js/vendor/codemirror/`; not `css/`) has not changed since `edit-fuzz-all.mjs` last passed (`random-editing.json`), `--release` skips random editing automatically (~3.5 min total).
+
+### By risk, and never only scripted (Ed, 2026-12-27; first asked for six months before)
+
+A scripted check that always passes finds nothing: on 2026-12-27 they all passed over nine bugs. So **every installer has at least a minute of
+random testing, aimed at what changed, and longer the riskier the change.** `Build-Installer.ps1` runs it and builds nothing if it fails:
+
+| Always | `app-chaos-fuzz.mjs --random` | 60 s, and 20 s for each part of the app that changed since it last passed, up to 150 s; most moves go to those parts |
+| --- | --- | --- |
+| When editing code changed | `edit-fuzz-all.mjs` | 1 minute, and one more for every 60 lines changed (typing, selecting, undo and saving count double), up to 5 |
+
+A random move must be able to fail. It says what has to be true afterwards whatever the order was (the place, the window's size, the text, the match
+on screen); a loop that only moves about is not a test. Prove a new one on a build that has the bug.
 
 ---
 
@@ -35,14 +47,14 @@ If the page code (`TypoZen_Template.html`, `css/`, `js/`, `js/modules/`, `js/ven
 - **`tools/hooks/pre-commit`** runs only quick checks: `one-path-selftest.mjs` on `.js`/`.cs`, plus `real-files-roundtrip-browser.mjs` and `key-smoke-browser.mjs` on editor code.
 
 ### 2. Adversarial fuzzing (5–10 min before release)
-- **`node tests/edit-fuzz-all.mjs [minutes]`** (default 5 min, 4 parallel lanes, new seeds each run; `Build-Installer.ps1` refuses code without `--check` passing):
+- **`node tests/edit-fuzz-all.mjs [minutes]`** (1 to 5 min by how much editing code changed, 4 parallel lanes, new seeds each run; `Build-Installer.ps1` runs it):
   Runs `edit-fuzz.mjs` (plain text model-verified) and `edit-fuzz-mixed.mjs` (large mixed doc with tables, code, lists, images, PageDown/PageUp, Source round-trips, Find, slow-CPU throttling) across `pages` and `scroll`.
 - **`node tests/selection-attack.mjs`** (~50 s, new seed each run):
   Randomized `Shift+click` / drag selections across block kinds in `scroll` and `pages`, testing Delete/Backspace/Enter/Cut/Copy/Paste/Bold/Italic/block formats and verifying exact undo and untouched-line preservation.
 
 ### 3. Real-app session & packaging (hidden desktop)
 - **`core-smoke-app.mjs`** (~15 s): opens a book, verifies painted text, seeks, verifies hyphenation & justification; opens a doc, edits, saves to disk, verifies clean state and bytes on disk.
-- **`app-chaos-fuzz.mjs`** (~1.5–2 min): single real-app session covering huge-file responsiveness, UTF-8 BOM/CRLF & UTF-16 LE save, `.epub`/`.docx`/`.pdf`/`.png`/`.html` + Read Aloud, randomized tab/surface/layout/Find/Library chaos + typing, Privacy Mode toggle, and crash recovery.
+- **`app-chaos-fuzz.mjs`** (~1.5–2 min): single real-app session covering huge-file responsiveness, UTF-8 BOM/CRLF & UTF-16 LE save, `.epub`/`.docx`/`.pdf`/`.png`/`.html` + Read Aloud, Privacy Mode toggle, crash recovery, and random use: tabs, layouts, full screen, Find, typing and the Library in any order, checked after each move. `--random` runs the last part alone, as `Build-Installer.ps1` does.
 - **Installer & MSIX packaging (release time only):**
   - `.\tools\Test-Installer.ps1` (~15 s)
   - `.\tools\Test-Packaged.ps1` + `node tests/packaged-smoke-app.mjs` (before Microsoft Store submission)
@@ -55,7 +67,8 @@ If the page code (`TypoZen_Template.html`, `css/`, `js/`, `js/modules/`, `js/ven
 
 1. **A new bug becomes a new move in random editing or a step in `app-chaos-fuzz.mjs`, never a new file.** Fix the design/owner first (and add an invariant to `one-path-selftest.mjs` if a whole class can be ruled out mechanically).
 2. **Hard 15-minute cap.** If `node tests/run-gate.mjs --release` approaches 15 minutes, something comes out or gets faster — never raise the cap.
-3. **A failure reruns only itself.** Fixing page code means one more random editing run.
+3. **Fix everything first, then one final run** (Ed, 2026-12-27; a day was lost to a 13-minute run after every defect). A failed run is a list of
+   things to fix: fix them all, with anything related found on the way, trying each fix by itself. Then the final tests, once. Never after each fix.
 4. **A fault already in the last release blocks only if it loses text or freezes the app.**
 5. **The commit hook runs only quick checks**, never minutes of tests per commit.
 6. **What is intentionally not automated:** menus, themes, PDF export/OCR, Library covers, and individual voices are checked by using the app (the 60-second pre-submission check in `docs/releasing.md`).

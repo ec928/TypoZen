@@ -132,6 +132,7 @@
                 window.removeEventListener('resize', onResize);
                 clearTimeout(timer);
                 mc.style.flex = ''; mc.style.width = ''; mc.style.height = '';
+                refitPages();
             };
             const onResize = function () { release(); };
             _pageSizeHoldRelease = release;
@@ -281,6 +282,7 @@
             try { applyBookStyles(_bookCssTexts, data.assetsBase || ''); } catch (eS) { window.tzLogException('the book\'s styles', eS); }
             try { applyBookLanguage(data.docs); } catch (eLang) { window.tzLogException('the book\'s language', eLang); }
 
+            documentArrived();
             DocumentModel.fromBookBlocks(split.blocks, toc);
             // Ranges laid out together end on unit boundaries, so the whole of a chapter is
             // always laid out at once and its pages can be counted, not estimated.
@@ -605,6 +607,7 @@
             opts = opts || {};
             if (!DocumentModel.blocks.length) return;
             const bi = Math.max(0, Math.min(idx | 0, DocumentModel.blocks.length - 1));
+            if (opts.resume) _resumeShown = true; else readerMoved(true);
             try {
                 const line = opts.line || modelBlockStartLine(bi);
                 if (isPaginatedLayout()) {
@@ -618,7 +621,7 @@
                     _readingAnchor = bi;
                 }
                 // Search 1/N follows the reading place, without moving the view.
-                if (!opts.search && !window.__tzExternalSearchActive) syncSearchIndexToLocation();
+                if (!opts.search && !window.__tzExternalSearchActive) syncSearchIndexToLocation(line);
                 // Print Layout over the Reader goes there too.
                 if (window.tzPrintLayout) window.tzPrintLayout.followBlock(bi, opts.resume);
             } catch (e) {
@@ -2765,7 +2768,7 @@
                 // is right when the DOM really is everything and catastrophic when it is one
                 // range of 400 blocks out of 3767. Saving would have written the window and
                 // discarded the rest of the file.
-                if (DocumentModel.virtEnabled || pageWindowingActive()) {
+                if (DocumentModel.virtEnabled || DocumentModel.partDrawn || pageWindowingActive()) {
                     DocumentModel.syncMountedToModel();
                     return DocumentModel.toMarkdown();
                 }
@@ -2796,7 +2799,7 @@
                 window.tzLogException('getMarkdownContent', e2);
                 // Under virt / page windowing the DOM is a projection — walking it
                 // is the old 1% save. Answer from the model, or fail.
-                const partial = DocumentModel.virtEnabled
+                const partial = DocumentModel.virtEnabled || DocumentModel.partDrawn
                     || pageWindowingActive();
                 if (partial) return DocumentModel.toMarkdown();
                 const blocks = editor ? editor.querySelectorAll('.block') : [];

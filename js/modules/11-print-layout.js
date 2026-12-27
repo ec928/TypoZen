@@ -38,6 +38,7 @@
             // screen, and at another scale those are scaled while the page height is not (PDR in a
             // narrow window went to 17 pages with text past the bottom of most of them).
             let layingOut = 0;
+            let goingTo = 0;      // the block that layout opens at
             let sizer = null;     // holds the pages' scaled size, so the scroll ends at the last page
             let active = false;
             let keyBound = false;
@@ -72,6 +73,7 @@
                     if (!active || layingOut || !builtKey) return;
                     leftAt.set(builtKey, root.scrollTop / (+pagesEl.dataset.scale || 1));
                     reportBookPosition();
+                    showPlace();
                 });
             }
 
@@ -79,6 +81,12 @@
                 let n = 0;
                 for (let i = 0; i < DocumentModel.blocks.length; i++) n += DocumentModel.blocks[i].raw.length;
                 return String(b.assetsBase || '') + '|' + DocumentModel.blocks.length + '|' + n;
+            }
+
+            /** The status bar's progress and heading follow these pages, not the Reader behind them. */
+            function showPlace() {
+                postBookProgress();
+                postChapterLabel();
             }
 
             function sync(at) {
@@ -638,6 +646,7 @@
             async function build(key, anchor) {
                 const my = ++seq;
                 layingOut = my;
+                goingTo = anchor;
                 builtKey = null;
                 pagesEl.innerHTML = '';
                 setScale(1);
@@ -666,7 +675,7 @@
                 const useMarks = !!p.lrpb;
                 let page = newSheet(g);
                 let natural = false;      // the current page began at a natural break
-                let scrolled = false;
+                let scrolled = false, putAt = 0;
                 let t0 = performance.now();
                 const n = DocumentModel.blocks.length;
 
@@ -801,6 +810,7 @@
                     if (!scrolled && i >= anchor) {
                         scrolled = true;
                         scrollToBlock(anchor);   // at zoom 1 for now (layingOut)
+                        putAt = root.scrollTop;  // short of it, when the pages below are not there yet
                     }
                     // Keep the window answering on a long document.
                     if (performance.now() - t0 > 40) {
@@ -814,12 +824,14 @@
                 layingOut = 0;
                 // Now fit the pages to the window, keeping the place shown (the reader may have
                 // scrolled while it was laid out).
-                let at = scrolled ? firstVisibleBlock() : -1;
+                let at = scrolled && root.scrollTop !== putAt ? firstVisibleBlock() : -1;
                 if (at < 0) at = anchor;
                 fitZoom();
                 // Exactly where it was left, if that is still the place asked for.
                 if (leftAt.has(key)) root.scrollTop = leftAt.get(key) * (+pagesEl.dataset.scale || 1);
                 if (!leftAt.has(key) || firstVisibleBlock() !== at) scrollToBlock(at);
+                showPlace();
+                repaintFindHighlights();
                 window.showDebugTelemetry('print layout: ' + pagesEl.childElementCount + ' pages');
             }
 
@@ -1034,8 +1046,12 @@
                     builtKey = null;
                     sync(at);
                 },
-                /** The block at the top of the pages; -1 while they are being laid out. */
-                readingBlock: function () { return layingOut ? -1 : firstVisibleBlock(); },
+                /** The block at the top of the pages, or the one they will open at while they are being laid out. */
+                readingBlock: function () { return layingOut ? goingTo : firstVisibleBlock(); },
+                /** What search paints and scrolls: the pages' box and the lines on them. One cut by a page is there in parts. */
+                box: function () { return root; },
+                lines: function () { return layingOut ? [] : pagesEl.querySelectorAll('.pl-blk'); },
+                atEnd: function () { return !layingOut && !!root && root.scrollTop + root.clientHeight >= root.scrollHeight - 4; },
                 /** The Reader went to a block (the outline, a resume): follow it here. */
                 followBlock: function (bi, resume) {
                     // Coming back to a block that is showing: it is already where it was left in it.

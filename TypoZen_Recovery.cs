@@ -74,22 +74,16 @@ namespace TypoZen
         // ---- Writing ------------------------------------------------------------------
 
         /// <summary>
-        /// "recovery_text:gen|text" or "recovery_clean:gen" from the editor page. The generation
-        /// is the document the page was showing; one from the document before is dropped.
+        /// "recovery_text:text" or "recovery_clean" from the editor page.
         /// </summary>
         private void NoteRecoveryMessage(string msg)
         {
-            if (!RecoveryOn() || _tabOpInProgress) return;
+            if (!RecoveryOn()) return;     // about the tab on screen, a tab changing or not (AboutShown): the page sends it once
             var tab = ActiveTab();
             if (tab == null) return;
             if (tab == _awaitingPageTab) return;
-            int colon = msg.IndexOf(':'), bar = msg.IndexOf('|'), gen;
-            bool clean = msg.StartsWith("recovery_clean:", StringComparison.Ordinal);
-            if (!clean && bar < 0) return;
-            string genText = clean ? msg.Substring(colon + 1) : msg.Substring(colon + 1, bar - colon - 1);
-            if (!int.TryParse(genText, out gen) || gen != _docGen) return;
-            if (clean) DropRecovery(tab);
-            else if (CanHaveRecovery(tab)) WriteRecovery(tab, msg.Substring(bar + 1));
+            if (msg == "recovery_clean") DropRecovery(tab);
+            else if (CanHaveRecovery(tab)) WriteRecovery(tab, msg.Substring(14));
         }
 
         private void WriteRecovery(DocTab tab, string text)

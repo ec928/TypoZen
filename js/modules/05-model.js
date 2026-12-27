@@ -33,7 +33,9 @@
             // This document's look, held for it (view_profile in 03-shell.js): in force
             // before it is laid out, so it paints once, in its final look.
             takePendingViewProfile();
-            recoveryDocumentLoaded();
+            documentArrived();
+            // At its top, not where the last document was scrolled to. Its own place follows (resume_at).
+            if (mainContainer) mainContainer.scrollTop = 0;
             // Source-vs-Preview is the HOST's decision, made by document type
             // (.txt/.log/.csv). This used to add "or >= LARGE_DOC_CHARS", a second copy
             // of a size rule the host also had — so every markdown file over 16 KB was
@@ -72,7 +74,6 @@
                 syncModeSurface();
                 postViewState(currentViewState());
                 handleCommand('view_set:mode:source');
-                if (mainContainer) mainContainer.scrollTop = 0;
                 state.lastSavedContent = markDirty ? '\0__session_unsaved__' : content;
                 // Seed undo baseline immediately so typing before a deferred timer cannot
                 // leave the stack without a "loaded file" frame.
@@ -260,6 +261,8 @@
             blocks: [],
             _nextId: 1,
             virtEnabled: false,
+            /** Pages has drawn one part of the lines (mountPageChunk): what is on the page is not the document. */
+            partDrawn: false,
             virtStart: 0,
             virtEnd: 0,
             /** Fallback when a block has not been measured yet. */
@@ -328,6 +331,7 @@
             toc: [],
 
             fromBookBlocks: function (htmlBlocks, toc) {
+                this.partDrawn = false;
                 this.blocks = [];
                 this._nextId = 1;
                 this.kind = 'epub';
@@ -354,6 +358,7 @@
 
             fromMarkdown: function (text) {
                 const raws = splitMarkdownToBlockRaws(text);
+                this.partDrawn = false;
                 this.blocks = [];
                 this._nextId = 1;
                 // Opening a Markdown document after a book must go back to rendering
@@ -439,7 +444,7 @@
 
             /** Full DOM is mounted: rebuild model from data-raw attributes. */
             rebuildFromFullDom: function () {
-                if (!editor || window.__tzBuildingBlocks) return;
+                if (!editor || window.__tzBuildingBlocks || this.partDrawn) return;
                 const nodes = editor.querySelectorAll('.block');
                 this.blocks = [];
                 this._nextId = 1;
@@ -1187,7 +1192,7 @@
                 // usual way a reader arrives -- has just been mounted whole. Narrow it to a
                 // range now that the paint has finished; doing it earlier is what the
                 // deferred batches buried.
-                ensurePageWindow();
+                if (!ensurePageWindow()) updatePageIndicator();
             }
 
             function startPaint() {

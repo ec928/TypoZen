@@ -107,6 +107,7 @@ try {
             else if (k < 82) { const key = pick(['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End']); name = key; run = () => kb.press(key); moves = true; }
             else if (k < 88) { const key = pick(['PageDown', 'PageUp']); name = key; run = async () => { await kb.press(key); await settled(page); }; moves = true; }
             else if (k < 93) { const key = pick(['ArrowLeft', 'ArrowRight', 'ArrowDown', 'ArrowUp', 'End']), m = 1 + int(3); name = 'Shift+' + key + ' x' + m; run = async () => { for (let i = 0; i < m; i++) await chord(['Shift'], key); }; moves = true; }
+            else if (k < 94) { name = 'to the edge of a drawn part'; run = async () => { await page.evaluate(n => { keyboardToText(); placeCaret({ line: n, offset: 0 }); }, 400 * (1 + int(3)) - int(2)); await settled(page); }; moves = true; }
             else if (k < 96) { name = 'click'; run = clickSomewhere; moves = true; }
             else if (k < 98) {
                 name = 'Source round-trip'; moves = true;
@@ -117,7 +118,7 @@ try {
                 };
             } else {
                 const word = pick(['', 'the', 'zz']); name = 'Find ' + JSON.stringify(word) + ' then click'; moves = true;
-                run = async () => { const pt = await pointSomewhere(); await page.evaluate(() => handleCommand('find')); if (word) await kb.type(word); if (pt) await page.mouse.click(pt.x, pt.y); await settled(page); };
+                run = async () => { await page.evaluate(() => handleCommand('find')); if (word) await kb.type(word); const pt = await pointSomewhere(); if (pt) await page.mouse.click(pt.x, pt.y); await settled(page); };
             }
             log.push(name + '@' + v.a.kind + lo + (v.sel ? '-' + hi : ''));
             await run();

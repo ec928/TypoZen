@@ -295,9 +295,9 @@ async function waitForExit(pid, timeoutMs) {
  * in a PowerShell started on that same desktop. Only the PID this harness launched is
  * touched, never a TypoZen the user has open.
  */
-function requestClose(pid, hidden) {
+function requestClose(pid, hidden, size) {
     const psArgs = ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File',
-        path.join(appDir, 'tools', 'Close-AppWindow.ps1'), '-ProcessId', String(pid)];
+        path.join(appDir, 'tools', 'Close-AppWindow.ps1'), '-ProcessId', String(pid)].concat(size ? ['-Size', size] : []);
     try {
         if (hidden) spawnOnHiddenDesktop(psArgs, {}, POWERSHELL);
         else execFileSync(POWERSHELL, psArgs, { stdio: 'ignore' });
@@ -491,6 +491,8 @@ async function launchAppOnce(options) {
             while (Date.now() < end && child && child.pid && pidAlive(child.pid)) await sleep(100);
             checkLog();
         },
+        /** Give the window another size ('800x640'), as dragging its corner would. */
+        resize: (size) => requestClose(child.pid, hidden, size),
         /** Ask the window to close and wait for the process to exit. True if it exited on
          *  its own; false if it was still running at the deadline and had to be killed. */
         closeGracefully: async (timeoutMs) => {

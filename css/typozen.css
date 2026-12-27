@@ -965,6 +965,7 @@
          * and defaults; do not set column-count:1 here — that fights the lock.
          */
         #editor.page-mode {
+            min-height: 0;      /* a page is as tall as the window leaves it: 500 put the last line under the footer */
             column-count: auto;
             column-fill: auto;
             column-gap: 0;

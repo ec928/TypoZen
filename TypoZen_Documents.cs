@@ -34,25 +34,44 @@ namespace TypoZen
 
         private void EndTabOp()
         {
-            if (--_tabOps == 0) DrainPendingOpen();
+            _tabOps--;
+            NextTabOp();
         }
 
-        // Opens that arrive meanwhile (queue; never drop).
-        private readonly List<string> _pendingOpenPaths = new List<string>();
+        /// <summary>
+        /// What was asked for while a tab was changing, in the order asked. Asked for again, it goes last: that is the one to
+        /// end on. It kept its first turn, so a tab clicked last was not the one shown, and a click was dropped (2026-12-27).
+        /// </summary>
+        private readonly List<KeyValuePair<object, Action>> _tabOpsAsked = new List<KeyValuePair<object, Action>>();
+        private bool _itsTurn;
 
-        private void EnqueuePendingOpen(string path)
+        /// <summary>
+        /// A tab is changing, or the page is being asked about the one it shows. That wait runs whatever is queued: a tab
+        /// changed inside it would be given the answer meant for the last one, text and path (2026-12-27).
+        /// </summary>
+        private bool TabsHeld { get { return _tabOpInProgress || _scriptBlockDepth > 0; } }
+
+        /// <summary>True: the tabs are held, or others were asked for first, and <paramref name="run"/> follows them.</summary>
+        private bool WaitsItsTurn(object what, Action run)
         {
-            if (string.IsNullOrEmpty(path)) return;
-            if (!_pendingOpenPaths.Exists(p => string.Equals(p, path, StringComparison.OrdinalIgnoreCase)))
-                _pendingOpenPaths.Add(path);
+            if (!TabsHeld && (_itsTurn || _tabOpsAsked.Count == 0)) return false;
+            _tabOpsAsked.RemoveAll(a => a.Key.Equals(what));
+            _tabOpsAsked.Add(new KeyValuePair<object, Action>(what, run));
+            return true;
         }
 
-        private void DrainPendingOpen()
+        private void NextTabOp()
         {
-            if (_pendingOpenPaths.Count == 0) return;
-            string next = _pendingOpenPaths[0];
-            _pendingOpenPaths.RemoveAt(0);
-            Dispatcher.BeginInvoke(new Action(() => LoadFileFromPath(next)), DispatcherPriority.Normal);
+            if (TabsHeld || _tabOpsAsked.Count == 0) return;
+            Dispatcher.BeginInvoke(new Action(() =>
+            {
+                if (TabsHeld || _tabOpsAsked.Count == 0) return;    // whatever holds them comes back here
+                Action run = _tabOpsAsked[0].Value;
+                _tabOpsAsked.RemoveAt(0);
+                _itsTurn = true;
+                try { run(); }
+                finally { _itsTurn = false; NextTabOp(); }
+            }), DispatcherPriority.Normal);
         }
 
         // ---- The tabs ------------------------------------------------------------------
@@ -134,7 +153,7 @@ namespace TypoZen
             bool library = _librarySurfaceVisible;
             if (library) UncoverActiveTab();
             EnsureAtLeastOneTab();
-            if (!TakeActiveTab(3000))
+            if (!TakeActiveTab(LeaveTimeoutMs))
             {
                 if (library) ShowActiveTabAgain();
                 NotifyEditorSyncFailedForTabOp();
@@ -144,17 +163,24 @@ namespace TypoZen
             return true;
         }
 
+        /// <summary>
+        /// How long a tab being left may take to say what it holds and where it was. A page busy laying out full screen answers
+        /// late; given 0.4 s for the place, two in five were lost (2026-12-27). It cannot show the next document before it is free.
+        /// </summary>
+        private const int LeaveTimeoutMs = 3000;
+
         /// <summary>The active tab takes its text, its place and its caret from the page. False: its text could not be read.</summary>
         private bool TakeActiveTab(int timeoutMs)
         {
-            if (!SyncActiveTabFromEditor(allowStaleIfClean: true, timeoutMs: timeoutMs)) return false;
-            SnapshotActiveTabView();
-            return true;
+            SnapshotActiveTabView();        // first: what is typed during this wait is in the text read next
+            return SyncActiveTabFromEditor(allowStaleIfClean: true, timeoutMs: timeoutMs);
         }
 
         private void SwitchToTab(int index)
         {
-            if (_tabOpInProgress || index < 0 || index >= _tabs.Count) return;
+            if (index < 0 || index >= _tabs.Count) return;
+            DocTab to = _tabs[index];
+            if (WaitsItsTurn(to, () => SwitchToTab(_tabs.IndexOf(to)))) return;
             if (index == _activeTabIndex)
             {
                 if (_librarySurfaceVisible) { CloseLibrary(disposeWebView: false); return; }
@@ -178,7 +204,7 @@ namespace TypoZen
 
         private void NewTab()
         {
-            if (_tabOpInProgress) return;
+            if (WaitsItsTurn("new tab", NewTab)) return;
             BeginTabOp();
             try
             {
@@ -192,17 +218,21 @@ namespace TypoZen
 
         private void CloseTabAt(int index)
         {
-            if (_tabOpInProgress || index < 0 || index >= _tabs.Count) return;
-            bool active = index == _activeTabIndex;
-            // Closing the live tab: require a successful sync, or an explicit
-            // "close anyway" after the same Retry dialog used on app exit.
-            if (active && !EnsureActiveEditorSyncedForClose()) return;
+            if (index < 0 || index >= _tabs.Count) return;
             var tab = _tabs[index];
-            if (!MayCloseTab(tab, active)) return;
-
-            BeginTabOp();
+            if (WaitsItsTurn(Tuple.Create("close", tab), () => CloseTabAt(_tabs.IndexOf(tab)))) return;
+            bool active = index == _activeTabIndex;
+            BeginTabOp();       // from here: a second Ctrl+W during the wait below closed a tab under this one
             try
             {
+                // Closing the live tab: require a successful sync, or an explicit
+                // "close anyway" after the same Retry dialog used on app exit.
+                if (active && !EnsureActiveEditorSyncedForClose()) return;
+                if (!MayCloseTab(tab, active))
+                {
+                    _tabOpsAsked.RemoveAll(a => a.Key.Equals("close") || a.Key.Equals(Tuple.Create("close", tab)));     // not asked again
+                    return;
+                }
                 RemoveTab(tab);
                 if (!active)
                 {
@@ -285,11 +315,7 @@ namespace TypoZen
                 return;
             }
             path = FullPathOr(path);
-            if (_tabOpInProgress)
-            {
-                EnqueuePendingOpen(path);
-                return;
-            }
+            if (WaitsItsTurn(path.ToUpperInvariant(), () => LoadFileFromPath(path, forceEditorText))) return;
             BeginTabOp();
             try { OpenInTab(path, forceEditorText); }
             catch (Exception ex) { TellOpenFailed("Could not open " + Path.GetFileName(path) + ":\n\n" + ex.Message); }
@@ -516,6 +542,7 @@ namespace TypoZen
                 {
                     BumpDocGen();                   // not the last tab's text under this one's name
                     SendMsg("new_document");
+                    _awaitingPageTab = tab;         // nor its top as the place in this one
                 }
                 if (kind != DocKind.Native) SendBookmarksForCurrentDocument();
                 // After the document is on its way: resizing first would hold up a book.

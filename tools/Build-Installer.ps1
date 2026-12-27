@@ -22,9 +22,14 @@ if ($LASTEXITCODE -ne 0) { throw "Version smoke failed: no installer built." }
 & node (Join-Path $root 'tests\reuse-review.mjs') --check
 if ($LASTEXITCODE -ne 0) { throw "The reuse review is missing or out of date: no installer built." }
 
-# Random editing finds the most, so nothing is packaged that has not been through it (docs/releasing.md).
-& node (Join-Path $root 'tests\edit-fuzz-all.mjs') --check
-if ($LASTEXITCODE -ne 0) { throw "Random editing has not passed on this code: no installer built." }
+# Random testing on every installer, by risk (Ed, 2026-12-27; docs/testing-strategy.md): a minute at least of the real
+# app, mostly on what changed, and random editing for 1 to 5 minutes when the editing code changed. New moves each time.
+# There is no switch to leave it out.
+& node (Join-Path $root 'tests\edit-fuzz-all.mjs')
+if ($LASTEXITCODE -ne 0) { throw "Random editing failed: no installer built." }
+$env:RUN_APP_E2E = '1'; $env:RANDOM_SECONDS = ''; $env:TYPOZEN_EXE = ''
+& node (Join-Path $root 'tests\app-chaos-fuzz.mjs') --random
+if ($LASTEXITCODE -ne 0) { throw "Random use of the app failed, or a TypoZen window is open: no installer built." }
 
 # --- the compiler -----------------------------------------------------------------
 $candidates = @(

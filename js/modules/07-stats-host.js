@@ -64,7 +64,7 @@
             const edited = (now - (window.__tzLastUserEditAt || 0)) < 1500;
             if (edited && now - _lastTypingPing > 1000) {
                 _lastTypingPing = now;
-                postMsg('typing');
+                postAboutDocument('typing');
             }
             if (now - _statsLastRun >= STATS_MAX_STALE_MS) {
                 if (_statsTimer) { clearTimeout(_statsTimer); _statsTimer = null; }
@@ -92,7 +92,7 @@
                 const p = window.tzPdfStats();
                 if (p) {
                     const rt = !p.words ? 0 : Math.max(1, Math.ceil(p.words / 200));
-                    postMsg(`stats:${p.words == null ? '' : p.words},${p.chars},${rt},false,${p.pages},${p.page},0,0,pdf`);
+                    postAboutDocument(`stats:${p.words == null ? '' : p.words},${p.chars},${rt},false,${p.pages},${p.page},0,0,pdf`);
                     return;
                 }
             }
@@ -204,7 +204,7 @@
             const selChars = selText ? selText.length : 0;
 
             // words, chars, readTime, isDirty, totalLines, caretLine [, selWords, selChars]
-            postMsg(`stats:${words},${chars},${readTime},${isDirty},${lines},${caretLine},${selWords},${selChars}`);
+            postAboutDocument(`stats:${words},${chars},${readTime},${isDirty},${lines},${caretLine},${selWords},${selChars}`);
             noteRecoveryCopy(content, isDirty);
             // Prefs only after a real edit. Stats also runs on selection/navigation;
             // scheduling save_prefs there rewrote settings.json on every page turn. Theme/mode/margin/search already call
@@ -234,7 +234,6 @@
         const RECOVERY_LARGE_CHARS = 2000000;    // past this, wait longer between copies
         const RECOVERY_LARGE_IDLE_MS = 10000;
         const RECOVERY_CLEAN_MS = 500;           // a load says "clean" just before "unsaved"
-        let _recoveryGen = 0;          // which document the text on the page belongs to
         let _recoveryTimer = null;
         let _recoveryPending = null;   // unsaved text waiting to be sent
         let _recoverySince = 0;        // when the oldest unsent change was made
@@ -246,9 +245,6 @@
             if (_recoveryTimer) { clearTimeout(_recoveryTimer); _recoveryTimer = null; }
             _recoveryPending = _recoverySent = null;
             _recoverySaidClean = false;
-            // Taken now, not when a message is sent: the host announces the next document's
-            // number while this one is still on the page.
-            _recoveryGen = window.__docGen || 0;
         }
 
         function noteRecoveryCopy(content, dirty) {
@@ -260,7 +256,7 @@
                 _recoveryPending = _recoverySent = null;
                 if (_recoverySaidClean) return;
                 _recoverySaidClean = true;
-                arm(RECOVERY_CLEAN_MS, function () { postMsg('recovery_clean:' + _recoveryGen); });
+                arm(RECOVERY_CLEAN_MS, function () { postAboutDocument('recovery_clean'); });
                 return;
             }
             _recoverySaidClean = false;
@@ -277,7 +273,7 @@
             arm(Math.max(0, Math.min(idle, _recoverySince + RECOVERY_MAX_WAIT_MS - now)), function () {
                 _recoverySent = _recoveryPending;
                 _recoveryPending = null;
-                postMsg('recovery_text:' + _recoveryGen + '|' + _recoverySent);
+                postAboutDocument('recovery_text:' + _recoverySent);
             });
         }
 
@@ -791,7 +787,7 @@
             _lastChapterPosted = title;
             _lastChapterBiPosted = chapterBi;
             // Host: "chapter:<blockIndex>\t<title>" so the status label is clickable.
-            postMsg('chapter:' + (chapterBi >= 0 ? chapterBi : -1) + '\t' + title);
+            postAboutDocument('chapter:' + (chapterBi >= 0 ? chapterBi : -1) + '\t' + title);
         }
 
         /**

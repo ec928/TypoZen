@@ -317,8 +317,7 @@
         function captureReturnJump() {
             // In scroll the anchor is the last jump, not where the reader has scrolled to since:
             // Return from Jump went back to the heading before (2026-12-25).
-            const bi = pdfMarks() ? window.tzPdfReadStart(true)
-                : isPaginatedLayout() && _readingAnchor >= 0 ? _readingAnchor : currentReadingBlock();
+            const bi = pdfMarks() ? window.tzPdfReadStart(true) : lineBeingRead();
             if (bi >= 0) _returnJumpBlock = bi;
         }
 

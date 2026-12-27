@@ -293,8 +293,8 @@
                     }
                 }
                 // The caret's own page: its paragraph may begin on the one before.
-                const lp = twoColPageOfElement({ getBoundingClientRect: function () { return q; } });
-                if (lp != null && lp !== PageGeometry.localIndex()) PageMap.gotoLocal(lp);
+                const caret = { getBoundingClientRect: function () { return q; } };
+                if (twoColPageOfElement(caret) !== PageGeometry.localIndex()) turnToPageOf(caret);
                 return;
             }
             const margin = 28;   // a little breathing room, not flush against the edge

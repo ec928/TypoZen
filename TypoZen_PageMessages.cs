@@ -27,8 +27,8 @@ namespace TypoZen
                     { "ready_pdf:", msg => NotePdfPageReady() },
                     { "overlay_closed", msg => EndHelpOverNative() },
                     // Unsaved text, a couple of seconds after typing pauses, or "nothing unsaved".
-                    { "recovery_clean:", NoteRecoveryMessage },
-                    { "recovery_text:", NoteRecoveryMessage },
+                    { "recovery_clean|", AboutShown(NoteRecoveryMessage) },
+                    { "recovery_text:", AboutShown(NoteRecoveryMessage) },
                     { "perf:", MsgPerf },
                     { "telemetry:", MsgTelemetry },
                     { "debug_capture:", MsgDebugCapture },
@@ -45,7 +45,7 @@ namespace TypoZen
                     { "pdf_ocr_status:", MsgPdfOcrStatus },
                     { "pdf_export_progress:", msg => PdfExportProgress(msg.Substring(20)) },
                     { "pdf_export_done:", MsgPdfExportDone },
-                    { "pdf_zoom_kept:", msg => KeepPdfZoom(msg.Substring(14)) },
+                    { "pdf_zoom_kept:", AboutShown(msg => KeepPdfZoom(msg.Substring(14))) },
                     { "pdf_zoom:", MsgPdfZoom },
                     { "open_external:", MsgOpenExternal },
                     { "open_doc:", MsgOpenDoc },
@@ -65,44 +65,58 @@ namespace TypoZen
                     { "tab:prev", msg => Dispatcher.BeginInvoke(new Action(() => CycleTab(-1)), DispatcherPriority.Normal) },
                     { "cmd:search_web:", MsgCmdSearchWeb },
                     { "save_prefs:", msg => TakePagePrefs(msg.Substring(11)) },
-                    { "stats:", MsgStats },
+                    { "stats:", AboutShown(MsgStats) },
                     { "view_flags:", MsgViewFlags },
                     { "image_data_req:", MsgImageDataReq },
                     { "paste_plain", MsgPastePlain },
                     { "image_paste:", MsgImagePaste },
                     { "export_html_content:", MsgExportHtmlContent },
                     { "menu_access:", MsgMenuAccess },
-                    { "book_position:", MsgBookPosition },
+                    { "book_position:", AboutShown(MsgBookPosition) },
                     { "define:", msg => AnswerDefinition(msg.Substring(7).Trim()) },
                     { "spell_check:", msg => HandleSpellCheck(msg.Substring(12)) },
                     { "spell_drop:", MsgSpellDrop },
                     { "spell_suggest:", msg => HandleSpellSuggest(msg.Substring(14)) },
                     { "spell_add:", MsgSpellAdd },
                     { "spell_ignore:", MsgSpellIgnore },
-                    { "marks_set:", MsgMarksSet },
+                    { "marks_set:", AboutShown(MsgMarksSet) },
                     { "view_state:", MsgViewState },
                     { "sidebar_state:", MsgSidebarState },
-                    { "progress:", MsgProgress },
-                    { "chapter:", MsgChapter },
+                    { "progress:", AboutShown(MsgProgress) },
+                    { "chapter:", AboutShown(MsgChapter) },
                     { "focus_webview", MsgFocusWebview },
                     { "save_shortcut", MsgSaveShortcut },
                     { "save_as_shortcut", MsgSaveShortcut },
                     { "shortcut:", MsgShortcut },
                     { "alt_cues:", MsgAltCues },
                     { "reveal_chrome", MsgRevealChrome },
-                    { "typing", MsgTyping },
+                    { "typing|", AboutShown(MsgTyping) },
                     { "view_profile_applied:", MsgViewProfileApplied },
-                    { "load_done", MsgLoadDone },
+                    { "load_done|", AboutShown(MsgLoadDone) },
                     { "load_failed:", MsgLoadFailed },
                     { "open_file_path:", MsgOpenFilePath },
                 });
             }
         }
 
+        /// <summary>
+        /// A message about the document on the page ends with that document's number, "|gen=&lt;n&gt;" (postAboutDocument,
+        /// 03-shell.js). Sent before the tab on screen now had its document there, it is about the last one, and dropped:
+        /// taken as this tab's, "not edited" marked unsaved text as saved (2026-12-27).
+        /// </summary>
+        private Action<string> AboutShown(Action<string> run)
+        {
+            return msg =>
+            {
+                int bar = msg.LastIndexOf("|gen=", StringComparison.Ordinal), gen;
+                if (bar >= 0 && int.TryParse(msg.Substring(bar + 5), out gen) && gen == _docGen) run(msg.Substring(0, bar));
+            };
+        }
+
         /// <summary>Which message it is: up to its first colon, or all of it. After "cmd:", "zoom:" and "tab:" comes the rest of its name.</summary>
         private static string PageMessageName(string msg)
         {
-            int at = msg.IndexOf(':');
+            int at = msg.IndexOfAny(new[] { ':', '|' });
             string start = at < 0 ? msg : msg.Substring(0, at + 1);
             if (start != "cmd:" && start != "zoom:" && start != "tab:") return start;
             at = msg.IndexOf(':', at + 1);
@@ -130,8 +144,7 @@ namespace TypoZen
             if (paths.Count > 0)
                 Dispatcher.BeginInvoke(new Action(() =>
                 {
-                    foreach (string p in paths) EnqueuePendingOpen(p);
-                    DrainPendingOpen();
+                    foreach (string p in paths) LoadFileFromPath(p);
                 }), DispatcherPriority.Normal);
         }
 
@@ -697,19 +710,8 @@ namespace TypoZen
         private void MsgBookPosition(string msg)
         {
             // Historical name: any saved path (epub or markdown) may remember a block.
-            // "<block>" or "<block>|gen=<n>". A report without a generation is from
-            // a page that has not been told one yet; treat it as current.
-            string bpArg = msg.Substring(14);
-            int bpGen = _docGen;
-            int bar = bpArg.IndexOf("|gen=");
-            if (bar >= 0)
-            {
-                int.TryParse(bpArg.Substring(bar + 5), out bpGen);
-                bpArg = bpArg.Substring(0, bar);
-            }
-            if (bpGen != _docGen) return;
             int block;
-            if (int.TryParse(bpArg, out block))
+            if (int.TryParse(msg.Substring(14), out block))
             {
                 // Not while a tab operation is in flight. The page debounces this, so a
                 // report armed by the document being left can arrive after the switch
@@ -1019,7 +1021,7 @@ namespace TypoZen
                     // Re-staging from disk above is the real recovery; this remains for
                     // a dirty tab, whose edits exist nowhere else.
                     if (c.Length > 0 && c.Length <= LoadContentInlineMaxChars * 2)
-                        SendMsg("load_content_plain:" + c);
+                        SendInline(c, true, ActiveTab().IsDirty);
                 }
             }
             catch (Exception fault) { Fault.Report(fault); }

@@ -231,10 +231,7 @@
                 PageChunks.ensure(DocumentModel.blocks.length);
                 mountPageChunk(PageChunks.chunkOfBlock(bi));
             }
-            const el = lineOnPage(bi);
-            const lp = el ? twoColPageOfElement(el) : null;
-            if (lp != null) PageMap.gotoLocal(lp);
-            else updatePageIndicator();
+            if (!turnToPageOf(lineOnPage(bi))) updatePageIndicator();
         }
 
         /** The first (or last) place in a line's text, past a task item's checkbox. */

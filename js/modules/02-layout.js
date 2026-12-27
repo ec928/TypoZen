@@ -70,6 +70,7 @@
          * (PageChunks.setBounds) and every unit starts a page (data-unit-start).
          */
         function bookPagePosition() {
+            if (window.tzPrintLayout && window.tzPrintLayout.active) return null;   // Word's pages, not these
             if (!_bookUnits || !_bookUnits.length) return null;
             if (!editor || !DocumentModel || DocumentModel.kind !== 'epub' || !DocumentModel.blocks) return null;
             const n = DocumentModel.blocks.length;
@@ -136,13 +137,13 @@
             const p = Math.max(0, Math.min(100, Math.round(bookProgress() * 100)));
             if (p === _lastProgressPosted) return;
             _lastProgressPosted = p;
-            postMsg('progress:' + p);
+            postAboutDocument('progress:' + p);
         }
 
         /** Progress through a book, 0..1, by words before the page on screen. */
         function bookProgress() {
             const pos = bookPagePosition();
-            if (pos && pos.atEnd) return 1;
+            if (pos ? pos.atEnd : window.tzPrintLayout && window.tzPrintLayout.active && window.tzPrintLayout.atEnd()) return 1;
             const bi = currentReadingBlock();
             return bookProgressOfBlock(bi >= 0 ? bi : 0);
         }
@@ -211,7 +212,8 @@
             // Nothing for a PDF. The status bar says "Page X of Y", and the number here sat on
             // top of the page's own text at 100% zoom (Ed, 2026-10-01). Hidden rather than left
             // to the document behind it, which showed its own numbers over the PDF (2026-09-30).
-            if (window.tzPdfActive) { host.style.display = 'none'; return; }
+            // Nor over a Word document's own pages (11-print-layout.js), which these do not count.
+            if (window.tzPdfActive || (window.tzPrintLayout && window.tzPrintLayout.active)) { host.style.display = 'none'; return; }
             // Shown wherever the document is actually paginated, not only in Reader.
             // Preview + Pagination is a real paginated view, and hiding the numbers there
             // meant the one mode being tested was the one with no way to see the page state.
@@ -296,7 +298,7 @@
             if (window.tzPdfActive && typeof window.tzPdfGotoPrompt === 'function') { window.tzPdfGotoPrompt(); return; }
             // A book has no whole-book page numbers to go to; the outline and scrubber move
             // through it instead.
-            if (bookPagePosition()) return;
+            if (bookPagePosition() || (window.tzPrintLayout && window.tzPrintLayout.active)) return;
             if (!isPaginatedLayout() || !PageMap.ensure()) return;
             const twoCol = state.columns === 2;
             const d = pageDisplayFromSpread(PageMap.current(), PageMap.count(), twoCol);
@@ -745,7 +747,8 @@
                 // the start of its line (2026-12-23).
                 if (state.mode === 'source') return;
                 const shouldVirt = DocumentModel.shouldVirtualize();
-                if (DocumentModel.virtEnabled === shouldVirt) return;
+                // Pages drew one part: out of it the rest has to come, or the page is taken for the whole document.
+                if (DocumentModel.virtEnabled === shouldVirt && !DocumentModel.partDrawn) return;
                 const wasRestoring = HistoryManager.isRestoring;
                 HistoryManager.isRestoring = true;
                 const line = _stickyLineCache ? _stickyLineCache : 1;
@@ -824,7 +827,19 @@
         const PageGeometry = {
             _stride: 0,
             _paneW: 0,
+            _pageH: 0,
             _twoCol: false,
+
+            /** The height a page has: the document's area, less the room for the page number. */
+            _roomH: function () {
+                const box = document.getElementById('editor-wrapper') || mainContainer;
+                return Math.max(0, (box ? box.clientHeight : 0) - PAGE_FOOT_RESERVE);
+            },
+
+            /** Has the area changed size since the pages were laid out for it? */
+            outgrown: function () {
+                return this._stride > 0 && (Math.abs(editor.getBoundingClientRect().width - this._paneW) > 1 || this._roomH() !== this._pageH);
+            },
 
             clear: function () {
                 this._stride = 0;
@@ -906,9 +921,7 @@
                     mainContainer.style.overflow = 'hidden';
                 }
 
-                const wrap = document.getElementById('editor-wrapper');
-                const box = wrap || mainContainer;
-                const h = Math.max(0, (box ? box.clientHeight : 0) - PAGE_FOOT_RESERVE);
+                const h = this._pageH = this._roomH();
 
                 // Every write here is guarded on change. relayout() runs from a
                 // ResizeObserver on the editor, so any style that alters its box schedules
@@ -1172,6 +1185,16 @@
             return r.width || r.height ? r : null;
         }
 
+        /** Turn to the page an element starts on, or anything with a rect (a match, a caret). False: it has none. */
+        function turnToPageOf(el) {
+            const lp = el ? twoColPageOfElement(el) : null, was = PageMap.localCurrent();
+            if (lp != null) PageMap.gotoLocal(lp);
+            // Another page: that is what is being read now.
+            const top = lp != null && PageMap.localCurrent() !== was ? topLeftModelIndexTwoCol() : -1;
+            if (top >= 0) _readingAnchor = top;
+            return lp != null;
+        }
+
         function twoColPageOfElement(el) {
             if (!el || !editor) return null;
             const r = drawnRect(el);
@@ -1234,23 +1257,24 @@
 
         function reportBookPosition() {
             if (_bookPosTimer) clearTimeout(_bookPosTimer);
-            // Capture the generation NOW, while this document is the one on screen.
-            // Reading it inside the timeout took whatever the host had moved on to, so a
-            // report describing the OLD book arrived stamped with the NEW book's
-            // generation and was accepted -- which is the whole fault: switch away, switch
-            // back, and the new book is sitting on the other tab's page.
-            const armedGen = window.__docGen || 0;
             _bookPosTimer = setTimeout(function () {
                 _bookPosTimer = null;
-                const bi = currentReadingBlock();
+                const bi = lineBeingRead();
                 if (bi < 0 || bi === _bookPosLast) return;
                 _bookPosLast = bi;
-                // Stamp the report with the document it was armed for. The host drops
-                // it if the reader has moved on: this fires 1200ms late, by which time
-                // another tab can be showing, and the position was being stored against
-                // that book instead.
-                postMsg('book_position:' + bi + '|gen=' + armedGen);
+                postAboutDocument('book_position:' + bi);
             }, 1200);
+        }
+
+        /**
+         * The line to come back to. In Pages, the one gone to on this page: its top line is another at every window size, so a
+         * tab left and shown at several sizes slid away from its place, a page at a time (2026-12-27). Else the top one.
+         * A document just opened and not yet back at its place: that place.
+         */
+        function lineBeingRead() {
+            if (_resumeAtTimer && !_resumeShown && _resumeTo > 0) return _resumeTo;
+            const paged = isPaginatedLayout() && state.mode !== 'source' && !(window.tzPrintLayout && window.tzPrintLayout.active);
+            return paged && _readingAnchor >= 0 ? _readingAnchor : currentReadingBlock();
         }
 
         /**
@@ -1274,7 +1298,7 @@
             // reported at all, so a tab left in Source came back wherever an old Preview
             // report had put it -- the top of an HTML file reopened at line 3904 (2026-09-27).
             if (state.mode === 'source' && sourceEditor) {
-                const loc = modelLocationFromDocumentLine(hardLineFromSourceScrollTop());
+                const loc = modelLocationFromDocumentLine(sourceEditor.topLine());
                 return loc && loc.blockIndex >= 0 ? loc.blockIndex : -1;
             }
             if (isPaginatedLayout()) return topLeftModelIndexTwoCol();
@@ -1390,6 +1414,8 @@
 
         function topLeftModelIndexTwoCol() {
             if (!editor) return -1;
+            // On the way to a line, or not yet laid out for a new size: what is on screen is neither place.
+            if (_readingAnchor >= 0 && isPaginatedLayout() && (_gotoPending || PageGeometry.outgrown())) return _readingAnchor;
             const host = editor.getBoundingClientRect();
             const blocks = editor.querySelectorAll('.block');
             // Hoisted: both of these are constant for the whole scan, and PageMap.width()
@@ -1826,7 +1852,7 @@
             return PAGE_WINDOWING_ENABLED
                 && isPaginatedLayout()
                 && DocumentModel.blocks
-                && DocumentModel.blocks.length >= PAGE_WINDOW_MIN_BLOCKS;
+                && (DocumentModel.blocks.length >= PAGE_WINDOW_MIN_BLOCKS || DocumentModel.partDrawn);   // cut below it since, too
         }
 
         /**
@@ -1933,6 +1959,7 @@
                 if (_warmPageChunk && _warmPageChunk.index === c) _warmPageChunk = null;
             }
             PageChunks.mounted = c;
+            DocumentModel.partDrawn = end - start < n;
 
             // The book's text size before the range is laid out, so the one layout below is
             // the final one (normaliseBookTextSize: computed styles only).
@@ -1984,10 +2011,11 @@
                 DocumentModel.virtEnabled = false;
                 unbindVirtScroll();
                 PageChunks.ensure(DocumentModel.blocks.length);
-                const line = _stickyLineCache
-                    ? _stickyLineCache : 1;
-                const anchor = modelLocationFromDocumentLine(Math.max(1, line | 0)).blockIndex;
+                // The line being read, not the caret's: a caret in another part brought that part up at its first line.
+                const at = lineBeingRead(), pending = _gotoPending;
+                const anchor = at >= 0 ? at : modelLocationFromDocumentLine(Math.max(1, _stickyLineCache | 0)).blockIndex;
                 const ok = mountPageChunk(PageChunks.chunkOfBlock(anchor));
+                if (!pending) turnToPageOf(lineOnPage(anchor));
                 // The numbers on screen were counted over the whole document; recount.
                 updatePageIndicator();
                 return ok;
@@ -2151,6 +2179,7 @@
                 // book was lost exactly so -- turned to spread 1, re-landed on spread 0 within
                 // the same frame (2026-10-01).
                 cancelPendingGoto();
+                readerMoved();
                 let ok;
                 if (!pageWindowingActive()) {
                     ok = this.goto(this.current() + (dir < 0 ? -1 : 1));
@@ -2288,6 +2317,7 @@
          * each chain's "geometry moved → re-anchor" fought the others (page 13 ↔ 141 forever).
          */
         let _gotoBlockGen = 0;
+        let _gotoPending = false;       // a jump that has not landed yet
         let _gotoRecheckTimer = null;
 
         // A character to land on instead of the block's first line, bound to ONE jump by its
@@ -2360,6 +2390,7 @@
         /** Retire any goToPageHoldingBlock still settling, keeping the reading anchor. */
         function cancelPendingGoto() {
             _gotoBlockGen++;
+            _gotoPending = false;
             if (_gotoRecheckTimer) {
                 clearTimeout(_gotoRecheckTimer);
                 _gotoRecheckTimer = null;
@@ -2367,11 +2398,8 @@
         }
 
         function forgetReadingAnchor() {
-            _gotoBlockGen++;
-            if (_gotoRecheckTimer) {
-                clearTimeout(_gotoRecheckTimer);
-                _gotoRecheckTimer = null;
-            }
+            cancelPendingGoto();
+            _spacingSeekToken++; _columnSettleGen++;    // and the corrections still due to it
             _readingAnchor = -1;
             _spacingText = null;
             _returnJumpBlock = -1;      // a place in the old document is nowhere in the new one
@@ -2390,6 +2418,7 @@
             const isTopLevel = (tries == null && gen == null);
             if (isTopLevel) {
                 _gotoBlockGen++;
+                _gotoPending = true;
                 _readingAnchor = anchorBlock;
                 if (_gotoRecheckTimer) {
                     clearTimeout(_gotoRecheckTimer);
@@ -2398,10 +2427,10 @@
             }
             if (gen == null) gen = _gotoBlockGen;
             tries = (tries == null) ? 40 : tries;
-            if (tries <= 0) return;
+            if (tries <= 0) { _gotoPending = false; return; }
             requestAnimationFrame(function () {
                 if (gen !== _gotoBlockGen) return; // superseded by a newer jump
-                if (!isPaginatedLayout() || !editor) return;
+                if (!isPaginatedLayout() || !editor) { _gotoPending = false; return; }
 
                 // The block has to be laid out before its page can be measured. Under
                 // windowing only one range is, and asking for a page in a range that is not
@@ -2458,6 +2487,7 @@
                     const want = (tp != null) ? tp : PageMap.pageOfBlock(anchorBlock);
                     PageMap.goto(want);
                 }
+                _gotoPending = false;
                 // This block is what the reader asked to see, so it is the reading
                 // position. Recording it here means a later width change re-derives from
                 // it rather than from whatever happens to be on screen afterwards.
@@ -2541,11 +2571,27 @@
 
         bindPageScrubber();
 
-        window.addEventListener('resize', function () {
-            if (!isPaginatedLayout()) return;
-            const page = PageGeometry.localIndex();
-            PageGeometry.relayout();
-            PageGeometry.go(page);
-            updatePageIndicator();
-        });
+        /**
+         * The pages have another size (the window, the sidebar, zoom): laid out for it, still on the page of the line being
+         * read. The one path for it. Another kept the page number, a different place at another size, until this one came
+         * a moment later: a tab left in between came back hundreds of lines away (2026-12-27).
+         */
+        let _pagesFit = '';
+        function refitPages() {
+            const was = _pagesFit, line = lineBeingRead();
+            // Inside a paragraph longer than a page, no line starts on this one: the text itself is the place. Only while the
+            // width is the same: at another the text has moved already.
+            const here = was && !_gotoPending && isPaginatedLayout() && PageGeometry.outgrown()
+                && Math.abs(editor.getBoundingClientRect().width - PageGeometry._paneW) <= 1
+                && twoColPageOfElement(lineOnPage(line)) !== PageMap.localCurrent() ? firstVisibleTextPosition() : null;
+            _pagesFit = isPaginatedLayout() ? Math.round(PageGeometry.relayout()) + 'x' + PageGeometry._pageH : '';
+            if (!_pagesFit || _pagesFit === was) return;
+            checkWideTables();
+            if (!was) return;                       // pages just turned on: whoever did it goes to the place
+            const to = here ? here.block : line;
+            if (to >= 0) goToPageHoldingBlock(to);          // now, and again once it has settled
+            holdTextForCurrentGoto(here);
+            if (!turnToPageOf(gotoTextRange(_gotoBlockGen, to) || lineOnPage(to))) { PageGeometry.snap(); updatePageIndicator(); }
+        }
+        window.addEventListener('resize', refitPages);
 
