@@ -78,6 +78,21 @@ The shared path is always the default. The one exception is a genuine performanc
 timings show a separate, minimal routine is faster, build it, tell Ed, and add it to the fast-path table in
 `docs/architecture.md` with the before and after times.
 
+## Left alone, an AI adds: remove instead (Ed, 2026-12-27)
+
+What went wrong twice, and Ed had to step in both times. In the app, each fix was given a path of its own until the same
+faults kept coming back; one path became the rule only because Ed ordered it. In the tests, 271 suites that found almost
+nothing were merged into 155 with every check kept, after the evidence for deleting them was written down; 9 are left.
+
+- **Adding is never the safe choice.** Every path, check, option and file is paid for by each later change. Say what a change
+  removes; if it removes nothing, say why.
+- **When the evidence says something does not earn its place, delete it.** Do not merge it, tidy it or ask for more
+  history first. A git tag is the archive.
+- **Done means the old way is gone.** "Messages are tables" was called done with 66 branches still outside them.
+- **Make all the changes, then check once.** Never test code that is about to change, or run more than `testing-strategy.md` sets.
+- **Told to do it, do it.** Another plan, survey or offer of advice is not progress.
+- Do not rely on these words: a rule that can be checked goes in `one-path-selftest`, which refuses the commit.
+
 ## Do not invent defects
 
 - **Codebase size is not a defect.** Do not blame regressions on the size of `TypoZen_App.cs` (or any other large file) unless you have traced the exact execution path and proven it. Large files do not magically route edits to the wrong line.
