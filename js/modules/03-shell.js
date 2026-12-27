@@ -736,370 +736,268 @@
                 });
         }
 
+        /**
+         * What the window tells a page ("<name>" or "<name>:<text>"), one entry each, which gets the text.
+         * "cmd:" is a command (PAGE_COMMANDS, below).
+         */
+        const HOST_MESSAGES = {
+            'init_themes:': function (text) {
+                const json = JSON.parse(text);
+                window.allThemes = json;
+                let startIdx = state.themeIndex || 0;
+                if (state.themeName && json && json.length) {
+                    const byName = json.findIndex(t => t && t.Name === state.themeName);
+                    if (byName >= 0) startIdx = byName;
+                }
+                if (json && json.length > startIdx) {
+                    state.themeIndex = startIdx;
+                    applyTheme(json[startIdx]);
+                } else if (json && json.length > 0) {
+                    state.themeIndex = 0;
+                    applyTheme(json[0]);
+                }
+            },
+            'doc_ext:': function (text) {
+                // What kind of document the next load is (01a-source.js highlighting).
+                setSourceDocExt(text);
+            },
+            'doc_gen:': function (text) {
+                // Which document the host is putting on the page. Echoed back with
+                // every position report so a late one cannot be misattributed.
+                window.__docGen = parseInt(text, 10) || 0;
+                cancelPositionReport();
+            },
+            'restore_prefs:': function (text) {
+                const p = JSON.parse(text);
+                if (p) applySavedPrefs(p);
+            },
+            'set_theme:': function (text) {
+                const idx = parseInt(text);
+                if (window.allThemes && window.allThemes[idx]) {
+                    state.themeIndex = idx;
+                    state.themeName = window.allThemes[idx].Name || '';
+                    applyTheme(window.allThemes[idx]);
+                    scheduleSavePreferences();
+                }
+            },
+            'preview_theme:': function (text) {
+                // Live theme editor preview — do not change themeIndex or prefs
+                const t = JSON.parse(text);
+                if (t) applyTheme(t);
+            },
+            'load_content_plain:': function (text) {
+                documentLeaving();
+                finishLoadContent(text, false, true);
+            },
+            'load_content:': function (text) {
+                documentLeaving();
+                finishLoadContent(text, false, false);
+            },
+            'docx_print_layout:': function (text) {
+                // Settings > Word documents in print layout (11-print-layout.js).
+                if (window.tzPrintLayout) window.tzPrintLayout.setWanted(text === '1');
+            },
+            'pdf_theme_colours:': function (text) {
+                if (typeof window.tzPdfSetThemed === 'function') window.tzPdfSetThemed(text === '1');
+            },
+            'pdf_edit_mode:': function (text) {
+                // Edit > Annotate PDF (10-pdf.js).
+                if (typeof window.tzPdfEditMode === 'function') window.tzPdfEditMode(text);
+            },
+            'pdf_saved:': function (text) {
+                if (typeof window.tzPdfSaved === 'function') window.tzPdfSaved(text);
+            },
+            'pdf_ocr:': function (text) {
+                // Settings > Read text in scanned PDF pages (10-pdf.js).
+                if (typeof window.tzPdfSetOcr === 'function') window.tzPdfSetOcr(text === '1');
+            },
+            'pdf_export_ask:': function (text) {
+                // File > Save Pages as Images / Save All Images in PDF (10-pdf.js).
+                if (typeof window.tzPdfExportAsk === 'function') window.tzPdfExportAsk(text);
+            },
+            'pdf_export_run:': function (text) {
+                if (typeof window.tzPdfExportRun === 'function') window.tzPdfExportRun(text);
+            },
+            'pdf_export_cancel:': function (text) {
+                if (typeof window.tzPdfExportCancel === 'function') window.tzPdfExportCancel(text);
+            },
+            'pdf_export_result:': function (text) {
+                // A test run's whole result (host and viewer parts summed), which the host
+                // sends only under --debug in place of its dialog.
+                window.__tzExportResult = JSON.parse(text);
+            },
+            'pdf_zoom:': function (text) {
+                // Zoom on a PDF scales the PDF, not the page (host ZoomBy).
+                if (typeof window.tzPdfZoom === 'function') window.tzPdfZoom(text);
+            },
+            'load_pdf:': function (text) {
+                // A PDF, read here by PDF.js (10-pdf.js).
+                // "<url>[|page=<n>][|cols=<1|2>][|scroll=<scroll|pagination>][|zoom=<scale>]": where the
+                // reader was, the tab's own layout (host DocTab.Columns / .Scroll), and a zoom
+                // set by hand on this PDF, 0 for the fit.
+                documentLeaving();
+                const spec = loadSpec(text);
+                window.tzOpenPdf(spec.url, parseInt(spec.page, 10) || 1,
+                    { cols: +spec.cols, scroll: spec.scroll, zoom: parseFloat(spec.zoom) || 0 });
+            },
+            'fetch_and_load_book:': function (text) {
+                // "<url>[|at=<block>]": where this reader was when the book was last closed.
+                fetchDocument(text, function (json, spec) {
+                    if (!loadBookPayload(json, parseInt(spec.at, 10))) throw new Error('book');
+                });
+            },
+            'fetch_and_load:': function (text) {
+                // "<url>[|at=<block>][|plain=1][|dirty=1]": plain opens in Source, dirty is unsaved text.
+                fetchDocument(text, function (text, spec) {
+                    finishLoadContent(text, spec.dirty === '1', spec.plain === '1');
+                });
+            },
+            'resume_at:': function (text) {
+                // After an inline load_content: host already has the path; jump when laid out.
+                const resumeAt = parseInt(text, 10);
+                if (isFinite(resumeAt) && resumeAt > 0) scheduleResumeAtBlock(resumeAt);
+            },
+            'caret_at:': function (text) {
+                // The tab's own caret, after its text and resume_at. A text still being
+                // fetched takes it when it lands.
+                setTabCaret(text);
+                applyTabCaret();
+                // A medium document is still being built: once more when it is.
+                if (!_resumeAtTimer) _resumeAtTimer = setTimeout(function () { _resumeAtTimer = null; applyTabCaret(); }, 450);
+            },
+            'definition:': function (text) {
+                // "definition:<installed 0|1>	<word>	<text>	<synonyms>	<answered as>	<pronunciation>"
+                const parts = text.split('	');
+                showDefinition(parts[1] || '', parts[2] || '', parts[0] === '1', parts[3] || '', parts[4] || '', parts[5] || '');
+            },
+            'spell_hits:': function (text) {
+                // Both views' checks, by request id (spellCheckTexts in 02-layout.js).
+                applySpellHits(text);
+            },
+            'spell_suggestions:': function (text) {
+                // Suggestions for the one underlined word the reader selected.
+                if (typeof window.applySpellSuggestions === 'function') window.applySpellSuggestions(text);
+            },
+            'marks_load:': function (text) {
+                // This document's stored marks. Deferred a beat: the host sends it in the
+                // same breath as the content, and resolving a fingerprint against a model
+                // that has not been built yet would unresolve every one of them.
+                const payload = text;
+                setTimeout(function () {
+                    loadMarksPayload(payload);
+                }, 0);
+            },
+            'external_find:': function (text) {
+                // Phase 6 (ZenSeek): external_find:<url-encoded query>|match=N
+                applyExternalFind(text);
+            },
+            'external_goto_line:': function (text) {
+                // Phase 6: 1-based hard line (ZenSeek's 0-based line + 1).
+                const line = parseInt(text, 10);
+                if (isFinite(line) && line >= 1) applyExternalGotoLine(line);
+            },
+            'tts_finished': function () {
+                // Native speech reached the end: put Play/Stop back to Play, the same
+                // state the toolbar button is given by the host.
+                nativeTTSFinished();
+            },
+            'stats_refresh': function () {
+                // Coming back to a document tab from a PDF or an image. The host
+                // blanked the counts for the native surface and cannot refill them
+                // itself -- word count, line and characters are the page's to know.
+                updateStatsNow();
+                updateOutline();
+            },
+            'mark_dirty': function (text) {
+                // Host restored an unsaved session buffer — force dirty without changing text.
+                // lastSavedContent must never equal a real serialize (empty doc is valid content).
+                state.lastSavedContent = '\0__session_unsaved__';
+                updateStatsNow();
+            },
+            'image_data:': function (text) {
+                // image_data:<relative path>\n<data uri>
+                const body = text;
+                const nl = body.indexOf('\n');
+                if (nl > 0) tzApplyImageData(body.slice(0, nl), body.slice(nl + 1));
+            },
+            'image_missing:': function (text) {
+                // The host cannot serve that picture (no such file, not an image, too big).
+                tzImageMissing(text);
+            },
+            'insert_image:': function (text) {
+                // Host saved the image beside the document and gave us a relative path.
+                if (text) insertPicture(text);
+            },
+            'paste_text:': function (text) {
+                // Paste as Plain Text (Edit menu, right-click, Ctrl+Shift+V): the words only.
+                pasteLikeCtrlV('', text, true);
+            },
+            'paste_rich:': function (text) {
+                // The menus' Paste: the clipboard's HTML and plain text, pasted exactly as
+                // Ctrl+V pastes them (pasteLikeCtrlV).
+                const p = JSON.parse(text);
+                pasteLikeCtrlV(p.html || '', p.text || '', false);
+            },
+            'new_document': function () {
+                // Empty on purpose. Fake "Untitled Document" / "Start typing here..."
+                // was real markdown: deleting it still left a CSS ::before on the
+                // block (the 10px gutter rail) that innerText then saved as the file.
+                documentLeaving();
+                finishLoadContent('', false, false);
+            },
+            'rewrite_image_links:': function (text) {
+                // The first save moved images pasted while untitled beside the document:
+                // "<old>\t<new>" per line. Rewrite them in the model and on screen before
+                // save_success records this text as saved.
+                const pairs = text.split('\n').map(l => l.split('\t')).filter(p => p.length === 2 && p[0]);
+                const swap = (s) => { let t = s; for (const p of pairs) t = t.split(p[0]).join(p[1]); return t; };
+                if (state.mode === 'source' && sourceEditor) sourceEditor.value = swap(sourceEditor.value);
+                for (let i = 0; i < DocumentModel.blocks.length; i++) {
+                    const raw = String(DocumentModel.blocks[i].raw == null ? '' : DocumentModel.blocks[i].raw);
+                    const next = swap(raw);
+                    if (next === raw) continue;
+                    DocumentModel.setBlockRaw(i, next);
+                    const el = lineOnPage(i);
+                    if (el) { el.setAttribute('data-raw', next); renderBlockPreview(el, next); }
+                }
+            },
+            'save_success': function () {
+                state.lastSavedContent = getMarkdownContent();
+                updateStatsNow();
+            },
+            'save_noted:': function (text) {
+                handleSaveNoted('save_noted:' + text);
+            },
+            'export_html': function () {
+                const html = generateExportHtml();
+                postMsg("export_html_content:" + html);
+            },
+            'table:': function (text) {
+                // Table edits act on the table holding the caret. WPF has focus while
+                // the menu is open, so the frozen selection is what we go on.
+                const spec = text.split(':');
+                applyTableOp(spec[0], spec.length > 1 ? spec[1] : null);
+            },
+            'cmd:': function (text) {
+                handleCommand(text);
+            },
+            'fmt:': function (text) {
+                applyFormatting(text);
+            },
+        };
+
+        /** The entry for a message in one of the two tables: by its name, with the colon if it carries text. */
+        function entryFor(table, msg) {
+            const colon = msg.indexOf(':');
+            return table[colon < 0 ? msg : msg.slice(0, colon + 1)];
+        }
+
         if (window.chrome && window.chrome.webview) {
             window.chrome.webview.addEventListener('message', (event) => {
                 const msg = event.data;
                 if (!msg) return;
-
-                if (msg.startsWith("init_themes:")) {
-                    const json = JSON.parse(msg.substring(12));
-                    window.allThemes = json;
-                    let startIdx = state.themeIndex || 0;
-                    if (state.themeName && json && json.length) {
-                        const byName = json.findIndex(t => t && t.Name === state.themeName);
-                        if (byName >= 0) startIdx = byName;
-                    }
-                    if (json && json.length > startIdx) {
-                        state.themeIndex = startIdx;
-                        applyTheme(json[startIdx]);
-                    } else if (json && json.length > 0) {
-                        state.themeIndex = 0;
-                        applyTheme(json[0]);
-                    }
-                }
-                else if (msg.startsWith("doc_ext:")) {
-                    // What kind of document the next load is (01a-source.js highlighting).
-                    setSourceDocExt(msg.substring(8));
-                }
-                else if (msg.startsWith("doc_gen:")) {
-                    // Which document the host is putting on the page. Echoed back with
-                    // every position report so a late one cannot be misattributed.
-                    window.__docGen = parseInt(msg.substring(8), 10) || 0;
-                    cancelPositionReport();
-                }
-                else if (msg.startsWith("restore_prefs:")) {
-                    const p = JSON.parse(msg.substring(14));
-                    if (p) applySavedPrefs(p);
-                }
-                else if (msg.startsWith("set_theme:")) {
-                    const idx = parseInt(msg.substring(10));
-                    if (window.allThemes && window.allThemes[idx]) {
-                        state.themeIndex = idx;
-                        state.themeName = window.allThemes[idx].Name || '';
-                        applyTheme(window.allThemes[idx]);
-                        scheduleSavePreferences();
-                    }
-                }
-                else if (msg.startsWith("preview_theme:")) {
-                    // Live theme editor preview — do not change themeIndex or prefs
-                    const t = JSON.parse(msg.substring(14));
-                    if (t) applyTheme(t);
-                }
-                else if (msg.startsWith("load_content_plain:")) {
-                    documentLeaving();
-                    finishLoadContent(msg.substring(19), false, true);
-                }
-                else if (msg.startsWith("load_content:")) {
-                    documentLeaving();
-                    finishLoadContent(msg.substring(13), false, false);
-                }
-                else if (msg.startsWith("docx_print_layout:")) {
-                    // Settings > Word documents in print layout (11-print-layout.js).
-                    if (window.tzPrintLayout) window.tzPrintLayout.setWanted(msg.substring(18) === '1');
-                    return;
-                }
-                else if (msg.startsWith("pdf_theme_colours:")) {
-                    if (typeof window.tzPdfSetThemed === 'function') window.tzPdfSetThemed(msg.substring(18) === '1');
-                    return;
-                }
-                else if (msg.startsWith("pdf_edit_mode:")) {
-                    // Edit > Annotate PDF (10-pdf.js).
-                    if (typeof window.tzPdfEditMode === 'function') window.tzPdfEditMode(msg.substring(14));
-                    return;
-                }
-                else if (msg.startsWith("pdf_saved:")) {
-                    if (typeof window.tzPdfSaved === 'function') window.tzPdfSaved(msg.substring(10));
-                    return;
-                }
-                else if (msg.startsWith("pdf_ocr:")) {
-                    // Settings > Read text in scanned PDF pages (10-pdf.js).
-                    if (typeof window.tzPdfSetOcr === 'function') window.tzPdfSetOcr(msg.substring(8) === '1');
-                    return;
-                }
-                else if (msg.startsWith("pdf_export_ask:")) {
-                    // File > Save Pages as Images / Save All Images in PDF (10-pdf.js).
-                    if (typeof window.tzPdfExportAsk === 'function') window.tzPdfExportAsk(msg.substring(15));
-                    return;
-                }
-                else if (msg.startsWith("pdf_export_run:")) {
-                    if (typeof window.tzPdfExportRun === 'function') window.tzPdfExportRun(msg.substring(15));
-                    return;
-                }
-                else if (msg.startsWith("pdf_export_cancel:")) {
-                    if (typeof window.tzPdfExportCancel === 'function') window.tzPdfExportCancel(msg.substring(18));
-                    return;
-                }
-                else if (msg.startsWith("pdf_export_result:")) {
-                    // A test run's whole result (host and viewer parts summed), which the host
-                    // sends only under --debug in place of its dialog.
-                    window.__tzExportResult = JSON.parse(msg.substring(18));
-                    return;
-                }
-                else if (msg.startsWith("pdf_zoom:")) {
-                    // Zoom on a PDF scales the PDF, not the page (host ZoomBy).
-                    if (typeof window.tzPdfZoom === 'function') window.tzPdfZoom(msg.substring(9));
-                    return;
-                }
-                else if (msg.startsWith("load_pdf:")) {
-                    // A PDF, read here by PDF.js (10-pdf.js).
-                    // "<url>[|page=<n>][|cols=<1|2>][|scroll=<scroll|pagination>][|zoom=<scale>]": where the
-                    // reader was, the tab's own layout (host DocTab.Columns / .Scroll), and a zoom
-                    // set by hand on this PDF, 0 for the fit.
-                    documentLeaving();
-                    const spec = loadSpec(msg.substring(9));
-                    window.tzOpenPdf(spec.url, parseInt(spec.page, 10) || 1,
-                        { cols: +spec.cols, scroll: spec.scroll, zoom: parseFloat(spec.zoom) || 0 });
-                }
-                else if (msg.startsWith("fetch_and_load_book:")) {
-                    // "<url>[|at=<block>]": where this reader was when the book was last closed.
-                    fetchDocument(msg.substring(20), function (json, spec) {
-                        if (!loadBookPayload(json, parseInt(spec.at, 10))) throw new Error('book');
-                    });
-                }
-                else if (msg.startsWith("fetch_and_load:")) {
-                    // "<url>[|at=<block>][|plain=1][|dirty=1]": plain opens in Source, dirty is unsaved text.
-                    fetchDocument(msg.substring(15), function (text, spec) {
-                        finishLoadContent(text, spec.dirty === '1', spec.plain === '1');
-                    });
-                }
-                else if (msg.startsWith("resume_at:")) {
-                    // After an inline load_content: host already has the path; jump when laid out.
-                    const resumeAt = parseInt(msg.substring(10), 10);
-                    if (isFinite(resumeAt) && resumeAt > 0) scheduleResumeAtBlock(resumeAt);
-                }
-                else if (msg.startsWith("caret_at:")) {
-                    // The tab's own caret, after its text and resume_at. A text still being
-                    // fetched takes it when it lands.
-                    setTabCaret(msg.substring(9));
-                    applyTabCaret();
-                    // A medium document is still being built: once more when it is.
-                    if (!_resumeAtTimer) _resumeAtTimer = setTimeout(function () { _resumeAtTimer = null; applyTabCaret(); }, 450);
-                }
-                else if (msg.startsWith("definition:")) {
-                    // "definition:<installed 0|1>	<word>	<text>	<synonyms>	<answered as>	<pronunciation>"
-                    const parts = msg.substring(11).split('	');
-                    showDefinition(parts[1] || '', parts[2] || '', parts[0] === '1', parts[3] || '', parts[4] || '', parts[5] || '');
-                }
-                else if (msg.startsWith("spell_hits:")) {
-                    // Both views' checks, by request id (spellCheckTexts in 02-layout.js).
-                    applySpellHits(msg.substring(11));
-                }
-                else if (msg.startsWith("spell_suggestions:")) {
-                    // Suggestions for the one underlined word the reader selected.
-                    if (typeof window.applySpellSuggestions === 'function') window.applySpellSuggestions(msg.substring(18));
-                }
-                else if (msg.startsWith("marks_load:")) {
-                    // This document's stored marks. Deferred a beat: the host sends it in the
-                    // same breath as the content, and resolving a fingerprint against a model
-                    // that has not been built yet would unresolve every one of them.
-                    const payload = msg.substring(11);
-                    setTimeout(function () {
-                        loadMarksPayload(payload);
-                    }, 0);
-                }
-                else if (msg.startsWith("external_find:")) {
-                    // Phase 6 (ZenSeek): external_find:<url-encoded query>|match=N
-                    applyExternalFind(msg.substring(14));
-                }
-                else if (msg.startsWith("external_goto_line:")) {
-                    // Phase 6: 1-based hard line (ZenSeek's 0-based line + 1).
-                    const line = parseInt(msg.substring(19), 10);
-                    if (isFinite(line) && line >= 1) applyExternalGotoLine(line);
-                }
-                else if (msg == "tts_finished") {
-                    // Native speech reached the end: put Play/Stop back to Play, the same
-                    // state the toolbar button is given by the host.
-                    nativeTTSFinished();
-                }
-                else if (msg === "cmd:read_aloud_stop") {
-                    // The host cannot go on with this reading: another page is on screen, or the voice failed.
-                    if (readingUnderway()) stopReading();
-                }
-                else if (msg.startsWith("cmd:read_aloud_hold:")) {
-                    // The Voice Sampler opened (on) or closed (off).
-                    window.holdReading(msg.endsWith("on"));
-                }
-                else if (msg.startsWith("cmd:narrate_failed")) {
-                    if (window.narrateFailed) window.narrateFailed(msg.substring(19));
-                }
-                else if (msg.startsWith("cmd:narrator_starting:")) {
-                    if (window.setNarratorStarting) window.setNarratorStarting(msg.substring(22));
-                }
-                else if (msg.startsWith("cmd:narrate:")) {
-                    // The sidecar is up; the page does the rest.
-                    if (typeof window.startQwenNarration === 'function') {
-                        window.startQwenNarration(msg.substring(12));
-                    }
-                }
-                else if (msg.startsWith("cmd:narrator_settings:")) {
-                    // Voice, style, speed and this book's cast, from Narrator Manager.
-                    if (typeof window.setNarratorSettings === 'function') window.setNarratorSettings(msg.substring(22));
-                }
-                else if (msg.startsWith("cmd:narrate_warm:")) {
-                    // The narrator was started ahead of use: render the passage on screen.
-                    if (typeof window.warmNarration === 'function') window.warmNarration(msg.substring(17));
-                }
-                else if (msg === "cmd:narration_stop") {
-                    // Clear Stored Data is about to delete the audio and stop the narrator.
-                    if (typeof window.stopNarration === 'function') window.stopNarration();
-                }
-                else if (msg === "cmd:narrator_cast_scan") {
-                    // Narrator Manager asks who speaks in this book; the answer goes back as
-                    // host_narrator_cast.
-                    if (typeof window.narrationCastScan === 'function') window.narrationCastScan();
-                }
-                else if (msg === "cmd:narrator_cast_gemini") {
-                    // Narrator Manager asks for dialogue excerpts for Gemini Script Director.
-                    if (typeof window.narrationGeminiPayload === 'function') window.narrationGeminiPayload();
-                }
-                else if (msg === "cmd:narrator_chapter_info") {
-                    // Narrator Manager asks for the current chapter's block range and dialogue count.
-                    if (typeof window.narrationChapterInfo === 'function') window.narrationChapterInfo();
-                }
-                else if (msg === "cmd:narrator_script_done") {
-                    if (typeof window.narratorScriptDone === 'function') window.narratorScriptDone();
-                }
-                else if (msg.startsWith("cmd:narrator_script_merge:")) {
-                    // Background chapter script arrived; merge into _narrCastScript without interrupting playback.
-                    if (typeof window.mergeNarratorScript === 'function') window.mergeNarratorScript(msg.substring(26));
-                }
-                else if (msg.startsWith("cmd:narrator_trial:")) {
-                    // Narrator Manager' Try it; answers come back as host_narrator_trial.
-                    window.narrationTrial(msg.substring(19));
-                }
-                else if (msg === "cmd:narrator_trial_stop") {
-                    window.narrationTrialStop();
-                }
-                else if (msg === "cmd:narrator_trial_selection") {
-                    window.narrationTrialSelection();
-                }
-                else if (msg.startsWith("cmd:narr_monitor:")) {
-                    // The narration monitor opened or closed: report each piece as it plays, or stop.
-                    window.setNarrMonitor(msg.substring(17) === "on");
-                }
-                else if (msg.startsWith("cmd:narrator_status:")) {
-                    // Starting the narrator can take a minute the first time. Say so, rather
-                    // than leave a menu click looking like it did nothing.
-                    const text = msg.substring(20);
-                    if (!text) {
-                        hideSpeechNotice();
-                        if (window.setNarratorStarting) window.setNarratorStarting(null);
-                    }
-                    // While reading, the bar's caption says it (cmd:narrator_starting).
-                    else if (window.tzReadBarLive && window.tzReadBarLive()) { }
-                    else showSpeechNotice(text);
-                }
-                else if (msg.startsWith("cmd:kokoro_extension:")) {
-                    // Where the installed speech engine lives, or "none". The page loads
-                    // nothing until this says there is something to load.
-                    if (typeof window.setKokoroExtension === 'function') {
-                        window.setKokoroExtension(msg.substring(21));
-                    }
-                }
-                else if (msg.startsWith("cmd:kokoro_voice:")) {
-                    const voicePayload = msg.substring(17);
-                    const parts = voicePayload.split(":");
-                    const voice = parts[0];
-                    const friendly = parts.length > 1 ? parts.slice(1).join(":") : "";
-                    if (typeof window.setKokoroVoice === 'function') window.setKokoroVoice(voice, friendly);
-                }
-                else if (msg.startsWith("cmd:kokoro_sample:")) {
-                    const payload = msg.substring(18);
-                    const idx1 = payload.indexOf(':');
-                    if (idx1 > 0) {
-                        const speedStr = payload.substring(0, idx1);
-                        const idx2 = payload.indexOf(':', idx1 + 1);
-                        if (idx2 > 0) {
-                            const voiceId = payload.substring(idx1 + 1, idx2);
-                            const text = payload.substring(idx2 + 1);
-                            const speed = parseFloat(speedStr) || 1.0;
-                            if (typeof window.playKokoroSample === 'function') window.playKokoroSample(text, voiceId, speed);
-                        }
-                    }
-                }
-                else if (msg == "stats_refresh") {
-                    // Coming back to a document tab from a PDF or an image. The host
-                    // blanked the counts for the native surface and cannot refill them
-                    // itself -- word count, line and characters are the page's to know.
-                    updateStatsNow();
-                    updateOutline();
-                }
-                else if (msg == "mark_dirty") {
-                    // Host restored an unsaved session buffer — force dirty without changing text.
-                    // lastSavedContent must never equal a real serialize (empty doc is valid content).
-                    state.lastSavedContent = '\0__session_unsaved__';
-                    updateStatsNow();
-                }
-                else if (msg.startsWith("image_data:")) {
-                    // image_data:<relative path>\n<data uri>
-                    const body = msg.substring(11);
-                    const nl = body.indexOf('\n');
-                    if (nl > 0) tzApplyImageData(body.slice(0, nl), body.slice(nl + 1));
-                }
-                else if (msg.startsWith("image_missing:")) {
-                    // The host cannot serve that picture (no such file, not an image, too big).
-                    tzImageMissing(msg.substring(14));
-                }
-                else if (msg.startsWith("insert_image:")) {
-                    // Host saved the image beside the document and gave us a relative path.
-                    if (msg.length > 13) insertPicture(msg.substring(13));
-                }
-                else if (msg.startsWith("paste_text:")) {
-                    // Paste as Plain Text (Edit menu, right-click, Ctrl+Shift+V): the words only.
-                    pasteLikeCtrlV('', msg.substring(11), true);
-                }
-                else if (msg.startsWith("paste_rich:")) {
-                    // The menus' Paste: the clipboard's HTML and plain text, pasted exactly as
-                    // Ctrl+V pastes them (pasteLikeCtrlV).
-                    const p = JSON.parse(msg.substring(11));
-                    pasteLikeCtrlV(p.html || '', p.text || '', false);
-                }
-                else if (msg == "new_document") {
-                    // Empty on purpose. Fake "Untitled Document" / "Start typing here..."
-                    // was real markdown: deleting it still left a CSS ::before on the
-                    // block (the 10px gutter rail) that innerText then saved as the file.
-                    documentLeaving();
-                    finishLoadContent('', false, false);
-                }
-                else if (msg.startsWith("rewrite_image_links:")) {
-                    // The first save moved images pasted while untitled beside the document:
-                    // "<old>\t<new>" per line. Rewrite them in the model and on screen before
-                    // save_success records this text as saved.
-                    const pairs = msg.substring(20).split('\n').map(l => l.split('\t')).filter(p => p.length === 2 && p[0]);
-                    const swap = (s) => { let t = s; for (const p of pairs) t = t.split(p[0]).join(p[1]); return t; };
-                    if (state.mode === 'source' && sourceEditor) sourceEditor.value = swap(sourceEditor.value);
-                    for (let i = 0; i < DocumentModel.blocks.length; i++) {
-                        const raw = String(DocumentModel.blocks[i].raw == null ? '' : DocumentModel.blocks[i].raw);
-                        const next = swap(raw);
-                        if (next === raw) continue;
-                        DocumentModel.setBlockRaw(i, next);
-                        const el = lineOnPage(i);
-                        if (el) { el.setAttribute('data-raw', next); renderBlockPreview(el, next); }
-                    }
-                }
-                else if (msg == "save_success") {
-                    state.lastSavedContent = getMarkdownContent();
-                    updateStatsNow();
-                }
-                else if (msg.startsWith("save_noted:")) {
-                    handleSaveNoted(msg);
-                }
-                else if (msg == "export_html") {
-                    const html = generateExportHtml();
-                    postMsg("export_html_content:" + html);
-                }
-                else if (msg.startsWith("table:")) {
-                    // Table edits act on the table holding the caret. WPF has focus while
-                    // the menu is open, so the frozen selection is what we go on.
-                    const spec = msg.substring(6).split(':');
-                    applyTableOp(spec[0], spec.length > 1 ? spec[1] : null);
-                }
-                else if (msg.startsWith("cmd:")) {
-                    handleCommand(msg.substring(4));
-                }
-                else if (msg.startsWith("fmt:")) {
-                    applyFormatting(msg.substring(4));
-                }
+                const run = entryFor(HOST_MESSAGES, msg);
+                if (run) run(msg.slice(msg.indexOf(':') + 1));
             });
         }
 
@@ -1713,6 +1611,112 @@
             'read_aloud_next': function () {
                 readAloudSkip(1);
             },
+            'read_aloud_stop': function () {
+                // The host cannot go on with this reading: another page is on screen, or the voice failed.
+                if (readingUnderway()) stopReading();
+            },
+            'read_aloud_hold:': function (cmd) {
+                // The Voice Sampler opened (on) or closed (off).
+                window.holdReading(cmd.endsWith("on"));
+            },
+            'narrate_failed:': function (cmd) {
+                if (window.narrateFailed) window.narrateFailed(cmd.substring(15));
+            },
+            'narrator_starting:': function (cmd) {
+                if (window.setNarratorStarting) window.setNarratorStarting(cmd.substring(18));
+            },
+            'narrate:': function (cmd) {
+                // The sidecar is up; the page does the rest.
+                if (typeof window.startQwenNarration === 'function') {
+                    window.startQwenNarration(cmd.substring(8));
+                }
+            },
+            'narrator_settings:': function (cmd) {
+                // Voice, style, speed and this book's cast, from Narrator Manager.
+                if (typeof window.setNarratorSettings === 'function') window.setNarratorSettings(cmd.substring(18));
+            },
+            'narrate_warm:': function (cmd) {
+                // The narrator was started ahead of use: render the passage on screen.
+                if (typeof window.warmNarration === 'function') window.warmNarration(cmd.substring(13));
+            },
+            'narration_stop': function () {
+                // Clear Stored Data is about to delete the audio and stop the narrator.
+                if (typeof window.stopNarration === 'function') window.stopNarration();
+            },
+            'narrator_cast_scan': function () {
+                // Narrator Manager asks who speaks in this book; the answer goes back as
+                // host_narrator_cast.
+                if (typeof window.narrationCastScan === 'function') window.narrationCastScan();
+            },
+            'narrator_cast_gemini': function () {
+                // Narrator Manager asks for dialogue excerpts for Gemini Script Director.
+                if (typeof window.narrationGeminiPayload === 'function') window.narrationGeminiPayload();
+            },
+            'narrator_chapter_info': function () {
+                // Narrator Manager asks for the current chapter's block range and dialogue count.
+                if (typeof window.narrationChapterInfo === 'function') window.narrationChapterInfo();
+            },
+            'narrator_script_done': function () {
+                if (typeof window.narratorScriptDone === 'function') window.narratorScriptDone();
+            },
+            'narrator_script_merge:': function (cmd) {
+                // Background chapter script arrived; merge into _narrCastScript without interrupting playback.
+                if (typeof window.mergeNarratorScript === 'function') window.mergeNarratorScript(cmd.substring(22));
+            },
+            'narrator_trial:': function (cmd) {
+                // Narrator Manager' Try it; answers come back as host_narrator_trial.
+                window.narrationTrial(cmd.substring(15));
+            },
+            'narrator_trial_stop': function () {
+                window.narrationTrialStop();
+            },
+            'narrator_trial_selection': function () {
+                window.narrationTrialSelection();
+            },
+            'narr_monitor:': function (cmd) {
+                // The narration monitor opened or closed: report each piece as it plays, or stop.
+                window.setNarrMonitor(cmd.substring(13) === "on");
+            },
+            'narrator_status:': function (cmd) {
+                // Starting the narrator can take a minute the first time. Say so, rather
+                // than leave a menu click looking like it did nothing.
+                const text = cmd.substring(16);
+                if (!text) {
+                    hideSpeechNotice();
+                    if (window.setNarratorStarting) window.setNarratorStarting(null);
+                }
+                // While reading, the bar's caption says it (cmd:narrator_starting).
+                else if (window.tzReadBarLive && window.tzReadBarLive()) { }
+                else showSpeechNotice(text);
+            },
+            'kokoro_extension:': function (cmd) {
+                // Where the installed speech engine lives, or "none". The page loads
+                // nothing until this says there is something to load.
+                if (typeof window.setKokoroExtension === 'function') {
+                    window.setKokoroExtension(cmd.substring(17));
+                }
+            },
+            'kokoro_voice:': function (cmd) {
+                const voicePayload = cmd.substring(13);
+                const parts = voicePayload.split(":");
+                const voice = parts[0];
+                const friendly = parts.length > 1 ? parts.slice(1).join(":") : "";
+                if (typeof window.setKokoroVoice === 'function') window.setKokoroVoice(voice, friendly);
+            },
+            'kokoro_sample:': function (cmd) {
+                const payload = cmd.substring(14);
+                const idx1 = payload.indexOf(':');
+                if (idx1 > 0) {
+                    const speedStr = payload.substring(0, idx1);
+                    const idx2 = payload.indexOf(':', idx1 + 1);
+                    if (idx2 > 0) {
+                        const voiceId = payload.substring(idx1 + 1, idx2);
+                        const text = payload.substring(idx2 + 1);
+                        const speed = parseFloat(speedStr) || 1.0;
+                        if (typeof window.playKokoroSample === 'function') window.playKokoroSample(text, voiceId, speed);
+                    }
+                }
+            },
             'stop_at_chapter:': function (cmd) {
                 if (typeof window.setStopAtChapter === 'function') window.setStopAtChapter(cmd.endsWith("on"));
             },
@@ -2081,18 +2085,9 @@
             'select_all': function () {
                 // Edit > Select All. Route to any active or recently-focused UI input (Find bar /
                 // Search sidebar) first, then Source or Preview.
-                let uiInput = document.activeElement;
-                if (!(typeof window.tzIsTextUiInput === 'function' && window.tzIsTextUiInput(uiInput))) {
-                    const last = window.__tzLastUiInput;
-                    if (last && last.isConnected && !last.closest('[hidden]') && last.getClientRects().length > 0
-                        && typeof window.tzIsTextUiInput === 'function' && window.tzIsTextUiInput(last)) {
-                        uiInput = last;
-                    } else {
-                        uiInput = null;
-                    }
-                }
-                if (uiInput && typeof uiInput.select === 'function') {
-                    keyboardTo(uiInput, { select: true });
+                const box = textBoxInUse();
+                if (box) {
+                    keyboardTo(box, { select: true });
                 } else if (state.mode === 'source' && sourceEditor) {
                     keyboardToText(); sourceEditor.select();
                 } else {
@@ -2303,8 +2298,7 @@
         }
 
         function handleCommand(cmd) {
-            const colon = cmd.indexOf(':');
-            const run = PAGE_COMMANDS[colon < 0 ? cmd : cmd.slice(0, colon + 1)];
+            const run = entryFor(PAGE_COMMANDS, cmd);
             if (run) run(cmd);
         }
 

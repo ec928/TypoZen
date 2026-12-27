@@ -910,6 +910,7 @@ namespace TypoZen
         // Phase 3A view selectors
         private Border _grpMode;
         private readonly Dictionary<string, Button> _segments = new Dictionary<string, Button>();
+        /// <summary>The user opened the sidebar, which stays until closed. Not one shown while the pointer is at the edge.</summary>
         private bool _sidebarOpen = true;
         /// <summary>Each page has its own sidebar, and reports it only when it changes. Kept for
         /// both, or the button stayed lit over a document after a PDF with its outline open.</summary>
@@ -919,7 +920,7 @@ namespace TypoZen
         private void FollowPageSidebar(bool? open)
         {
             if (!open.HasValue || open.Value == _sidebarOpen) return;
-            _sidebarOpen = _sidebarPinned = open.Value;
+            _sidebarOpen = open.Value;
             UpdateChromeWatch();
             SetToolbarActive(FindElement("btnToggleSidebar") as Button, _sidebarOpen);
         }
@@ -7119,7 +7120,7 @@ namespace TypoZen
         /// </remarks>
         private void UpdateChromeWatch()
         {
-            if (_prefs.ChromeAutoHide || (_prefs.SidebarAutoHide && !_sidebarPinned))
+            if (_prefs.ChromeAutoHide || (_prefs.SidebarAutoHide && !_sidebarOpen))
             {
                 StartChromeWatch();
                 return;
@@ -7173,7 +7174,7 @@ namespace TypoZen
             // Always run while auto-hide is on, or while the sidebar can edge-reveal —
             // which needs both the setting (View → Sidebar Auto-hide, off by default)
             // and a sidebar the user has actually closed.
-            if (!_prefs.ChromeAutoHide && (_sidebarPinned || !_prefs.SidebarAutoHide)) return;
+            if (!_prefs.ChromeAutoHide && (_sidebarOpen || !_prefs.SidebarAutoHide)) return;
             try
             {
                 // Convert the physical cursor position into the SAME units as ActualWidth
@@ -7209,7 +7210,7 @@ namespace TypoZen
                 if (nearLeft != _leftHover)
                 {
                     _leftHover = nearLeft;
-                    if (!_sidebarPinned)
+                    if (!_sidebarOpen)
                     {
                         // Closing is deferred: the page refuses edge-close while the
                         // pointer is over #sidebar, and the stay band covers the full
@@ -7396,8 +7397,6 @@ namespace TypoZen
         private bool _scrubberSuppressed;
         private bool _bottomHover;
         private bool _leftHover;
-        /// <summary>True when the user opened the sidebar with the toggle (stays until closed).</summary>
-        private bool _sidebarPinned = true;
         private const int LeftHotZonePx = 10;
         /// <summary>
         /// While edge-open (or while _leftHover), keep the left band live across the full
@@ -8074,7 +8073,7 @@ namespace TypoZen
                 // Switched off mid-hover: the page is holding a bar open that nothing will
                 // now close, because the tick that would send sidebar_edge:0 has stopped.
                 _leftHover = false;
-                if (!_sidebarPinned) SendMsg("cmd:sidebar_edge:0");
+                if (!_sidebarOpen) SendMsg("cmd:sidebar_edge:0");
             }
             UpdateChromeWatch();
             if (!_applyingRestoredSettings) SaveWindowState();

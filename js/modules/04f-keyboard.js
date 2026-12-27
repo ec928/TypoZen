@@ -70,28 +70,18 @@
             const tp = String(el.type || 'text').toLowerCase();
             return tp === 'text' || tp === 'search' || tp === 'url' || tp === 'email' || tp === 'tel' || tp === 'password';
         }
-        if (typeof window !== 'undefined') window.tzIsTextUiInput = isTextUiInput;
-        if (typeof window !== 'undefined' && window.__tzLastUiInput == null) window.__tzLastUiInput = null;
-        if (typeof document !== 'undefined' && !window.__tzUiInputTrackers) {
-            window.__tzUiInputTrackers = true;
-            const trackUiInput = function (e) {
-                const t = e && e.target;
-                if (!t) return;
-                if (isTextUiInput(t)) {
-                    window.__tzLastUiInput = t;
-                } else if (e.type === 'mousedown' || e.type === 'pointerdown' || e.type === 'focusin'
-                    || (editor && (t === editor || editor.contains(t)))
-                    || t === sourceEditor
-                    || isSourceNode(t)) {
-                    window.__tzLastUiInput = null;
-                }
-            };
-            document.addEventListener('focusin', trackUiInput, true);
-            document.addEventListener('mousedown', trackUiInput, true);
-            document.addEventListener('pointerdown', trackUiInput, true);
-            document.addEventListener('mouseup', trackUiInput, true);
-            document.addEventListener('keyup', trackUiInput, true);
-            document.addEventListener('select', trackUiInput, true);
+        // The box last used, which a menu of the window's takes the keyboard from. Going anywhere else on the page forgets it.
+        window.__tzLastUiInput = null;
+        function trackUiInput(e) { window.__tzLastUiInput = isTextUiInput(e.target) ? e.target : null; }
+        document.addEventListener('focusin', trackUiInput, true);
+        document.addEventListener('pointerdown', trackUiInput, true);
+
+        /** The box (Find, a dialog) the menus' Copy, Cut, Paste and Select All are for, if it is not the document. */
+        function textBoxInUse(needSelection) {
+            const now = document.activeElement, last = window.__tzLastUiInput;
+            if (isTextUiInput(now)) return now;
+            return last && last.isConnected && !last.closest('[hidden]') && last.getClientRects().length > 0
+                && (!needSelection || last.selectionEnd > last.selectionStart) ? last : null;
         }
 
         function pageFocusBelongsElsewhere() {

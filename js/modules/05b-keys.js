@@ -501,13 +501,6 @@
         // Dragging text about moved elements between lines behind the document's back. Files can be dropped.
         editor.addEventListener('dragstart', function (e) { if (state.mode !== 'source') e.preventDefault(); });
 
-        /** The box (Find, a dialog) the menus' Copy, Cut and Paste are for, if it is not the document. */
-        function textBoxInUse(needSelection) {
-            const now = document.activeElement, last = window.__tzLastUiInput;
-            if (window.tzIsTextUiInput(now)) return now;
-            return last && last.isConnected && !last.closest('[hidden]') && last.getClientRects().length > 0
-                && window.tzIsTextUiInput(last) && (!needSelection || last.selectionEnd > last.selectionStart) ? last : null;
-        }
         function replaceInTextBox(box, text) {
             keyboardTo(box);
             box.setRangeText(text, box.selectionStart, box.selectionEnd, 'end');

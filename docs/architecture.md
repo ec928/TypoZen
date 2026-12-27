@@ -95,7 +95,7 @@ Every kind of document (text, Markdown, book, Word, PDF, picture, HTML) is opene
 | `SwitchToTab`, `NewTab`, `CloseTabAt`, `RemoveTab` | `TypoZen_Documents.cs` | Leave, choose the next tab, show it. `MayCloseTab` is the one question about unsaved text |
 | `BeginTabOp()`, `EndTabOp()` | `TypoZen_Documents.cs` | Around all of those. A file asked for meanwhile waits, and opens as the last one ends |
 | `ActiveTab()` | `TypoZen_Documents.cs` | The tab in front, or null |
-| `PageMessages`, `PAGE_COMMANDS` | `TypoZen_PageMessages.cs`, `03-shell.js` | What a page can tell the window, and what the window can ask of a page: a table each, one entry for a message |
+| `PageMessages`, `HOST_MESSAGES`, `PAGE_COMMANDS` | `TypoZen_PageMessages.cs`, `03-shell.js` | What a page can tell the window; what the window can tell a page; and the commands it can give one (`cmd:`): a table each, one entry for a message |
 | `ShowSurface(to)` | `TypoZen_Surfaces.cs` | Which of the four views is on screen (editor, PDF, picture or HTML, Library), its focus and its buttons |
 | `EpubReader.Payload(…)` | `EpubReader.cs` | What the page is given for a book or a Word document |
 | `documentLeaving()`, `fetchDocument()` | `03-shell.js` | The page's side: the document before is cleared once, whatever comes next |

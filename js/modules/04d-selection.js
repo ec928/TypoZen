@@ -130,7 +130,7 @@
             if (!a || !f) return;                                      // in no line: keep what is remembered
             if (bare && !placed && was && !isCaret(was) && keyboardIsElsewhere()) return;
             _sel = { a: a, f: f, drawn: drawn, doc: _caretDocGen, mouse: _mouseDown || (!bare && !!was && was.mouse && sameSpot(a, was.a)) };
-            window.__tzLastUiInput = null;
+            if (!isTextUiInput(document.activeElement)) window.__tzLastUiInput = null;     // Find selects its hit with the keyboard still in its box
         }
 
         /** Beside the lines, not in one (past the last, or in the space standing for lines off the page). */

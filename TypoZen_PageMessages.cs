@@ -828,7 +828,6 @@ namespace TypoZen
                 try
                 {
                     RenderViewSelectors(vMode, vCols, vScroll);
-                    RefreshEditingAvailability();
                 }
                 catch (Exception fault) { Fault.Report(fault); }
             }
@@ -844,7 +843,6 @@ namespace TypoZen
             // User toggles pin the sidebar open (or clear the pin when closed). Edge
             // hover does not send this — so hover cannot pin.
             _sidebarOpen = msg.Substring(14) == "1";
-            _sidebarPinned = _sidebarOpen;
             UpdateChromeWatch();
             Dispatcher.BeginInvoke(new Action(() =>
                 SetToolbarActive(FindElement("btnToggleSidebar") as Button, _sidebarOpen)),
