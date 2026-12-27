@@ -84,8 +84,37 @@
     <Reference Include="PresentationCore" />
     <Reference Include="PresentationFramework" />
     <Reference Include="WindowsFormsIntegration" />
-    <Reference Include="Windows">
+    <Reference Include="Windows" Condition="Exists('C:\Program Files (x86)\Windows Kits\10\UnionMetadata\10.0.26100.0\Windows.winmd')">
       <HintPath>C:\Program Files (x86)\Windows Kits\10\UnionMetadata\10.0.26100.0\Windows.winmd</HintPath>
+      <Private>False</Private>
+    </Reference>
+    <!-- Fallback to Windows' own WinMetadata when the Windows 11 26100 SDK is not installed. -->
+    <Reference Include="Windows.Foundation" Condition="!Exists('C:\Program Files (x86)\Windows Kits\10\UnionMetadata\10.0.26100.0\Windows.winmd')">
+      <HintPath>$(WINDIR)\System32\WinMetadata\Windows.Foundation.winmd</HintPath>
+      <Private>False</Private>
+    </Reference>
+    <Reference Include="Windows.Media" Condition="!Exists('C:\Program Files (x86)\Windows Kits\10\UnionMetadata\10.0.26100.0\Windows.winmd')">
+      <HintPath>$(WINDIR)\System32\WinMetadata\Windows.Media.winmd</HintPath>
+      <Private>False</Private>
+    </Reference>
+    <Reference Include="Windows.Graphics" Condition="!Exists('C:\Program Files (x86)\Windows Kits\10\UnionMetadata\10.0.26100.0\Windows.winmd')">
+      <HintPath>$(WINDIR)\System32\WinMetadata\Windows.Graphics.winmd</HintPath>
+      <Private>False</Private>
+    </Reference>
+    <Reference Include="Windows.Storage" Condition="!Exists('C:\Program Files (x86)\Windows Kits\10\UnionMetadata\10.0.26100.0\Windows.winmd')">
+      <HintPath>$(WINDIR)\System32\WinMetadata\Windows.Storage.winmd</HintPath>
+      <Private>False</Private>
+    </Reference>
+    <Reference Include="Windows.ApplicationModel" Condition="!Exists('C:\Program Files (x86)\Windows Kits\10\UnionMetadata\10.0.26100.0\Windows.winmd')">
+      <HintPath>$(WINDIR)\System32\WinMetadata\Windows.ApplicationModel.winmd</HintPath>
+      <Private>False</Private>
+    </Reference>
+    <Reference Include="Windows.Globalization" Condition="!Exists('C:\Program Files (x86)\Windows Kits\10\UnionMetadata\10.0.26100.0\Windows.winmd')">
+      <HintPath>$(WINDIR)\System32\WinMetadata\Windows.Globalization.winmd</HintPath>
+      <Private>False</Private>
+    </Reference>
+    <Reference Include="System.Runtime" Condition="!Exists('C:\Program Files (x86)\Windows Kits\10\UnionMetadata\10.0.26100.0\Windows.winmd') and Exists('$(FrameworkPathOverride)\Facades\System.Runtime.dll')">
+      <HintPath>$(FrameworkPathOverride)\Facades\System.Runtime.dll</HintPath>
       <Private>False</Private>
     </Reference>
     <!-- Projects WinRT value types (Windows.Foundation.Rect, for OCR word boxes) into .NET.
@@ -114,6 +143,8 @@
     <Compile Include="TypoZen_DebugCapture.cs" />
     <Compile Include="TypoZen_Layout.cs" />
     <Compile Include="TypoZen_TabStrip.cs" />
+    <Compile Include="DetachedTabWindow.cs" />
+    <Compile Include="TypoZen_DetachedTabs.cs" />
     <Compile Include="TypoZen_ViewMenu.cs" />
     <Compile Include="TypoZen_PdfZoom.cs" />
     <Compile Include="TypoZen_StatusBar.cs" />
@@ -183,4 +214,10 @@
     <Content Include="TypoZen.ico" />
   </ItemGroup>
   <Import Project="$(MSBuildToolsPath)\Microsoft.CSharp.targets" />
+  <Target Name="ExcludeNativeRefsFromCompile" BeforeTargets="CoreCompile">
+    <ItemGroup>
+      <ReferencePath Remove="@(ReferencePath)" Condition="'%(Filename)' == 'WebView2Loader'" />
+      <ReferencePathWithRefAssemblies Remove="@(ReferencePathWithRefAssemblies)" Condition="'%(Filename)' == 'WebView2Loader'" />
+    </ItemGroup>
+  </Target>
 </Project>

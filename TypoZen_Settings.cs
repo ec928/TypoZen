@@ -27,7 +27,7 @@ namespace TypoZen
         private Action _openDictionariesFolder;
 
         /// <summary>Owner for a dialog that can be opened from Settings or from the main window.</summary>
-        private Window DialogOwner() { return _settingsWindow ?? this; }
+        private Window DialogOwner() { return _settingsWindow ?? ActiveHostWindow(); }
 
         private void ShowSettings()
         {

@@ -103,12 +103,12 @@ namespace TypoZen
             double wPt = Json.Number(info, "w"), hPt = Json.Number(info, "h");
             if (n <= 0)
             {
-                ThemedPrompt.Show(this, "The PDF has not finished opening yet. Try again in a moment.", want.Title,
+                ThemedPrompt.Show(ActiveHostWindow(), "The PDF has not finished opening yet. Try again in a moment.", want.Title,
                     MessageBoxButton.OK, MessageBoxImage.Information);
                 return;
             }
 
-            var win = Dialogs.Make(this, want.Title, 480);
+            var win = Dialogs.Make(ActiveHostWindow(), want.Title, 480);
             var body = new StackPanel { Margin = new Thickness(18, 16, 18, 14) };
             Action<string> heading = text => body.Children.Add(Dialogs.Heading(text, body.Children.Count == 0 ? 0 : 12));
             // One line: what is chosen, and what is typed beside it. Typing in the box chooses its line.
@@ -338,7 +338,7 @@ namespace TypoZen
 
         private void ShowPdfExportProgress(PdfExportJob job)
         {
-            var win = Dialogs.Make(this, job.Want.OfPages ? "Saving pages" : "Saving pictures", 420);
+            var win = Dialogs.Make(ActiveHostWindow(), job.Want.OfPages ? "Saving pages" : "Saving pictures", 420);
             var root = new StackPanel { Margin = new Thickness(18, 16, 18, 16) };
             job.Label = Dialogs.Text("Starting...");
             job.Bar = new ProgressBar { Height = 8, Minimum = 0, Maximum = Math.Max(1, job.Want.Pages.Count), Margin = new Thickness(0, 12, 0, 0) };
@@ -448,7 +448,7 @@ namespace TypoZen
             }
             else
             {
-                ThemedPrompt.Show(this, sb.ToString(), job.Want.Title,
+                ThemedPrompt.Show(ActiveHostWindow(), sb.ToString(), job.Want.Title,
                     MessageBoxButton.OK, MessageBoxImage.Information);
             }
         }

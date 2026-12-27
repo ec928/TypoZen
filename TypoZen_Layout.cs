@@ -28,6 +28,7 @@ namespace TypoZen
         private string _viewMode = "preview";       // "source", "preview" or "reader"
         private int _viewColumns = 1;
         private string _viewScroll = "scroll";      // or "pagination"
+        private DocTab _viewTab;                    // whose these are: a tab just shown has not said yet
         private bool ShownInPages { get { return _viewScroll == "pagination"; } }
 
         private void ShowMode(string mode)
@@ -60,18 +61,18 @@ namespace TypoZen
                 if (l[1] != "")
                 {
                     _segments[l[1]] = (Button)FindElement(l[1]);
-                    _segments[l[1]].Click += (s, e) => ChooseLayout(layout);
+                    _segments[l[1]].Click += (s, e) => ForShownTab("layout", () => ChooseLayout(layout));
                 }
-                BindClick(l[2], (s, e) => { ChooseLayout(layout); ShowLayout(); });
+                BindClick(l[2], (s, e) => ForShownTab("layout", () => { ChooseLayout(layout); ShowLayout(); }));
             }
         }
 
         /// <summary>The reader picked a layout.</summary>
         private void ChooseLayout(string layout)
         {
-            if (layout != LayoutOf(_viewColumns, _viewScroll))
+            var tab = ActiveTab();
+            if (tab != _viewTab || layout != LayoutOf(_viewColumns, _viewScroll))
             {
-                var tab = ActiveTab();
                 if (tab != null)
                 {
                     KeepLayout(tab, layout);

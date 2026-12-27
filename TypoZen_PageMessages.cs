@@ -33,6 +33,7 @@ namespace TypoZen
                     { "telemetry:", MsgTelemetry },
                     { "debug_capture:", MsgDebugCapture },
                     { "debug_menu:", MsgDebugMenu },
+                    { "debug_detached:", MsgDebugDetached },
                     { "debug_save", MsgDebugSave },
                     { "format_menu:", MsgFormatMenu },
                     // Page-side zoom chords (editor focused) — most reliable path for hosted WebView2
@@ -176,7 +177,9 @@ namespace TypoZen
             string target = msg.Substring("debug_capture:".Length);
             Dispatcher.BeginInvoke(new Action(async () =>
             {
-                try { await DebugCaptureWindowAsync(target); }
+                Window window = this;
+                if (target.StartsWith("live:", StringComparison.Ordinal)) { target = target.Substring(5); window = ActiveHostWindow(); }
+                try { await DebugCaptureWindowAsync(target, window); }
                 catch (Exception ex) { try { File.WriteAllText(target + ".err", ex.ToString()); } catch (Exception fault) { Fault.Report(fault); } }
             }), DispatcherPriority.Background);
         }
@@ -186,6 +189,13 @@ namespace TypoZen
             if (!Program.DebugLogEnabled) return;
             string arg = msg.Substring("debug_menu:".Length);
             Dispatcher.BeginInvoke(new Action(() => DebugMenu(arg)), DispatcherPriority.Normal);
+        }
+
+        private void MsgDebugDetached(string msg)
+        {
+            if (!Program.DebugLogEnabled) return;
+            string arg = msg.Substring("debug_detached:".Length);
+            Dispatcher.BeginInvoke(new Action(() => DebugDetached(arg)), DispatcherPriority.Normal);
         }
 
         private void MsgDebugSave(string msg)
@@ -524,6 +534,7 @@ namespace TypoZen
 
         private void MsgStats(string msg)
         {
+            NotifySurfacePainted(fromLoadDone: false);
             // words, chars, readTime, isDirty, totalLines, caretLine [, selWords, selChars]
             var parts = msg.Substring(6).Split(',');
             if (parts.Length >= 4)
@@ -927,7 +938,7 @@ namespace TypoZen
             // Alt, forwarded from the page. Neither Window.KeyDown nor the message
             // filter sees it while the WebView owns focus: its HWND belongs to the
             // browser process, so those keys never reach our message loop.
-            if (_chromeHidden)
+            if (_chromeHidden && !IsAnyDetachedWindowActive())
             {
                 SetChromeHidden(false);
                 _chromeHideAfter = DateTime.UtcNow.AddMilliseconds(3000);
@@ -958,7 +969,7 @@ namespace TypoZen
             // so the toolbar does not change a second before the page does.
             int ti;
             if (int.TryParse(msg.Substring(21), out ti) && ti >= 0 && ti < _themesList.Count
-                && ti == _currentThemeIndex && !ReferenceEquals(_themesList[ti], _chromeTheme))
+                && ti == _currentThemeIndex && !ReferenceEquals(_themesList[ti], ThemeWorn()))
                 ApplyThemeChrome(_themesList[ti]);
         }
 
@@ -981,6 +992,7 @@ namespace TypoZen
                         var t = _tabs[idx];
                         ApplyTabView(t);
                         RequestTabResume(t);
+                        NotifySurfacePainted(fromLoadDone: true);
                     }
                     catch (Exception fault) { Fault.Report(fault); }
                 }), DispatcherPriority.Loaded);

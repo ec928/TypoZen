@@ -2,6 +2,8 @@ using System;
 using System.Collections.Generic;
 using System.Threading.Tasks;
 using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
 using System.Windows.Threading;
 using Microsoft.Web.WebView2.Core;
 using Microsoft.Web.WebView2.WinForms;
@@ -44,7 +46,7 @@ namespace TypoZen
                 {
                     show.Visible = true;
                     show.BringToFront();
-                    if (to == Surface.Pdf || to == Surface.Library) KeyboardToPage();
+                    if (to == Surface.Pdf || to == Surface.Library) KeyboardToPageWhenFree();
                 }
             }
             catch (Exception fault) { Fault.Report(fault); }
@@ -130,6 +132,28 @@ namespace TypoZen
         private void KeyboardToPage(WebView2 view = null)
         {
             try { view = view ?? ActiveSurfaceView(); if (view != null) view.Focus(); } catch (Exception fault) { Fault.Report(fault); }
+        }
+
+        /// <summary>
+        /// The same, for a page that has just come up: not while a menu is open or a button is down, which would shut the
+        /// one and undo the other. A menu gives the keyboard back itself as it closes; a button's click comes first.
+        /// </summary>
+        private void KeyboardToPageWhenFree()
+        {
+            if (AnyTopMenuOpen()) return;
+            var held = Mouse.Captured as UIElement;
+            if (held == null) { KeyboardToPage(); return; }
+            MouseEventHandler freed = null;
+            freed = (s, e) =>
+            {
+                held.LostMouseCapture -= freed;
+                Dispatcher.BeginInvoke(new Action(() =>
+                {
+                    // Its click may have opened a window, or a box to type in.
+                    if (ActiveHostWindow().IsActive && !(Keyboard.FocusedElement is TextBox)) KeyboardToPageWhenFree();
+                }), DispatcherPriority.Input);
+            };
+            held.LostMouseCapture += freed;
         }
 
         // ---- The PDF reader's page -------------------------------------------------------

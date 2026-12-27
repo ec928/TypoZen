@@ -413,7 +413,7 @@ namespace TypoZen
             int theme = ThemeIndexOf(_look);
             if (theme >= 0) { _currentThemeIndex = theme; ShowThemeAsChosen(theme); }
             SendLook(theme, contentFollows, columns, widen, heighten);
-            if (!contentFollows && theme >= 0 && !ReferenceEquals(_themesList[theme], _chromeTheme))
+            if (!contentFollows && theme >= 0 && !ReferenceEquals(_themesList[theme], ThemeWorn()))
                 ApplyThemeChrome(_themesList[theme]);
         }
 

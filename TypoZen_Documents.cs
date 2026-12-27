@@ -85,8 +85,21 @@ namespace TypoZen
         private DocTab AddTab()
         {
             var tab = new DocTab { Id = _nextTabId++, Content = "" };
-            _tabs.Add(tab);
+            int at = DockedTabCount();
+            _tabs.Insert(at, tab);
+            if (_activeTabIndex >= at) _activeTabIndex++;
             return tab;
+        }
+
+        private void MoveTabInList(DocTab tab, int toIndex)
+        {
+            int from = _tabs.IndexOf(tab);
+            if (from < 0) return;
+            DocTab active = ActiveTab();
+            _tabs.RemoveAt(from);
+            int clamped = Math.Max(0, Math.Min(_tabs.Count, toIndex));
+            _tabs.Insert(clamped, tab);
+            if (active != null) _activeTabIndex = _tabs.IndexOf(active);
         }
 
         private void EnsureAtLeastOneTab()
@@ -103,10 +116,14 @@ namespace TypoZen
         private DocTab ActivateTabForOpen(int existing)
         {
             if (existing >= 0) _activeTabIndex = existing;
+            else if (IsActiveTabDetached() && DockedTabCount() == 1 && IsReusableEmptyUntitled(_tabs[0]))
+            {
+                _activeTabIndex = 0;
+            }
             else if (!IsReusableEmptyUntitled(ActiveTab()))
             {
-                AddTab();
-                _activeTabIndex = _tabs.Count - 1;
+                DocTab created = AddTab();
+                _activeTabIndex = _tabs.IndexOf(created);
             }
             return _tabs[_activeTabIndex];
         }
@@ -114,7 +131,7 @@ namespace TypoZen
         /// <summary>Clean untitled buffer we can replace on Open (empty or default new_document text).</summary>
         private static bool IsReusableEmptyUntitled(DocTab tab)
         {
-            if (tab == null || !string.IsNullOrEmpty(tab.FilePath) || tab.IsDirty) return false;
+            if (tab == null || tab.DetachedHost != null || !string.IsNullOrEmpty(tab.FilePath) || tab.IsDirty) return false;
             string c = (tab.Content ?? "").Trim();
             if (c.Length == 0) return true;
             // TypoZen_Template new_document / empty scratchpad
@@ -149,15 +166,20 @@ namespace TypoZen
         /// The active tab keeps its text and its place, before another takes the screen. False:
         /// its text could not be read, so it stays, and the reader has been told.
         /// </summary>
-        private bool LeaveTab()
+        /// <param name="to">The window the next tab is in. Another one: this one keeps a picture, taken here, while the tab
+        /// is still the active one and before its text is read. Taken in ShowTab, what was typed meanwhile was lost, and the
+        /// page's crash copy went to the next tab (2026-12-27).</param>
+        private bool LeaveTab(IDocSurfaceHost to)
         {
             bool library = _librarySurfaceVisible;
+            _leftPicture = !library && to != _currentHost ? TakePicture() : null;
             if (library) UncoverActiveTab();
             EnsureAtLeastOneTab();
             if (!TakeActiveTab(LeaveTimeoutMs))
             {
                 if (library) ShowActiveTabAgain();
                 NotifyEditorSyncFailedForTabOp();
+                ActiveHostWindow().Activate();      // the one clicked would ask for its tab again, and be told again
                 return false;
             }
             Program.PerfMark("tab: left, its state pulled");
@@ -193,7 +215,7 @@ namespace TypoZen
                 BeginTabOp();
                 try
                 {
-                    if (!LeaveTab()) return;
+                    if (!LeaveTab(HostOf(to))) return;
                     _activeTabIndex = index;
                     ShowTab(_tabs[index]);
                 }
@@ -209,9 +231,9 @@ namespace TypoZen
             BeginTabOp();
             try
             {
-                if (!LeaveTab()) return;
-                AddTab();
-                _activeTabIndex = _tabs.Count - 1;
+                if (!LeaveTab(_mainHost)) return;
+                DocTab created = AddTab();
+                _activeTabIndex = _tabs.IndexOf(created);
                 ShowTab(ActiveTab());
             }
             finally { EndTabOp(); }
@@ -252,15 +274,24 @@ namespace TypoZen
         private void RemoveTab(DocTab tab, DocTab next = null)
         {
             DocTab active = ActiveTab();
+            DetachedTabWindow closing = tab.DetachedHost;
+            bool shownInMain = tab == TabOn(_mainHost);
             int at = _tabs.IndexOf(tab);
             _tabs.Remove(tab);
-            if (tab != active) _activeTabIndex = _tabs.IndexOf(active);
+            if (DockedTabCount() == 0) AddTab();
+            if (tab != active)
+            {
+                _activeTabIndex = _tabs.IndexOf(active);
+                if (shownInMain) _mainHost.Surface.ShowFrozen(null, TabOn(_mainHost).Title);     // not a picture of what is closed
+            }
             else
             {
-                _activeTabIndex = next != null ? _tabs.IndexOf(next) : Math.Min(at, _tabs.Count - 1);
-                EnsureAtLeastOneTab();
-                ShowTab(ActiveTab());
+                DocTab target = next ?? (closing != null ? PickNextDockedTab() : _tabs[Math.Min(at, DockedTabCount() - 1)]);
+                _activeTabIndex = _tabs.IndexOf(target);
+                ShowTab(target);        // takes the page out of the window closed below
             }
+            tab.DetachedHost = null;
+            if (closing != null) closing.ForceClose();
         }
 
         /// <summary>Asks about unsaved changes. True when the tab can go: saved, let go of, or nothing to save.</summary>
@@ -360,7 +391,7 @@ namespace TypoZen
 
             if (at != _activeTabIndex)
             {
-                if (!LeaveTab()) return;
+                if (!LeaveTab(HostOf(open))) return;
                 at = IndexOfTabPath(path);              // it may have been opened meanwhile
                 open = at >= 0 ? _tabs[at] : null;
             }
@@ -408,7 +439,7 @@ namespace TypoZen
             if (onScreen && kind == DocKind.Engine)
             {
                 RebuildTabStrip();
-                try { BringToFrontForHandoff(); } catch (Exception fault) { Fault.Report(fault); }
+                BringToFrontForHandoff(HostOf(tab).Window);
             }
             else ShowTab(tab, book);
             Dispatcher.BeginInvoke(new Action(() =>
@@ -513,6 +544,11 @@ namespace TypoZen
             BeginTabOp();
             try
             {
+                IDocSurfaceHost host = HostOf(tab);
+                bool moved = host != _currentHost;
+                if (moved) MoveSurface(host);
+                NoteDockedTabShown(tab);
+
                 DocKind kind = IsBookPath(tab.FilePath) || IsPdfPath(tab.FilePath) ? ClassifyDocKind(tab.FilePath)
                     : ShownNatively(tab) ? DocKind.Native : DocKind.Engine;
                 tab.Kind = kind;
@@ -541,7 +577,7 @@ namespace TypoZen
                 else if (kind == DocKind.Engine) ShowText(tab);
                 else if (kind == DocKind.Native) ShowNative(tab);
                 else if (kind == DocKind.Pdf) await ShowPdf(tab);
-                else if ((book = book ?? ReadBook(tab.FilePath)) != null) ShowBook(tab, book);
+                else if ((book = book ?? ReadBook(tab.FilePath)) != null) ShowBook(tab, book, moved);
                 else
                 {
                     BumpDocGen();                   // not the last tab's text under this one's name
@@ -550,7 +586,12 @@ namespace TypoZen
                 }
                 if (kind != DocKind.Native) SendBookmarksForCurrentDocument();
                 // After the document is on its way: resizing first would hold up a book.
-                FitWindowToTab(tab.Columns == 2 && tab.ViewMode != "source" ? 2 : 1);
+                // When returning to the main window from a detached host, force column/code
+                // geometry reconciliation so main window always matches this docked tab.
+                SyncMainWindowGeometryFor(tab, forceColumns: moved);
+                if (moved && (kind == DocKind.Pdf || kind == DocKind.Native
+                    || (kind == DocKind.Engine && EngineTabAlreadyOnPage(tab, tab.Content ?? ""))))
+                    ScheduleRevealIfPending();
             }
             catch (Exception ex)
             {
@@ -629,7 +670,7 @@ namespace TypoZen
         /// A book: the page gets its own HTML, not text. The payload is staged to a file and
         /// fetched, because a single omnibus runs to tens of megabytes of markup.
         /// </summary>
-        private void ShowBook(DocTab tab, string payload)
+        private void ShowBook(DocTab tab, string payload, bool moved)
         {
             bool docx = IsDocxPath(tab.FilePath);
             string title = docx ? "" : PayloadTitle(payload);
@@ -656,7 +697,7 @@ namespace TypoZen
             // Sending the columns separately remounted whatever was on the page first.
             FillBookColumns(tab);
             double dw, dh;
-            PredictColumnWindowChange(tab.Columns, out dw, out dh);
+            PredictColumnWindowChange(tab.Columns, moved, out dw, out dh);
             ApplyViewSettingsForType(DocType.EPub, true, tab.Columns, dw, dh);
             SendMsg("fetch_and_load_book:" + url + (resumeAt > 0 ? "|at=" + resumeAt : ""));
             Program.PerfMark("open book: sent to the page");

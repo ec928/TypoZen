@@ -32,8 +32,8 @@ namespace TypoZen
                     pin.VerticalAlignment = VerticalAlignment.Stretch;
                     pin.Margin = new Thickness(0, 5, 0, 0);
                     pin.CornerRadius = new CornerRadius(7, 7, 0, 0);
-                    pin.Background = _tabActiveBg ?? Brushes.Transparent;
-                    pin.BorderBrush = _tabActiveBorder ?? Brushes.Transparent;
+                    pin.Background = _tabLook.TabBg;
+                    pin.BorderBrush = _tabLook.Border;
                     pin.BorderThickness = new Thickness(1, 1, 1, 0);
                 }
                 else
@@ -58,16 +58,16 @@ namespace TypoZen
             var ico = FindElement("libraryPinIcon") as TextBlock;
             if (ico != null)
             {
-                ico.Foreground = active ? (_tabText ?? Brushes.White) : (_tabTextMuted ?? Brushes.Gray);
+                ico.Foreground = active ? _tabLook.Text : _tabLook.MutedText;
                 ico.Opacity = active ? 0.95 : 0.72;
                 ico.Margin = active ? new Thickness(0, 0, 0, 2) : new Thickness(0);
             }
             var div = FindElement("libraryPinDiv") as Border;
             if (div != null)
             {
-                bool firstTabActive = !active && _activeTabIndex == 0;
+                bool firstTabActive = !active && IsShownTab(0);
                 div.Visibility = (active || firstTabActive) ? Visibility.Hidden : Visibility.Visible;
-                if (_tabTextMuted != null) div.Background = _tabTextMuted;
+                div.Background = _tabLook.MutedText;
             }
         }
 
@@ -161,10 +161,11 @@ namespace TypoZen
             if (strip < 200) strip = 600;       // not laid out yet
 
             var names = new List<double>();
-            for (int i = 0; i < _tabs.Count; i++) names.Add(TabNameWidth(_tabs[i].Title, IsShownTab(i)));
-            double room = strip - 28 - _tabs.Count * (TabSymbol + 2 * TabSide + 1);     // 28: the + button
+            int docked = DockedTabCount();
+            for (int i = 0; i < docked; i++) names.Add(TabNameWidth(_tabs[i].Title, IsShownTab(i)));
+            double room = strip - 28 - docked * (TabSymbol + 2 * TabSide + 1);     // 28: the + button
             double mine = 0;
-            int at = names.Count > 0 && !_librarySurfaceVisible ? _activeTabIndex : -1;
+            int at = _librarySurfaceVisible ? -1 : _tabs.IndexOf(TabOn(_mainHost));
             if (at >= 0 && at < names.Count)
             {
                 room -= 2 * (ActiveTabSide - TabSide);
@@ -188,14 +189,15 @@ namespace TypoZen
             return double.PositiveInfinity;
         }
 
-        private bool IsShownTab(int i) { return !_librarySurfaceVisible && i == _activeTabIndex; }
+        /// <summary>The tab the main window shows: the one you are in, or behind a detached window the one it goes back to.</summary>
+        private bool IsShownTab(int i) { return !_librarySurfaceVisible && i < _tabs.Count && _tabs[i] == TabOn(_mainHost); }
 
         private double TabNameWidth(string name, bool active)
         {
-            return WholeWidth(TabName(name, active));
+            return WholeWidth(TabName(name, active, _tabLook));
         }
 
-        private TextBlock TabName(string name, bool active)
+        private TextBlock TabName(string name, bool active, HostChromePalette look)
         {
             return new TextBlock
             {
@@ -203,7 +205,7 @@ namespace TypoZen
                 FontFamily = FontFamily,
                 FontSize = 12,
                 FontWeight = active ? FontWeights.SemiBold : FontWeights.Normal,
-                Foreground = active ? _tabText : _tabTextMuted,
+                Foreground = active ? look.Text : look.MutedText,
                 VerticalAlignment = VerticalAlignment.Center
             };
         }
@@ -228,12 +230,13 @@ namespace TypoZen
             {
                 var scroller = FindElement("tabScroller") as ScrollViewer;
                 if (scroller == null || _chromeHidden) return;
-                if (ActiveTab() == null || _activeTabIndex >= _tabChips.Count) return;
-                object tab = ActiveTab();
+                DocTab tab = TabOn(_mainHost);
+                int at = _tabs.IndexOf(tab);
+                if (at < 0 || at >= _tabChips.Count) return;
                 if (tab == _tabShown && _tabs.Count == _tabShownCount && _tabRoomBuilt == _tabShownRoom) return;
-                FrameworkElement chip = _tabChips[_activeTabIndex];
+                FrameworkElement chip = _tabChips[at];
                 // After the last tab comes +, which should stay in reach too.
-                double after = _activeTabIndex == _tabs.Count - 1 ? 34 : 8;
+                double after = at == _tabChips.Count - 1 ? 34 : 8;
                 // Twice at most: the left arrow, appearing as the strip scrolls, takes some of its room.
                 for (int pass = 0; pass < 2; pass++)
                 {
@@ -330,19 +333,20 @@ namespace TypoZen
             PushLibraryOpenTabs();
 
             _tabRoomBuilt = TabNameRoom();
-            for (int i = 0; i < _tabs.Count; i++)
+            int docked = DockedTabCount();
+            for (int i = 0; i < docked; i++)
             {
                 Border chip = TabChip(i);
                 _tabStrip.Children.Add(chip);
                 _tabChips.Add(chip);
                 // A divider between two of the others; the tab you are in has its own edges.
-                if (i < _tabs.Count - 1 && !IsShownTab(i) && !IsShownTab(i + 1))
+                if (i < docked - 1 && !IsShownTab(i) && !IsShownTab(i + 1))
                     _tabStrip.Children.Add(new Border
                     {
                         Width = 1,
                         Height = 14,
                         Margin = new Thickness(0, 6, 0, 0),
-                        Background = _tabTextMuted,
+                        Background = _tabLook.MutedText,
                         Opacity = 0.25,
                         VerticalAlignment = VerticalAlignment.Top,
                         IsHitTestVisible = false,
@@ -362,7 +366,7 @@ namespace TypoZen
                 Height = TabHeight,
                 Padding = new Thickness(0),
                 Margin = new Thickness(2, 0, 0, 0),
-                Foreground = _tabTextMuted,
+                Foreground = _tabLook.MutedText,
                 Cursor = Cursors.Hand,
                 VerticalAlignment = VerticalAlignment.Top,
                 ToolTip = "New document tab"
@@ -370,6 +374,7 @@ namespace TypoZen
             try { WindowChrome.SetIsHitTestVisibleInChrome(addBtn, true); } catch (Exception fault) { Fault.Report(fault); }
             addBtn.Click += (s, e) => NewTab();
             _tabStrip.Children.Add(addBtn);
+            RefreshDetachedHeaders();
 
             // After layout: show ‹ › only if needed; keep active tab visible.
             Dispatcher.BeginInvoke(new Action(() =>
@@ -391,8 +396,20 @@ namespace TypoZen
         /// </summary>
         private Border TabChip(int idx)
         {
-            DocTab tab = _tabs[idx];
             bool active = IsShownTab(idx);
+            Border chip = TabLook(_tabs[idx], active, active ? _tabRoomBuilt.X : _tabRoomBuilt.Y, _tabLook);
+            Panel.SetZIndex(chip, active ? 2 : 0);
+            WindowChrome.SetIsHitTestVisibleInChrome(chip, true);
+            WireTabDrag(chip, idx);
+            return chip;
+        }
+
+        /// <summary>The same tab in the strip and on top of a detached window, with its close button and its menu.</summary>
+        /// <param name="room">The most its name may have.</param>
+        /// <param name="look">The colours of the window it is in.</param>
+        private Border TabLook(DocTab tab, bool active, double room, HostChromePalette look)
+        {
+            IDocSurfaceHost host = tab.DetachedHost;        // null: the main window, which may not have its own yet
             double side = active ? ActiveTabSide : TabSide;
             var chip = new Border
             {
@@ -400,18 +417,16 @@ namespace TypoZen
                 CornerRadius = active ? new CornerRadius(7, 7, 0, 0) : new CornerRadius(6),
                 Padding = active ? new Thickness(side - 1, 4, side - 1, 4) : new Thickness(side, 3, side, 3),
                 BorderThickness = active ? new Thickness(1, 1, 1, 0) : new Thickness(0),
-                BorderBrush = _tabActiveBorder,
-                Background = active ? _tabActiveBg : Brushes.Transparent,
+                BorderBrush = look.Border,
+                Background = active ? look.TabBg : Brushes.Transparent,
                 Cursor = Cursors.Hand,
                 VerticalAlignment = VerticalAlignment.Top,
                 SnapsToDevicePixels = true,
                 ToolTip = string.IsNullOrEmpty(tab.FilePath) ? "Untitled document" : tab.FilePath
             };
-            Panel.SetZIndex(chip, active ? 2 : 0);
-            WindowChrome.SetIsHitTestVisibleInChrome(chip, true);
 
             var row = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Top };
-            FrameworkElement symbol = TabSymbolFor(tab, active ? _tabText : _tabTextMuted);
+            FrameworkElement symbol = TabSymbolFor(tab, active ? look.Text : look.MutedText);
             symbol.Opacity = active ? 0.8 : 0.5;
             symbol.Margin = new Thickness(0, 1, TabSymbol - TabSymbolSize, 0);
             symbol.VerticalAlignment = VerticalAlignment.Center;
@@ -419,13 +434,12 @@ namespace TypoZen
 
             // A name too long for its room fades out: three dots took the room of a letter or two.
             // The star of a tab with unsaved changes stays in sight after it.
-            double room = active ? _tabRoomBuilt.X : _tabRoomBuilt.Y;
-            TextBlock name = TabName(tab.Title, active), star = null;
+            TextBlock name = TabName(tab.Title, active, look), star = null;
             if (TabNameWidth(tab.Title, active) > room + 0.5)
             {
                 if (tab.Title.EndsWith(" *", StringComparison.Ordinal))
                 {
-                    star = TabName("*", active);
+                    star = TabName("*", active, look);
                     room -= TabNameWidth("*", active);
                 }
                 name.Width = room;
@@ -446,18 +460,19 @@ namespace TypoZen
                 MinHeight = 20,
                 Height = 20,
                 HorizontalAlignment = HorizontalAlignment.Right,
-                Foreground = _tabTextMuted,
+                Foreground = look.MutedText,
                 Cursor = Cursors.Hand,
                 ToolTip = "Close tab"
             };
             WindowChrome.SetIsHitTestVisibleInChrome(closeBtn, true);
-            closeBtn.Click += (s, e) => { e.Handled = true; CloseTabAt(idx); };
+            HoldsWake(closeBtn, host);
+            closeBtn.Click += (s, e) => { e.Handled = true; CloseTabAt(_tabs.IndexOf(tab)); };
             // On a piece of the tab's own colour that takes no width, so nothing moves when it shows.
             var close = new Border
             {
                 Width = 28,
                 Margin = new Thickness(-24, 0, -4, 0),
-                Background = Fading(active ? _tabActiveBg : _tabHoverBg, 8, 0),
+                Background = Fading(active ? look.TabBg : look.TabHover, 8, 0),
                 Child = closeBtn,
                 Opacity = 0,
                 IsHitTestVisible = false
@@ -465,14 +480,23 @@ namespace TypoZen
             row.Children.Add(close);
             Action<bool> over = on =>
             {
-                if (!active) chip.Background = on ? _tabHoverBg : Brushes.Transparent;
+                if (!active) chip.Background = on ? look.TabHover : Brushes.Transparent;
                 close.Opacity = on ? 1 : 0;
                 close.IsHitTestVisible = on;
             };
             chip.MouseEnter += (s, e) => over(true);
-            chip.MouseLeave += (s, e) => over(false);
-            chip.MouseUp += (s, e) => { if (e.ChangedButton == MouseButton.Middle) { e.Handled = true; CloseTabAt(idx); } };
-            WireTabDrag(chip, idx);
+            chip.MouseLeave += (s, e) => { over(false); if (e.RightButton == MouseButtonState.Pressed) WakeSoon(host ?? _mainHost); };
+            chip.MouseRightButtonDown += (s, e) => HoldWake();
+            chip.MouseUp += (s, e) =>
+            {
+                if (e.ChangedButton == MouseButton.Middle) { e.Handled = true; CloseTabAt(_tabs.IndexOf(tab)); }
+                else if (e.ChangedButton == MouseButton.Right)
+                {
+                    e.Handled = true;
+                    HoldWake();
+                    ShowTabChipContextMenu(tab);
+                }
+            };
 
             var all = new Grid();
             all.Children.Add(row);
@@ -484,7 +508,7 @@ namespace TypoZen
                     Margin = new Thickness(-side, -5, -side, 0),
                     CornerRadius = chip.CornerRadius,
                     BorderThickness = new Thickness(0, 2, 0, 0),
-                    BorderBrush = _modeSourceBorder,
+                    BorderBrush = look.Accent,
                     IsHitTestVisible = false
                 });
             chip.Child = all;
@@ -520,13 +544,35 @@ namespace TypoZen
                 Point p = e.GetPosition(_tabStrip);
                 if (!_tabDragging)
                 {
-                    if (Math.Abs(p.X - _tabDragStart.X) < SystemParameters.MinimumHorizontalDragDistance) return;
-                    if (_tabs.Count < 2 || _tabOpInProgress) return;
+                    bool movedX = Math.Abs(p.X - _tabDragStart.X) >= SystemParameters.MinimumHorizontalDragDistance;
+                    bool movedY = Math.Abs(p.Y - _tabDragStart.Y) >= SystemParameters.MinimumVerticalDragDistance;
+                    if (!movedX && !movedY) return;
+                    if (_tabOpInProgress) return;
                     _tabDragging = true;
                     chip.CaptureMouse();
                 }
-                ShowTabDropMarker(TabDropSlot(p.X));
-                UpdateTabDragAutoScroll();
+                // Pulling off the strip in any direction (down, up above the title bar, or
+                // sideways past the main window edge — or sideways when it's the sole docked tab)
+                // tears this tab into its own window.
+                Point winPt = e.GetPosition(this);
+                int docked = DockedTabCount();
+                bool tearDown = (p.Y - _tabDragStart.Y) > 36 || p.Y > TabHeight + 24;
+                bool tearUp = (p.Y - _tabDragStart.Y) < -18 || p.Y < -12;
+                bool tearSide = winPt.X < -20 || winPt.X > this.ActualWidth + 20
+                    || (docked < 2 && Math.Abs(p.X - _tabDragStart.X) > 42);
+                if (tearDown || tearUp || tearSide)
+                {
+                    DocTab tear = idx >= 0 && idx < _tabs.Count ? _tabs[idx] : null;
+                    var cur = System.Windows.Forms.Control.MousePosition;
+                    EndTabDrag();
+                    if (tear != null) DetachTab(tear, new Point(cur.X, cur.Y));
+                    return;
+                }
+                if (docked >= 2)
+                {
+                    ShowTabDropMarker(TabDropSlot(p.X));
+                    UpdateTabDragAutoScroll();
+                }
             };
             chip.MouseLeftButtonUp += (s, e) =>
             {
@@ -536,14 +582,15 @@ namespace TypoZen
                     int slot = TabDropSlot(e.GetPosition(_tabStrip).X);
                     int from = _tabDragFrom;
                     EndTabDrag();
-                    MoveTabToSlot(from, slot);
+                    if (DockedTabCount() >= 2) MoveTabToSlot(from, slot);
+                    WakeSoon(_mainHost);        // brought up by the press
                     return;
                 }
                 _tabDragFrom = -1;
                 if (e.OriginalSource is Button) return;
                 SwitchToTab(idx);
             };
-            chip.LostMouseCapture += (s, e) => { if (_tabDragging) EndTabDrag(); };
+            chip.LostMouseCapture += (s, e) => { if (_tabDragging) { EndTabDrag(); WakeSoon(_mainHost); } };
         }
 
         /// <summary>Where a drop at x (strip coordinates) would insert: 0.._tabs.Count.</summary>
@@ -566,7 +613,7 @@ namespace TypoZen
             {
                 var layer = System.Windows.Documents.AdornerLayer.GetAdornerLayer(_tabStrip);
                 if (layer == null) return;
-                _tabDropMarker = new TabDropMarker(_tabStrip, _tabText);
+                _tabDropMarker = new TabDropMarker(_tabStrip, _tabLook.Text);
                 layer.Add(_tabDropMarker);
             }
             double x = slot < _tabChips.Count
@@ -629,12 +676,13 @@ namespace TypoZen
         /// <summary>Move the tab at `from` to insertion slot `slot`; the active tab stays active.</summary>
         private void MoveTabToSlot(int from, int slot)
         {
-            if (from < 0 || from >= _tabs.Count) return;
+            int docked = DockedTabCount();
+            if (from < 0 || from >= docked) return;
             DocTab moving = _tabs[from];
             if (WaitsItsTurn("move", () => MoveTabToSlot(_tabs.IndexOf(moving), slot))) return;
             int to = slot > from ? slot - 1 : slot;
             if (to < 0) to = 0;
-            if (to >= _tabs.Count) to = _tabs.Count - 1;
+            if (to >= docked) to = docked - 1;
             if (to == from) { RebuildTabStrip(); return; }
             DocTab active = ActiveTab();
             _tabs.RemoveAt(from);

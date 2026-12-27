@@ -22,10 +22,10 @@ namespace TypoZen
     {
         [DllImport("user32.dll", EntryPoint = "IsWindowVisible")] private static extern bool CapIsWindowVisible(IntPtr hwnd);
 
-        private async Task DebugCaptureWindowAsync(string path)
+        private async Task DebugCaptureWindowAsync(string path, Window window)
         {
-            var dpi = VisualTreeHelper.GetDpi(this);
-            var root = (FrameworkElement)Content;
+            var dpi = VisualTreeHelper.GetDpi(window);
+            var root = (FrameworkElement)window.Content;
             var origin = root.PointToScreen(new Point(0, 0));   // device pixels
             int w = (int)Math.Round(root.ActualWidth * dpi.DpiScaleX);
             int h = (int)Math.Round(root.ActualHeight * dpi.DpiScaleY);
@@ -33,12 +33,12 @@ namespace TypoZen
             using (var canvas = new System.Drawing.Bitmap(w, h))
             using (var g = System.Drawing.Graphics.FromImage(canvas))
             {
-                g.Clear(System.Drawing.Color.Black);
+                g.Clear(window == this ? System.Drawing.Color.Black : System.Drawing.Color.Gold);     // gold: see-through
                 using (var chrome = RenderToGdi(root, w, h, dpi)) g.DrawImage(chrome, 0, 0, w, h);
 
                 foreach (var wv in new[] { _webView, _nativeWebView, _pdfWebView, _libraryWebView })
                 {
-                    if (wv == null || wv.CoreWebView2 == null || !wv.IsHandleCreated || !CapIsWindowVisible(wv.Handle)) continue;
+                    if (window != ActiveHostWindow() || wv == null || wv.CoreWebView2 == null || !wv.IsHandleCreated || !CapIsWindowVisible(wv.Handle)) continue;
                     var at = wv.PointToScreen(System.Drawing.Point.Empty);
                     using (var ms = new MemoryStream())
                     {

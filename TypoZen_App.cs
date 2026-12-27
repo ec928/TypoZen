@@ -750,6 +750,8 @@ namespace TypoZen
         private sealed class DocTab
         {
             public int Id;
+            /// <summary>When detached from the main strip, the peer window hosting this tab (null = docked).</summary>
+            public DetachedTabWindow DetachedHost;
             public string FilePath;   // null = untitled
             /// <summary>Folder key for images pasted before the document had a path.</summary>
             public string PendingKey;
@@ -860,15 +862,13 @@ namespace TypoZen
         /// <summary>User chose "Don't show again" on the non-UTF-8 open warning.</summary>
         private MenuItem _mRecentMenu;
 
-        // Tab strip palette, refreshed by ApplyThemeChrome. Defaults match the original
-        // hardcoded slate scheme so the strip still renders before the first theme apply.
-        private SolidColorBrush _tabActiveBg = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#1E3A5F"));
-        private SolidColorBrush _tabInactiveBg = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#1E293B"));
-        private SolidColorBrush _tabActiveBorder = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#3B82F6"));
-        private SolidColorBrush _tabInactiveBorder = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#334155"));
-        private SolidColorBrush _tabHoverBg = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#243044"));
-        private SolidColorBrush _tabText = new SolidColorBrush(Colors.White);
-        private SolidColorBrush _tabTextMuted = new SolidColorBrush((Color)ColorConverter.ConvertFromString("#94A3B8"));
+        // The tabs' colours, refreshed by ApplyThemeChrome. These are for a strip drawn before the first theme.
+        private HostChromePalette _tabLook = new HostChromePalette
+        {
+            Bg = Slate("#0F172A"), TabBg = Slate("#1E3A5F"), Border = Slate("#3B82F6"), TabHover = Slate("#243044"),
+            Text = Brushes.White, MutedText = Slate("#94A3B8"), Accent = Slate("#A855F7")
+        };
+        private static SolidColorBrush Slate(string hex) { return new SolidColorBrush((Color)ColorConverter.ConvertFromString(hex)); }
 
         // UI Controls
         private TextBlock _lblStatus;
@@ -1293,7 +1293,7 @@ namespace TypoZen
                     foreach (var n in NarratorEngine.All) try { n.PruneCache(CacheDir()); } catch (Exception fault) { Fault.Report(fault); }
                 });
             };
-            this.Activated += Window_Activated;
+            this.Activated += (s, e) => HostActivated(_mainHost);
             // The open pipe and the disk watchers stop in the main Closed handler (below,
             // in the window setup). A handler here never ran: that one ends the process.
         }
@@ -1395,22 +1395,24 @@ namespace TypoZen
             }
         }
 
-        private void BringToFrontForHandoff()
+        private void BringToFrontForHandoff(Window window = null)
         {
             try
             {
-                Show();
-                Activate();
+                Window w = window ?? this;
+                w.Show();
+                w.Activate();
                 
                 // Flash topmost so the shell actually raises us over Explorer.
-                Topmost = true;
-                Topmost = false;
+                w.Topmost = true;
+                w.Topmost = false;
                 
                 // Aggressively steal foreground if Windows is blocking it
-                bool foreground = TryForceForeground();
+                bool foreground = TryForceForeground(w);
                 
-                Focus();
-                if (foreground) KeyboardToPage();
+                w.Focus();
+                // Not when the page is still in another window: the keyboard would take that one to the front.
+                if (foreground && w == ActiveHostWindow()) KeyboardToPage();
             }
             catch (Exception fault) { Fault.Report(fault); }
         }
@@ -1422,7 +1424,9 @@ namespace TypoZen
         private void HandleExternalOpenRequest(LaunchRequest req)
         {
             if (_waiting) { Wake(req); return; }
-            try { BringToFrontForHandoff(); } catch (Exception fault) { Fault.Report(fault); }
+            // The window that has the file already, if one does: the main one came up over a detached file asked for again.
+            int at = req != null ? IndexOfTabPath(req.FilePath) : -1;
+            BringToFrontForHandoff(at >= 0 && _tabs[at].DetachedHost != null ? _tabs[at].DetachedHost : null);
             if (req == null) return;
             string path = req.FilePath;
             if (string.IsNullOrEmpty(path)) return;
@@ -1850,6 +1854,7 @@ namespace TypoZen
                 // dropped. With the pipe gone, the new launch waits for this process to exit
                 // and opens it itself (Program.Main).
                 StopSingleInstanceOpenServer();
+                CloseAllDetachedWindowsForExit();
                 DisposeDiskWatchers();
                 UninstallEditorKeyFilter();
                 try { EndRecoveryOnExit(); } catch (Exception fault) { Fault.Report(fault); }
@@ -1946,6 +1951,8 @@ namespace TypoZen
                 WireCaptionButton("btnWinMin", CaptionMin_Click);
                 WireCaptionButton("btnWinMax", CaptionMax_Click);
                 WireCaptionButton("btnWinClose", CaptionClose_Click);
+                HoldsWake(FindElement("btnWinMin") as Button);
+                HoldsWake(FindElement("btnWinClose") as Button);
                 WireTabScrollButtons();
                 UpdateMaximizeCaptionGlyph();
                 UpdateContentResizeInset();
@@ -1969,10 +1976,17 @@ namespace TypoZen
         }
 
         /// <summary>
-        /// Keep a thin WPF margin around content so edges resize. A maximized window hangs over
-        /// the edges of the screen by its frame, so there the margin is that overhang, measured:
+        /// How far a maximized window hangs over the edges of the screen, by its frame. Measured:
         /// a guess of 4px put the scrollbar and the status bar's text over the edge.
         /// </summary>
+        internal static double MaximizedOverhang(Window w)
+        {
+            var on = WinForms.Screen.FromHandle(new System.Windows.Interop.WindowInteropHelper(w).Handle);
+            var screen = w.WindowStyle == WindowStyle.None ? on.Bounds : on.WorkingArea;   // None: full screen
+            return Math.Max(0, (screen.Left - w.PointToScreen(new Point(0, 0)).X) / VisualTreeHelper.GetDpi(w).DpiScaleX);
+        }
+
+        /// <summary>Keep a thin WPF margin around content so edges resize; maximized, the overhang.</summary>
         private void UpdateContentResizeInset()
         {
             try
@@ -1981,12 +1995,7 @@ namespace TypoZen
                 if (root == null) return;
                 bool max = this.WindowState == WindowState.Maximized;
                 double m = 6;
-                if (max)
-                {
-                    var on = WinForms.Screen.FromHandle(new System.Windows.Interop.WindowInteropHelper(this).Handle);
-                    var screen = WindowStyle == WindowStyle.None ? on.Bounds : on.WorkingArea;   // None: full screen
-                    m = Math.Max(0, (screen.Left - PointToScreen(new Point(0, 0)).X) / VisualTreeHelper.GetDpi(this).DpiScaleX);
-                }
+                if (max) m = MaximizedOverhang(this);
                 root.Margin = new Thickness(m);
                 // The strip below the status bar is the bar's own colour, so it counts as the
                 // room under its text: 6 above, 7 below (Ed, 2026-12-26). Maximized, none of it shows.
@@ -2050,7 +2059,7 @@ namespace TypoZen
         {
             if (_librarySurfaceVisible) return;
             var pin = sender as Border;
-            if (pin != null && _tabHoverBg != null) pin.Background = _tabHoverBg;
+            if (pin != null) pin.Background = _tabLook.TabHover;
         }
 
         private void LibraryPin_MouseLeave(object sender, MouseEventArgs e)
@@ -2300,6 +2309,7 @@ namespace TypoZen
         /// </summary>
         private void ShowMenuKeyCues(bool on)
         {
+            if (on && IsAnyDetachedWindowActive()) return;
             try
             {
                 if (!on)
@@ -2324,7 +2334,8 @@ namespace TypoZen
         private void OnThreadPreprocessMessage(ref MSG msg, ref bool handled)
         {
             if (handled) return;
-            if (!IsActive) return;
+            bool mainActive = IsActive;
+            if (!mainActive && !IsAnyDetachedWindowActive()) return;
 
             // Zoom keys/wheel are handled in page JS → zoom:in/out/reset (WebView focus)
             // plus WPF KeyDown / View menu (chrome focus). Do not also handle here or
@@ -2346,7 +2357,7 @@ namespace TypoZen
             {
                 int k = msg.wParam.ToInt32() & 0xFFFF;
                 bool bareAlt = (k == VK_MENU || k == VK_LMENU || k == VK_RMENU);
-                if (bareAlt)
+                if (mainActive && bareAlt)
                 {
                     _suppressNextAltMenu = false;
                     if (_chromeHidden)
@@ -2485,7 +2496,7 @@ namespace TypoZen
                 || e.SystemKey == Key.LeftAlt || e.SystemKey == Key.RightAlt)
             {
                 _suppressNextAltMenu = false;
-                if (_chromeHidden)
+                if (_chromeHidden && !IsAnyDetachedWindowActive())
                 {
                     SetChromeHidden(false);
                     _chromeHideAfter = DateTime.UtcNow.AddMilliseconds(ChromeHideDelayMs);
@@ -2640,7 +2651,7 @@ namespace TypoZen
             // The page is being asked for its text, or the questions below are up: closing now would skip them. It closes
             // as soon as the page has answered, which has a time limit. The click was dropped, and a second one closed
             // the window without asking about unsaved text (2026-12-27).
-            if (_scriptBlockDepth > 0 || _closePromptActive)
+            if (_scriptBlockDepth > 0 || _tabOpInProgress || _closePromptActive)
             {
                 e.Cancel = true;
                 if (!_closePromptActive) WaitsItsTurn("quit", CloseWindow);
@@ -3156,7 +3167,7 @@ namespace TypoZen
             if (isNative && !forceSaveAs)
             {
                 ThemedPrompt.Show(
-                    this,
+                    ActiveHostWindow(),
                     "This file is opened for reading only." +
                     Environment.NewLine + Environment.NewLine +
                     "TypoZen does not overwrite PDF, images, or media.",
@@ -3197,7 +3208,7 @@ namespace TypoZen
             if (IsBookPath(path) || IsPdfPath(path) || (IsNativePath(path) && !htmlToHtml))
             {
                 ThemedPrompt.Show(
-                    this,
+                    ActiveHostWindow(),
                     "TypoZen will not write text over that file type." +
                     Environment.NewLine + Environment.NewLine +
                     "Choose a .md or .txt name instead.",
@@ -3213,7 +3224,7 @@ namespace TypoZen
                 if (other.IsDirty)
                 {
                     ThemedPrompt.Show(
-                        this,
+                        ActiveHostWindow(),
                         "That file is already open in another tab with unsaved changes.\n\n" +
                         "Save or discard those edits first, or choose a different name.",
                         "File already open",
@@ -3231,7 +3242,7 @@ namespace TypoZen
             if (IsReadOnlyFile(path))
             {
                 ThemedPrompt.Show(
-                    this,
+                    ActiveHostWindow(),
                     Path.GetFileName(path) + " is read-only." +
                     Environment.NewLine + Environment.NewLine +
                     "Use Save As to save your changes under another name.",
@@ -4143,8 +4154,11 @@ namespace TypoZen
             }
         }
 
-        private void Window_Activated(object sender, EventArgs e)
+        /// <summary>A window came to the front, the main one or a detached one: the same for both.</summary>
+        private void HostActivated(IDocSurfaceHost host)
         {
+            // After the press that brought it up is handled: on a tab, or on Minimize or Close, it is not to be woken (HoldsWake).
+            WakeSoon(host);
             // A menu closed while a dialog had the window. The caret return waited.
             if (_returnEditorFocusPending)
                 Dispatcher.BeginInvoke(new Action(TryReturnEditorFocus), DispatcherPriority.ContextIdle);
@@ -5404,7 +5418,7 @@ namespace TypoZen
             var b = FindElement(name) as Button;
             if (b == null) return;
             _segments[name] = b;
-            b.Click += (s, e) =>
+            b.Click += (s, e) => ForShownTab(b, () =>
             {
                 // HTML: rendered native page by default; Source mode is how you see markup
                 // (same Mode control as Markdown — no separate "View Source" command).
@@ -5434,7 +5448,7 @@ namespace TypoZen
                 // back with the mode that has it.
                 if (value != "source") RequestTabLayout(ActiveTab());
                 KeyboardToPage();
-            };
+            });
         }
 
         /// <summary>
@@ -5518,6 +5532,7 @@ namespace TypoZen
             ShowMode(mode);
             ShowColumns(columns);
             _viewScroll = scroll;
+            _viewTab = ActiveTab();
 
             // tab.Columns is NOT written here.
             //
@@ -5598,6 +5613,7 @@ namespace TypoZen
         /// </summary>
         private void ApplyColumnWindowGeometry(int toColumns, bool toCode)
         {
+            if (IsActiveTabDetached()) return;
             Program.PerfMark("window geometry: to " + toColumns + " cols from width " + this.Width + " (" + this.WindowState + ")");
             if (this.WindowState != WindowState.Normal) return; // maximized/fullscreen: leave alone
 
@@ -5644,8 +5660,8 @@ namespace TypoZen
         private Point? _columnAnchor = null;
         private Point? _columnAnchorShown = null;
 
-        /// <summary>The work area of the monitor the window is on, in WPF units.</summary>
-        private Rect WorkAreaOfWindow()
+        /// <summary>The work area of the monitor the window is on, or of another, in WPF units.</summary>
+        private Rect WorkAreaOfWindow(WinForms.Screen screen = null)
         {
             try
             {
@@ -5653,7 +5669,7 @@ namespace TypoZen
                 var src = PresentationSource.FromVisual(this);
                 if (hwnd != IntPtr.Zero && src != null && src.CompositionTarget != null)
                 {
-                    var r = WinForms.Screen.FromHandle(hwnd).WorkingArea;
+                    var r = (screen ?? WinForms.Screen.FromHandle(hwnd)).WorkingArea;
                     var m = src.CompositionTarget.TransformFromDevice;
                     Point a = m.Transform(new Point(r.Left, r.Top));
                     Point b = m.Transform(new Point(r.Right, r.Bottom));
@@ -6018,10 +6034,9 @@ namespace TypoZen
             var border = (Border)FindElement("webViewContainer");
             if (border == null) return;
 
-            var host = new WindowsFormsHost();
-            host.Background = this.Background;
+            InitMainSurfaceHost(border);
             // One WinForms panel holds editor + native reader WebViews (same bounds; one visible).
-            _webViewPanel = new WinForms.Panel();
+            _webViewPanel = new SolidPanel();
             _webViewPanel.Dock = WinForms.DockStyle.Fill;
             _webViewPanel.BackColor = _currentThemeBg;
 
@@ -6031,8 +6046,7 @@ namespace TypoZen
             _webView.Dock = WinForms.DockStyle.Fill;
             _webViewPanel.Controls.Add(_webView);
 
-            host.Child = _webViewPanel;
-            border.Child = host;
+            _mainHost.Surface.HostSlot.Controls.Add(_webViewPanel);
 
             string userDataDir = CacheDir();
             if (!Directory.Exists(userDataDir)) Directory.CreateDirectory(userDataDir);
@@ -6604,11 +6618,14 @@ namespace TypoZen
         /// from a one-column tab was laid out at the old width and again at the new one. With
         /// this the page lays it out once, at the width it is about to have (loadBookPayload).
         /// </remarks>
-        private void PredictColumnWindowChange(int columns, out double dw, out double dh)
+        /// <param name="moved">The page has just come from a detached window, whose columns are the ones last shown.</param>
+        private void PredictColumnWindowChange(int columns, bool moved, out double dw, out double dh)
         {
             dw = 0; dh = 0;
             if (columns != 1 && columns != 2) return;
-            if ((columns == _viewColumns && !_prefs.IsCode) || this.WindowState != WindowState.Normal) return;
+            if (IsActiveTabDetached()) return;      // a detached window keeps its size
+            int now = moved ? (_prefs.IsTwoCol ? 2 : 1) : _viewColumns;
+            if ((columns == now && !_prefs.IsCode) || this.WindowState != WindowState.Normal) return;
             Rect? next = _prefs.ColumnRect(columns == 2, false);   // only a book asks
             if (!next.HasValue || next.Value.Width <= 0) return;
             dw = next.Value.Width - this.Width;
@@ -6649,6 +6666,9 @@ namespace TypoZen
             // While the Library is on screen the window wears the Library's theme, whatever
             // the hidden document applies meanwhile (TypoZen_Library.cs).
             if (LibraryOnScreen() && !IsLibraryTheme(t)) return;
+            // When the active tab lives in a detached window, theme ONLY that detached window
+            // and _webView — never repaint the main window (which displays a different tab).
+            if (TryApplyThemeToActiveDetachedOnly(t)) return;
             _chromeTheme = t;
             try
             {
@@ -6679,22 +6699,17 @@ namespace TypoZen
                 this.Foreground = txBrush;
 
                 var wpfColor = bgBrush.Color;
-                _currentThemeBg = System.Drawing.Color.FromArgb(wpfColor.A, wpfColor.R, wpfColor.G, wpfColor.B);
-                if (_webView != null)
-                {
-                    _webView.BackColor = _currentThemeBg;
-                    try { _webView.DefaultBackgroundColor = _currentThemeBg; } catch (Exception fault) { Fault.Report(fault); }
-                }
+                SetPageBackground(System.Drawing.Color.FromArgb(wpfColor.A, wpfColor.R, wpfColor.G, wpfColor.B));
                 var borderContainer = (Border)FindElement("webViewContainer");
                 if (borderContainer != null)
                 {
-                    // The container too, not only the host inside it. It kept the XAML's
-                    // navy, and where the WebView lands a pixel inside it after DPI rounding
-                    // that navy showed as a line along the page's top and left edges -- in
-                    // Zen, with nothing covering it (2026-09-29).
                     borderContainer.Background = bgBrush;
-                    var h = borderContainer.Child as WindowsFormsHost;
-                    if (h != null) h.Background = bgBrush;
+                    if (_mainHost != null) _mainHost.ApplyTheme(bgBrush, _currentThemeBg);
+                    else
+                    {
+                        var h = borderContainer.Child as WindowsFormsHost;
+                        if (h != null) h.Background = bgBrush;
+                    }
                 }
 
                 this.Resources[SystemColors.MenuBrushKey] = bgBrush;
@@ -6828,15 +6843,7 @@ namespace TypoZen
                 }
                 SyncViewMenu();
 
-                _tabActiveBg = chromeElevated;
-                _tabInactiveBg = Brushes.Transparent; // borderless labels on the strip
-                _tabActiveBorder = borderBrush;
-                _tabInactiveBorder = Brushes.Transparent;
-                // Subtle lift on inactive hover (lighter/darker than title strip, softer than menu).
-                _tabHoverBg = (SolidColorBrush)conv.ConvertFromString(AdjustHexBrightness(t.Bg, isLight ? -0.04f : 0.05f));
-                _tabHoverBg.Freeze();
-                _tabText = txBrush;
-                _tabTextMuted = mutedTxBrush;
+                _tabLook = BuildPaletteFromTheme(t);
                 RebuildTabStrip();
             }
             catch (Exception fault) { Fault.Report(fault); }
@@ -7542,7 +7549,7 @@ namespace TypoZen
         private void TryReturnEditorFocus()
         {
             if (!_returnEditorFocusPending) return;
-            if (!IsActive) return;
+            if (!ActiveHostWindow().IsActive) return;
             _returnEditorFocusPending = false;
             if (_nativeSurfaceVisible) return;
             // Pointing from File to Edit closes File and opens Edit in one step. Taking focus
@@ -7572,7 +7579,7 @@ namespace TypoZen
         /// </summary>
         internal bool OpenMenuByAccessKey(char key)
         {
-            if (key == '\0') return false;
+            if (key == '\0' || IsAnyDetachedWindowActive()) return false;     // a detached window has no menus: these are the main window's
             key = char.ToLowerInvariant(key);
             var topMenu = FindElement("topMenu") as Menu;
             if (topMenu == null) return false;
@@ -7622,6 +7629,7 @@ namespace TypoZen
         /// <summary>F12. Unlike the menu item, it hides at once: whoever pressed the key knows how to get back.</summary>
         private void ToggleZenMode()
         {
+            if (IsAnyDetachedWindowActive()) return;    // it is the main window's
             SetChromeAutoHide(!_prefs.ChromeAutoHide);
             if (_prefs.ChromeAutoHide) SetChromeHidden(true);
         }
@@ -7661,6 +7669,7 @@ namespace TypoZen
 
             SafeFile.Delete(WindowStatePath());
             ApplyDefaultWindowBounds();
+            ResetDetachedWindowsToDefaults();
             ApplyColumnWindowGeometry(_viewColumns, _prefs.IsCode);
 
             if (ActiveTab() != null) ApplyTabView(ActiveTab());
@@ -8334,7 +8343,8 @@ namespace TypoZen
         }
 
         /// <summary>A context menu in the theme, framed like the main menu's submenus.</summary>
-        private ContextMenu NewPointerMenu()
+        /// <param name="window">Where it opens: the window with the live document, when not named.</param>
+        private ContextMenu NewPointerMenu(Window window = null)
         {
             var cm = new ContextMenu();
             // The theme lives in the window's resources (menu brushes, item templates); a
@@ -8357,25 +8367,28 @@ namespace TypoZen
             var line = new Style(typeof(Separator), TryFindResource(MenuItem.SeparatorStyleKey) as Style);
             line.Setters.Add(new Setter(Control.BackgroundProperty, new DynamicResourceExtension(SystemColors.ActiveBorderBrushKey)));
             cm.Resources[MenuItem.SeparatorStyleKey] = line;
+            var detached = (window ?? ActiveHostWindow()) as DetachedTabWindow;
+            if (detached != null) ApplyPaletteToMenu(cm, detached.Palette);
             return cm;
         }
 
         /// <summary>Room right of and below a pointer menu's frame, for its shadow.</summary>
         private const int MenuShadowRoom = 8;
 
-        private void OpenAtCursor(ContextMenu cm)
+        private void OpenAtCursor(ContextMenu cm, Window ownerWindow = null)
         {
             // The click happened in the WebView, which WPF's mouse does not follow: place it
             // from the real cursor.
-            OpenAtScreenPoint(cm, WinForms.Cursor.Position);
+            OpenAtScreenPoint(cm, WinForms.Cursor.Position, ownerWindow);
         }
 
         /// <summary>Open a context menu at a point in screen device pixels.</summary>
-        private void OpenAtScreenPoint(ContextMenu cm, System.Drawing.Point pt)
+        private void OpenAtScreenPoint(ContextMenu cm, System.Drawing.Point pt, Window ownerWindow = null)
         {
+            Window hostWin = ownerWindow ?? ActiveHostWindow();
             // WPF places in device-independent units.
             double sx = 1, sy = 1;
-            var ps = PresentationSource.FromVisual(this);
+            var ps = PresentationSource.FromVisual(hostWin);
             if (ps != null && ps.CompositionTarget != null)
             {
                 sx = ps.CompositionTarget.TransformFromDevice.M11;
@@ -8386,8 +8399,8 @@ namespace TypoZen
             cm.VerticalOffset = pt.Y * sy;
             // The WebView's window keeps the keyboard while a WPF menu is open (seen
             // 2026-11-21: right-click, then H typed "h" into the line behind the open menu;
-            // arrows and access keys never reached it). Pull input back to the window and
-            // give it to the menu, as OpenMenuByAccessKey does for the menu bar.
+            // arrows and access keys never reached it). Pull input back to the active host
+            // window and give it to the menu, as OpenMenuByAccessKey does for the menu bar.
             cm.Opened += (s, e) =>
             {
                 try { Keyboard.Focus(cm); } catch (Exception fault) { Fault.Report(fault); }
@@ -8403,8 +8416,8 @@ namespace TypoZen
             };
             try
             {
-                Activate();
-                Focus();                     // pull input back from the WebView's HWND
+                hostWin.Activate();
+                hostWin.Focus();             // pull input back from the WebView's HWND
             }
             catch (Exception fault) { Fault.Report(fault); }
             cm.IsOpen = true;
@@ -9280,15 +9293,26 @@ namespace TypoZen
 
         private string ExecuteScriptBlocking(string script, int timeoutMs, CoreWebView2 core = null)
         {
+            if (core == null && _webView != null) core = _webView.CoreWebView2;
+            if (core == null) return null;
+            return WaitOnPage(() => core.ExecuteScriptAsync(script).ContinueWith(t => DecodeJsStringResult(t.Result), TaskScheduler.Default),
+                timeoutMs, script);
+        }
+
+        /// <summary>
+        /// Ask a page for something and wait, with the window alive: the one way to do it. Null when it fails, takes
+        /// longer than timeoutMs, or one is being waited for already.
+        /// </summary>
+        /// <param name="what">For the timing log.</param>
+        private T WaitOnPage<T>(Func<Task<T>> ask, int timeoutMs, string what) where T : class
+        {
             if (_scriptBlockDepth > 0) return null;
             if (timeoutMs > 15000) timeoutMs = 15000;
             if (timeoutMs < 200) timeoutMs = 200;
+            _scriptBlockDepth++;
             try
             {
-                if (core == null && _webView != null) core = _webView.CoreWebView2;
-                if (core == null) return null;
-                _scriptBlockDepth++;
-                string result = null;
+                T result = null;
                 bool done = false;
                 var frame = new DispatcherFrame();
                 var timer = new DispatcherTimer
@@ -9301,38 +9325,30 @@ namespace TypoZen
                     if (!done) { result = null; frame.Continue = false; }
                 };
                 timer.Start();
-                var scriptTask = core.ExecuteScriptAsync(script);
-                scriptTask.ContinueWith(t =>
+                ask().ContinueWith(t =>
                 {
-                    try
+                    if (t.IsFaulted) Fault.Expected("the page may be busy or gone", t.Exception);
+                    T answer = t.Status == TaskStatus.RanToCompletion ? t.Result : null;
+                    Dispatcher.BeginInvoke(new Action(() =>
                     {
-                        if (t.IsCompleted && !t.IsFaulted && !t.IsCanceled)
-                            result = DecodeJsStringResult(t.Result);
-                        else
-                            result = null;
-                    }
-                    catch (Exception fault) { Fault.Report(fault); result = null; }
-                    finally
-                    {
+                        if (!frame.Continue) return;        // too late
+                        result = answer;
                         done = true;
-                        Dispatcher.BeginInvoke(new Action(() =>
-                        {
-                            try { timer.Stop(); } catch (Exception fault) { Fault.Report(fault); }
-                            frame.Continue = false;
-                        }), DispatcherPriority.Send);
-                    }
+                        timer.Stop();
+                        frame.Continue = false;
+                    }), DispatcherPriority.Send);
                 }, TaskScheduler.Default);
                 var _perfSw = Program.PerfEnabled ? Stopwatch.StartNew() : null;
                 Dispatcher.PushFrame(frame);
-                try { timer.Stop(); } catch (Exception fault) { Fault.Report(fault); }
+                timer.Stop();
                 if (_perfSw != null)
                 {
                     // Only the interesting ones: a stall, or a give-up. Everything else is noise.
                     _perfSw.Stop();
                     if (_perfSw.ElapsedMilliseconds >= 50 || (result == null && !done))
                     {
-                        string tag = script.Length > 60 ? script.Substring(0, 60).Replace("\n", " ") : script.Replace("\n", " ");
-                        Program.PerfMark(string.Format("   ExecuteScriptBlocking {0} ms{1} (budget {2} ms) :: {3}",
+                        string tag = what.Length > 60 ? what.Substring(0, 60).Replace("\n", " ") : what.Replace("\n", " ");
+                        Program.PerfMark(string.Format("   WaitOnPage {0} ms{1} (budget {2} ms) :: {3}",
                             _perfSw.ElapsedMilliseconds, (done ? "" : "  *** TIMED OUT ***"), timeoutMs, tag));
                     }
                 }
@@ -9554,20 +9570,26 @@ namespace TypoZen
         [System.Runtime.InteropServices.DllImport("kernel32.dll")]
         private static extern uint GetCurrentThreadId();
 
+        private static void RestoreIfMinimized(Window w)
+        {
+            // Back to what it was before, maximized or not. Only when minimized: done to any window, opening a file
+            // from Explorer took it out of maximized and full screen (2026-12-27).
+            if (w.WindowState == WindowState.Minimized)
+                ShowWindow(new System.Windows.Interop.WindowInteropHelper(w).Handle, 9);      // SW_RESTORE
+        }
+
         /// <summary>
         /// Take the foreground so SendKeys lands on us. Windows refuses a bare
         /// SetForegroundWindow from a process that did not start in the foreground;
         /// attaching to the current foreground thread's input queue lifts that.
         /// </summary>
-        private bool TryForceForeground()
+        private bool TryForceForeground(Window w)
         {
             try
             {
-                IntPtr ours = new System.Windows.Interop.WindowInteropHelper(this).Handle;
+                IntPtr ours = new System.Windows.Interop.WindowInteropHelper(w).Handle;
                 if (ours == IntPtr.Zero) return false;
-                // Back to what it was before, maximized or not. Only when minimized: done to any window, opening a file
-                // from Explorer took it out of maximized and full screen (2026-12-27).
-                if (WindowState == WindowState.Minimized) ShowWindow(ours, 9);      // SW_RESTORE
+                RestoreIfMinimized(w);
                 if (GetForegroundWindow() == ours) return true;
 
                 IntPtr fg = GetForegroundWindow();
@@ -9579,7 +9601,7 @@ namespace TypoZen
                 try
                 {
                     SetForegroundWindow(ours);
-                    Activate();
+                    w.Activate();
                 }
                 finally
                 {
@@ -10253,7 +10275,7 @@ namespace TypoZen
                 int other = IndexOfTabPath(target);
                 if (other >= 0 && _tabs[other] != tab)
                 {
-                    ThemedPrompt.Show(this, "That PDF is open in another tab. Close it first, or choose another name.",
+                    ThemedPrompt.Show(ActiveHostWindow(), "That PDF is open in another tab. Close it first, or choose another name.",
                         "Save", MessageBoxButton.OK, MessageBoxImage.Warning);
                     return false;
                 }
@@ -10976,7 +10998,7 @@ namespace TypoZen
                     }
                     if (_librarySurfaceVisible || tab != ActiveTab()) return;
                     ShowSurface(Surface.Native);
-                    KeyboardToPage();
+                    KeyboardToPageWhenFree();
                 }
                 catch (Exception ex)
                 {
@@ -11399,6 +11421,7 @@ namespace TypoZen
 
         private void ToggleFullscreen()
         {
+            if (IsAnyDetachedWindowActive()) return;
             if (this.WindowState == WindowState.Maximized && this.WindowStyle == WindowStyle.None)
             {
                 this.WindowStyle = WindowStyle.SingleBorderWindow;
@@ -11536,7 +11559,7 @@ namespace TypoZen
                 {
                     try
                     {
-                        ThemedPrompt.Show(this, message, "Link",
+                        ThemedPrompt.Show(ActiveHostWindow(), message, "Link",
                             MessageBoxButton.OK, MessageBoxImage.Information);
                     }
                     catch (Exception fault) { Fault.Report(fault); }

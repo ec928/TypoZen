@@ -53,6 +53,13 @@ namespace TypoZen
         private void OpenLibrary()
         {
             if (WaitsItsTurn("library", OpenLibrary)) return;
+            // Library always lives in the main window, never inside a detached tab frame.
+            if (IsActiveTabDetached())
+            {
+                ShowHost(_mainHost);
+                if (WaitsItsTurn("library", OpenLibrary)) return;
+                if (IsActiveTabDetached()) return;      // its text could not be read: it stays, and the reader has been told
+            }
             if (_librarySurfaceVisible)
             {
                 ShowLibrarySurface();
