@@ -537,9 +537,15 @@ namespace TypoZen
         /// Runs to its end at once, except that the first PDF waits for the PDF page to load.
         /// </summary>
         /// <param name="book">A book's payload, when the caller has read it.</param>
-        private async void ShowTab(DocTab tab, string book = null)
+        private void ShowTab(DocTab tab, string book = null)
         {
             if (tab == null) return;
+            if (_pdfComing != null)         // whichever is shown now, that wait is over
+            {
+                if (_awaitingPageTab == _pdfComing) _awaitingPageTab = null;
+                _pdfComing = null;
+                SendToAllPages("busy:0");
+            }
             if (tab == _awaitingPageTab) _awaitingPageTab = null;
             BeginTabOp();
             try
@@ -576,7 +582,7 @@ namespace TypoZen
                 if (_editorPageLoading && kind != DocKind.Native && kind != DocKind.Pdf) _awaitingPageTab = tab;     // MsgReady shows it
                 else if (kind == DocKind.Engine) ShowText(tab);
                 else if (kind == DocKind.Native) ShowNative(tab);
-                else if (kind == DocKind.Pdf) await ShowPdf(tab);
+                else if (kind == DocKind.Pdf) ShowPdf(tab);
                 else if ((book = book ?? ReadBook(tab.FilePath)) != null) ShowBook(tab, book, moved);
                 else
                 {
@@ -584,13 +590,14 @@ namespace TypoZen
                     SendMsg("new_document");
                     _awaitingPageTab = tab;         // nor its top as the place in this one
                 }
-                if (kind != DocKind.Native) SendBookmarksForCurrentDocument();
+                bool coming = _pdfComing != null;       // shown again once its reader is up
+                if (kind != DocKind.Native && !coming) SendBookmarksForCurrentDocument();
                 // After the document is on its way: resizing first would hold up a book.
                 // When returning to the main window from a detached host, force column/code
                 // geometry reconciliation so main window always matches this docked tab.
                 SyncMainWindowGeometryFor(tab, forceColumns: moved);
-                if (moved && (kind == DocKind.Pdf || kind == DocKind.Native
-                    || (kind == DocKind.Engine && EngineTabAlreadyOnPage(tab, tab.Content ?? ""))))
+                if (!coming && (kind == DocKind.Pdf || moved && (kind == DocKind.Native
+                    || (kind == DocKind.Engine && EngineTabAlreadyOnPage(tab, tab.Content ?? "")))))
                     ScheduleRevealIfPending();
             }
             catch (Exception ex)
@@ -704,24 +711,15 @@ namespace TypoZen
         }
 
         /// <summary>A PDF, on its own page, read by PDF.js (10-pdf.js).</summary>
-        private async Task ShowPdf(DocTab tab)
+        private void ShowPdf(DocTab tab)
         {
             // Opens 1-5 share one renderer. Leaving the fifth destroys it (see
             // LeavePdfSurface). Opening another while the fifth is still up destroys
             // it here, before this open is counted, so the sixth open is the slow one
             // and is open 1 of the next five. A theme redraw never reaches this method.
             if (_pdfOpens >= PdfRendererRefreshOpens) RetirePdfSurface();
-            bool up;
             BumpDocGen();                       // what it says from here is not about this tab
-            SendToAllPages("busy:1");           // the last document is still on screen, and no longer to be typed in
-            try { up = await EnsurePdfSurfaceAsync(); }
-            finally { SendToAllPages("busy:0"); }
-            if (!up)
-            {
-                ShowSurface(Surface.Editor);
-                TellOpenFailed("Could not open the PDF reader.");
-                return;
-            }
+            if (!PdfPageUp) { ShowPdfWhenUp(tab); return; }
             _pdfOpens++;
             ShowSurface(Surface.Pdf);
             RefreshEditingAvailability();
@@ -744,6 +742,30 @@ namespace TypoZen
                 + "|zoom=" + RememberedPdfZoom(tab).ToString("0.####", System.Globalization.CultureInfo.InvariantCulture));
             SendMsg("pdf_edit_mode:none");
             SetAnnotateChecks("none");
+        }
+
+        /// <summary>The PDF chosen while the reader's page was not up yet: it is shown when that is.</summary>
+        private DocTab _pdfComing;
+
+        /// <summary>
+        /// The reader's page starts in a quarter of a second, but has taken 7 and 12 (2026-12-27). The tabs were held for it,
+        /// and closing them did nothing. Nothing is held now: this one can be left or closed meanwhile.
+        /// </summary>
+        private async void ShowPdfWhenUp(DocTab tab)
+        {
+            _pdfComing = _awaitingPageTab = tab;
+            SendToAllPages("busy:1");           // the last document is still on screen, and no longer to be typed in
+            bool up = await EnsurePdfSurfaceAsync();
+            Action show = () =>
+            {
+                if (_pdfComing != tab || ActiveTab() != tab) return;
+                if (up) { ShowTab(tab); return; }
+                _pdfComing = null;              // still awaited: the page has nothing of this tab's
+                SendToAllPages("busy:0");
+                ShowSurface(Surface.Editor);
+                TellOpenFailed("Could not open the PDF reader.");
+            };
+            if (!WaitsItsTurn(Tuple.Create("pdf", tab), show)) show();
         }
 
         /// <summary>An image, media file or web page, read-only on Chromium's own surface (docs/archive/native-reader-plan.md).</summary>

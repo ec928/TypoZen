@@ -43,7 +43,6 @@ namespace TypoZen
         public SolidColorBrush Pressed;
         public SolidColorBrush Selected;
         public System.Drawing.Color GdiBg;
-        public bool IsLight;
         /// <summary>What it was made from, so a theme already worn is not put on again.</summary>
         public ThemeInfo Theme;
     }
@@ -69,7 +68,8 @@ namespace TypoZen
                     g.Clear(System.Drawing.Color.FromArgb(255, BackColor));
                     if (_picture != null) g.DrawImage(_picture, -r.X, -r.Y, _picture.Width, _picture.Height);
                 }
-                IntPtr dc = e.Graphics.GetHdc(), from = CreateCompatibleDC(dc), pixels = bmp.GetHbitmap(System.Drawing.Color.FromArgb(0)), old = SelectObject(from, pixels);
+                IntPtr pixels = bmp.GetHbitmap(System.Drawing.Color.FromArgb(0));       // first: it is the one that can fail
+                IntPtr dc = e.Graphics.GetHdc(), from = CreateCompatibleDC(dc), old = SelectObject(from, pixels);
                 BitBlt(dc, r.X, r.Y, r.Width, r.Height, from, 0, 0, 0x00CC0020);        // SRCCOPY, how solid each point is with it
                 SelectObject(from, old);
                 DeleteObject(pixels);
@@ -304,10 +304,7 @@ namespace TypoZen
                 ReleaseCoverBitmap();
                 if (_lastPng != null && _lastPng.Length > 0)
                 {
-                    using (var ms = new MemoryStream(_lastPng))
-                    {
-                        _coverGdi = new System.Drawing.Bitmap(ms);
-                    }
+                    _coverGdi = new System.Drawing.Bitmap(new MemoryStream(_lastPng));      // reads from it for as long as it is drawn
                     _coverBox.Picture = _coverGdi;
                 }
             }
@@ -361,6 +358,7 @@ namespace TypoZen
     /// </summary>
     internal sealed class DetachedTabWindow : Window, IDocSurfaceHost
     {
+        private const int WM_ENTERSIZEMOVE = 0x0231;
         private const int WM_EXITSIZEMOVE = 0x0232;
         private const int WM_MOVING = 0x0216;
         private const int WM_NCLBUTTONDOWN = 0x00A1;
@@ -369,6 +367,10 @@ namespace TypoZen
 
         [StructLayout(LayoutKind.Sequential)]
         private struct POINT { public int X; public int Y; }
+        [StructLayout(LayoutKind.Sequential)]
+        private struct RECT { public int Left, Top, Right, Bottom; }
+        [DllImport("user32.dll")]
+        private static extern bool GetWindowRect(IntPtr hwnd, out RECT r);
 
         [DllImport("user32.dll")]
         private static extern bool GetCursorPos(out POINT pt);
@@ -391,8 +393,9 @@ namespace TypoZen
         private readonly Button _btnClose;
 
         private bool _forceClosing;
-        private bool _isDraggingWindow;
+        /// <summary>It is being moved, by the pointer or the keyboard; and where it was before.</summary>
         private bool _moving;
+        private RECT _movedFrom;
         private HostChromePalette _palette;
 
         /// <summary>The picture was clicked or wheeled over.</summary>
@@ -401,7 +404,8 @@ namespace TypoZen
         public event Action CloseTabRequested;
         public event Action<KeyEventArgs> ChromeKeyDown;
         public event Action<Point> WindowMoveHover;
-        public event Action<Point> WindowMoveEnded;
+        /// <summary>Where the pointer let go, and whether the window went anywhere: not after a click, or Escape.</summary>
+        public event Action<Point, bool> WindowMoveEnded;
 
         public Window Window { get { return this; } }
         public SurfaceSlot Surface { get { return _slot; } }
@@ -509,7 +513,12 @@ namespace TypoZen
             ApplyChromePalette(palette);
             UpdateMaximizeState();
 
-            StateChanged += (s, e) => UpdateMaximizeState();
+            StateChanged += (s, e) =>
+            {
+                UpdateMaximizeState();
+                Dispatcher.BeginInvoke(new Action(UpdateTopLine), DispatcherPriority.Background);     // again, once it is laid out where it went
+            };
+            SizeChanged += (s, e) => UpdateTopLine();
             PreviewKeyDown += (s, e) => { if (ChromeKeyDown != null) ChromeKeyDown(e); };
             Closing += (s, e) =>
             {
@@ -595,19 +604,25 @@ namespace TypoZen
 
         private IntPtr WndProc(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
         {
-            if (msg == WM_MOVING)
+            if (msg == WM_ENTERSIZEMOVE) GetWindowRect(hwnd, out _movedFrom);
+            else if (msg == WM_MOVING)
             {
-                _isDraggingWindow = true;
+                if (!_moving) { _moving = true; UpdateTopLine(); }
                 POINT pt;
                 if (GetCursorPos(out pt) && WindowMoveHover != null)
                     WindowMoveHover(new Point(pt.X, pt.Y));
             }
-            else if (msg == WM_EXITSIZEMOVE && _isDraggingWindow)
+            else if (msg == WM_EXITSIZEMOVE && _moving)
             {
-                _isDraggingWindow = false;
+                _moving = false;
+                UpdateTopLine();
+                RECT now;
+                GetWindowRect(hwnd, out now);
+                bool moved = Math.Abs(now.Left - _movedFrom.Left) >= SystemParameters.MinimumHorizontalDragDistance
+                    || Math.Abs(now.Top - _movedFrom.Top) >= SystemParameters.MinimumVerticalDragDistance;
                 POINT pt;
                 if (GetCursorPos(out pt) && WindowMoveEnded != null)
-                    WindowMoveEnded(new Point(pt.X, pt.Y));
+                    WindowMoveEnded(new Point(pt.X, pt.Y), moved);
             }
             return IntPtr.Zero;
         }
@@ -653,7 +668,15 @@ namespace TypoZen
         {
             bool max = WindowState == WindowState.Maximized;
             _titleBar.Background = max ? (Brush)_palette.Bg : Brushes.Transparent;     // transparent, not none: the pointer is seen on it
-            _buttons.Visibility = max || (_titleBar.IsMouseOver && !_moving) ? Visibility.Visible : Visibility.Hidden;
+            _buttons.Visibility = max || (!_moving && _titleBar.IsMouseOver && PointerOnTopLine()) ? Visibility.Visible : Visibility.Hidden;
+        }
+
+        /// <summary>Measured: a window that went from under the pointer (restored, minimized, snapped) is not told that it left.</summary>
+        private bool PointerOnTopLine()
+        {
+            POINT pt;
+            if (PresentationSource.FromVisual(_titleBar) == null || !GetCursorPos(out pt)) return false;
+            return new Rect(_titleBar.RenderSize).Contains(_titleBar.PointFromScreen(new Point(pt.X, pt.Y)));
         }
 
         private void UpdateMaximizeState()
@@ -681,13 +704,10 @@ namespace TypoZen
             {
                 var hwnd = new WindowInteropHelper(this).Handle;
                 if (hwnd == IntPtr.Zero) return;
-                _moving = true;
-                UpdateTopLine();
                 ReleaseCapture();
                 SendMessage(hwnd, WM_NCLBUTTONDOWN, (IntPtr)HTCAPTION, IntPtr.Zero);
             }
             catch (Exception fine) { Fault.Expected("native title drag may be declined if mouse released", fine); }
-            finally { _moving = false; UpdateTopLine(); }
         }
     }
 }

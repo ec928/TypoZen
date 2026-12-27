@@ -185,7 +185,6 @@ namespace TypoZen
                         Pressed = pressed,
                         Selected = selected,
                         GdiBg = System.Drawing.Color.FromArgb(c.A, c.R, c.G, c.B),
-                        IsLight = isLight,
                         Theme = t
                     };
                 }
@@ -206,8 +205,7 @@ namespace TypoZen
                 Hover = TryFindResource("TzSubtleHoverBrush") as SolidColorBrush,
                 Pressed = TryFindResource("TzSubtlePressedBrush") as SolidColorBrush,
                 Selected = _modeSourceBg,
-                GdiBg = _currentThemeBg,
-                IsLight = false
+                GdiBg = _currentThemeBg
             };
         }
 
@@ -415,7 +413,8 @@ namespace TypoZen
             };
             win.ChromeKeyDown += e => { if (!e.Handled) TypoZenWindow_KeyDown(this, e); };
             win.WindowMoveHover += pt => HandleDetachedMoveHover(win, pt);
-            win.WindowMoveEnded += pt => HandleDetachedMoveEnded(tab, pt);
+            win.WindowMoveEnded += (pt, moved) => HandleDetachedMoveEnded(tab, pt, moved);
+            win.Closed += (s, e) => ClearRedockDropMarker();        // closed while it was held over the tabs
             return win;
         }
 
@@ -516,7 +515,7 @@ namespace TypoZen
         private void WakeHost(IDocSurfaceHost host)
         {
             if (host == null || _holdWake || !host.Window.IsActive || host.Window.WindowState == WindowState.Minimized) return;
-            if (_tabDragFrom >= 0 && Mouse.LeftButton == MouseButtonState.Pressed) return;
+            if (_tabDragged != null && Mouse.LeftButton == MouseButtonState.Pressed) return;
             if (WaitsItsTurn(Tuple.Create("wake", host), () => WakeHost(host))) return;
             ShowHost(host);
         }
@@ -576,13 +575,13 @@ namespace TypoZen
             }
         }
 
-        private void HandleDetachedMoveEnded(DocTab tab, Point cursorScreenPx)
+        private void HandleDetachedMoveEnded(DocTab tab, Point cursorScreenPx, bool moved)
         {
             int slot;
             bool over = HitTestMainTabStrip(cursorScreenPx, out slot);
             ClearRedockDropMarker();
             if (tab.DetachedHost != null) tab.DetachedHost.FadeTab(false);
-            if (over) RedockTab(tab, slot);
+            if (over && moved) RedockTab(tab, slot);
         }
 
         private void ClearRedockDropMarker()

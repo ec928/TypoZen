@@ -6524,7 +6524,7 @@ namespace TypoZen
                 var viewTheme = FindElement("mThemesMenu") as MenuItem;
                 if (item == null || viewTheme == null || _themeChipMenu != null) return;
                 viewTheme.Items.Remove(item);
-                var cm = NewPointerMenu();
+                var cm = NewPointerMenu(this);
                 cm.Items.Add(item);
                 PlaceAboveChip(cm, chip);
                 cm.Closed += (s, e) =>
@@ -6568,7 +6568,7 @@ namespace TypoZen
         /// </summary>
         private void ShowZoomMenu(FrameworkElement chip)
         {
-            var cm = NewPointerMenu();
+            var cm = NewPointerMenu(this);
             MirrorMenuItems((MenuItem)FindElement("menuZoomGroup"), cm.Items);
             PlaceAboveChip(cm, chip);
             cm.Closed += (s, e) =>
@@ -6673,22 +6673,15 @@ namespace TypoZen
             try
             {
                 var conv = new BrushConverter();
-                var bgBrush = (SolidColorBrush)conv.ConvertFromString(t.Bg); bgBrush.Freeze();
-                var txBrush = (SolidColorBrush)conv.ConvertFromString(t.Tx); txBrush.Freeze();
-                var hiBrush = (SolidColorBrush)conv.ConvertFromString(t.Hi); hiBrush.Freeze();
+                HostChromePalette look = _tabLook = BuildPaletteFromTheme(t);
+                SolidColorBrush bgBrush = look.Bg, txBrush = look.Text, hiBrush = look.Accent, hoverBgBrush = look.TabBg, borderBrush = look.Border, mutedTxBrush = look.MutedText;
 
                 var isLight = IsColorLight(t.Bg);
                 DialogTheme.ApplyDwmWindowChrome(this, !isLight);
-                var hoverBgBrush = (SolidColorBrush)conv.ConvertFromString(AdjustHexBrightness(t.Bg, isLight ? -0.06f : 0.08f)); hoverBgBrush.Freeze();
-                var borderBrush = (SolidColorBrush)conv.ConvertFromString(AdjustHexBrightness(t.Bg, isLight ? -0.15f : 0.15f)); borderBrush.Freeze();
                 var hoverTxBrush = (SolidColorBrush)conv.ConvertFromString(IsColorLight(t.Hi) ? "#000000" : "#FFFFFF"); hoverTxBrush.Freeze();
-                var mutedTxBrush = new SolidColorBrush(DialogTheme.Quiet(txBrush.Color, bgBrush.Color, 0.68)); mutedTxBrush.Freeze();
                 _modeSourceBorder = hiBrush;
                 // The same for every selected control: the toolbar, the sidebar, menus and dialogs.
-                var selected = hiBrush.Color;
-                selected.A = (byte)Math.Round(255 * DialogTheme.SelectedAlpha(bgBrush.Color, selected));
-                _modeSourceBg = new SolidColorBrush(selected);
-                _modeSourceBg.Freeze();
+                _modeSourceBg = look.Selected;
                 this.Resources["TzSelectedBrush"] = _modeSourceBg;
 
                 // Painted from a message rather than from the view state, so it needs
@@ -6705,11 +6698,6 @@ namespace TypoZen
                 {
                     borderContainer.Background = bgBrush;
                     if (_mainHost != null) _mainHost.ApplyTheme(bgBrush, _currentThemeBg);
-                    else
-                    {
-                        var h = borderContainer.Child as WindowsFormsHost;
-                        if (h != null) h.Background = bgBrush;
-                    }
                 }
 
                 this.Resources[SystemColors.MenuBrushKey] = bgBrush;
@@ -6732,22 +6720,18 @@ namespace TypoZen
                     br.Freeze();
                     return br;
                 };
-                var subtleHoverBrush = txAlpha(isLight ? (byte)0x10 : (byte)0x16);
-                var subtlePressedBrush = txAlpha(isLight ? (byte)0x1A : (byte)0x22);
                 var subtleFillBrush = txAlpha(isLight ? (byte)0x09 : (byte)0x0D);
                 var hairlineBorderBrush = txAlpha(isLight ? (byte)0x1C : (byte)0x24);
-                var popupBgBrush = (SolidColorBrush)conv.ConvertFromString(AdjustHexBrightness(t.Bg, isLight ? 0.03f : 0.06f)); popupBgBrush.Freeze();
-                this.Resources["TzSubtleHoverBrush"] = subtleHoverBrush;
-                this.Resources["TzSubtlePressedBrush"] = subtlePressedBrush;
+                this.Resources["TzSubtleHoverBrush"] = look.Hover;
+                this.Resources["TzSubtlePressedBrush"] = look.Pressed;
                 this.Resources["TzSubtleFillBrush"] = subtleFillBrush;
                 this.Resources["TzHairlineBorderBrush"] = hairlineBorderBrush;
-                this.Resources["TzPopupBgBrush"] = popupBgBrush;
+                this.Resources["TzPopupBgBrush"] = look.PopupBg;
                 this.Resources["TzMutedTextBrush"] = mutedTxBrush;
                 this.Resources["TzTextBrush"] = txBrush;
 
                 // Elevated command surface (menu + active tab); tab strip keeps base bg.
-                var chromeElevated = (SolidColorBrush)conv.ConvertFromString(AdjustHexBrightness(t.Bg, isLight ? -0.06f : 0.08f));
-                chromeElevated.Freeze();
+                var chromeElevated = look.TabBg;
                 var set = DialogTheme.SegmentColours(bgBrush.Color, chromeElevated.Color, hiBrush.Color, txBrush.Color);
                 this.Resources["TzSegmentGroupBrush"] = new SolidColorBrush(set[0]);
                 this.Resources["TzSegmentChosenBrush"] = new SolidColorBrush(set[1]);
@@ -6843,7 +6827,6 @@ namespace TypoZen
                 }
                 SyncViewMenu();
 
-                _tabLook = BuildPaletteFromTheme(t);
                 RebuildTabStrip();
             }
             catch (Exception fault) { Fault.Report(fault); }
@@ -9264,8 +9247,7 @@ namespace TypoZen
         /// </summary>
         private CoreWebView2 PdfScriptCore()
         {
-            if (_pdfWebView != null && _pdfWebView.CoreWebView2 != null && _pdfPageReady)
-                return _pdfWebView.CoreWebView2;
+            if (PdfPageUp) return _pdfWebView.CoreWebView2;
             return _webView != null ? _webView.CoreWebView2 : null;
         }
 
@@ -9454,7 +9436,7 @@ namespace TypoZen
             // its tab. Failing that, the tab operation does not go ahead.
             // Asked of the page, not only taken from pdf_modified: a text box being typed in
             // or a drawing not yet finished has not reported itself yet.
-            if (IsPdfTab(activeTab) && _scriptBlockDepth == 0)
+            if (IsPdfTab(activeTab) && activeTab != _awaitingPageTab && _scriptBlockDepth == 0)
             {
                 bool pending = (activeTab.PdfEdited && _pdfStashStale)
                     || ExecuteScriptBlocking(PageScript("return window.tzPdfPending ? window.tzPdfPending() : '0';", "'0'"), 1500, PdfScriptCore()) == "1";
@@ -10246,7 +10228,7 @@ namespace TypoZen
         private bool SavePdfTab(DocTab tab, bool saveAs)
         {
             if (tab == null || string.IsNullOrEmpty(tab.FilePath)) return false;
-            bool active = ActiveTab() != null && ActiveTab() == tab;
+            bool active = tab == ActiveTab() && tab != _awaitingPageTab;        // not on the page yet: what is kept is the copy
             if (!tab.PdfEdited && !saveAs) return true;               // nothing to write
             if (!active && tab.PdfEdited && (string.IsNullOrEmpty(tab.PdfStashPath) || !File.Exists(tab.PdfStashPath)))
             {
@@ -10280,7 +10262,7 @@ namespace TypoZen
                     return false;
                 }
             }
-            return SavePdfTabTo(tab, target, tab == ActiveTab());     // as it is now: a file opened from Explorer comes up behind the dialog
+            return SavePdfTabTo(tab, target, tab == ActiveTab() && tab != _awaitingPageTab);     // as it is now: a file opened from Explorer comes up behind the dialog
         }
 
         private bool SavePdfTabTo(DocTab tab, string target, bool active)
@@ -10673,10 +10655,20 @@ namespace TypoZen
         /// The PDF page, on the same environment as the editor. Waits until it has
         /// reported ready_pdf, which does not restore the session.
         /// </summary>
-        private async Task<bool> EnsurePdfSurfaceAsync()
+        private bool PdfPageUp { get { return _pdfWebView != null && _pdfWebView.CoreWebView2 != null && _pdfPageReady; } }
+
+        private Task<bool> _pdfStarting;
+
+        /// <summary>One start at a time, for however many PDFs are chosen while it lasts.</summary>
+        private Task<bool> EnsurePdfSurfaceAsync()
         {
-            if (_pdfWebView != null && _pdfWebView.CoreWebView2 != null && _pdfPageReady)
-                return true;
+            if (_pdfStarting == null || _pdfStarting.IsCompleted) _pdfStarting = StartPdfSurfaceAsync();
+            return _pdfStarting;
+        }
+
+        private async Task<bool> StartPdfSurfaceAsync()
+        {
+            if (PdfPageUp) return true;
             if (_webViewPanel == null || _webView == null || _webView.CoreWebView2 == null)
                 return false;
             int gen = _pdfGen;

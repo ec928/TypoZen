@@ -400,7 +400,7 @@ namespace TypoZen
             Border chip = TabLook(_tabs[idx], active, active ? _tabRoomBuilt.X : _tabRoomBuilt.Y, _tabLook);
             Panel.SetZIndex(chip, active ? 2 : 0);
             WindowChrome.SetIsHitTestVisibleInChrome(chip, true);
-            WireTabDrag(chip, idx);
+            WireTabDrag(chip, _tabs[idx]);
             return chip;
         }
 
@@ -485,11 +485,16 @@ namespace TypoZen
                 close.IsHitTestVisible = on;
             };
             chip.MouseEnter += (s, e) => over(true);
-            chip.MouseLeave += (s, e) => { over(false); if (e.RightButton == MouseButtonState.Pressed) WakeSoon(host ?? _mainHost); };
-            chip.MouseRightButtonDown += (s, e) => HoldWake();
+            chip.MouseLeave += (s, e) => { over(false); if (e.RightButton == MouseButtonState.Pressed || e.MiddleButton == MouseButtonState.Pressed) WakeSoon(host ?? _mainHost); };
+            chip.MouseDown += (s, e) => { if (e.ChangedButton == MouseButton.Right || e.ChangedButton == MouseButton.Middle) HoldWake(); };
             chip.MouseUp += (s, e) =>
             {
-                if (e.ChangedButton == MouseButton.Middle) { e.Handled = true; CloseTabAt(_tabs.IndexOf(tab)); }
+                if (e.ChangedButton == MouseButton.Middle)
+                {
+                    e.Handled = true;
+                    CloseTabAt(_tabs.IndexOf(tab));
+                    WakeSoon(host ?? _mainHost);
+                }
                 else if (e.ChangedButton == MouseButton.Right)
                 {
                     e.Handled = true;
@@ -519,7 +524,8 @@ namespace TypoZen
         // Chips in tab order (the strip also holds dividers and +), the drag in progress, and
         // the insertion line drawn over the strip while dragging.
         private readonly List<Border> _tabChips = new List<Border>();
-        private int _tabDragFrom = -1;
+        /// <summary>The tab pressed on: a tab, not its place, which can change under the drag.</summary>
+        private DocTab _tabDragged;
         private Point _tabDragStart;
         private bool _tabDragging;
         private bool _tabStripRebuildPending;
@@ -529,18 +535,25 @@ namespace TypoZen
         /// Click switches; press and drag sideways reorders. A drag moves the tab and nothing else
         /// -- no switch, no reload -- so the tab being read is untouched.
         /// </summary>
-        private void WireTabDrag(Border chip, int idx)
+        private void WireTabDrag(Border chip, DocTab tab)
         {
             chip.MouseLeftButtonDown += (s, e) =>
             {
                 if (e.OriginalSource is Button) return;
-                _tabDragFrom = idx;
+                _tabDragged = tab;
                 _tabDragStart = e.GetPosition(_tabStrip);
                 _tabDragging = false;
             };
+            chip.MouseLeave += (s, e) =>
+            {
+                // Slid off before it was a drag: the release goes elsewhere. Not when the strip was drawn again under the press.
+                if (_tabDragging || _tabDragged != tab || !_tabChips.Contains(chip)) return;
+                _tabDragged = null;
+                WakeSoon(_mainHost);
+            };
             chip.MouseMove += (s, e) =>
             {
-                if (_tabDragFrom != idx || e.LeftButton != MouseButtonState.Pressed) return;
+                if (_tabDragged != tab || e.LeftButton != MouseButtonState.Pressed) return;
                 Point p = e.GetPosition(_tabStrip);
                 if (!_tabDragging)
                 {
@@ -562,10 +575,9 @@ namespace TypoZen
                     || (docked < 2 && Math.Abs(p.X - _tabDragStart.X) > 42);
                 if (tearDown || tearUp || tearSide)
                 {
-                    DocTab tear = idx >= 0 && idx < _tabs.Count ? _tabs[idx] : null;
                     var cur = System.Windows.Forms.Control.MousePosition;
                     EndTabDrag();
-                    if (tear != null) DetachTab(tear, new Point(cur.X, cur.Y));
+                    if (_tabs.Contains(tab)) DetachTab(tab, new Point(cur.X, cur.Y));
                     return;
                 }
                 if (docked >= 2)
@@ -580,15 +592,14 @@ namespace TypoZen
                 {
                     e.Handled = true;
                     int slot = TabDropSlot(e.GetPosition(_tabStrip).X);
-                    int from = _tabDragFrom;
                     EndTabDrag();
-                    if (DockedTabCount() >= 2) MoveTabToSlot(from, slot);
+                    if (DockedTabCount() >= 2 && _tabs.Contains(tab)) MoveTabToSlot(_tabs.IndexOf(tab), slot);
                     WakeSoon(_mainHost);        // brought up by the press
                     return;
                 }
-                _tabDragFrom = -1;
-                if (e.OriginalSource is Button) return;
-                SwitchToTab(idx);
+                _tabDragged = null;
+                if (e.OriginalSource is Button || !_tabs.Contains(tab)) return;
+                SwitchToTab(_tabs.IndexOf(tab));
             };
             chip.LostMouseCapture += (s, e) => { if (_tabDragging) { EndTabDrag(); WakeSoon(_mainHost); } };
         }
@@ -656,7 +667,7 @@ namespace TypoZen
         {
             bool was = _tabDragging;
             _tabDragging = false;
-            _tabDragFrom = -1;
+            _tabDragged = null;
             _tabDragScrollDir = 0;
             if (_tabDragScrollTimer != null) _tabDragScrollTimer.Stop();
             if (_tabDropMarker != null)

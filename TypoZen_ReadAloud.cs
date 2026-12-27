@@ -488,7 +488,7 @@ namespace TypoZen
             foreach (var n in NarratorEngine.All) RebuildNarratorMenu(n);
             RebuildSpeedMenu();
             RefreshReadAloudItems();
-            var cm = NewPointerMenu();
+            var cm = NewPointerMenu(anchor == null ? null : this);
             MirrorMenuItems(src, cm.Items);
             if (anchor == null) { OpenAtCursor(cm); return; }
             cm.PlacementTarget = anchor;

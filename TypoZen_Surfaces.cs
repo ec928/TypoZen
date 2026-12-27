@@ -203,6 +203,7 @@ namespace TypoZen
             _searchModePdf = "";            // its search went with it
             UpdateSearchModeStatus();
             _pdfPageReady = false;
+            _pdfStarting = null;
             _pdfGen++;
             // Its exports go with it: their progress window waited for a page that is gone.
             foreach (var job in new List<PdfExportJob>(_pdfExportJobs.Values))
