@@ -631,8 +631,6 @@
                 layingOut = my;
                 builtKey = null;
                 pagesEl.innerHTML = '';
-                delete pagesEl.dataset.done;
-                const tBuild = performance.now();
                 setScale(1);
                 const data = await printDataOf(book, my);
                 if (my !== seq) return;
@@ -643,7 +641,6 @@
                     note.className = 'pl-note';
                     note.textContent = 'This document\'s pages could not be laid out. The Reader shows all of it.';
                     pagesEl.appendChild(note);
-                    pagesEl.dataset.done = 'none';
                     return;
                 }
                 const p = pm = data.meta;
@@ -812,8 +809,6 @@
                 if (at < 0) at = anchor;
                 fitZoom();
                 scrollToBlock(at);
-                // For tests: laid out, and how long it took.
-                pagesEl.dataset.done = String(Math.round(performance.now() - tBuild));
                 window.showDebugTelemetry('print layout: ' + pagesEl.childElementCount + ' pages');
             }
 

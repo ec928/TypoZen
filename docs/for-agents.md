@@ -367,8 +367,8 @@ leaves a new process waiting, hidden, with the page loaded; the next launch show
   the installer runs `TypoZen.exe --unload`.
 - The Store package starts with Windows through its manifest's startup task, not the Run entry (`StoreTask`).
   Windows passes it no arguments, so Main asks what started it.
-- A run with a throwaway profile or `--debug` has no Fast Start unless `TYPOZEN_FAST_START=1`, so suites
-  still find TypoZen gone after a close. Test: `tests/fast-start-app.mjs`.
+- A run with a throwaway profile or `--debug` has no Fast Start, so the app checks
+  find TypoZen gone after a close.
 
 **The menu bar holds the commands, Settings holds what is set once, right-click shows what applies where you are.** File, Edit, Format, View, Help (`topMenu`, always there except in ZenMode). A switch somebody sets and leaves alone goes in `TypoZen_Settings.cs`, not on the bar. View's rows (submenus that say what they are set to, minus and plus) are `TypoZen_ViewMenu.cs`: a setting shown there calls `SyncViewMenu` when it changes. A ☰ quick menu with a command search was built and removed in December 2026 (`docs/backlog.md`). Each surface has one job; do not add another route to a formatting command.
 

@@ -83,7 +83,6 @@ namespace TypoZen
                     return true;
                 case "host_read_bar": HandleReadBar(arg); return true;
                 case "host_word_play": SayWord(SettingsFile.Text(arg, "text")); return true;
-                case "host_word_voice?": ReportWordVoice(); return true;
                 case "host_kokoro_voice_restored": VoiceReported(arg); return true;
                 case "host_kokoro_sample_playing": if (_samplePlaying != null) _samplePlaying(arg); return true;
                 case "host_qwen_narrate":
@@ -138,23 +137,6 @@ namespace TypoZen
             string voice = PickWordVoice(out kokoro);
             if (kokoro) SendMsg("cmd:speak_word_kokoro:" + voice + "|" + word);
             else _ = TypoZen_TTS.PlayAsync(word, voice, _ttsSpeed);
-        }
-
-        /// <summary>Tests (--debug only): which voice Look up's speaker would use, and what it is.</summary>
-        private void ReportWordVoice()
-        {
-            if (!Program.DebugLogEnabled) return;
-            bool kokoro;
-            string id = PickWordVoice(out kokoro), culture = "", gender = "";
-            foreach (string row in ExtensionCatalog.Voices)
-                if (kokoro && ExtensionCatalog.VoiceId(row) == id)
-                {
-                    culture = ExtensionCatalog.VoiceGroup(row).StartsWith("British", StringComparison.Ordinal) ? "en-GB" : "en-US";
-                    gender = ExtensionCatalog.VoiceGroup(row).EndsWith("female") ? "Female" : "Male";
-                }
-            var v = kokoro ? null : TypoZen_TTS.GetVoices().Find(x => x.Id == id);
-            if (v != null) { culture = v.Culture; gender = v.Gender; }
-            SendMsg("cmd:word_voice:" + id + "|" + culture + "|" + gender + "|" + (kokoro ? "kokoro" : "windows"));
         }
 
         /// <summary>The reading is over: nothing sounds, nothing waiting starts, and the bar goes.</summary>

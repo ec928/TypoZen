@@ -173,7 +173,7 @@ namespace TypoZen
         /// PdfPig decodes a picture in milliseconds, but its PNG encoder is managed code and took
         /// about 90 ms a page on the Dune Encyclopedia's scans -- 1-bit CCITT fax pages -- which
         /// made this slower than the viewer there. The samples are the same; only the encoder
-        /// differs, and tests/pdf-pictures-direct-app.mjs checks the pixels match PdfPig's.
+        /// differs.
         /// </summary>
         public static byte[] FastPng(IPdfImage img)
         {

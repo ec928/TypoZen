@@ -557,7 +557,7 @@
                 // Closed by the same rule the renderer uses to decide what is code (01-core.js).
                 // The two rules differed (any backtick line here, a long-enough one there), so
                 // they could disagree about a "```" last line of a "````" block; not seen to
-                // lose or double text (source-browser checks it), but they now agree.
+                // lose or double text, but they now agree.
                 const wasClosed = tzFenceRawClosed(was.join('\n'));
                 // The whole <pre>, not only the <code> in it. With the code emptied (a delete or
                 // a typed letter over a selection that began at the block's first character)

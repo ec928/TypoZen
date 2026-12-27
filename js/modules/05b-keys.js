@@ -47,7 +47,6 @@
             // The browser's own spelling menu replaced the marker it had stored, not the word on
             // screen, and deleted paragraphs (2026-10-05). TypoZen's popover replaces words itself.
             if (e.inputType === 'insertReplacementText') { e.preventDefault(); return; }
-            if (e.key === 'Delete') window.__tzDeleteSeen = (window.__tzDeleteSeen || 0) + 1;   // the in-app test reads it
             const k = keyPress(e);
             if (!k) return;
             noteCaretDirection(k);

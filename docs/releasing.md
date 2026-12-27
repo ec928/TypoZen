@@ -332,11 +332,6 @@ profile into the new one** — named files only, not the WebView2 store or the b
 extraction cache. An update that silently empties someone's app is not an acceptable cost
 of a correctness fix.
 
-`TYPOZEN_PKG_FAMILY` is a test seam of the same shape as `TYPOZEN_PROFILE_DIR`, honoured
-only when the real API has already reported no package, so it can never mask a genuine
-identity. Without it none of the packaged behaviour is observable outside a registered
-MSIX.
-
 ---
 
 ## 6. Licences that must ship

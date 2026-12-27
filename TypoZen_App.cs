@@ -114,18 +114,7 @@ namespace TypoZen
             {
                 int len = 0;
                 int rc = GetCurrentPackageFamilyName(ref len, null);
-                if (rc == AppModelErrorNoPackage)
-                {
-                    // Test seam, the same shape as TYPOZEN_PROFILE_DIR above. Honoured only
-                    // when the real API says unpackaged, so it can never override a genuine
-                    // package identity. Everything the packaged build does differently --
-                    // its own mutex, pipe, profile folder, and the first-run migration into
-                    // it -- is otherwise unobservable without registering an MSIX, and
-                    // "reasoned about" is not the same as "seen to work" for a code path
-                    // whose failure mode is a Store update wiping somebody's settings.
-                    string fake = Environment.GetEnvironmentVariable("TYPOZEN_PKG_FAMILY");
-                    return string.IsNullOrWhiteSpace(fake) ? null : fake.Trim();
-                }
+                if (rc == AppModelErrorNoPackage) return null;
                 if (rc != ErrorInsufficientBuffer && rc != 0) return null;
                 var sb = new System.Text.StringBuilder(len);
                 rc = GetCurrentPackageFamilyName(ref len, sb);
@@ -193,11 +182,6 @@ namespace TypoZen
         internal static bool DebugLogEnabled;
 
         /// <summary>
-        /// Set by debug_throw_ui (--debug): a test cannot answer the fault message.
-        /// </summary>
-        internal static bool SuppressFaultUi;
-
-        /// <summary>
         /// An unhandled fault has been swallowed, so nothing in memory can be trusted.
         ///
         /// The dispatcher handler keeps the process alive (e.Handled = true) so the reader
@@ -212,7 +196,6 @@ namespace TypoZen
         /// So: automatic writes stop, deliberate ones do not. File > Save and Save As still
         /// work, because that is the reader choosing, with the dialog having said why.
         /// volatile: written from the dispatcher and finaliser threads, read from the UI one.
-        /// Runtime proof: tests/fault-autosave-app.mjs (--debug debug_throw_ui).
         /// </summary>
         internal static volatile bool DocumentStateSuspect;
 
@@ -299,7 +282,6 @@ namespace TypoZen
                 e.Handled = true;
                 // Nobody is looking at a copy that only waits, and it has nothing to lose.
                 if (FastStart.WaitingNow) EndProcess();
-                if (SuppressFaultUi) return;
                 try
                 {
                     if (_unhandledUiShown) return;
@@ -391,8 +373,6 @@ namespace TypoZen
         ///
         /// TYPOZEN_PROFILE_DIR moves the whole profile somewhere else, and changes nothing
         /// but where the profile lives.
-        /// TYPOZEN_DISK_PROMPT / TYPOZEN_SAVE_AS_PATH stub disk-conflict dialogs for
-        /// disk-conflict-app.mjs; they do not move the profile.
         /// </summary>
         internal static string ProfileDirOverride()
         {
@@ -3164,30 +3144,24 @@ namespace TypoZen
 
             if (forceSaveAs || string.IsNullOrEmpty(path))
             {
-                string stubPath;
-                if (TrySaveAsStub(out stubPath))
+                // A test cannot answer the Save As dialog, so for one it is cancelled.
+                WinForms.DialogResult unused;
+                if (TryDiskPromptStub(out unused)) return false;
+                using (var dlg = new WinForms.SaveFileDialog())
                 {
-                    if (string.IsNullOrEmpty(stubPath)) return false;
-                    path = stubPath;
-                }
-                else
-                {
-                    using (var dlg = new WinForms.SaveFileDialog())
+                    dlg.Filter = "Markdown File (*.md)|*.md|Text File (*.txt)|*.txt|All Files|*.*";
+                    dlg.DefaultExt = "md";
+                    dlg.Title = isBook ? "Export Book As" : "Save Document";
+                    dlg.FileName = string.IsNullOrEmpty(tab.FilePath) ? "Untitled.md"
+                        : (isBook || isNative
+                            ? Path.GetFileNameWithoutExtension(tab.FilePath) + ".md"
+                            : Path.GetFileName(tab.FilePath));
+                    if (!string.IsNullOrEmpty(tab.FilePath))
                     {
-                        dlg.Filter = "Markdown File (*.md)|*.md|Text File (*.txt)|*.txt|All Files|*.*";
-                        dlg.DefaultExt = "md";
-                        dlg.Title = isBook ? "Export Book As" : "Save Document";
-                        dlg.FileName = string.IsNullOrEmpty(tab.FilePath) ? "Untitled.md"
-                            : (isBook || isNative
-                                ? Path.GetFileNameWithoutExtension(tab.FilePath) + ".md"
-                                : Path.GetFileName(tab.FilePath));
-                        if (!string.IsNullOrEmpty(tab.FilePath))
-                        {
-                            try { dlg.InitialDirectory = Path.GetDirectoryName(tab.FilePath); } catch (Exception fault) { Fault.Report(fault); }
-                        }
-                        if (dlg.ShowDialog() != WinForms.DialogResult.OK) return false;
-                        path = dlg.FileName;
+                        try { dlg.InitialDirectory = Path.GetDirectoryName(tab.FilePath); } catch (Exception fault) { Fault.Report(fault); }
                     }
+                    if (dlg.ShowDialog() != WinForms.DialogResult.OK) return false;
+                    path = dlg.FileName;
                 }
             }
 
@@ -4110,7 +4084,7 @@ namespace TypoZen
         {
             result = WinForms.DialogResult.None;
             // --debug only. Without this the variable steers a shipped build: it answers
-            // disk-conflict prompts unattended, and through TrySaveAsStub it makes Save As
+            // disk-conflict prompts unattended, and it makes Save As
             // -- and therefore saving an untitled document, and Export Book As -- return
             // false with no dialog and no message. Silently doing nothing when asked to
             // save is the worst failure this app has. *-app.mjs suites all launch with
@@ -4125,26 +4099,6 @@ namespace TypoZen
                 case "cancel": result = WinForms.DialogResult.Cancel; return true;
                 default: return false;
             }
-        }
-
-        /// <summary>
-        /// TYPOZEN_SAVE_AS_PATH supplies a Save As target. When the disk prompt is stubbed
-        /// and this is unset, Save As is treated as cancelled so the suite cannot hang on
-        /// SaveFileDialog. Returns true if the dialog should not be shown (empty path = cancel).
-        /// </summary>
-        private static bool TrySaveAsStub(out string path)
-        {
-            path = null;
-            if (!Program.DebugLogEnabled) return false;   // see TryDiskPromptStub
-            string raw = Environment.GetEnvironmentVariable("TYPOZEN_SAVE_AS_PATH");
-            if (!string.IsNullOrWhiteSpace(raw))
-            {
-                path = raw.Trim();
-                return true;
-            }
-            WinForms.DialogResult unused;
-            if (TryDiskPromptStub(out unused)) return true;
-            return false;
         }
 
         private void Window_Activated(object sender, EventArgs e)
@@ -6284,8 +6238,8 @@ namespace TypoZen
 
         /// <summary>
         /// The one list of code and markup extensions. It decides the Code document type (its
-        /// view settings), which files open straight into Source, and -- through
-        /// tests/file-types-selftest.mjs -- what the installer (tools/TypoZen.iss) and the Store
+        /// view settings), which files open straight into Source, and -- kept in step by
+        /// hand -- what the installer (tools/TypoZen.iss) and the Store
         /// package (tools/Build-Msix.ps1) offer under "Open with". It must hold every key of
         /// 08-code.js's CODE_LANGUAGES, plus markup and data read as plain text (.xsl, .xslt,
         /// .xhtml, .log, .csv). There were two lists and they disagreed: .xsl opened in Source
@@ -10188,20 +10142,6 @@ namespace TypoZen
             RefreshEditingAvailability();
             try { PersistTabSession(); } catch (Exception fault) { Fault.Report(fault); }
             return true;
-        }
-
-        // Tests (--debug only): save the active PDF to a path in the temp folder, without the
-        // dialog. The test reads the file.
-        private void SavePdfForTest(string path)
-        {
-            if (!Program.DebugLogEnabled || !ActiveIsPdf()) return;
-            try
-            {
-                path = Path.GetFullPath(path);
-                if (!path.StartsWith(Path.GetFullPath(Path.GetTempPath()), StringComparison.OrdinalIgnoreCase)) return;
-                SavePdfTabTo(ActiveTab(), path, true);
-            }
-            catch (Exception ex) { LogFault("pdf save test", ex); }
         }
 
         // ---- Text in scanned PDF pages (docs/archive/pdf-and-audit-plan.md, Phase 3) ----------------

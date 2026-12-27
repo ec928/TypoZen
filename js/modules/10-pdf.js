@@ -179,7 +179,7 @@
         S.findMatches = [];
         S.pendingReveal = false;
         S.blocks = null; S.blocksKey = ''; S.textReady = false;
-        S.ocrRun++; S.ocrPages = {}; S.ocrBoxes = {}; S.ocrSize = {}; S.ocrStats = null;
+        S.ocrRun++; S.ocrPages = {}; S.ocrBoxes = {}; S.ocrSize = {};
         S.editMode = 'none'; window.tzPdfEditing = false; S.modified = false;
         clearFindHighlights();
         showBand('read', null); showBand('arrive', null);
@@ -643,7 +643,7 @@
         // Keep the page. PDF.js 6.3 jumps to page 1 when spreads are switched on while
         // scrolling vertically at page width (measured: page 3 -> 1 on the spread setter
         // alone; scroll mode or scale alone keep it), so 2 Columns on page 3 of a PDF showed
-        // page 1 (pdf-reader-app). Put the page back before the fit, which is to its size.
+        // page 1. Put the page back before the fit, which is to its size.
         const page = to || v.currentPageNumber || 1;
         try {
             v.spreadMode = S.cols === 2 ? ui.SpreadMode.ODD : ui.SpreadMode.NONE;
@@ -778,21 +778,6 @@
             total: n, current: S.viewer.currentPageNumber, approx: false,
             go: function (p) { if (S.viewer) S.viewer.currentPageNumber = Math.min(p, S.viewer.pagesCount); }
         });
-    };
-
-    /** For tests and the status bar: what is on screen. */
-    window.tzPdfState = function () {
-        return S.viewer ? {
-            pages: S.viewer.pagesCount, page: S.viewer.currentPageNumber, url: S.url,
-            textPages: S.pageTexts ? S.pageTexts.filter(t => t != null).length : 0,
-            modified: !!S.modified,
-            editMode: S.editMode,
-            outline: S.outline ? S.outline.length : 0,
-            // The layout, as asked for and as the viewer is actually showing it.
-            cols: S.cols, scroll: S.scroll,
-            scale: S.viewer.currentScale, fitted: S.fitted,
-            spread: S.viewer.spreadMode, scrollMode: S.viewer.scrollMode
-        } : null;
     };
 
     // ---- Text, for Find and the Search sidebar ------------------------------------------
@@ -1338,14 +1323,6 @@
         else page.appendChild(band);
         return r;
     }
-    /** Test hook: the text under a band ('read' or 'arrive'), or '' when none is shown. */
-    window.tzPdfBandText = function (kind) {
-        const band = S.bands[kind];
-        if (!band || !document.querySelector('#pdfView .tzPdfBand.' + kind)) return '';
-        const r = bandRange(band.el);
-        return r ? r.toString() : '';
-    };
-
     /** The paragraph being read: paint it, and bring it into view (09-speech.js). */
     window.tzPdfReadFocus = function (el) { showBand('read', el); };
     window.tzPdfReadClear = function () { showBand('read', null); };
@@ -1539,17 +1516,15 @@
         const run = ++S.ocrRun, seq = S.seq, url = S.url, password = S.password;
         const alive = () => run === S.ocrRun && seq === S.seq && S.active;
         const base = 'https://localpdf/ocr/' + url.slice('https://localpdf/'.length).split('/')[0] + '/';
-        let task = null, doc = null, done = 0, failed = 0, fromCache = 0;
-        S.ocrStats = { todo: todo.length, done: 0, failed: 0, fromCache: 0, ms: [], finished: false };
+        let task = null, doc = null, done = 0, failed = 0;
         try {
             for (const p of todo) {
                 if (!alive()) return;
                 ocrStatus('Reading scanned pages: ' + (done + 1) + ' of ' + todo.length);
-                const t0 = performance.now();
                 try {
                     let data = null;
                     const res = await fetch(base + (p + 1));
-                    if (res.ok) { data = await res.json(); fromCache++; }
+                    if (res.ok) data = await res.json();
                     else if (res.status !== 404) throw new Error('status ' + res.status);
                     else {
                         if (!doc) {
@@ -1566,7 +1541,6 @@
                             const got = await tzMayFail('an error comes back as plain text', () => r.json(), null);
                             if (r.status === 503) {
                                 ocrStatus('Scanned pages cannot be read: Windows has no text recognition language installed');
-                                S.ocrStats.error = 'no-language';
                                 return;
                             }
                             if (!r.ok || !got) throw new Error((got && got.error) || ('status ' + r.status));
@@ -1592,25 +1566,16 @@
                     if (!alive()) return;                  // closed while it was being read
                     failed++;
                     window.tzLogException('reading a scanned page', e);
-                    (window.__tzOcrTrace = window.__tzOcrTrace || []).push('p' + (p + 1) + ': ' + (e && e.message || e));
                 }
                 done++;
-                S.ocrStats.done = done; S.ocrStats.failed = failed; S.ocrStats.fromCache = fromCache;
-                S.ocrStats.ms.push(Math.round(performance.now() - t0));
             }
             // Marks made on recognised text find their paragraphs now it is all here.
             if (typeof window.tzPdfMarksResolve === 'function') window.tzPdfMarksResolve();
             ocrStatus(failed ? failed + (failed === 1 ? ' scanned page' : ' scanned pages') + ' could not be read' : '');
         } finally {
-            if (S.ocrStats) S.ocrStats.finished = true;
             if (task) await dropTask(task);
         }
     }
-
-    /** For tests: how recognition went. */
-    window.tzPdfOcrState = function () {
-        return Object.assign({ pages: Object.keys(S.ocrPages).map(k => +k + 1) }, S.ocrStats || {});
-    };
 
     // ---- Annotating and filling in, and saving back to a file (Phase 4) -----------------
     //

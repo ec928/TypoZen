@@ -3,8 +3,14 @@
 Work agreed but not built, and open defects, newest decisions first. Product limits and fixed
 defects live in `known-issues.md`; this file is what is still to do.
 
-Open: resuming Read Aloud and two checks on the main PC (Fast Start, below). Everything else is built or decided,
+Open: resuming Read Aloud, two checks on the main PC (Fast Start, below), and one day deleting `ux-tour`. Everything else is built or decided,
 kept so it is not redone.
+
+## Delete ux-tour one day (Ed, 2026-12-27) -- **not now**
+
+`tools/measure/ux-tour.mjs` takes pictures of the main screens, to compare before and after a design change. It is not a test. Kept while the
+look of the app is being worked on. When it goes, so does the code only it uses: the `debug_capture:` message (`TypoZen_PageMessages.cs`) and
+`DebugCaptureWindowAsync` with `RenderToGdi` (`TypoZen_DebugCapture.cs`). `DebugMenu` in that file stays: `app-chaos-fuzz` uses it.
 
 ## Code health plan (2026-12-26, revised the same day) -- **done** (released in 0.33.9)
 

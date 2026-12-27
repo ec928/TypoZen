@@ -821,11 +821,6 @@
             'pdf_export_cancel:': function (text) {
                 if (typeof window.tzPdfExportCancel === 'function') window.tzPdfExportCancel(text);
             },
-            'pdf_export_result:': function (text) {
-                // A test run's whole result (host and viewer parts summed), which the host
-                // sends only under --debug in place of its dialog.
-                window.__tzExportResult = JSON.parse(text);
-            },
             'pdf_zoom:': function (text) {
                 // Zoom on a PDF scales the PDF, not the page (host ZoomBy).
                 if (typeof window.tzPdfZoom === 'function') window.tzPdfZoom(text);
@@ -1590,7 +1585,6 @@
             'restore_editor_focus': function () {
                 restoreEditorFocusAfterChrome();
             },
-            'word_voice:': function (cmd) { window.__tzWordVoice = cmd.substring(11); },   // tests
             'speak_word_kokoro:': function (cmd) {
                 // Look up's speaker, when the closest quick voice is a Kokoro one (09-speech.js).
                 const rest = cmd.substring(18), bar = rest.indexOf('|');
@@ -1601,15 +1595,6 @@
             },
             'read_bar:': function (cmd) {
                 if (typeof window.setReadBar === 'function') window.setReadBar(cmd.substring(9));
-            },
-            'read_aloud_pause': function () {
-                readAloudPause();
-            },
-            'read_aloud_prev': function () {
-                readAloudSkip(-1);
-            },
-            'read_aloud_next': function () {
-                readAloudSkip(1);
             },
             'read_aloud_stop': function () {
                 // The host cannot go on with this reading: another page is on screen, or the voice failed.

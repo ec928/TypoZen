@@ -427,14 +427,6 @@ namespace TypoZen
                 if (notes.Count > 0) sb.Append("\n\n" + string.Join("; ", notes) + ".");
                 if (!string.IsNullOrEmpty(job.HostNote)) sb.Append("\n\n" + job.HostNote);
             }
-            // A test run keeps quiet; the result goes to the page for the test to read.
-            if (_pdfExportTestMode)
-            {
-                r["files"] = files;
-                if (!string.IsNullOrEmpty(job.HostNote)) r["note"] = job.HostNote;
-                try { SendMsg("pdf_export_result:" + Json.Text(r)); } catch (Exception fault) { Fault.Report(fault); }
-                return;
-            }
             if (files > 0)
             {
                 sb.Append("\n\nOpen the folder?");
@@ -450,34 +442,6 @@ namespace TypoZen
                 ThemedPrompt.Show(this, sb.ToString(), job.Want.Title,
                     MessageBoxButton.OK, MessageBoxImage.Information);
             }
-        }
-
-        // Tests (--debug only): run an export without the dialog or the folder picker, into a
-        // folder under the temp directory, and keep the result instead of showing it.
-        private bool _pdfExportTestMode;
-
-        private void StartPdfExportForTest(string json)
-        {
-            if (!Program.DebugLogEnabled) return;
-            try
-            {
-                var d = Json.Read(json);
-                string folder = Path.GetFullPath(Convert.ToString(d["folder"]));
-                if (!folder.StartsWith(Path.GetFullPath(Path.GetTempPath()), StringComparison.OrdinalIgnoreCase)) return;
-                var pages = new List<int>();
-                foreach (object o in (System.Collections.IEnumerable)d["pages"]) pages.Add(Convert.ToInt32(o));
-                _pdfExportTestMode = true;
-                Directory.CreateDirectory(folder);
-                StartPdfExport(new PdfExportChoices
-                {
-                    Kind = Json.String(d, "kind"), Folder = folder, Pages = pages, Jpeg = Json.String(d, "format") == "jpeg",
-                    Dpi = (int)Json.Number(d, "dpi"), Quality = (int)Json.Number(d, "quality"),
-                    SkipSmall = Convert.ToBoolean(d["skipSmall"]), Dedupe = Convert.ToBoolean(d["dedupe"]), PerPage = Convert.ToBoolean(d["perPage"]),
-                    // The viewer's method unless the test names another: pdf-export-app predates them.
-                    Method = Json.String(d, "method") ?? "viewer"
-                });
-            }
-            catch (Exception ex) { LogFault("pdf export test", ex); }
         }
 
         /// <summary>A file the page is handing over for an export job.</summary>

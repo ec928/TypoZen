@@ -16,8 +16,7 @@
 //
 // There is no textarea any more (removed in Phase 4, Ed 2026-09-27: "no need for a fall
 // back if it works" -- CodeMirror measured faster than the textarea in every case). A
-// missing bundle is a broken build, and says so at load rather than degrading quietly;
-// assets-selftest checks the bundle ships.
+// missing bundle is a broken build, and says so at load rather than degrading quietly.
 
         function createSourceSurface(host) {
             const CM = window.TzCM;
@@ -548,7 +547,7 @@
                     if (t) t[prop] = v;
                     // Hidden Source holds no search marks. Leaving Source could otherwise
                     // repaint them while state.mode still said 'source', and they came back
-                    // stale on the next visit (source-browser, "leaving Source").
+                    // stale on the next visit.
                     if (prop === 'display' && v === 'none') surface.setSearchMarks([]);
                     return true;
                 }
@@ -561,7 +560,7 @@
                 set value(v) {
                     // A textarea stores CRLF and a lone CR as LF, and so does CodeMirror --
                     // normalise first, or every offset below counts characters the
-                    // document will not have (source-browser, CRLF case).
+                    // document will not have.
                     v = v == null ? '' : String(v).replace(/\r\n?/g, '\n');
                     // Every load puts its text here, after the host has said what kind of
                     // document it is (doc_ext:): pick up the matching highlighting.

@@ -160,8 +160,7 @@
          * Where one mark is now, or -1 if its text is gone.
          *
          * A thin wrapper over resolveMarksAgainstRaws rather than a second implementation:
-         * this is the surface tests/bookmark-anchor-selftest.mjs drives, and that suite is
-         * the entire safety net for "a bookmark survives the document being edited". Two
+         * a bookmark survives the document being edited because of that one. Two
          * copies of the matcher tuned separately is exactly how a mark starts resolving one
          * way in the app and another way in the test that is supposed to be guarding it.
          */

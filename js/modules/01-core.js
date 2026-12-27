@@ -212,8 +212,7 @@ function tzDecodeUrl(s, otherwise) {
          * Resolve the Mode and Layout controls after a click.
          *
          * Pure function of (current state, one requested change) -> new state. No DOM, no
-         * side effects, so the whole rule set is exhaustively testable -- see
-         * tests/view-state-selftest.mjs.
+         * side effects, so the whole rule set can be read, and checked, on its own.
          *
          * A click always succeeds: what the mode cannot have is brought to the nearest it can.
          *

@@ -70,12 +70,11 @@ namespace TypoZen
 
         /// <summary>
         /// A test run uses a throwaway profile and expects TypoZen to be gone once it is closed,
-        /// so it has no Fast Start unless it asks for it.
+        /// so it has no Fast Start.
         /// </summary>
         internal static bool Available()
         {
-            if (!Program.DebugLogEnabled && Program.ProfileDirOverride() == null) return true;
-            return Environment.GetEnvironmentVariable("TYPOZEN_FAST_START") == "1";
+            return !Program.DebugLogEnabled && Program.ProfileDirOverride() == null;
         }
 
         /// <summary>The saved setting, for a copy that has no window yet. On unless switched off.</summary>
@@ -233,15 +232,14 @@ namespace TypoZen
         /// </summary>
         internal static bool WaitForQuiet(string mutexName, string settingsPath)
         {
-            int leastMs = TestMs("TYPOZEN_FAST_START_WAIT_MS", 60000);
+            const int leastMs = 60000;
             var clock = Stopwatch.StartNew();
             int quiet = 0;
             ulong idle0, busy0;
             CpuTimes(out idle0, out busy0);
-            int step = Math.Min(5000, Math.Max(100, leastMs));
             while (true)
             {
-                Thread.Sleep(step);
+                Thread.Sleep(5000);
                 Mutex open;
                 if (Mutex.TryOpenExisting(mutexName, out open)) { open.Dispose(); return false; }
                 ulong idle, all;
@@ -250,17 +248,10 @@ namespace TypoZen
                 idle0 = idle; busy0 = all;
                 quiet = busy < 0.25 ? quiet + 1 : 0;
                 if (clock.ElapsedMilliseconds < leastMs) continue;
-                if (quiet >= 2 || leastMs < 60000) break;
+                if (quiet >= 2) break;
                 if (clock.ElapsedMilliseconds > 15 * 60000) return false;
             }
             return SavedSetting(settingsPath) && !BatterySaverOn() && !MemoryShort();
-        }
-
-        internal static int TestMs(string name, int normal)
-        {
-            int ms;
-            return Program.ProfileDirOverride() != null
-                && int.TryParse(Environment.GetEnvironmentVariable(name), out ms) ? ms : normal;
         }
 
         [StructLayout(LayoutKind.Sequential)]
@@ -516,7 +507,6 @@ namespace TypoZen
         {
             if (!_waiting) return;
             Program.PerfMark("wake: asked");
-            Thread.Sleep(FastStart.TestMs("TYPOZEN_FAST_START_HANG_MS", 0));
             _waiting = false;
             FastStart.NoteAwake();
             StartLexiconLoad();

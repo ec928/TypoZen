@@ -8,7 +8,7 @@ let _narrSilentSince = 0;
 function playRenderedChunk(url, chunk) {
     const name = String(url).split('/').pop();
     try {
-        window.__lastChunkUrl = url;          // what is actually playing, for tests and debug.log
+        window.__lastChunkUrl = url;          // what is playing (tools/measure/narration-firstsound.mjs)
         if (_renderedAudio) { _renderedAudio.pause(); _renderedAudio = null; }
         const a = new Audio(url);
         // The reading speed (File > Read Aloud > Speed, or the reading bar). Chromium keeps the pitch while changing
@@ -214,7 +214,7 @@ function narrLog(msg) {
     if (_narrTraceOut.length > 200) _narrTraceOut.shift();
     // Held until narration has actually reached the narrator. Posting to its port at start-up
     // -- the settings line -- was a request with nothing installed, which TypoZen promises
-    // never to make (extensions-app, "nothing left the machine").
+    // never to make.
     if (_narrTraceTimer || !_narrationBase) return;
     _narrTraceTimer = setTimeout(() => {
         _narrTraceTimer = null;

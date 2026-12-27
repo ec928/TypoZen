@@ -445,7 +445,6 @@
                 // A url() in an inline style="" is relative to this chapter, like an img src.
                 // bookInlineStyle leaves it relative for exactly this; resolving it there
                 // used the package folder, so Text/ch1.xhtml reaching ../Images/ missed.
-                // "url", not "url(": assets-selftest reads the built template for url( refs.
                 const styled = root.querySelectorAll('[style*="url"]');
                 for (let i = 0; i < styled.length; i++) {
                     const el = styled[i];
@@ -2388,8 +2387,8 @@
 
         // --- TABLE MODEL ---------------------------------------------------------
         // A table is ONE .block whose data-raw holds the whole markdown, so every edit
-        // is a pure string transform. Keeping these free of DOM lets them be tested
-        // directly (tests/table-edit-selftest.mjs) instead of only through the browser.
+        // is a pure string transform. Keeping these free of DOM lets them be read
+        // and tested on their own.
 
         /**
          * Render a markdown table, INCLUDING its column alignment.

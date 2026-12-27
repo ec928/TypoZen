@@ -31,11 +31,9 @@ namespace TypoZen
                     { "recovery_text:", NoteRecoveryMessage },
                     { "perf:", MsgPerf },
                     { "telemetry:", MsgTelemetry },
-                    { "debug_throw_ui", MsgDebugThrowUi },
                     { "debug_capture:", MsgDebugCapture },
                     { "debug_menu:", MsgDebugMenu },
                     { "debug_save", MsgDebugSave },
-                    { "debug_persist_session", MsgDebugPersistSession },
                     { "format_menu:", MsgFormatMenu },
                     // Page-side zoom chords (editor focused) — most reliable path for hosted WebView2
                     { "zoom:in", msg => ZoomBy(+ZoomStep) },
@@ -44,9 +42,7 @@ namespace TypoZen
                     { "pdf_export_info:", MsgPdfExportInfo },
                     { "pdf_modified:", MsgPdfModified },
                     { "pdf_edit_mode:", MsgPdfEditMode },
-                    { "pdf_save_test:", MsgPdfSaveTest },
                     { "pdf_ocr_status:", MsgPdfOcrStatus },
-                    { "pdf_export_test:", msg => StartPdfExportForTest(msg.Substring(16)) },
                     { "pdf_export_progress:", msg => PdfExportProgress(msg.Substring(20)) },
                     { "pdf_export_done:", MsgPdfExportDone },
                     { "pdf_zoom_kept:", msg => KeepPdfZoom(msg.Substring(14)) },
@@ -159,19 +155,6 @@ namespace TypoZen
             catch (Exception fault) { Fault.Report(fault); }
         }
 
-        // --debug only. fault-autosave-app throws on the dispatcher so the
-        // unhandled-exception handler actually runs, then checks autosave / persist
-        // / File>Save. A MessageBox would hang the suite; SuppressFaultUi stops that.
-        private void MsgDebugThrowUi(string msg)
-        {
-            if (!Program.DebugLogEnabled) return;
-            Program.SuppressFaultUi = true;
-            Dispatcher.BeginInvoke(new Action(() =>
-            {
-                throw new InvalidOperationException("debug_throw_ui");
-            }), DispatcherPriority.Normal);
-        }
-
         // --debug only: tools/measure/ux-tour.mjs asks for a picture of the whole window
         // (TypoZen_DebugCapture.cs). A failure is written beside the target as .err.
         private void MsgDebugCapture(string msg)
@@ -197,16 +180,6 @@ namespace TypoZen
             if (!Program.DebugLogEnabled) return;
             Dispatcher.BeginInvoke(new Action(() => SaveActiveTab(false)),
                 DispatcherPriority.Normal);
-        }
-
-        private void MsgDebugPersistSession(string msg)
-        {
-            if (!Program.DebugLogEnabled) return;
-            Dispatcher.BeginInvoke(new Action(() =>
-            {
-                try { SyncActiveTabFromEditor(); } catch (Exception fault) { Fault.Report(fault); }
-                PersistTabSession();
-            }), DispatcherPriority.Normal);
         }
 
         private void MsgFormatMenu(string msg)
@@ -241,13 +214,6 @@ namespace TypoZen
         {
             _pdfEditMode = msg.Substring(14);
             SetAnnotateChecks(_pdfEditMode);
-        }
-
-        private void MsgPdfSaveTest(string msg)
-        {
-            // Not inline: the save waits on the page, which cannot answer until this returns.
-            string p = msg.Substring(14);
-            Dispatcher.BeginInvoke(new Action(() => SavePdfForTest(p)), DispatcherPriority.Normal);
         }
 
         private void MsgPdfOcrStatus(string msg)

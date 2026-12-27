@@ -123,8 +123,7 @@ const NARRATION_OPENING_CAP = 90;   // characters per piece in the opening batch
  * Amounts (£ $ €, with k / m / bn), ranges between numbers ("to"), dates and ordinals, times,
  * percentages, decimals, years where the words around them say they are years, and plain
  * numbers. Left alone: anything joined to letters (A4, COVID-19, mp3), numbers with a leading
- * zero (phone numbers, "01"), and dotted versions (0.6.8). One self-contained function so
- * tests/speak-numbers-selftest.mjs can run it as it is.
+ * zero (phone numbers, "01"), and dotted versions (0.6.8).
  */
 function speakNumbers(text) {
     if (!text || !/\d/.test(text)) return text;

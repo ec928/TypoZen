@@ -330,7 +330,7 @@ async function speakWordKokoro(voice, text) {
     if (_isKokoroReady && isKokoroVoice(voice)) startReadingChunks([{ text: text, voice: voice }]);
 }
 
-// --- read-aloud transport (tested in tests/read-aloud-transport-selftest.mjs) ---
+// --- read-aloud transport ---
 
 /** The block a chunk highlights, or null when the chunk is not a paragraph. */
 function ttsBlockOf(chunk) {

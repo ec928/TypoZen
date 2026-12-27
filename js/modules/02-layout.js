@@ -1035,8 +1035,7 @@
                 // the seek lands on the same pixels as the one before, localIndex reports
                 // the page you were already on, and stepLocal's safety net falls through to
                 // crossing into the next range. At the end of the document there is no next
-                // range, so the reader is simply stuck: "cannot get past page 164 of 166",
-                // which is exactly what page-map-app caught.
+                // range, so the reader is simply stuck: "cannot get past page 164 of 166".
                 //
                 // In one column the two agree, which is why this survived so long. They
                 // part company where the stride covers two columns and a gap.
@@ -1544,12 +1543,7 @@
             measured: null,
             /** Pages per block, refined as ranges are measured. Seeds the estimates. */
             perBlock: 0.06,
-            /**
-             * The figure invalidate() goes back to. A property, not a module constant: the
-             * selftest lifts this object out with new Function() and evaluates it alone, so
-             * anything it reaches for from an enclosing scope is a ReferenceError there and
-             * nowhere else.
-             */
+            /** The figure invalidate() goes back to. */
             seedPerBlock: 0.06,
             /** The range currently laid out, or -1. */
             mounted: -1,
@@ -1624,8 +1618,7 @@
                 // (measured 2026-09-29, Ed: "useless as an editor"). At 400 an Enter is
                 // ~64 ms in all. 200 was faster (~48 ms) but a range then held about five
                 // 2-Col pages, so ordinary paging crossed range boundaries, where estimated
-                // page numbers can shift by one (pages-browser failed forward-and-back).
-                // typeof, not a bare reference: the selftest evaluates this object alone.
+                // page numbers can shift by one.
                 const want = (DocumentModel.kind !== 'epub')
                     ? this.editSize : 800;
                 if (this.size !== want) {
@@ -1773,8 +1766,7 @@
              * This was an empty function, which is not the same as "nothing needs doing":
              * a page count belongs to a layout, and one column's measurements describe
              * nothing about two. They survived a column switch, so the totals a reader saw
-             * after switching were part measurement of the layout they had just left. It
-             * also let each section of the selftest inherit the previous section's density.
+             * after switching were part measurement of the layout they had just left.
              *
              * The seed goes back too. A refined pages-per-block is a fact about a document
              * *in a layout*, and carrying it across is the same mistake one level down.
@@ -2237,7 +2229,7 @@
         //
         // "Going back to the original column mode without making any changes returns you
         // to the original layout and position." That is delivered by the reading anchor and
-        // the round trip is asserted by pages-browser -- there is no separate
+        // nothing else -- there is no separate
         // per-column memory of the scroll position. One was scaffolded here (_colMemory,
         // _colMemoryDirty, noteUserMovement on every scroll) and nothing ever read it, so it
         // is gone; only the programmatic-scroll window below is real.
