@@ -59,6 +59,7 @@
             if (!on.length && state.mode === 'source' && at.first === at.last) on = own;
             const off = on.every(function (i) { return lineKind(lines[i]) === type; });
             on.forEach(function (i, n) {
+                if (!off && type !== 'ol' && lineKind(lines[i]) === type) return;      // one already: its tick and marker stay
                 lines[i] = transformRawForFormat(lines[i], type, { forceOff: off, forceOn: !off, olNum: n + 1 });
             });
             renumberAfterFormat(at.lines, lines, on);
@@ -86,7 +87,7 @@
             const item = parseListLine(raw), is = lineKind(raw) === type;
             // Off, and Normal Text: the line without its marker. One without a marker stays as written.
             if (type === 'para' || opts.forceOff || (is && !opts.forceOn)) {
-                return item ? String(item.body || '') : raw.replace(/^(?:#{1,6}\s+|>[ \t]?)/, '');
+                return item ? String(item.body || '') : /^#{1,6}\s/.test(raw) ? lineParts(raw).body : raw.replace(/^>[ \t]?/, '');
             }
             const words = function (none) { return (item ? String(item.body || '').trim() && item.body : stripBlockPrefix(raw) || raw.trim().replace(/^(#{1,6}|>)$/, '')) || none; };
             const h = /^h([1-6])$/.exec(type);
@@ -110,14 +111,17 @@
             for (let i = at.first; i <= at.last; i++) {
                 const raw = lines[i], runs = source ? null : visibleRunsOfRaw(raw, i);
                 const col = function (p) { return source ? p.offset : rawOffsetOfVisible(runs, p.offset); };
-                const from = i === at.lo.index ? col(at.lo) : 0, to = i === at.hi.index ? col(at.hi) : raw.length;
+                let from = i === at.lo.index ? col(at.lo) : 0;
+                const to = i === at.hi.index ? col(at.hi) : raw.length;
                 let t = lineParts(raw), base = t.pre.length;
                 if (runs && runs.length > 1) {                              // a table: the text of one cell
                     const cell = runs.find(function (r) { return from >= r.from && to <= r.to; });
                     if (!cell || wholeLine) continue;
+                    while (from < to && /^<br\s*\/?>/i.test(raw.slice(from, to))) from = raw.indexOf('>', from) + 1;      // a line break before the words is not one of them
                     base = cell.from;
                     t = { pre: raw.slice(0, base), body: raw.slice(base, cell.to), post: raw.slice(cell.to) };
-                } else if (fence[i] || (isInlineUnmarkableRaw(raw) && !(source && !at.caret && at.first === at.last))) continue;
+                } else if (fence[i] || (isInlineUnmarkableRaw(raw) && !(source && !at.caret && at.first === at.last))
+                    || (type === 'bold' && !source && boldRunsOn(lineOnPage(i)))) continue;      // its other mark is on another line
                 const p2r = plainRangeToRawOffsets(t.body, 0, 0).plainToRaw;
                 const plainAt = function (c) { let n = 0; while (n < p2r.length && p2r[n] < c - base) n++; return n; };
                 const a = wholeLine ? 0 : plainAt(from), b = wholeLine ? p2r.length : plainAt(to);
@@ -132,6 +136,7 @@
             parts.forEach(function (p, n) {
                 p.body = !off && marked[n] ? p.t.body : markedBody(p.t.body, p.a, p.b, type, !off);
                 if (p.body == null) p.body = p.t.body;
+                else if (p.table && type === 'link') p.body = escapeCellPipes(p.body);       // a | in its text or address
                 const next = p.t.pre + p.body + p.t.post;
                 lines[p.i] = p.table && p.body !== p.t.body ? formatTableKeeping(parseTableMarkdown(next), p.t.pre + p.t.body + p.t.post) : next;
             });
@@ -143,7 +148,7 @@
             const place = function (n, atEnd) {
                 if (!source) {
                     const shown = p.table ? tableCellMap(lineOnPage(p.i)).find(function (c) { return c.start + c.len >= at.lo.offset; }).start : 0;
-                    return { index: p.i, offset: shown + n, text: null };
+                    return { index: p.i, offset: shown + (p.table ? shownInCell(p.body, p2r.slice(0, n)).length : n), text: null };
                 }
                 let c = atEnd ? (n ? p2r[n - 1] + 1 : 0) : n < p2r.length ? p2r[n] : p.body.length;
                 if (past) c = p.body.indexOf(')', c) + 1;
@@ -168,9 +173,10 @@
         function applyListIndentToSelection(delta) {
             const at = commandPlace();
             if (!at) return false;
-            const lines = at.lines.slice();
+            if (!takesMarkdownFormatting()) return false;                   // "- name" in YAML, " * " in a comment
+            const lines = at.lines.slice(), fence = fenceMapOfLines(lines);
             let items = 0;
-            for (let i = at.first; i <= at.last; i++) if (isListLine(lines[i])) { items++; lines[i] = indentListLine(lines[i], delta); }
+            for (let i = at.first; i <= at.last; i++) if (!fence[i] && isListLine(lines[i])) { items++; lines[i] = indentListLine(lines[i], delta); }
             if (items) applyEdit({ lines: lines, select: { a: at.a, f: at.f } });
             return items > 0;
         }
@@ -363,7 +369,7 @@
             if (idx < 0) return false;
             const raw = block.getAttribute('data-raw') || '';
             const blank = function (m) { return '\uE000'.repeat(m.length); };
-            const mask = raw.replace(/`[^`]*`/g, blank).replace(TZ_MD_IMAGE, blank);
+            const mask = raw.replace(/`[^`]+`/g, blank).replace(TZ_MD_IMAGE, blank);
             const re = new RegExp(TZ_MD_LINK.source, 'g');
             let m, i = 0, hit = null;
             while ((m = re.exec(mask)) !== null) {
@@ -375,8 +381,9 @@
             const oldDest = raw.slice(destAt, hit.index + hit[0].length - 1);
             const was = a.getAttribute('href') || '';
             const title = (oldDest.match(/\s+(?:"[^"]*"|'[^']*')\s*$/) || [''])[0];
-            const label = text == null ? raw.slice(labelAt, destAt - 2) : text;
-            const next = raw.slice(0, labelAt) + label + '](' + (url === was ? oldDest : url + title) + ')'
+            const cell = block.querySelector('table') ? escapeCellPipes : String;
+            const label = text == null ? raw.slice(labelAt, destAt - 2) : cell(text);
+            const next = raw.slice(0, labelAt) + label + '](' + (url === was ? oldDest : cell(url) + title) + ')'
                        + raw.slice(hit.index + hit[0].length);
             const line = DocumentModel.modelIndexOfEl(block);
             editStep(function () {

@@ -61,6 +61,7 @@ window.narrateFailed = function (reason) {
     readCaption('start', null);
     readCaption('wait', null);
     readCaption('fail', { text: 'Couldn\u2019t start the narrator', title: reason || '', fail: true });
+    showReadAloudState();
 };
 
 function readBarPost(m) { postMsg('host_read_bar:' + m); }

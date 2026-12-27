@@ -283,6 +283,7 @@
             _marksDue = null;
             _linesTouched.clear();
             _marks = parseMarks(payload);
+            _marksGen = window.__docGen || 0;
             sortMarks();
             renderMarks();
 
@@ -365,20 +366,61 @@
         function resolveMarksAfterDocumentLoad() {
             if (!_marks || !_marks.length) return;
             if (!modelBlockCount()) return;
+            // The text is as it was saved, so corrections made since are not in it: each mark's words are those in the file.
+            const corrected = _marks.filter(function (m) { return m.saved; });
+            const gen = window.__docGen || 0;       // these may still be the last document's marks, whose own are on their way
+            const asSaved = corrected.length && _marksGen === gen && window.__shownGen === gen && documentTextNow() === state.lastSavedContent;
+            if (asSaved) corrected.forEach(function (m) { Object.assign(m, m.saved); m.saved = m.was = null; });
             resolveMarksAgainstModel(false);
-            const raws = markBlockRaws(), again = _marksRedrawn === raws.length;
+            const raws = markBlockRaws(), delta = _marksRedrawn < 0 ? null : raws.length - _marksRedrawn;
             _marksRedrawn = -1;
             let changed = false;
             _marks.forEach(function (m) {
                 if (m.was == null) return;
-                if (m.block < 0 && again) m.block = m.hint;         // no line came or went: it is the one there, corrected
+                if (m.block < 0 && delta != null) m.block = delta ? mostLikeLine(raws, m.was, [m.hint, m.hint + delta], _marksLines) : m.hint;    // it is the one there, corrected
                 if (m.block < 0 || raws[m.block] === m.was) m.was = null;
                 else changed = true;
             });
             if (changed) settleMarksSoon();
             nameMarks();
             sortMarks();
+            if (asSaved) persistMarks();
             renderMarks();
+        }
+
+        /** Which of these lines still starts and ends as `was` did, by half of it or more; -1 when none does. One of the lines there before (`old`) is not it. */
+        function mostLikeLine(raws, was, at, old) {
+            let best = -1, most = was.length / 2;
+            at.forEach(function (i) {
+                if (old.has(raws[i])) return;
+                const now = raws[i] || '', max = Math.min(now.length, was.length);
+                let pre = 0, post = 0;
+                while (pre < max && now[pre] === was[pre]) pre++;
+                while (post < max - pre && now[now.length - 1 - post] === was[was.length - 1 - post]) post++;
+                if (pre + post && pre + post >= most) { best = i; most = pre + post + 1; }
+            });
+            return best;
+        }
+
+        /** The document was saved: its marks are looked for by the words they have now. */
+        function marksSaved() {
+            if (!_marks.some(function (m) { return m.saved; })) return;
+            _marks.forEach(function (m) { m.saved = null; });
+            persistMarks();
+        }
+
+        let _marksReread = 0;
+        /** Source reads the whole text into lines again at every letter: once it rests, the marks follow it. */
+        function rereadMarksSoon() {
+            if (!_marks.length || pdfMarks()) return;
+            const gen = window.__shownGen;
+            clearTimeout(_marksReread);
+            _marksReread = setTimeout(function () {
+                if (gen !== window.__shownGen || state.mode !== 'source') return;
+                invalidateMarkCaches();
+                resolveMarksAfterDocumentLoad();
+                if (_marksDue) settleMarks();
+            }, 300);
         }
 
         /** One that names itself says what is there now, not what was stored with it. */
@@ -395,6 +437,8 @@
 
         /* How many lines there were before the text was read into lines again (fromMarkdown); -1 for a new document. */
         let _marksRedrawn = -1;
+        let _marksLines = new Set();            // and what they said
+        let _marksGen = 0;                      // the document the marks are of (__docGen)
         let _marksNewDocument = false;
 
         /** Another document is on its way to the page: the marks here are still the last one's. */
@@ -409,7 +453,10 @@
             const fresh = _marksNewDocument;
             _marksNewDocument = false;
             if (fresh || !_marks.length || pdfMarks()) return;
-            if (_marksRedrawn < 0) _marksRedrawn = blocks.length;
+            if (_marksRedrawn < 0) {
+                _marksRedrawn = blocks.length;
+                _marksLines = new Set(blocks.map(function (b) { return b.raw; }));
+            }
             _marks.forEach(function (m) {
                 const b = blocks[m.block];
                 if (b && m.was == null && markKey(markFingerprint(b.raw)) === markKey(m.fp)) m.was = b.raw;
@@ -451,6 +498,7 @@
             const raws = markBlockRaws(), idx = markFingerprintIndex();
             _marks.forEach(function (m) {
                 if (m.block < 0 || m.was == null) return;
+                const s0 = m.s, e0 = m.e;
                 // Its words on another line written just now: lines changed places, or a list was numbered again.
                 const key = markKey(markFingerprint(m.was));
                 if (markKey(markFingerprint(raws[m.block])) !== key) {
@@ -469,7 +517,9 @@
                     m.e = b.startsWith(a.slice(0, e)) ? e : formatCaretMapOffset(a, b, e);
                 }
                 m.was = null;
-                if (fp) m.fp = fp;
+                if (!fp) return;
+                if (!m.saved && (markKey(fp) !== markKey(m.fp) || m.s !== s0 || m.e !== e0)) m.saved = { fp: m.fp, s: s0, e: e0 };
+                m.fp = fp;
             });
             _linesTouched.clear();
             resolveMarksAgainstModel(true);
@@ -1257,7 +1307,9 @@
                 s: pick.s, e: pick.e, note: ''
             });
             sortMarks(); persistMarks(); renderMarks();
-            window.getSelection().removeAllRanges();
+            // To a caret, not to nothing: with none, the browser puts the next letter at the start of the lines drawn.
+            const live = window.getSelection();
+            if (live.rangeCount) live.collapseToEnd();
             return true;
         }
 
@@ -1326,7 +1378,7 @@
                 if (bi < 0) bi = ((m.hint | 0) >= 0) ? (m.hint | 0) : 0;
                 out.push([bi, m.named ? '1' : '0', clean(m.fp), clean(m.name),
                           (m.s == null ? '' : m.s | 0), (m.e == null ? '' : m.e | 0),
-                          clean(m.note)].join(MARK_FS));
+                          clean(m.note)].concat(m.saved ? [clean(m.saved.fp), m.saved.s | 0, m.saved.e | 0] : []).join(MARK_FS));
             }
             return out.join(MARK_RS);
         }
@@ -1354,6 +1406,8 @@
                 // was for.
                 const s0 = parseInt(f[4], 10), e0 = parseInt(f[5], 10);
                 if (isFinite(s0) && isFinite(e0) && e0 > s0) { rec.s = s0; rec.e = e0; }
+                // Its line is corrected but not saved: the words the file still has (settleMarks).
+                if (f[7]) rec.saved = { fp: f[7], s: f[8] | 0, e: f[9] | 0 };
                 out.push(rec);
             }
             return out;

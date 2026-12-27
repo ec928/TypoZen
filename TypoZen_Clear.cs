@@ -105,6 +105,7 @@ namespace TypoZen
                 _bookmarks = null;
                 foreach (var t in _tabs) t.Marks = null;
                 File.Delete(BookmarksPath());
+                SendBookmarksForCurrentDocument();      // the page has them too, and sent them back at the next edit
             });
             add("words", "Words you added to the dictionary", UserWordCountLabel(), false, "added words",
                 () => WindowsSpell.Post(WindowsSpell.ForgetUserWords));

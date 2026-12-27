@@ -494,6 +494,14 @@ namespace TypoZen
                 _settings.BreezeStrength = _strengthSlider.Value;
                 QwenNarrator.SaveSettings(_cacheDir, _settings);
                 TakeCastRows();
+                if (!_scriptDirty)
+                {
+                    // Chapters scripted in the background since this window opened stay scripted.
+                    var now = QwenNarrator.LoadCast(_cacheDir, _book);
+                    _cast.QuoteScript = now.QuoteScript;
+                    _cast.QuoteCues = now.QuoteCues;
+                    _cast.Aliases = now.Aliases;
+                }
                 QwenNarrator.SaveCast(_cacheDir, _book, _cast);
                 _scriptDirty = false;
                 // The other narrator picked at the top: Read Aloud reads with it from now on.

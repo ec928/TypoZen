@@ -653,6 +653,7 @@ function maybeAutoScriptChapterAt(bi, checkImminentNext) {
         _bgScriptingChapter = false;
     }
     readBarPaint();
+    if (_readingList && !(blockBeingRead(_readingList[bi]) >= 0)) return false;      // reading on from a document no longer on screen
     if (!_narrAutoSmartCast || _narrPrivate || !_narrCast || !Object.keys(_narrCast).length || !(bi >= 0)) return false;
     const bounds = chapterBoundsAt(bi);
     let triggered = scriptChapterRange(bounds.start, bounds.end);

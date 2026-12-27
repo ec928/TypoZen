@@ -241,6 +241,7 @@
                 try { DocumentModel.fromMarkdown(sourceEditor.value); } catch (eM) {
                     window.tzLogException('fromMarkdown source input', eM);
                 }
+                rereadMarksSoon();
                 HistoryManager.snapshot();
                 updateStatsNow();
                 scheduleSpellCheck();
@@ -706,6 +707,9 @@
             // Its look is put on before it is, and starts corrections to the last document's place (applySpacing).
             forgetReadingAnchor();
             tzForgetImages();
+            // Asked about the last document: OK put its line, link or table into this one.
+            if (!document.getElementById('linkModal').hidden) closeLinkModal();
+            if (document.getElementById('tableModal').style.display === 'flex') closeTableModal();
             marksNewDocument();
             recoveryDocumentLoaded();
             _lastProgressPosted = -1;
@@ -720,8 +724,8 @@
         }
 
         /** Tell the host something about the document on the page. It drops what is about the last one (AboutShown). */
-        function postAboutDocument(msg) {
-            postMsg(msg + '|gen=' + (window.__shownGen || 0));
+        function postAboutDocument(msg, gen) {
+            postMsg(msg + '|gen=' + (gen == null ? window.__shownGen || 0 : gen));
         }
 
         /** "<url>|at=12|dirty=1" as { url, at, dirty }: the address, and what goes with it, as text. */
@@ -1009,13 +1013,15 @@
             },
             'save_success': function () {
                 state.lastSavedContent = _hostText;      // not what is here now: letters typed as it was written are not in it
+                marksSaved();
                 updateStatsNow();
             },
             'save_noted:': function (text) {
                 handleSaveNoted('save_noted:' + text);
             },
             'export_html': function () {
-                generateExportHtml().then(function (html) { postMsg('export_html_content:' + html); })
+                const gen = window.__shownGen || 0;
+                generateExportHtml().then(function (html) { postAboutDocument('export_html_content:' + html, gen); })
                     .catch(function (e) { window.tzLogException('export as HTML', e); });
             },
             'table:': function (text) {
@@ -1649,21 +1655,21 @@
             },
             'read_aloud_stop': function () {
                 // The host cannot go on with this reading: another page is on screen, or the voice failed.
-                if (readingUnderway()) stopReading();
+                stopIfReading();
             },
             'read_aloud_hold:': function (cmd) {
                 // The Voice Sampler opened (on) or closed (off).
                 window.holdReading(cmd.endsWith("on"));
             },
             'narrate_failed:': function (cmd) {
-                if (window.narrateFailed) window.narrateFailed(cmd.substring(15));
+                if (window.narrateFailed && _narrStarting) window.narrateFailed(cmd.substring(15));
             },
             'narrator_starting:': function (cmd) {
                 if (window.setNarratorStarting) window.setNarratorStarting(cmd.substring(18));
             },
             'narrate:': function (cmd) {
-                // The sidecar is up; the page does the rest.
-                if (typeof window.startQwenNarration === 'function') {
+                // The sidecar is up; the page that asked does the rest.
+                if (typeof window.startQwenNarration === 'function' && _narrStarting) {
                     window.startQwenNarration(cmd.substring(8));
                 }
             },

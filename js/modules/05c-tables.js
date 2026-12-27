@@ -536,7 +536,7 @@
             return cells;
         }
         function joinTableRow(cells) { return '| ' + cells.join(' | ') + ' |'; }
-        function escapeCellPipes(md) { return String(md).replace(/(^|[^\\])\|/g, '$1\\|'); }
+        function escapeCellPipes(md) { return String(md).replace(/(?<!\\)\|/g, '\\|'); }
 
         /** Cells of a rendered table block, in order: { row, col, start, len, el }. Row 0 is the header. */
         function tableCellMap(el) {

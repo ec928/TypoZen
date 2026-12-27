@@ -352,14 +352,29 @@
             return textIndex(editor ? textNodesUnder(editor) : [], true);
         }
 
+        /** Is there a line break, or another cell or item, between these text nodes (one straight after the other)? */
+        function spaceBetween(a, b) {
+            const box = function (n) { return n.parentElement && n.parentElement.closest('td, th, li, p, div'); };
+            if (box(a) !== box(b)) return true;
+            const r = document.createRange();
+            r.setStartAfter(a); r.setEndBefore(b);
+            return !!r.cloneContents().querySelector('br');
+        }
+
         /** The words of some text nodes in one string, and where each character is. `lines`: a line break between blocks. */
         function textIndex(nodes, lines) {
             const parts = [];
             const map = []; // map[charIndex] = { node, offset }
             let lastBlock = null;
+            const book = DocumentModel.kind === 'epub';
             for (let i = 0; i < nodes.length; i++) {
                 const node = nodes[i];
                 const text = node.nodeValue;
+                // A book's text as htmlFragmentToText gives it: any run of space is one, and a new line or cell is one.
+                if (book && i && spaceBetween(nodes[i - 1], node) && !/\s$/.test(parts[parts.length - 1] || ' ')) {
+                    map.push({ node: node, offset: 0, boundary: true });
+                    parts.push(' ');
+                }
 
                 // Separate blocks with a newline. Without it the haystack ran every block
                 // together, so a query could match across a block boundary and the sidebar
@@ -374,8 +389,10 @@
                 lastBlock = block;
 
                 for (let j = 0; j < text.length; j++) {
+                    const space = book && /\s/.test(text.charAt(j));
+                    if (space && /\s$/.test(parts[parts.length - 1] || ' ')) continue;
                     map.push({ node: node, offset: j });
-                    parts.push(text.charAt(j));
+                    parts.push(space ? ' ' : text.charAt(j));
                 }
             }
             return { haystack: parts.join(''), map: map };
@@ -437,7 +454,8 @@
         }
 
         function isWordChar(ch) {
-            return ch && /[A-Za-z0-9_]/.test(ch);
+            // In every alphabet, or "cole" is a word of its own in "école". Not where words are written without spaces.
+            return ch && /[\p{L}\p{M}\p{N}_]/u.test(ch) && !/[\p{sc=Han}\p{sc=Hiragana}\p{sc=Katakana}\p{sc=Thai}\p{sc=Lao}\p{sc=Khmer}\p{sc=Myanmar}]/u.test(ch);
         }
 
         function findAllIndices(haystack, query, opts) {

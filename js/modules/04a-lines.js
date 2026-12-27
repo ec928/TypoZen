@@ -212,11 +212,15 @@
             return { raw: String(md), addedLength: pastedVis.length };
         }
 
-        /** Takes out bold, links and so on with nothing left in them. */
+        /**
+         * Takes out bold, links and so on with nothing left in them. Cutting the words after a caret at the
+         * start of "**The Focus:** text" leaves an empty <strong>, which saved as "****" and hid a heading's
+         * or list's marker from structuralMarkerOnly.
+         */
         function dropEmptyMarks(el) {
-            const marks = el.querySelectorAll('strong, b, em, i, del, s, strike, code, mark, u, a');
+            const marks = el.querySelectorAll('strong, b, em, i, del, s, strike, code, mark, u, a:not([id]):not([name])');
             for (let i = marks.length - 1; i >= 0; i--) {
-                if (!marks[i].textContent && !marks[i].querySelector('img, br')) marks[i].remove();
+                if (!marks[i].textContent && !marks[i].querySelector('img, br, input') && !marks[i].closest('pre')) marks[i].remove();
             }
         }
 
@@ -236,7 +240,7 @@
          */
         function partialLineMarkdown(raw, start, end, pics) {
             raw = String(raw == null ? '' : raw);
-            if (raw.indexOf('\n') >= 0) return null;
+            if (raw.indexOf('\n') >= 0) return pics ? null : partialCellMarkdown(raw, start, end);
             const make = function (r) {
                 const el = document.createElement('div');
                 el.className = 'block';
@@ -296,6 +300,20 @@
             const check = make(md);
             if (pics && check.querySelectorAll('img').length !== kept) return null;
             return sameVisibleText(check.textContent, want.slice(lead.length)) ? lead + md : null;
+        }
+
+        /** The same for a part of one table cell; null when it is not in one, or the cell does not read the same as a line (<br>). */
+        function partialCellMarkdown(raw, start, end) {
+            const table = parseTableMarkdown(raw);
+            if (!table) return null;
+            const el = document.createElement('div');
+            renderBlockPreview(el, raw);
+            const at = tableCellMap(el).find(function (c) { return start >= c.start && end <= c.start + c.len; });
+            const cell = at && (at.row ? table.rows[at.row - 1] : table.header)[at.col];
+            if (!cell) return null;
+            const line = document.createElement('div');
+            renderBlockPreview(line, cell);
+            return sameVisibleText(line.textContent, at.el.textContent) ? partialLineMarkdown(cell, start - at.start, end - at.start) : null;
         }
 
         // ---- Deleting across a table or code block edge (0.20.9, Ed: "like normal apps") ----
@@ -418,7 +436,7 @@
                 head.setEnd(pf0.node, pf0.offset);
                 head.deleteContents();
                 // The bold (or code, or link) all of whose words went: "****" was left in the file.
-                removeEmptyInlineMarks(f);
+                dropEmptyMarks(f);
                 let md0 = null;
                 md0 = blockHtmlToMarkdown(f);
                 if (md0 == null) return null;
@@ -462,7 +480,7 @@
             }
             const textHost = host.querySelector('.task-text') || host;
             nodes.forEach(function (nd) { textHost.appendChild(nd); });
-            removeEmptyInlineMarks(a);
+            dropEmptyMarks(a);
             mergeAdjacentInline(a);
             let md = null;
             md = blockHtmlToMarkdown(a);

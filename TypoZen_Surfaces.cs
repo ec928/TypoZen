@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Threading;
@@ -18,11 +19,12 @@ namespace TypoZen
 
         private void ShowSurface(Surface to)
         {
-            if (to == Surface.Editor) TakeFocusFromOtherViews();
+            if (to == Surface.Editor) { LoadDeadPageAgain(); TakeFocusFromOtherViews(); }
             // The Library covers a reading; anything else ends it.
             if (to == Surface.Library) HidePdfSurface();
             else if (to != Surface.Pdf) LeavePdfSurface();
             else if (!_pdfSurfaceVisible && !_librarySurfaceVisible) EndReadingOn(_webView);
+            if (to == Surface.Native) EndReading();
             if (to != Surface.Library) HideLibrarySurface();
 
             _pdfSurfaceVisible = to == Surface.Pdf;
@@ -178,6 +180,9 @@ namespace TypoZen
             UpdateSearchModeStatus();
             _pdfPageReady = false;
             _pdfGen++;
+            // Its exports go with it: their progress window waited for a page that is gone.
+            foreach (var job in new List<PdfExportJob>(_pdfExportJobs.Values))
+                Later(() => PdfExportFinish(job, new Dictionary<string, object> { { "cancelled", true } }));
             var tcs = _pdfReadyTcs;
             _pdfReadyTcs = null;
             if (tcs != null) tcs.TrySetResult(false);

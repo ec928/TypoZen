@@ -589,7 +589,11 @@ function tzDecodeUrl(s, otherwise) {
             // To the top of the view, which is where hardLineFromSourceScrollTop reads it.
             sourceEditor.scrollToOffset(pos, 0);
             if (mainContainer) mainContainer.scrollTop = 0;
+            sourceEditor.topLine();         // it scrolls when next asked where things are
+            _sourcePut = { line: line, top: sourceEditor.scrollTop, length: text.length };
         }
+        // The line Source was last put at, and where that left it. One near the end cannot go to the top.
+        let _sourcePut = null;
 
         /**
          * The hard line at the top of Source's view (the one scrollSourceToHardLine puts
@@ -599,13 +603,9 @@ function tzDecodeUrl(s, otherwise) {
         function hardLineFromSourceScrollTop() {
             if (!sourceEditor) return 1;
             const text = sourceEditor.value || '';
-            const total = countHardLines(text);
-            const max = Math.max(0, sourceEditor.scrollHeight - sourceEditor.clientHeight);
-            const st = sourceEditor.scrollTop || 0;
-            if (total <= 1 || max <= 0) return 1;
-            if (st <= 2) return 1;
-            if (st >= max - 2) return total;
-            return Math.max(1, Math.min(total, sourceEditor.topLine()));
+            // Not scrolled or changed since it was put there: that line, which a short file or its end cannot show at the top.
+            if (_sourcePut && _sourcePut.length === text.length && Math.abs((sourceEditor.scrollTop || 0) - _sourcePut.top) <= 2) return _sourcePut.line;
+            return Math.max(1, Math.min(countHardLines(text), sourceEditor.topLine()));
         }
 
 

@@ -87,6 +87,7 @@
                 // Different document: bookmark fingerprints cached for the old one are not
                 // this one, and block count alone cannot always tell them apart.
                 invalidateMarkCaches();
+                resolveMarksAfterDocumentLoad();
                 setTimeout(function () { updateStatsNow(); }, 0);
                 scheduleSpellCheck();
                 return;
@@ -115,9 +116,10 @@
             syncModeSurface();
             postViewState(currentViewState());
             invalidateSearchForDocumentChange();
-            // Fingerprints must be rebuilt against the document that just mounted, before
-            // resolveMarksAfterDocumentLoad reads them.
+            // Again, now that it is known whether this text is as saved (loadMarkdownContent
+            // did it before): fingerprints rebuilt against the document that just mounted.
             invalidateMarkCaches();
+            resolveMarksAfterDocumentLoad();
             updateStatsNow();
             scheduleSpellCheck();
         }

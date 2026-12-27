@@ -401,7 +401,7 @@ namespace TypoZen
         /// </summary>
         private static string RelativeToOpf(string fromDir, string opfDir, string href)
         {
-            string h = href.Split('#')[0];
+            string h = System.Net.WebUtility.HtmlDecode(href).Split('#')[0];
             try { h = Uri.UnescapeDataString(h); } catch (Exception fine) { Fault.Expected("a % that starts no escape", fine); }
             string full = Join(fromDir, h);
             if (opfDir.Length > 0 && full.StartsWith(opfDir, StringComparison.OrdinalIgnoreCase))
@@ -420,9 +420,9 @@ namespace TypoZen
         private static void ExtractIfStale(ZipArchive zip, string dir)
         {
             string stamp = Path.Combine(dir, ".typozen-stamp");
-            // "f1:" -- the extraction also unscrambles obfuscated fonts (RestoreObfuscatedFonts).
-            // A cache stamped before that holds them still scrambled, so it must not match.
-            string want = "f1:" + zip.Entries.Count + ":" + zip.Entries.Sum(e => (long)e.Length);
+            // "f2:" -- the extraction also unscrambles obfuscated fonts (RestoreObfuscatedFonts), and "&amp;" in a
+            // file's name is read. A cache stamped before that must not match.
+            string want = "f2:" + zip.Entries.Count + ":" + zip.Entries.Sum(e => (long)e.Length);
             if (File.Exists(stamp))
             {
                 try { if (File.ReadAllText(stamp) == want) return; } catch (Exception fault) { Fault.Report(fault); }
@@ -607,7 +607,7 @@ namespace TypoZen
         private static string Attr(string tag, string name)
         {
             var m = Regex.Match(tag, "\\b" + name + "\\s*=\\s*\"([^\"]*)\"", RegexOptions.IgnoreCase);
-            return m.Success ? m.Groups[1].Value : null;
+            return m.Success ? System.Net.WebUtility.HtmlDecode(m.Groups[1].Value) : null;      // "&amp;" in a file's name
         }
 
         private static string MetaOf(string opfXml, string tag)

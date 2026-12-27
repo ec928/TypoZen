@@ -109,7 +109,7 @@ try {
     });
     const checkMarks = async () => {
         await new Promise(r => setTimeout(r, 700));
-        const wrong = await page.evaluate(() => _marks.filter(m => m.block >= 0 && m.e > m.s).map(m => {
+        const wrong = await page.evaluate(() => _marks.filter(m => m.block >= 0 && m.e > m.s && /^L\d+$/.test(m.name)).map(m => {
             const raw = (DocumentModel.blocks[m.block] || { raw: '' }).raw, own = DocumentModel.blocks.findIndex(b => b.raw.startsWith(m.name + ' '));
             return own >= 0 && (own !== m.block || raw.slice(m.s, m.e) !== m.name) ? m.name + ' is line ' + own + ', its mark ' + m.block + ' [' + raw.slice(m.s, m.e) + ']' : '';
         }).filter(Boolean));
@@ -134,7 +134,15 @@ try {
             const at = clean(v.lines).findIndex((l, i) => l !== before[i]);
             if (!v.f || at < last.s[0] - 1 || at > last.e[0] + 1) problem('a letter after ' + last.name + ' turned the page went elsewhere', at + ', want ' + last.s[0]);
         }
-        if (!v.a || !v.f) { problem('no caret in the document'); await clickSomewhere(); await settled(page); v = await read(); if (!v.a) break; continue; }
+        // The line with the caret was drawn again: no caret is on the page, and the next letter must still go to that line, or, before
+        // anything was clicked, to one on screen.
+        if (!v.a || !v.f) {
+            const before = clean(v.lines), seen = await page.evaluate(() => [...editor.querySelectorAll('.block[data-model-index]')].filter(b => { const r = b.getBoundingClientRect(); return r.right > 0 && r.left < innerWidth && r.bottom > 0 && r.top < innerHeight; }).map(b => +b.dataset.modelIndex));
+            await kb.type('q'); await settled(page); v = await read();
+            const at = clean(v.lines).findIndex((l, i) => l !== before[i]);
+            if (!v.f || (!seen.includes(at) && !(last.s && at >= last.s[0] - 1 && at <= last.e[0] + 1))) { problem('no caret, and a letter went to line ' + at, 'on screen ' + seen[0] + '-' + seen[seen.length - 1] + ', last at ' + last.s); await clickSomewhere(); await settled(page); v = await read(); if (!v.a) break; }
+            log.push('no caret, q in line ' + at); continue;
+        }
         const L = clean(v.lines);
         let [s, e] = cmp(v.a, v.f) <= 0 ? [v.a, v.f] : [v.f, v.a];
         const sel = cmp(s, e) !== 0, was = s.join(':') + (sel ? '-' + e.join(':') : '');
@@ -183,6 +191,9 @@ try {
             const t = pick([['one'], ['one', 'two'], ['one', '', 'three'], ['one', 'two', 'three', 'four'],
                 ['Please reply before Friday afternoon.', '', 'Details below.', '', 'Please reply before Friday afternoon.']]);
             name = 'paste ' + t.length; run = async () => { await page.evaluate(x => navigator.clipboard.writeText(x), t.join('\n')); await chord(['Control'], 'v'); }; want = cut(t);
+        } else if (k < 87) {        // the caret is left after the words, where the next letter goes (2026-12-27)
+            if (!sel || s[0] !== e[0] || unseen) continue;
+            name = 'highlight'; run = () => page.evaluate(() => annotateSelection()); want = { lines: L, caret: e };
         } else if (k < 88) { if (!sel) continue; name = 'Ctrl+X'; run = () => chord(['Control'], 'x'); want = cut(['']); }
         else if (k < 93) { const n = 1 + int(3); name = 'undo then redo x' + n; run = async () => { for (let i = 0; i < n; i++) await chord(['Control'], 'z'); await settled(page); for (let i = 0; i < n; i++) await chord(['Control'], 'y'); }; want = { lines: L, caret: null }; if (!log.some(x => /type|Enter|paste/.test(x))) continue; }
         else if (k < 95) { const key = pick(['PageDown', 'PageUp']); name = key; run = () => kb.press(key); want = { lines: L, caret: null }; }

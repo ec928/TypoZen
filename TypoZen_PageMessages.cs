@@ -70,7 +70,7 @@ namespace TypoZen
                     { "image_data_req:", MsgImageDataReq },
                     { "paste_plain", MsgPastePlain },
                     { "image_paste:", MsgImagePaste },
-                    { "export_html_content:", MsgExportHtmlContent },
+                    { "export_html_content:", AboutShown(MsgExportHtmlContent) },
                     { "menu_access:", MsgMenuAccess },
                     { "book_position:", AboutShown(MsgBookPosition) },
                     { "define:", msg => AnswerDefinition(msg.Substring(7).Trim()) },
@@ -233,7 +233,9 @@ namespace TypoZen
         {
             // "Reading scanned pages 3 of 12", or why they cannot be read (10-pdf.js).
             string text = msg.Substring(15);
-            if (_lblChapter != null && ActiveIsPdf()) _lblChapter.Text = text;
+            if (_lblChapter == null || !ActiveIsPdf()) return;
+            _lblChapter.Text = text;
+            _lblChapter.Visibility = text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
         }
 
         private void MsgPdfExportDone(string msg)
@@ -353,6 +355,9 @@ namespace TypoZen
         private void MsgReady(string msg)
         {
             Program.PerfMark("page reported ready (template JS initialised)");
+            _editorPageLoading = false;
+            // Loaded again, and another page is on screen by now, which would get what follows: once more when next shown.
+            if (_editorReady && (_pdfSurfaceVisible || _nativeSurfaceVisible)) { _editorPageDead = true; return; }
             var prefs = LoadHostPrefs();
             bool savedBefore = File.Exists(PrefsPath());
             string lastFilePath = prefs.LastFilePath;
@@ -386,6 +391,15 @@ namespace TypoZen
             }
 
             ApplyRestoredViewSettings(true);   // the page is ready
+
+            // Loaded again after it died: the tabs are here, and the one on screen goes back on it.
+            if (_editorReady)
+            {
+                InvalidateEnginePageLoad();         // nothing is on it, whatever was there before
+                SendMsg("restore_prefs:" + prefs.ToJson());
+                if (SurfaceOf(ActiveTab()) == Surface.Editor) Later(() => ShowTab(ActiveTab()));
+                return;
+            }
 
             // Document tabs: start with one buffer
             EnsureAtLeastOneTab();

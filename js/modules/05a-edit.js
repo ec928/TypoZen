@@ -201,6 +201,8 @@
                     const same = Math.min(old.length, now.length);
                     for (let i = 0; i < same; i++) if (old[i] !== now[i]) writeLine(from + i, now[i]);
                     if (old.length !== now.length) spliceLines(from + same, old.length - same, now.slice(same));
+                    // Not for a tick in a box, which says no place for the caret: the caret's line would be drawn again under it.
+                    if (edit.caret || edit.select || edit.reload) redrawBoldAcross(from, from + now.length);
                 }
                 place();
             }, edit);
@@ -327,6 +329,14 @@
          * (placeCaret's offset and pics).
          */
         function cutLine(block, range) {
+            // Bold that runs on from or to another line, and no other mark to cut: the Markdown is cut as it is.
+            const p = boldRunsOn(block) && pointInLine(range.startContainer, range.startOffset);
+            if (p) {
+                const raw = documentLines()[p.index], runs = visibleRunsOfRaw(raw, p.index), q = pointInLine(range.endContainer, range.endOffset);
+                const head = raw.slice(0, rawOffsetOfVisible(runs, p.offset)), tail = raw.slice(rawOffsetOfVisible(runs, q.offset));
+                const cut = raw.slice(head.length, raw.length - tail.length);
+                if (cut.indexOf('*') < 0 && boldMarkersIn(raw) < 2 && !/[`~_[\]\\]|(?:^|[^*])\*(?!\*)/.test(raw)) return { whole: head + tail, head: head, tail: tail, at: { offset: p.offset, pics: p.pics } };
+            }
             const copy = block.cloneNode(true);
             copy._tzSaid = block._tzSaid;
             const twin = function (node) {
@@ -339,7 +349,7 @@
             r.setEnd(twin(range.endContainer), range.endOffset);
             if (!r.collapsed) {
                 r.deleteContents();
-                removeEmptyInlineMarks(copy);
+                dropEmptyMarks(copy);
             }
             const whole = coerceBlockRaw(blockHtmlToMarkdown(copy));
             const rest = document.createRange();
@@ -347,7 +357,7 @@
             rest.setStart(r.startContainer, r.startOffset);
             const tail = tailRangeToMarkdown(rest);
             rest.deleteContents();
-            removeEmptyInlineMarks(copy);
+            dropEmptyMarks(copy);
             return { whole: whole, head: coerceBlockRaw(blockHtmlToMarkdown(copy)), tail: tail, at: endOfLinePoint(copy) };
         }
 
@@ -414,21 +424,6 @@
         }
 
         /**
-         * Formatting the caret sat at the start of, now with nothing in it. Cutting the
-         * words after a caret at the start of "**The Focus:** text" leaves an empty
-         * <strong>, which saved as "****" and hid a heading's or list's marker from
-         * structuralMarkerOnly.
-         */
-        function removeEmptyInlineMarks(block) {
-            const marks = block.querySelectorAll('strong, b, em, i, del, s, strike, code, mark, u, a[href]:not([id]):not([name])');
-            for (let i = marks.length - 1; i >= 0; i--) {
-                const m = marks[i];
-                if (m.closest('pre')) continue;
-                if ((m.textContent || '') === '' && !m.querySelector('img, br, input')) m.remove();
-            }
-        }
-
-        /**
          * What Enter carries down to the new line, as Markdown. It was the range's plain text,
          * so everything after the caret lost its bold, italics and code, a link lost its
          * address, and an image was deleted. Plain text stays exactly as it was: the
@@ -449,7 +444,7 @@
             const box = document.createElement('div');
             box.appendChild(tailRange.cloneContents());
             // At the end of bold the copy starts with an empty <strong>: "****" on the new line.
-            removeEmptyInlineMarks(box);
+            dropEmptyMarks(box);
             if (!box.querySelector('strong,b,em,i,del,s,strike,code,a,img')) return asWritten(text);
             // The clone keeps the block's own wrappers (<h1>, <ul><li>, <blockquote>...), and
             // the tail is a plain new line: take what is inside them.

@@ -431,7 +431,8 @@
                             if (!window.tzOverwrite || from !== to || text.length !== 1) return false;
                             const line = v.state.doc.lineAt(from);
                             if (from >= line.to) return false;
-                            v.dispatch({ changes: { from, to: from + 1, insert: text },
+                            const next = line.text.codePointAt(from - line.from) > 0xFFFF ? 2 : 1;      // a whole emoji
+                            v.dispatch({ changes: { from, to: from + next, insert: text },
                                 selection: { anchor: from + 1 }, scrollIntoView: true, userEvent: 'input.type' });
                             return true;
                         }),

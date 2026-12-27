@@ -36,6 +36,7 @@ namespace TypoZen
         private string _libraryFolder;                 // null = not read from settings yet
         private List<LibraryBook> _libraryBooks;       // the last complete list
         private string _libraryBooksFolder;            // the folder that list came from
+        private readonly HashSet<string> _libraryFound = new HashSet<string>(StringComparer.OrdinalIgnoreCase);   // shown by the scan under way
         private CancellationTokenSource _libraryScanCts;
         private bool _libraryScanning;
         private int _libraryScanDone, _libraryScanTotal;
@@ -582,8 +583,9 @@ namespace TypoZen
         /// <summary>Only paths the catalogue holds: the page names books, not arbitrary files.</summary>
         private bool IsLibraryBookPath(string path)
         {
-            if (string.IsNullOrEmpty(path) || _libraryBooks == null) return false;
-            foreach (var b in _libraryBooks)
+            if (string.IsNullOrEmpty(path)) return false;
+            if (_libraryFound.Contains(path)) return true;
+            if (_libraryBooks != null) foreach (var b in _libraryBooks)
                 if (b != null && string.Equals(b.path, path, StringComparison.OrdinalIgnoreCase)) return true;
             return false;
         }
@@ -809,6 +811,7 @@ namespace TypoZen
                 && string.Equals(_libraryBooksFolder, folder, StringComparison.OrdinalIgnoreCase))
                 ? new List<LibraryBook>(_libraryBooks) : null;
             _libraryScanning = true;
+            _libraryFound.Clear();
             _libraryScanDone = 0;
             _libraryScanTotal = 0;
             PushLibraryState();
@@ -836,6 +839,7 @@ namespace TypoZen
                             if (cts != _libraryScanCts) return;
                             _libraryScanDone = done;
                             _libraryScanTotal = total;
+                            foreach (var b in batch) _libraryFound.Add(b.path);
                             PostLibrary("lib_add:" + json);
                             PushLibraryState();
                         }));

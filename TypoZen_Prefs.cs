@@ -6,6 +6,7 @@ using System.Text;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Threading;
+using WinForms = System.Windows.Forms;
 
 namespace TypoZen
 {
@@ -314,9 +315,32 @@ namespace TypoZen
                     Left = _prefs.Left;
                     Top = _prefs.Top;
                 }
+                // Saved on a larger screen: made to fit the one it is on now.
+                bool placed = WindowStartupLocation == WindowStartupLocation.Manual;
+                Rect wa = WorkAreaAt(placed ? new Rect(Left, Top, Width, Height) : SystemParameters.WorkArea);
+                Width = Math.Min(Width, wa.Width);
+                Height = Math.Min(Height, wa.Height);
+                if (placed)
+                {
+                    Left = Math.Max(wa.Left, Math.Min(Left, wa.Right - Width));
+                    Top = Math.Max(wa.Top, Math.Min(Top, wa.Bottom - Height));
+                }
             }
             else ApplyDefaultWindowBounds();
             if (_prefs.State == "Maximized") WindowState = WindowState.Maximized;
+        }
+
+        /// <summary>How far a window put against the edge of the screen by Windows reaches past it.</summary>
+        private const double SnapEdge = 8;
+
+        /// <summary>The work area of the screen a window there is on, that edge with it. Before the window has a handle.</summary>
+        private static Rect WorkAreaAt(Rect r)
+        {
+            double k = WinForms.Screen.PrimaryScreen.Bounds.Width / SystemParameters.PrimaryScreenWidth;
+            var a = WinForms.Screen.FromRectangle(new System.Drawing.Rectangle((int)(r.X * k), (int)(r.Y * k), (int)(r.Width * k), (int)(r.Height * k))).WorkingArea;
+            var area = new Rect(a.X / k, a.Y / k, a.Width / k, a.Height / k);
+            area.Inflate(SnapEdge, SnapEdge);
+            return area;
         }
 
         private DispatcherTimer _windowStateSaveTimer;

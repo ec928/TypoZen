@@ -23,6 +23,7 @@
                 if (restLines.some(function (l) { return String(l).length > 0; })) return null;
                 raw = first;
             }
+            if (isThematicBreakLine(raw)) return null;          // "* * *"
             const mLead = raw.match(/^([ \t]*)/);
             let lead = mLead ? mLead[1] : '';
             lead = lead.replace(/\t/g, '  ');
@@ -131,14 +132,19 @@
             return pad + bullet + ' ' + body;
         }
 
-        /** Change list indent by delta (±1). No-op if not a list line. Clamps 0..LIST_MAX_INDENT. */
+        /** Change list indent by delta (±1), the marker as it is written. No-op if not a list line, or at 0 or LIST_MAX_INDENT. */
         function indentListLine(raw, delta) {
             const p = parseListLine(raw);
-            if (!p) return String(raw == null ? '' : raw);
-            p.indent = (p.indent | 0) + (delta | 0);
-            if (p.indent < 0) p.indent = 0;
-            if (p.indent > LIST_MAX_INDENT) p.indent = LIST_MAX_INDENT;
-            return formatListLine(p);
+            raw = String(raw == null ? '' : raw);
+            if (!p || p.indent + delta < 0 || p.indent + delta > LIST_MAX_INDENT) return raw;
+            const lead = /^[ \t]*/.exec(raw)[0], tabs = /\t$/.test(lead);
+            return (delta > 0 ? lead + (tabs ? '\t' : listIndentPad(1)) : p.indent + delta ? lead.slice(0, tabs ? -1 : -LIST_INDENT_SPACES) : '') + raw.slice(lead.length);
+        }
+
+        /** Another item like this one, its indent and marker as they are written: the number given, and no tick. */
+        function listLineLike(raw, num, body) {
+            const m = /^([ \t]*)(?:([-*+]\s+)(\[[ xX]\]\s?)?|\d+(\.\s*))/.exec(raw);
+            return m[1] + (m[2] ? m[2] + (m[3] ? '[ ] ' : '') : num + (m[4].length > 1 ? m[4] : '. ')) + body;
         }
 
         /** Strip marker only (keep indent spaces removed with marker → body only for format toggles). */
@@ -152,10 +158,7 @@
         function stripBlockPrefix(text) {
             const listBody = stripListMarkerKeepBody(text);
             if (listBody != null) return listBody;
-            return String(text || '')
-                .replace(/^#{1,6}\s+/, '')
-                .replace(/^>\s+/, '')
-                .trim();
+            return lineParts(text || '').body.trim();
         }
 
         /** Pad string for list indent level (for blockHtmlToMarkdown). */

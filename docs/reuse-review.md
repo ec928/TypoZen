@@ -3,7 +3,7 @@
 What each release added, looked at one by one before it is built: is there already a function for this job? `docs/releasing.md`,
 "What to test". The newest is first. `node tests/reuse-review.mjs` lists what is new and prints the heading.
 
-## 0.33.9 since v0.33.9: 47 new, code c7cfce36
+## 0.33.9 since v0.33.9: 71 new, code aa1f4c58
 
 Installed on Ed's PC only, not released. About 740 lines fewer: the test code that only the archived tests used.
 
@@ -47,6 +47,19 @@ Installed on Ed's PC only, not released. About 740 lines fewer: the test code th
 - `over` in `fetchDocument`: is this load still the one wanted, asked when it lands and when it fails.
 - `showPlace`: `postBookProgress` and `postChapterLabel` together, for when Word's pages scroll or have just been laid out.
 - `indexOf` in `highlightModelMatchInMountedDom`: a line's number, which Word's pages keep under another name. The same painter does both.
+- `CarryBookmarksTo`: the lines a document's Save As had; a PDF's has them now too.
+- `EditorPageFailed`, `LoadDeadPageAgain`: a page that crashed is loaded again by the start's own path, "ready", which skips the session.
+- `WorkAreaAt`: the screen at a place, before the window has a handle; `WorkAreaOfWindow` needs one.
+- `ToggleReading`, `EndReading`, `ReadingBook`: Start/Stop was sent from four places, each to the page on screen; which document is being read was
+  taken from the one on screen in six.
+- `StopBackground`: ends the casts being written unseen. Nothing could.
+- `MainPart`, `NoteAnchor`, `ListStart`, `SymbolText` in the Word reader: each used by the Reader and Print Layout alike. `Glyph`: the table was inside
+  `BulletMarkerClass`, which now asks it as well.
+- `spaceBetween` (`box`): whether two pieces of a page's text have a gap between them, for the one search index.
+- `marksSaved`, `rereadMarksSoon`: a bookmark's words in the file kept beside its words now, and Source's edits settled by the same function as Preview's.
+- `listLineLike`: a new item in the marks and spacing of the one above, which Enter, Tab and paste each built.
+- `partialCellMarkdown`: part of a cell copied as Markdown, with the serializer that saves it.
+- `shownInCell`: a cell's text as drawn, for every offset taken in a cell. `boldRunsOn`: is this line drawn with bold from its neighbour.
 
 ## 0.33.9 since v0.33.8: 85 new, code 1dcd63bf
 

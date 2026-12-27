@@ -469,7 +469,6 @@ namespace TypoZen
                     Hide();
                     _webView.Visible = false;            // a page on screen cannot be suspended
                     var core = _webView.CoreWebView2;
-                    core.ProcessFailed += (s2, e2) => { if (_waiting) LeaveWaiting(); };
                     core.MemoryUsageTargetLevel = CoreWebView2MemoryUsageTargetLevel.Low;
                     bool asleep = await core.TrySuspendAsync();
                     if (!_waiting) { core.Resume(); return; }

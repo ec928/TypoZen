@@ -21,8 +21,8 @@ namespace TypoZen
     {
         private void HookReadAloudMenu()
         {
-            BindClick("btnReadAloud", (s, e) => SendMsg("cmd:read_aloud_doc"));
-            BindClick("mReadAloud", (s, e) => SendMsg("cmd:read_aloud_doc"));
+            BindClick("btnReadAloud", (s, e) => ToggleReading());
+            BindClick("mReadAloud", (s, e) => ToggleReading());
             BindClick("mConfigureSpeed", (s, e) => ShowVoiceSampler());
             // Speed's one home: built from the setting each time Read Aloud opens, so its tick and
             // its header always show the speed in use (the reading bar steps the same list).
@@ -119,9 +119,9 @@ namespace TypoZen
         private void ScriptChapter(string payload)
         {
             if (SuppressDocumentTraces()) { SendMsg("cmd:narrator_script_done"); return; }
-            string book = _currentFilePath;
+            string book = ReadingBook();
             GeminiDirector.ScriptChapterInBackground(CacheDir(), book, payload,
-                merged => Later(() => { if (_currentFilePath == book && !SuppressDocumentTraces()) SendMsg("cmd:narrator_script_merge:" + merged); }),
+                merged => Later(() => { if (ReadingBook() == book && !SuppressDocumentTraces()) SendToAllPages("cmd:narrator_script_merge:" + merged); }),
                 // Every way out, so the read bar does not keep saying "Scripting..." after a failure, a
                 // missing key, or a chapter with nothing to script.
                 () => Later(() => SendToAllPages("cmd:narrator_script_done")));
@@ -146,7 +146,28 @@ namespace TypoZen
             _narrateRequest++;                              // a narrate still waiting is cancelled
             ShowReadAloudTransport("idle");
             TypoZen_TTS.Stop();
+            if (_readBook != _currentFilePath && ChosenNarrator() != null) SendNarratorSettings();     // the cast of the book on screen now
         }
+
+        /// <summary>Start Reading, and Stop; over the Library there is only what is being read to stop.</summary>
+        private void ToggleReading()
+        {
+            if (_nativeSurfaceVisible) EndReading();
+            else SendMsg("cmd:read_aloud_doc");
+        }
+
+        /// <summary>Whatever is being read ends, whichever page is reading it.</summary>
+        private void EndReading()
+        {
+            if (!_readBarLive) return;
+            SendToAllPages("cmd:read_aloud_stop");
+            ReadingEnded();
+        }
+
+        // The document being read. A reading goes on when another tab is shown, and its cast and its
+        // chapters' scripts are its own document's, not those of the one on screen.
+        private string _readBook;
+        private string ReadingBook() { return _readBarLive ? _readBook : _currentFilePath; }
 
         /// <summary>
         /// The page that is reading is leaving the screen for another page: its reading ends there. It
@@ -183,20 +204,20 @@ namespace TypoZen
                 var engine = ChosenNarrator() ?? QwenNarrator.Engine;
                 bool up = await engine.EnsureRunning(CacheDir(), _appDir, m => NarratorStatus(m, true), CancellationToken.None);
                 if (request != _narrateRequest) return;
+                // Another voice chosen while this one loaded: the other narrator reads, or the page already does.
+                if (ChosenNarrator() == null) return;
+                if (ChosenNarrator() != engine) { StartQwenNarration(); return; }
                 if (!up)
                 {
                     // The bar stays, saying why, with Retry and Close: a failure that just
                     // vanished read as nothing having happened.
                     NarratorFailed();
                     string why = _narrLastSay ?? "";
-                    Later(() => SendMsg("cmd:narrate_failed:" + why));
+                    Later(() => SendToAllPages("cmd:narrate_failed:" + why));
                     return;
                 }
-                // The other narrator chosen while this one loaded: read with that one instead.
-                if (ChosenNarrator() != null && ChosenNarrator() != engine) { StartQwenNarration(); return; }
-                if (ChosenNarrator() == null) return;           // a non-narrator voice chosen meanwhile
                 SendNarratorSettings();
-                SendMsg("cmd:narrate:" + engine.BaseUrl);
+                SendToAllPages("cmd:narrate:" + engine.BaseUrl);         // the page that asked may be under the Library
             }
             catch (Exception ex) { LogFault("start narration", ex); }
         }
@@ -217,7 +238,7 @@ namespace TypoZen
                 var narrator = ChosenNarrator();
                 if (narrator == null || (!chosen && !IsBookPath(book)) || !narrator.Installed(CacheDir(), _appDir)) return;
                 bool up = await narrator.EnsureRunning(CacheDir(), _appDir, m => NarratorStatus(m, chosen), CancellationToken.None);
-                if (!up) { NarratorFailed(); return; }
+                if (!up) { if (ChosenNarrator() == narrator) NarratorFailed(); return; }
                 if (!IsBookPath(book) || _currentFilePath != book || ChosenNarrator() != narrator) return;
                 SendNarratorSettings();
                 SendMsg("cmd:narrate_warm:" + narrator.BaseUrl);
@@ -280,10 +301,10 @@ namespace TypoZen
         {
             try
             {
-                SendMsg("cmd:narrator_settings:" + (ChosenNarrator() ?? QwenNarrator.Engine)
-                    .PageSettingsJson(CacheDir(), _currentFilePath, _ttsSpeed, SuppressDocumentTraces()));
-                SendMsg("cmd:narr_monitor:" + (NarrationMonitor.IsOpen ? "on" : "off"));
-                SendMsg("cmd:stop_at_chapter:" + (_stopAtChapter ? "on" : "off"));
+                SendToAllPages("cmd:narrator_settings:" + (ChosenNarrator() ?? QwenNarrator.Engine)
+                    .PageSettingsJson(CacheDir(), ReadingBook(), _ttsSpeed, SuppressDocumentTraces()));
+                SendToAllPages("cmd:narr_monitor:" + (NarrationMonitor.IsOpen ? "on" : "off"));
+                SendToAllPages("cmd:stop_at_chapter:" + (_stopAtChapter ? "on" : "off"));
             }
             catch (Exception ex) { LogFault("narrator settings", ex); }
         }
@@ -361,7 +382,7 @@ namespace TypoZen
             try
             {
                 string name;
-                if (QwenNarrator.LoadCast(CacheDir(), _currentFilePath).Names.TryGetValue(key, out name) && !string.IsNullOrWhiteSpace(name))
+                if (QwenNarrator.LoadCast(CacheDir(), ReadingBook()).Names.TryGetValue(key, out name) && !string.IsNullOrWhiteSpace(name))
                 {
                     int cut = name.IndexOf("  (");
                     return (cut > 0 ? name.Substring(0, cut) : name).Trim();
@@ -426,6 +447,7 @@ namespace TypoZen
                 btn.ToolTip = "Read aloud (the selection, or the page)";
                 _readAloudHold = false;
             }
+            if (reading && !_readBarLive) _readBook = _currentFilePath;
             _readBarLive = reading;
             PushReadBar();
         }
@@ -490,7 +512,7 @@ namespace TypoZen
                     { "show", _readBarLive }, { "paused", _readAloudHold }, { "voice", voice },
                     { "speed", _ttsSpeed }, { "chapter", _stopAtChapter }
                 };
-                SendMsg("cmd:read_bar:" + Json.Text(state));
+                SendToAllPages("cmd:read_bar:" + Json.Text(state));
             }
             catch (Exception ex) { LogFault("read bar", ex); }
         }

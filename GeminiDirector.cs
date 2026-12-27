@@ -91,6 +91,7 @@ namespace TypoZen
             public List<QuoteAttribution> Quotes = new List<QuoteAttribution>();
             public Dictionary<string, string> ResolvedAliases = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
             public string ModelUsed { get; set; }
+            public string Failed;           // why the rest of the dialogue was not mapped, or null
         }
 
         #region API Key Storage (DPAPI)
@@ -950,8 +951,9 @@ Remember to return ONLY the JSON object.",
                 {
                     Fault.Report(fault);
                     // If Phase 1 or an earlier batch already succeeded, keep what was gathered rather than losing the whole run.
-                    if (charsDict.Count > 0 || aggregatedResult.Quotes.Count > 0) break;
-                    throw;
+                    if (charsDict.Count == 0 && aggregatedResult.Quotes.Count == 0) throw;
+                    aggregatedResult.Failed = fault.Message;
+                    break;
                 }
 
                 // Merge quotes and increment lines count for speakers via canonical resolver
@@ -1337,7 +1339,7 @@ Remember to return ONLY the JSON object.",
 
             int totalToAnalyze = Math.Min(blocksList.Count, 200);
             int totalBatches = (totalToAnalyze + QuotesPerRequest - 1) / QuotesPerRequest;
-            string modelUsed = DefaultModel;
+            string modelUsed = DefaultModel, failed = null;
             var allQuotes = new List<QuoteAttribution>();
 
             for (int b = 0; b < totalBatches; b++)
@@ -1366,7 +1368,8 @@ Remember to return ONLY the JSON object.",
                 catch (Exception fault)
                 {
                     Fault.Report(fault);
-                    if (allQuotes.Count == 0 && b == 0) throw;
+                    if (allQuotes.Count == 0) throw;
+                    failed = fault.Message;
                     break;
                 }
             }
@@ -1377,12 +1380,20 @@ Remember to return ONLY the JSON object.",
             return new GeminiCastResult
             {
                 Quotes = allQuotes,
+                Failed = failed,
                 ModelUsed = modelUsed
             };
         }
 
-        private static readonly object _bgGate = new object();
-        private static CancellationTokenSource _bgRun;
+        private static readonly object _bgTurn = new object();       // one chapter at a time, in the order asked for
+        private static CancellationTokenSource _bgStop = new CancellationTokenSource();
+
+        /// <summary>Privacy Mode was turned on: nothing more goes to Google.</summary>
+        internal static void StopBackground()
+        {
+            _bgStop.Cancel();
+            _bgStop = new CancellationTokenSource();
+        }
 
         /// <summary>
         /// Background Phase-2 chapter scripting for an existing book cast when AutoSmartCast is enabled.
@@ -1397,20 +1408,13 @@ Remember to return ONLY the JSON object.",
             var settings = QwenNarrator.LoadSettings(cacheDir);
             if (!settings.AutoSmartCast) { done(); return; }
 
-            CancellationToken token;
-            CancellationTokenSource myCts;
-            lock (_bgGate)
-            {
-                if (_bgRun != null) return; // one background chapter script at a time
-                myCts = new CancellationTokenSource();
-                _bgRun = myCts;
-                token = myCts.Token;
-            }
-
+            CancellationToken token = _bgStop.Token;
             new Thread(() =>
             {
+                Monitor.Enter(_bgTurn);
                 try
                 {
+                    token.ThrowIfCancellationRequested();
                     var cast = QwenNarrator.LoadCast(cacheDir, bookPath);
                     if (cast == null || cast.Voices == null || cast.Voices.Count == 0) return;
 
@@ -1436,13 +1440,11 @@ Remember to return ONLY the JSON object.",
                         onMergedJson(mergePayload);
                     }
                 }
+                catch (OperationCanceledException fine) { Fault.Expected("stopped", fine); }
                 catch (Exception fault) { Fault.Report(fault); }
                 finally
                 {
-                    lock (_bgGate)
-                    {
-                        if (ReferenceEquals(_bgRun, myCts)) _bgRun = null;
-                    }
+                    Monitor.Exit(_bgTurn);
                     done();
                 }
             }) { IsBackground = true }.Start();

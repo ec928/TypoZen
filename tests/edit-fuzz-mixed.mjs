@@ -103,12 +103,16 @@ try {
             else if (k < 61) { name = 'Tab'; run = () => kb.press('Tab'); }
             else if (k < 63) { name = 'Shift+Tab'; run = () => chord(['Shift'], 'Tab'); }
             else if (k < 67) { const c = pick(['b', 'i']); name = 'Ctrl+' + c; run = () => chord(['Control'], c); }
-            else if (k < 72) { const t = pick(['pasted', 'p1\np2', '- a\n- b', '**bold** x', '[site](https://example.com)']); name = 'paste ' + JSON.stringify(t); run = async () => { await page.evaluate(x => navigator.clipboard.writeText(x), t); await chord(['Control'], 'v'); }; }
+            else if (k < 72) { const t = pick(['pasted', 'p1\np2', '- a\n- b', '**bold** x', '[site](https://example.com)', '| a | b |\n| --- | --- |\n| one<br>two three | x \\| y [z](u) |', '- [ ] task\n   * [x] done', '* * *', 'one **bold\nruns on** end']); name = 'paste ' + JSON.stringify(t); run = async () => { await page.evaluate(x => navigator.clipboard.writeText(x), t); await chord(['Control'], 'v'); }; }
             else if (k < 82) { const key = pick(['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End']); name = key; run = () => kb.press(key); moves = true; }
-            else if (k < 88) { const key = pick(['PageDown', 'PageUp']); name = key; run = async () => { await kb.press(key); await settled(page); }; moves = true; }
+            else if (k < 88) { const key = pick(['PageDown', 'PageUp']); name = key; run = async () => { await kb.press(key); await page.waitForFunction(() => !_pageSelectBusy, { timeout: 5000 }); await settled(page); }; moves = true; }     // the next key would end the page move first
             else if (k < 93) { const key = pick(['ArrowLeft', 'ArrowRight', 'ArrowDown', 'ArrowUp', 'End']), m = 1 + int(3); name = 'Shift+' + key + ' x' + m; run = async () => { for (let i = 0; i < m; i++) await chord(['Shift'], key); }; moves = true; }
             else if (k < 94) { name = 'to the edge of a drawn part'; run = async () => { await page.evaluate(n => { keyboardToText(); placeCaret({ line: n, offset: 0 }); }, 400 * (1 + int(3)) - int(2)); await settled(page); }; moves = true; }
-            else if (k < 96) { name = 'click'; run = clickSomewhere; moves = true; }
+            else if (k < 95) { name = 'click'; run = clickSomewhere; moves = true; }
+            else if (k < 96) { name = 'tick a box'; run = async () => {
+                const pt = await page.evaluate(() => { for (const b of editor.querySelectorAll('.task-checkbox')) { const r = b.getBoundingClientRect(); if (r.width && r.top > 120 && r.bottom < innerHeight - 90 && r.left >= 0 && r.right <= innerWidth) return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; } return null; });
+                if (pt) await page.mouse.click(pt.x, pt.y);
+            }; }
             else if (k < 98) {
                 name = 'Source round-trip'; moves = true;
                 run = async () => {
@@ -127,7 +131,11 @@ try {
             const was = v.text.split('\n');
             v = await read();
             const now = v.text.split('\n'), d = changed(was, now);
-            if (d && moves) problem(name + ' changed the document', JSON.stringify(was.slice(d[0], d[1])).slice(0, 200) + ' -> ' + JSON.stringify(now.slice(d[0], d[2])).slice(0, 200));
+            if (d && name === 'tick a box') {
+                const flat = (x) => x.replace(/\[[ xX]\]/, '[]');
+                if (d[1] - d[0] !== 1 || d[2] - d[0] !== 1 || flat(was[d[0]]) !== flat(now[d[0]])) problem('ticking a box changed more than the box', JSON.stringify(was.slice(d[0], d[1])).slice(0, 200) + ' -> ' + JSON.stringify(now.slice(d[0], d[2])).slice(0, 200));
+            }
+            else if (d && moves) problem(name + ' changed the document', JSON.stringify(was.slice(d[0], d[1])).slice(0, 200) + ' -> ' + JSON.stringify(now.slice(d[0], d[2])).slice(0, 200));
             // A numbered list renumbers below the caret; this document has none until one is typed.
             // One of several blank lines gone or added: which one cannot be told from the text.
             else if (d && (d[0] < lo - 2 || d[1] > hi + 2) && !(d[0] <= hi + 8 && was.slice(d[0], d[1]).concat(now.slice(d[0], d[2]), was.slice(hi + 1, d[0])).every(l => !l.trim()))) problem(name + ' changed lines away from the caret (lines ' + lo + '-' + hi + ')', 'lines ' + d[0] + '-' + d[1] + ': ' + JSON.stringify(was.slice(d[0], d[1])).slice(0, 220) + ' -> ' + JSON.stringify(now.slice(d[0], d[2])).slice(0, 220));

@@ -245,8 +245,9 @@ namespace TypoZen
                                 GeminiDirector.StoreAttributedQuotesIntoCast(_cast, scriptRes.Quotes, chapterParas);
                                 _scriptDirty = true;
                                 UpdateChapterScriptBadge();
-                                Say(string.Format("Chapter scripted via {0}: {1} dialogue quotes mapped to your existing cast. Click Save to apply.",
-                                    scriptRes.ModelUsed ?? "Gemini", scriptRes.Quotes.Count));
+                                Say(string.Format(scriptRes.Failed == null ? "Chapter scripted via {0}: {1} dialogue quotes mapped to your existing cast. Click Save to apply."
+                                    : "Only part of the chapter was scripted ({1} quotes): {2}. Click Save to keep that part.",
+                                    scriptRes.ModelUsed ?? "Gemini", scriptRes.Quotes.Count, scriptRes.Failed));
                                 _unsaved.Visibility = Visibility.Visible;
                             }));
                             return;
@@ -299,10 +300,14 @@ namespace TypoZen
                                     }
                                 }
 
-                                // Populate quote attribution script and book-wide aliases
-                                _cast.QuoteScript.Clear();
-                                _cast.QuoteCues.Clear();
-                                _cast.Aliases.Clear();
+                                // Populate quote attribution script and book-wide aliases. When the mapping
+                                // failed part way, the scripts there were stay.
+                                if (result.Failed == null)
+                                {
+                                    _cast.QuoteScript.Clear();
+                                    _cast.QuoteCues.Clear();
+                                    _cast.Aliases.Clear();
+                                }
                                 if (result.ResolvedAliases != null)
                                 {
                                     foreach (var kv in result.ResolvedAliases)
@@ -314,8 +319,9 @@ namespace TypoZen
                                 _scriptDirty = true;
                                 UpdateChapterScriptBadge();
 
-                                Say(string.Format("AI Cast complete via {0}: {1} novel characters cast ({2} in this chapter), {3} quotes mapped. Click Save to apply.",
-                                    result.ModelUsed ?? "Gemini", result.Characters.Count, speakingCount, result.Quotes.Count));
+                                Say(string.Format(result.Failed == null ? "AI Cast complete via {0}: {1} novel characters cast ({2} in this chapter), {3} quotes mapped. Click Save to apply."
+                                    : "{1} characters cast, but the dialogue was not all mapped ({3} quotes): {4}. Earlier scripts are kept. Click Save to apply.",
+                                    result.ModelUsed ?? "Gemini", result.Characters.Count, speakingCount, result.Quotes.Count, result.Failed));
                                 _unsaved.Visibility = Visibility.Visible;
                             }
                             catch (Exception popEx)

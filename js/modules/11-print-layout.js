@@ -114,7 +114,9 @@
                 if (!root || !active) { active = false; return; }
                 // The Reader goes to where Print Layout was.
                 let bi = -1;
-                bi = firstVisibleBlock();
+                bi = layingOut ? goingTo : firstVisibleBlock();
+                // Hidden, every height is 0: laid out like that, the rest went on one page, cut off at its end.
+                if (layingOut) { seq++; layingOut = 0; }
                 active = false;
                 root.classList.remove('on');
                 if (returnReader && bi >= 0 && DocumentModel.kind === 'epub') {

@@ -356,8 +356,11 @@
             // as it stands, not from the file.
             let keepBytes = null;
             try {
-                if (url === S.url && S.doc && (S.modified || S.editedCopy))
-                    keepBytes = await S.doc.saveDocument();
+                if (url === S.url && window.tzPdfPending() === '1') {
+                    await commitEdits();            // a drawing is in the PDF only once its tool is put down
+                    if (seq !== S.seq) return;
+                    if (S.modified || S.editedCopy) keepBytes = await S.doc.saveDocument();
+                }
             } catch (e) { window.tzLogException('keeping the PDF\'s unsaved changes', e); keepBytes = null; }
             if (seq !== S.seq) return;
             // The previous document is freed before the next one is opened, so a large PDF
@@ -738,7 +741,7 @@
     function onKey(e) {
         if (!S.active || !S.viewer || e.ctrlKey || e.metaKey || e.altKey) return;
         const t = e.target;
-        if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable)) return;
+        if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable)) return;
         const v = S.viewer;
         let handled = true;
         if (S.scroll === 'pagination' && (e.key === 'PageDown' || e.key === 'ArrowRight' || e.key === 'ArrowDown' || e.key === ' ')) v.nextPage();
@@ -1396,7 +1399,12 @@
         else { S.ocrRun++; ocrStatus(''); }          // stop; text already read stays
     };
 
-    function ocrStatus(text) { postMsg('pdf_ocr_status:' + text); }
+    function ocrStatus(text) {
+        postMsg('pdf_ocr_status:' + text);
+        if (text) return;
+        S.outlinePosted = null;         // the section's name again, where this was
+        postOutlineAt(statusPage(S.viewer ? S.viewer.currentPageNumber : 1));
+    }
 
     function needsOcr(p) {
         const t = S.pageTexts && S.pageTexts[p];

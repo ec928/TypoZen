@@ -165,6 +165,39 @@ took its marker; and three ways a change of layout lost the place.
 
 Random editing now uses an input method, pastes a repeated paragraph and drops text.
 
+### A second reading of the whole app (2026-12-27) -- **fixed**
+
+Editing:
+- In a table cell with a line break or a `\|`, Ctrl+B and what was typed over a selection landed one or more letters off.
+- Bold that runs over two wrapped lines: Enter or Ctrl+B in it left stray asterisks, and a line put between them left both drawn bold.
+- Double backticks, `* * *`, a list's own indent, a link copied out of a cell: written back differently from how they were typed.
+- Highlighting words in a long document and then typing put the letters many lines away.
+- Ticking a box wrote the whole line again. Overwriting an emoji left half of it.
+
+Files and the window:
+- Ctrl+S on a file moved or deleted outside put it back without a word. It asks now, and a pause in typing no longer does it at all.
+- Only the first of several files opened together was shown.
+- When the editor's page crashed, the window stayed blank until TypoZen was started again.
+- Closing with an editor that did not answer, "Save known text", then Cancel on the next tab: the first was marked as saved, and what was typed last was not.
+- A bookmark was lost when its line was corrected in Source together with a line added or removed.
+- A narrator changed while the first passage was being prepared stopped the reading. Stop, after a narrator did not start, started it again.
+- A folder on the network that did not answer froze the window. A window saved on a larger screen opened partly off this one.
+- An empty new tab came back marked as unsaved. Books found while the Library was still scanning could not be opened.
+- Themes that could not be read at start were written over at the next change.
+
+Bookmarks:
+- One on a line corrected but not saved was lost when the changes were thrown away, and one made in Source stayed where the text had been.
+- Clear Stored Data brought them back at the next edit. A PDF saved under another name lost them. A new note's were lost in a crash.
+
+PDF, Word and ePub:
+- Printing left out what had just been written on a PDF. Closing the PDF during an export left its window waiting.
+- Word: symbols, emoji and embedded objects were missing; formatting from before a tracked change was shown; numbering started again at 1
+  after a paragraph, or did not where it should; links inside the document went nowhere.
+- ePub: a chapter whose file name has an `&` was left out.
+
+Read Aloud: Stop while the first words were being made did nothing; turning End of chapter off again did not read on; a voice that failed part way
+said nothing; Privacy Mode did not stop a cast being written in the background; Start and Stop spoke to the document on screen, not the one read.
+
 ### The window's X did nothing while the page was busy (2026-12-27) -- **fixed**
 
 Clicked while TypoZen was waiting for the page's text (a save, a change of tab), the X was ignored, and the window stayed until it was

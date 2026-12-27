@@ -132,13 +132,16 @@
             });
         }
 
+        /** Those of `ix`, places in a table cell's Markdown, that are shown: not a line break's tag, nor the \ before a |. */
+        function shownInCell(body, ix) {
+            const drop = {};
+            body.replace(/<br\s*\/?>|\\(?=\|)/gi, function (m, off) { for (let i = 0; i < m.length; i++) drop[off + i] = true; return m; });
+            return ix.filter(function (i) { return !drop[i]; });
+        }
+
         function rawIndexOfVisible(body, base, shown, inCell) {
             let ix = plainRangeToRawOffsets(body, 0, 0).plainToRaw;
-            if (inCell) {
-                const drop = {};
-                body.replace(/<br\s*\/?>|\\(?=\|)/gi, function (m, off) { for (let i = 0; i < m.length; i++) drop[off + i] = true; return m; });
-                ix = ix.filter(function (i) { return !drop[i]; });
-            }
+            if (inCell) ix = shownInCell(body, ix);
             const norm = function (s) { return s.replace(/\u00a0/g, ' '); };
             const was = norm(ix.map(function (i) { return body.charAt(i); }).join('')), now = norm(shown);
             const n = now.length, k = ix.length, max = Math.min(n, k);

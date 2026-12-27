@@ -542,7 +542,7 @@
             // resolves but the fragment does not exist — landing on the file start is
             // wrong when the link text names a chapter the outline already knows.
             // Sound books hit hashHit and never enter this branch.
-            if (!hashHit) {
+            if (!hashHit && (hash || idx < 0)) {
                 const key = bookTitleKey(linkText);
                 if (key) {
                     if (!_bookTitleIndex) _bookTitleIndex = buildBookTitleIndex();
@@ -1974,8 +1974,9 @@
             if (html == null) return '';
             const s = String(html);
             if (s.indexOf('<') < 0 && s.indexOf('&') < 0) return s;          // plain text already
-            const doc = new DOMParser().parseFromString(s, 'text/html');
-            return (doc.body.textContent || '').replace(/[ \t\u00a0]+/g, ' ').trim();
+            // A new line, cell or item is a space between words, as it is on the page (textIndex, 02a-find.js).
+            const doc = new DOMParser().parseFromString(s.replace(/<(?=(?:br|td|th|li|p|div)\b)/gi, ' <'), 'text/html');
+            return (doc.body.textContent || '').replace(/\s+/g, ' ').trim();
         }
 
         /**
@@ -2216,7 +2217,7 @@
         const BOLD_LOOK_LINES = 12;
         /** How many ** a line has outside code spans. */
         function boldMarkersIn(raw) {
-            return (String(raw).replace(/`[^`]*`/g, '').match(/\*\*/g) || []).length;
+            return (String(raw).replace(/`[^`]+`/g, '').match(/\*\*/g) || []).length;
         }
         /**
          * A bold that opens on one line and closes on a later one in the same paragraph (a
@@ -2255,6 +2256,17 @@
             }
             return none;
         }
+        /** Is a line on the page drawn with bold that runs on from the line before, or to the next? */
+        function boldRunsOn(block) {
+            return !!block && (block.hasAttribute('data-md-bold-pre') || block.hasAttribute('data-md-bold-post'));
+        }
+        /** Lines from..to-1 were written, put in or taken out: a bold may run on across them now, or no longer. */
+        function redrawBoldAcross(from, to) {
+            for (let i = Math.max(0, from - BOLD_LOOK_LINES); i < Math.min(DocumentModel.blocks.length, to + BOLD_LOOK_LINES); i++) {
+                const el = lineOnPage(i), raw = DocumentModel.blocks[i].raw, want = el && boldAcrossLines(el, raw);
+                if (el && (want.pre !== el.hasAttribute('data-md-bold-pre') || want.post !== el.hasAttribute('data-md-bold-post'))) writeBlockRaw(el, raw);
+            }
+        }
         /** The line's text with the markers boldAcrossLines asked for, inside its own spacing. */
         function withBoldAcross(text, wrap) {
             let t = String(text);
@@ -2285,6 +2297,8 @@
             }
 
             setBlockListIndentAttr(block, raw);
+            block.removeAttribute('data-md-bold-pre');
+            block.removeAttribute('data-md-bold-post');
 
             // A line of only spaces is drawn with them, as it is when they are typed. Drawn empty, the
             // screen and the file did not agree on it, and an edit there put the spaces elsewhere.
@@ -2345,8 +2359,6 @@
             }
 
             const boldWrap = html.indexOf('\n') < 0 ? boldAcrossLines(block, html) : { pre: false, post: false };
-            block.removeAttribute('data-md-bold-pre');
-            block.removeAttribute('data-md-bold-post');
             if (boldWrap.pre) block.setAttribute('data-md-bold-pre', '1');
             if (boldWrap.post) block.setAttribute('data-md-bold-post', '1');
 
@@ -2502,7 +2514,7 @@
             // 1. Code spans first — body must stay literal (no emphasis, no links inside).
             //    Serializing back through blockHtmlToMarkdown then round-trips exactly.
             const codeSpans = [];
-            let res = String(text == null ? '' : text).replace(/`([^`]*)`/g, function (m, body) {
+            let res = String(text == null ? '' : text).replace(/`([^`]+)`/g, function (m, body) {
                 codeSpans.push(body);
                 return '@@TZCODE' + (codeSpans.length - 1) + '@@';
             });
@@ -2655,8 +2667,7 @@
             const i = DocumentModel.modelIndexOfEl(checkbox.closest('.block'));
             const raw = documentLines()[i], item = parseListLine(raw);
             if (!item || item.kind !== 'task') return;
-            item.checked = !!checkbox.checked;
-            applyEdit({ from: i, to: i, lines: [formatListLine(item)] });
+            applyEdit({ from: i, to: i, lines: [raw.replace(/\[[ xX]\]/, checkbox.checked ? '[x]' : '[ ]')] });
         }
 
         // Rendered markup carries no inline handlers -- the page's Content-Security-Policy

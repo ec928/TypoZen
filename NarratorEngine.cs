@@ -271,7 +271,8 @@ namespace TypoZen
             };
             try
             {
-                bool ok = await StartOnce(cacheDir, appDir, sayAll, cancel).ConfigureAwait(false);
+                // Off the caller's thread: its health checks wait on the network, and that froze the window.
+                bool ok = await Task.Run(() => StartOnce(cacheDir, appDir, sayAll, cancel)).ConfigureAwait(false);
                 mine.TrySetResult(ok);
                 return ok;
             }
@@ -362,9 +363,10 @@ namespace TypoZen
                 }
                 Process p;
                 lock (_gate) { p = _process; }
+                if (p == null) { Log("stopped while starting"); say(""); return false; }      // the other narrator was chosen
                 try
                 {
-                    if (p != null && p.HasExited)
+                    if (p.HasExited)
                     {
                         Log("narrator process EXITED with code " + p.ExitCode + " before it was ready");
                         say("The narrator stopped while starting.");

@@ -160,9 +160,9 @@
         function eraseAtLineStart(k) {
             if (k.key !== 'Backspace' || !k.caret || !k.block || !atLineEdge(k.block, false, k.sel.anchorNode, k.sel.anchorOffset)) return false;
             const lines = documentLines(), i = k.line;
-            const item = parseListLine(lines[i]), mark = /^(#{1,6}|>)\s+/.exec(lines[i]);
+            const item = parseListLine(lines[i]), mark = /^(#{1,6}\s|>)/.test(lines[i]);
             if (!item && !mark) return joinLines(lines, i - 1, true);
-            if (!item) lines[i] = lines[i].slice(mark[0].length);
+            if (!item) lines[i] = lineWithoutMarker(lines[i]);
             else {
                 lines[i] = item.indent ? indentListLine(lines[i], -1) : item.body || '';
                 if (item.kind === 'ol') renumberMovedItem(lines, i, item.indent);
@@ -194,7 +194,7 @@
 
         /** Only the marker goes: "one" + " two" is "one two". */
         function lineWithoutMarker(raw) {
-            return isListLine(raw) ? stripListMarkerKeepBody(raw) || '' : raw.replace(/^(#{1,6}|>)\s+/, '');
+            return isListLine(raw) ? stripListMarkerKeepBody(raw) || '' : /^(#{1,6}\s|>)/.test(raw) ? lineParts(raw).body : raw;
         }
 
         // ---- Enter -----------------------------------------------------------------------
@@ -257,16 +257,13 @@
             }
             const lines = documentLines(), i = k.line, raw = lines[i];
             const item = parseListLine(raw), quote = quoteContinuation(raw);
-            const next = function (p, body) {
-                return formatListLine(Object.assign({}, p, { num: p.kind === 'ol' ? (p.num || 1) + 1 : p.num, checked: false, body: body }));
-            };
             let head, tail;
             if (k.caret && !k.shift && ((item && !String(item.body || '').trim()) || /^(?:>[ \t]?)+$/.test(raw))) {
                 head = tail = '';
             } else if (k.caret && raw.trim() && !isMultilineBlockRaw(raw) && atLineEdge(k.block, false, k.sel.anchorNode, k.sel.anchorOffset)) {
                 // At its start the whole line moves down, marker and all. Inside a quote the line
                 // left behind is an empty quote line, so the box is not cut in two.
-                head = item ? formatListLine(Object.assign({}, item, { body: '', checked: false }))
+                head = item ? listLineLike(raw, item.num, '')
                     : quote && /^>/.test(lines[i - 1] || '') ? quote : '';
                 tail = item && item.kind === 'ol' ? raw.replace(/^([ \t]*)\d+/, '$1' + (item.num + 1)) : raw;
             } else {
@@ -274,7 +271,7 @@
                 head = cut.head;
                 tail = cut.tail;
                 const left = parseListLine(head), q = quoteContinuation(head), rest = tail.replace(/^[ \t]+/, '');
-                if (!k.shift && left && !parseListLine(tail)) tail = next(left, rest);
+                if (!k.shift && left && !parseListLine(tail)) tail = listLineLike(head, left.num + 1, rest);
                 else if (!k.shift && q && !/^>/.test(tail)) tail = q + rest;
                 else if (!k.shift && !rest) tail = '';
             }
@@ -571,7 +568,7 @@
             if (!/^(Enter|Backspace)$/.test(e.key) || e.shiftKey || at !== sourceEditor.selectionEnd) return;
             const text = sourceEditor.value, start = at ? text.lastIndexOf('\n', at - 1) + 1 : 0;
             const before = text.slice(start, at), after = text.slice(at).split('\n', 1)[0];
-            const item = /^([ \t]*)([-*+]|\d+[.)])(\s+)(\[[ xX]\](?:[ \t]+|$))?(.*)$/.exec(before);
+            const item = isThematicBreakLine(before + after) ? null : /^([ \t]*)([-*+]|\d+[.)])(\s+)(\[[ xX]\](?:[ \t]+|$))?(.*)$/.exec(before);
             const quote = item ? null : /^([ \t]*)((?:>[ \t]?)+)(.*)$/.exec(before);
             const inFence = (item || quote) && tzFenceAt(text, start);
             let from = at, put = '';

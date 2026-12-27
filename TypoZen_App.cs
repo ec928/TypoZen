@@ -606,7 +606,9 @@ namespace TypoZen
             bool waiting = FastStart.AnyWaiting();
             if (waiting && !FastStart.MineWaiting()) { FastStart.SendLine(FastStart.UnloadLine); return false; }
             if (!HandoffToRunningInstance(launch)) return false;
-            return !waiting || FastStart.WaitUntilAwake(SingleInstanceMutexName);
+            if (waiting && !FastStart.WaitUntilAwake(SingleInstanceMutexName)) return false;
+            foreach (string path in launch.More) HandoffToRunningInstance(new LaunchRequest { FilePath = path });
+            return true;
         }
 
         /// <summary>
@@ -1244,6 +1246,7 @@ namespace TypoZen
 
             if (launch == null) launch = new LaunchRequest();
             _initialFileToOpen = launch.FilePath;
+            foreach (string path in launch.More) _pendingHandoffPaths.Add(new LaunchRequest { FilePath = path });
             if (launch.HasOpenHints)
             {
                 _pendingLaunch = launch;
@@ -2647,6 +2650,7 @@ namespace TypoZen
             _tabOpsAsked.RemoveAll(q => q.Key.Equals("quit"));      // this is it
             _closePromptActive = true;
             BeginTabOp();           // no other tab comes up behind the questions
+            DocTab known = null;    // saved without what was typed last, which the page still has
             try
             {
                 // Pull live text: allow stale only when the tab looks clean.
@@ -2715,9 +2719,14 @@ namespace TypoZen
                                 continue;
                             // Sent as it was typed; the other is from the last save.
                             if (!synced && tab.RecoveryText != null) tab.Content = tab.RecoveryText;
+                            _savingKnownText = true;
+                            known = tab;
                         }
                     }
-                    if (!SaveTabNow(tab, false))
+                    bool saved;
+                    try { saved = SaveTabNow(tab, false); }
+                    finally { _savingKnownText = false; }
+                    if (!saved)
                     {
                         e.Cancel = true;
                         return;
@@ -2740,7 +2749,18 @@ namespace TypoZen
                 _tabOpsAsked.Clear();
                 Program.PerfMark("close: Closing handler done, session saved");
             }
-            finally { _closePromptActive = false; EndTabOp(); }
+            finally
+            {
+                if (e.Cancel && known != null)      // staying open: it is not saved
+                {
+                    known.IsDirty = true;
+                    if (known == ActiveTab()) _isDirty = true;
+                    RebuildTabStrip();
+                    UpdateStatusDisplay();
+                }
+                _closePromptActive = false;
+                EndTabOp();
+            }
         }
 
         /// <summary>
@@ -3109,6 +3129,8 @@ namespace TypoZen
             return keep;
         }
 
+        private bool _savingKnownText;      // the page did not answer: what is saved is older than what it shows
+
         private bool SaveTabNow(DocTab tab, bool forceSaveAs)
         {
             if (tab == null) return false;
@@ -3224,6 +3246,17 @@ namespace TypoZen
             // files would fire every time, and Windows already asked about overwriting.
             bool overwritingOwnFile = !forceSaveAs &&
                 string.Equals(path, FullPathOr(tab.FilePath), StringComparison.OrdinalIgnoreCase);
+            if (overwritingOwnFile && tab.DiskLength >= 0 && !File.Exists(path))
+            {
+                if (_autosaving) return false;          // Ctrl+S asks; a pause in typing does not put it back
+                WinForms.DialogResult where;
+                if (!TryDiskPromptStub(out where)) where = ThemedPrompt.ShowChoices(
+                    Path.GetFileName(path) + " is no longer in its folder. It was moved, renamed or deleted outside TypoZen.",
+                    "File not found", "Save it here again", "Save as...", "Cancel",
+                    WinForms.MessageBoxDefaultButton.Button2);
+                if (where == WinForms.DialogResult.No) return SaveTabNow(tab, true);
+                if (where != WinForms.DialogResult.Yes) return false;
+            }
             if (overwritingOwnFile)
             {
                 string ignored;
@@ -3282,12 +3315,7 @@ namespace TypoZen
                 return false;
             }
 
-            if (!string.Equals(path, FullPathOr(tab.FilePath), StringComparison.OrdinalIgnoreCase))
-            {
-                string marks = tab.Marks ?? RememberedBookmarks(FullPathOr(tab.FilePath));
-                if (marks.Length > 0) RememberBookmarks(path, marks);
-                if (!SuppressDocumentTraces()) tab.Marks = null;
-            }
+            CarryBookmarksTo(tab, path);
             tab.FilePath = path;
             tab.IsDirty = false;
             // Written as UTF-8: what is on disk now reads back as plain UTF-8.
@@ -3310,7 +3338,7 @@ namespace TypoZen
             {
                 _currentFilePath = path;
                 _isDirty = false;
-                SendMsg("save_success");
+                if (!_savingKnownText) SendMsg("save_success");      // else the page still has what was not saved
                 UpdateStatusDisplay();
             }
             TakePagePrefs(null);
@@ -3915,6 +3943,15 @@ namespace TypoZen
             SaveBookmarks(payload.Length == 0 ? null : docPath);
         }
 
+        /// <summary>Saved under another name: its bookmarks go with it.</summary>
+        private void CarryBookmarksTo(DocTab tab, string path)
+        {
+            if (string.Equals(path, FullPathOr(tab.FilePath), StringComparison.OrdinalIgnoreCase)) return;
+            string marks = tab.Marks ?? RememberedBookmarks(FullPathOr(tab.FilePath));
+            if (marks.Length > 0) RememberBookmarks(path, marks);
+            if (!SuppressDocumentTraces()) tab.Marks = null;
+        }
+
         /// <summary>Hand a document's marks to the page, or an empty list if it has none.</summary>
         private void SendBookmarksForCurrentDocument()
         {
@@ -4120,15 +4157,26 @@ namespace TypoZen
         /// </summary>
         private void CheckAllEngineTabsDisk()
         {
-            if (_diskCheckBusy) return;
-            for (int i = 0; i < _tabs.Count; i++)
+            if (_diskCheckBusy || _diskLookOn) return;
+            var tabs = _tabs.FindAll(IsEngineDiskTab);
+            _diskLookOn = true;
+            // Off the window's thread: a network folder that does not answer takes many seconds to say so.
+            Task.Run(() =>
             {
-                var tab = _tabs[i];
-                if (!IsEngineDiskTab(tab)) continue;
-                bool prompt = (i == _activeTabIndex);
-                CheckEngineTabDisk(tab, prompt);
-            }
+                try
+                {
+                    foreach (var tab in tabs)
+                    {
+                        string path = tab.FilePath;
+                        if (!string.IsNullOrEmpty(path) && File.Exists(path) && !DiskStampMatches(tab, new FileInfo(path)))
+                            Later(() => QueueDiskPathCheck(path));
+                    }
+                }
+                catch (Exception fine) { Fault.Expected("the file may be gone or in use", fine); }
+                finally { _diskLookOn = false; }
+            });
         }
+        private volatile bool _diskLookOn;
 
         private void CheckEngineTabDisk(DocTab tab, bool canPrompt)
         {
@@ -4678,7 +4726,7 @@ namespace TypoZen
                         tab.Content = body.Replace("\r\n", "\n");
                         // Untitled with body, or dirty path with body
                         if (string.IsNullOrEmpty(tab.FilePath))
-                            tab.IsDirty = true; // unsaved buffer
+                            tab.IsDirty = body.Length > 0; // unsaved buffer
                         else if (!File.Exists(tab.FilePath))
                         {
                             // Path gone — keep buffer as untitled so work is not lost
@@ -5568,12 +5616,11 @@ namespace TypoZen
                 Math.Abs(_columnAnchorShown.Value.X - this.Left) < 1 && Math.Abs(_columnAnchorShown.Value.Y - this.Top) < 1)
                 anchor = _columnAnchor.Value;
 
-            this.Width = next.Value.Width;
-            this.Height = next.Value.Height;
-
             // Keep the corner unless the new size would run off the screen the window is on;
             // then shift only as far as it takes to fit.
             Rect wa = WorkAreaOfWindow();
+            this.Width = Math.Min(next.Value.Width, wa.Width + 2 * SnapEdge);
+            this.Height = Math.Min(next.Value.Height, wa.Height + 2 * SnapEdge);
             double left = anchor.X, top = anchor.Y;
             if (left + this.Width > wa.Right) left = Math.Max(wa.Left, wa.Right - this.Width);
             if (top + this.Height > wa.Bottom) top = Math.Max(wa.Top, wa.Bottom - this.Height);
@@ -6198,6 +6245,7 @@ namespace TypoZen
                     // perf=1 switches on the page-side marks; absent, they are inert.
                     _editorPageUrl = "https://localapp/" + navName + "?v=" + ticks
                         + (Program.PerfEnabled ? "&perf=1" : "");
+                    _webView.CoreWebView2.ProcessFailed += EditorPageFailed;
                     _webView.CoreWebView2.Navigate(_editorPageUrl);
                 }
                 else
@@ -6210,6 +6258,43 @@ namespace TypoZen
                 if (_waiting) { LogFault("fast start: WebView2", ex); LeaveWaiting(); }
                 WinForms.MessageBox.Show("Failed to initialize WebView2: " + ex.Message, "Error", WinForms.MessageBoxButtons.OK, WinForms.MessageBoxIcon.Error);
             }
+        }
+
+        private DateTime _pageLoadedAgain;
+        private bool _editorPageLoading;    // on its way back: a tab shown meanwhile waits for MsgReady
+        private bool _editorPageDead;       // died behind a PDF, a picture or the Library: loaded when next shown (ShowSurface)
+
+        /// <summary>
+        /// The editor's page has died. Load it again; MsgReady then gives it the tab that was on screen, with the
+        /// text last heard from it. One that dies again within the minute is left.
+        /// </summary>
+        private void EditorPageFailed(object sender, CoreWebView2ProcessFailedEventArgs e)
+        {
+            if (_waiting) { LeaveWaiting(); return; }
+            LogFault("editor page: " + e.ProcessFailedKind, null);
+            if (e.ProcessFailedKind != CoreWebView2ProcessFailedKind.RenderProcessExited
+                || (DateTime.UtcNow - _pageLoadedAgain).TotalSeconds < 60) return;
+            _pageLoadedAgain = DateTime.UtcNow;
+            Later(() =>
+            {
+                EndReading();
+                var tab = ActiveTab();
+                if (_editorReady && tab != null && SurfaceOf(tab) == Surface.Editor)
+                {
+                    if (tab.IsDirty && tab.RecoveryText != null) tab.Content = tab.RecoveryText;
+                    _awaitingPageTab = tab;         // the tab's text is the only copy until the page has it
+                }
+                _editorPageDead = true;
+                if (!_pdfSurfaceVisible && !_nativeSurfaceVisible && !_librarySurfaceVisible) LoadDeadPageAgain();
+            });
+        }
+
+        private void LoadDeadPageAgain()
+        {
+            if (!_editorPageDead) return;
+            _editorPageDead = false;
+            _editorPageLoading = true;
+            _webView.CoreWebView2.Navigate(_editorPageUrl);
         }
 
         private void CoreWebView2_WebMessageReceived(object sender, CoreWebView2WebMessageReceivedEventArgs e)
@@ -8483,6 +8568,7 @@ namespace TypoZen
             _prefs.PrivacyMode = on;
             EpubReader.PrivateMode = on;
             QwenNarrator.PrivateMode = on;          // casts held in memory, not saved; no narration.log
+            if (on) GeminiDirector.StopBackground();
             System.Threading.Tasks.Task.Run(() => { foreach (var n in NarratorEngine.All) n.SetLogging(!on); });
             Program.DebugLogSuppressed = on;        // no debug.log lines at all
             SetMenuChecked("mPrivacyMode", on);
@@ -10188,6 +10274,7 @@ namespace TypoZen
                 return false;
             }
             // The tab is now the saved file, with nothing unsaved.
+            CarryBookmarksTo(tab, target);
             tab.FilePath = target;
             tab.PdfSavedPath = target;
             DiscardPdfEdits(tab);
@@ -11166,7 +11253,12 @@ namespace TypoZen
                 return;   // nothing to print: the Library is not a document
             if (ActiveTab() != null && IsPdfTab(ActiveTab()))
             {
-                PrintOriginalPdf(_currentFilePath);
+                if (TabsHeld) return;
+                var pdf = ActiveTab();
+                BeginTabOp();               // it is written while the window goes on: no other tab meanwhile
+                try { if (!SyncActiveTabFromEditor()) return; }         // what is written on it, kept in a file, is what is printed
+                finally { EndTabOp(); }
+                PrintOriginalPdf(pdf.PdfEdited && !string.IsNullOrEmpty(pdf.PdfStashPath) ? pdf.PdfStashPath : pdf.FilePath);
                 return;
             }
             try

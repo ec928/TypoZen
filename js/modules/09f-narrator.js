@@ -118,7 +118,7 @@ window.mergeNarratorScript = function (json) {
 window.setNarratorSettings = function (json) {
     try {
         const s = typeof json === 'string' ? JSON.parse(json) : json;
-        const before = JSON.stringify([_narrVoice, _narrStyle, _narrInstruction, _narrCue, _narrCast, _narrCastSay, _narrDirect, _narrCastScript, _narrCastAliases]);
+        const before = JSON.stringify([_narrVoice, _narrStyle, _narrInstruction, _narrCue, _narrCast, _narrCastSay, _narrDirect, _narrCastScript, _narrCastAliases, _narrAudioHost]);
         _narrVoice = s.voice || '';
         _narrVoiceName = s.voiceName || '';
         _narrStyle = s.style || '';
@@ -145,7 +145,7 @@ window.setNarratorSettings = function (json) {
         if (_renderedAudio) _renderedAudio.playbackRate = _narrSpeed;
         // A new voice, style or cast while narrating: start again at the paragraph being read,
         // in the new voice, rather than play out what was already rendered in the old one.
-        if (before !== JSON.stringify([_narrVoice, _narrStyle, _narrInstruction, _narrCue, _narrCast, _narrCastSay, _narrDirect, _narrCastScript, _narrCastAliases]) && _narrActive && isPlaying) {
+        if (before !== JSON.stringify([_narrVoice, _narrStyle, _narrInstruction, _narrCue, _narrCast, _narrCastSay, _narrDirect, _narrCastScript, _narrCastAliases, _narrAudioHost]) && _narrActive && readingUnderway()) {
             narrLog('settings changed while narrating: restarting at the current paragraph');
             restartReadingAt();
         }
@@ -260,6 +260,7 @@ function stopNarrating() {
     }
     // Stop means stop: the queue stops waiting, and the narrator drops the rest.
     _narrationPending = false;
+    _narrFault = null;
     if (_narrationReading) cancelRender(_narrationReading++);   // anything still in flight is now stale
 }
 
@@ -278,12 +279,14 @@ function cancelRender(reading) {
 }
 
 let _catchUpTimer = 0;
+let _narrFault = null;          // what ended the rendering, said once what was already rendered has been heard
 /**
  * The queue is empty. Narration renders behind the voice, so that can mean "the next group is
  * still coming" rather than "the reading is over": true, and playNextChunk looks again soon.
  */
 function narratorCatchingUp() {
     if (!_narrationPending) {
+        if (_narrFault) { narrationFailed(_narrFault, 'partway'); return true; }
         if (_narrActive) narrLog('queue empty and nothing still rendering: reading ends');
         return false;
     }
@@ -324,13 +327,13 @@ async function startQwenNarration(base) {
     // Starting somewhere new stops what was playing and cancels what was still rendering.
     if (isPlaying) stopReading(true);
     _narrStarting = false;
-    _toNarrate = null;
+    _toNarrate = what;                          // until the first sound: a new voice meanwhile reads it instead
     cancelNarrationPrefetch();
-    if (!what.list.length || !(what.at >= 0)) return;
+    if (!what.list.length || !(what.at >= 0)) { stopReading(); return; }
 
     _readingBegunIn = what.text ? what.at : -1;
     const all = what.lines || what.list, from = what.lines ? 0 : what.at;
-    if (!what.lines) { maybeAutoScriptChapterAt(what.at, true); }
+    if (!what.lines && blockBeingRead(what.list[what.at]) >= 0) maybeAutoScriptChapterAt(what.at, true);
     // 120 pieces, however many batches that takes: counted in batches, Breeze's one-piece
     // batches cut a reading off after 15 pieces, about eight lines (2026-10-10).
     const window120 = () => Math.ceil(120 / NARRATION_BATCH);
@@ -376,6 +379,7 @@ async function startQwenNarration(base) {
         if (!firstChunks.length) throw new Error('nothing came back');
         narrPhase('reading');
         narrLog('first sound: ' + firstChunks.length + ' pieces, ' + secondsOf(firstChunks).toFixed(1) + 's of audio queued');
+        _toNarrate = null;
         if (!startReadingChunks(firstChunks, what.lines ? null : what.list)) {
             narrLog('nothing left to play after stop-at-chapter');
             stopReading();
@@ -430,6 +434,7 @@ async function startQwenNarration(base) {
         if (n >= queue.length) narrLog('render-behind finished: all ' + (queue.length - 1) + ' later batches requested');
     } catch (err) {
         narrLog('render-behind FAILED: ' + (err && err.message || err));
+        if (reading === _narrationReading) _narrFault = err;
     } finally {
         if (reading === _narrationReading) _narrationPending = false;
     }

@@ -41,7 +41,7 @@
             }
 
             // 1. Code spans first — literal body, no inner emphasis/links/images.
-            let mask = raw.replace(/`([^`]*)`/g, function (m, body, offset) {
+            let mask = raw.replace(/`([^`]+)`/g, function (m, body, offset) {
                 markedSpan('code', '`', offset, offset + 1, offset + 1 + body.length, offset + m.length);
                 return '\uE000'.repeat(m.length);
             });
@@ -548,7 +548,7 @@
             // Last: the marks model. Right, but it writes a mark round each word.
             const viaModel = applyInlineFormatToRaw(body, a, b, type, { refuseIfLossy: true });
             if (viaModel != null) cands.push(viaModel);
-            const right = cands.filter(function (c) { return c !== body && ok(c); });
+            const right = cands.filter(function (c) { return c !== body && ok(c) && (c.indexOf('\u200B') < 0 || body.indexOf('\u200B') >= 0); });
             // Four or more asterisks together are asterisks to other programs: the last choice.
             const best = right.find(function (c) { return !/\*{4,}/.test(c); }) || right[0];
             if (best || !turnOn) return best || null;

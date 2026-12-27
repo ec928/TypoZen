@@ -537,7 +537,8 @@ namespace TypoZen
                 if (kind != DocKind.Engine) ClearStatusFigures();
                 UpdateStatusDisplay();
 
-                if (kind == DocKind.Engine) ShowText(tab);
+                if (_editorPageLoading && kind != DocKind.Native && kind != DocKind.Pdf) _awaitingPageTab = tab;     // MsgReady shows it
+                else if (kind == DocKind.Engine) ShowText(tab);
                 else if (kind == DocKind.Native) ShowNative(tab);
                 else if (kind == DocKind.Pdf) await ShowPdf(tab);
                 else if ((book = book ?? ReadBook(tab.FilePath)) != null) ShowBook(tab, book);

@@ -243,11 +243,14 @@ namespace TypoZen
         /// <summary>The list changed: save it, show it everywhere and wear the theme at `at`.</summary>
         private bool ChangeThemes(List<ThemeInfo> themes, int at, Window over)
         {
+            string file = Path.Combine(CacheDir(), ThemesFile);
+            if (_unread.Contains(file))
+                return ThemeRefused(over, "Your themes could not be read when TypoZen started, so they are not written over. Close TypoZen and open it again.");
             var was = _themesList;
             try
             {
                 _themesList = themes;
-                SafeFile.Write(Path.Combine(CacheDir(), ThemesFile), ThemesJson(false));
+                SafeFile.Write(file, ThemesJson(false));
             }
             catch (Exception ex)
             {

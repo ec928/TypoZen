@@ -235,11 +235,8 @@
                         currentOffset += len;
                     }
                 } else if (node.nodeName === 'BR') {
-                    if (currentOffset >= targetOffset) {
-                        hit = { node: node, offset: 0, before: true };
-                    } else {
-                        currentOffset += 1;
-                    }
+                    // No character of its own: neither textContent nor a range's text, which offsets are counted in, has one.
+                    if (currentOffset >= targetOffset) hit = { node: node, offset: 0, before: true };
                 } else {
                     for (let i = 0; i < node.childNodes.length; i++) {
                         walk(node.childNodes[i]);

@@ -27,10 +27,11 @@ let _readingList = null;        // the paragraphs this reading goes through (rea
 let _readingBegunIn = -1;       // the block it was begun partway through, or -1
 let _stopAtChapter = false;
 let _stopChapterAt = null;     // exclusive block index, or null when the tick has no boundary
+let _readOnAt = null;          // the tick taken off again: where the next chapter, cut from the queue, starts
 let _ttsAwaitingNative = false;
 let _currentTTSBlockEl = null;  // the block painted as being read
-// A narrator reading asked for and not yet under way (the narrator loading, or rendering its
-// first piece). The bar is up and Stop stops it; Read Aloud does not ask again.
+// A reading asked for and not yet under way (the narrator or Kokoro loading, or the narrator rendering
+// its first piece). The bar is up and Stop stops it; Read Aloud does not ask again.
 let _narrStarting = false;
 let _narrationPending = false;  // its passages are still being rendered
 /** Being read, or about to be: a narrator loading, or rendering its first passage. */
@@ -49,13 +50,20 @@ const STOP_READING_HTML =
 
 function showReadAloudState() {
     const b = document.getElementById('selPopRead');
-    if (b) b.innerHTML = readingUnderway() ? STOP_READING_HTML : READ_ALOUD_HTML;
+    if (b) b.innerHTML = readingUnderway() || _readCaption.fail ? STOP_READING_HTML : READ_ALOUD_HTML;
 }
 
 /** The toolbar, the menu and the popover: stop what is being read or prepared, else read. */
 function toggleReading() {
-    if (readingUnderway()) stopReading();
-    else speakSelection();
+    if (!stopIfReading()) speakSelection();
+}
+
+/** Stop what is being read or prepared, or close the bar saying a narrator did not start. False when there is neither. */
+function stopIfReading() {
+    if (_readCaption.fail) readCaption('fail', null);
+    else if (!readingUnderway()) return false;
+    stopReading();
+    return true;
 }
 
 function initTTS() {
@@ -449,6 +457,7 @@ function postReadAloudTransport(mode) { postMsg('host_tts_transport:' + mode); }
 /** Apply the menu tick. During a reading, "this chapter" is the one now playing. */
 window.setStopAtChapter = function (on) {
     _stopAtChapter = !!on;
+    if (_stopAtChapter) _readOnAt = null; else if (_stopChapterAt != null) _readOnAt = _stopChapterAt;     // "off" is said again with every setting
     if (!_stopAtChapter) { _stopChapterAt = null; return; }
     const bi = ttsBlockOf(_ttsCurrent || _ttsChunks[0]);
     if (bi == null) return;
@@ -567,7 +576,7 @@ function readFromParagraphNear(dir) {
 function restartReadingAt(at) {
     const here = _ttsCurrent || _ttsChunks[0];
     if (at == null && here) at = here.at;
-    let from = null;
+    let from = _toNarrate;                      // nothing read yet: what was asked for
     if (_readingList && at != null) from = { list: _readingList, at: at, text: null, why: 'paragraph' };
     else if (here) {                            // a selection: what is left of it
         const rest = [here].concat(_ttsChunks).map(c => Object.assign(partOf(c.para, c.text), { line: c.line }));
@@ -576,13 +585,21 @@ function restartReadingAt(at) {
     const voiceId = _kokoroVoice;
     stopReading(true);
     // Nothing started after all (nothing left to read): then it is a stop, and the bar goes.
-    const go = () => { speakSelection(from); if (!isPlaying && !_narrStarting) stopReading(); };
+    const go = () => {
+        if (!_narrStarting) return;                                // stopped since
+        _narrStarting = false;
+        _toNarrate = null;
+        speakSelection(from);
+        if (!isPlaying && !_narrStarting) stopReading();
+    };
+    _narrStarting = true;
+    _toNarrate = from;
     if (!isKokoroVoice(voiceId)) { setTimeout(go, 0); return; }
     // A Kokoro voice reads once its engine is up, not in a Windows voice meanwhile.
     const end = Date.now() + 60000;
     const wait = () => {
-        if (isPlaying) return;                                     // reading something else since
-        if (_isKokoroReady || _kokoroVoice !== voiceId) go();      // or another voice since (or Kokoro failed): in that one
+        if (isPlaying || !_narrStarting || _kokoroVoice !== voiceId) return;     // reading something else since, stopped, or started again in another voice
+        if (_isKokoroReady) go();
         else if (Date.now() < end) setTimeout(wait, 250);
         else stopReading();                                        // Kokoro never came up
     };
@@ -602,6 +619,7 @@ function startReadingChunks(chunks, list) {
 
     silence();                                  // another reading, a word or a sample
     _ttsRunNo++;
+    _readOnAt = null;
     _readingList = list || null;
     _ttsPlayed = [];
     _ttsCurrent = null;
@@ -630,7 +648,7 @@ function stopReading(restart) {
     _ttsPlayed = [];
     _readingList = null;
     _ttsPaused = false;
-    _stopChapterAt = null;
+    _stopChapterAt = _readOnAt = null;
     postMsg(restart ? 'host_tts_stop:restart' : 'host_tts_stop');
     isPlaying = false;
     showReadAloudState();
@@ -643,6 +661,7 @@ function playNextChunk() {
     while (_ttsChunks.length && !hasWords(_ttsChunks[0].text)) _ttsChunks.shift();
     if (_ttsChunks.length === 0) {
         if (narratorCatchingUp()) return;
+        if (_readOnAt != null && _ttsCurrent && _ttsCurrent.at < _readOnAt && _readingList && _readingList[_readOnAt]) { restartReadingAt(_readOnAt); return; }
         stopReading();
         return;
     }
@@ -867,8 +886,10 @@ window.setKokoroVoice = function(voiceId, friendlyName) {
     // A narrator takes the graphics card: Kokoro steps off it.
     if (isQwenVoice(voiceId)) unloadKokoro();
     // Reading when the voice changes: go on in the new one. One narrator voice to another is
-    // already restarted by the narrator's settings (setNarratorSettings).
-    if (isPlaying && (was !== voiceId || voiceId === 'windows_voice') && !(isQwenVoice(was) && isQwenVoice(voiceId))) restartReadingAt();
+    // already restarted by the narrator's settings (setNarratorSettings), but not before its first
+    // sound: the narrator preparing that is closed for the new one.
+    if (readingUnderway() && (was !== voiceId || voiceId === 'windows_voice')
+        && !(isQwenVoice(was) && isQwenVoice(voiceId) && (isPlaying || !_narrationPending))) restartReadingAt();
 
     if (isKokoroVoice(voiceId) && !_isKokoroReady) {
         setupKokoro(readBarLive(), "Kokoro is ready. Voice set to " + displayName + ".");

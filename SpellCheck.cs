@@ -150,7 +150,7 @@ namespace TypoZen
                     int len = _box.GetSpellingErrorLength(start);
                     if (len <= 0) { pos = start + 1; continue; }
                     string word = text.Substring(start, Math.Min(len, text.Length - start));
-                    if (!IsCheckableWord(word) || IsBuiltInWord(word)) { pos = start + len; continue; }
+                    if (!IsCheckableWord(word) || IsBuiltInWord(word) || _userWords.Contains(word)) { pos = start + len; continue; }
                     hits.Add(new Hit
                     {
                         Start = start,

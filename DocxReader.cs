@@ -196,6 +196,8 @@ namespace TypoZen
         private sealed class NumDef
         {
             public string AbstractId;
+            public bool Used;
+            public Dictionary<int, int> Starts = new Dictionary<int, int>();     // "Restart at": where this list begins again
             public Dictionary<int, NumLevel> Overrides = new Dictionary<int, NumLevel>();
         }
 
@@ -248,6 +250,7 @@ namespace TypoZen
             public SectionBuf Current;
             public List<ListFrame> ListStack = new List<ListFrame>();
             public int HeadingSeq;
+            public string Anchors = "";          // Reader: the places links go to, met since the last paragraph written
             public int NumValue;                 // Print Layout: the count NextNumber just gave this paragraph (0 = none)
             public int MediaSeq;
             // A diagram (EMF/WMF) is converted to PNG after the open, not during it
@@ -328,11 +331,23 @@ namespace TypoZen
             return new ZipArchive(new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete));
         }
 
+        /// <summary>The document itself. Word on the web calls it document2.xml in some files; the package says which it is.</summary>
+        private static ZipArchiveEntry MainPart(ZipArchive zip)
+        {
+            var usual = FindEntry(zip, "word/document.xml");
+            if (usual != null) return usual;
+            var top = new Dictionary<string, RelInfo>();
+            ReadRels(zip, "_rels/.rels", top);
+            foreach (var r in top.Values)
+                if (r.Type.EndsWith("/officeDocument", StringComparison.Ordinal)) return FindEntry(zip, r.Target.TrimStart('/'));
+            return null;
+        }
+
         private static void WritePrintLayout(string docxPath, string dir, string dest, string stamp)
         {
             using (var zip = OpenZip(docxPath))
             {
-                var docEntry = FindEntry(zip, "word/document.xml");
+                var docEntry = MainPart(zip);
                 if (docEntry == null || docEntry.Length > MaxXmlBytes) return;
                 var ctx = new ParseContext { Zip = zip, CacheDir = dir, Print = true, ReuseMedia = true };
                 ParseBody(zip, docEntry, ctx);
@@ -416,7 +431,7 @@ namespace TypoZen
         /// <summary>The document's styles, numbering, notes and body, into ctx.Sections.</summary>
         private static void ParseBody(ZipArchive zip, ZipArchiveEntry docEntry, ParseContext ctx)
         {
-            ReadRels(zip, "word/_rels/document.xml.rels", ctx.Rels);
+            ReadRels(zip, "word/_rels/" + docEntry.Name + ".rels", ctx.Rels);
             ReadThemeFonts(zip, ctx);
             ReadStyles(zip, ctx);
             ResolveStyleInheritance(ctx);
@@ -447,7 +462,7 @@ namespace TypoZen
                 assetDir = dir;
 
                 var fi = new FileInfo(docxPath);
-                string wantStamp = "docx22:" + fi.Length + ":" + fi.LastWriteTimeUtc.Ticks;
+                string wantStamp = "docx23:" + fi.Length + ":" + fi.LastWriteTimeUtc.Ticks;
                 string stampPath = Path.Combine(dir, StampFile);
                 string payloadPath = Path.Combine(dir, ".typozen-payload.json");
 
@@ -471,7 +486,7 @@ namespace TypoZen
 
                 using (var zip = OpenZip(docxPath))
                 {
-                    var docEntry = FindEntry(zip, "word/document.xml");
+                    var docEntry = MainPart(zip);
                     if (docEntry == null || docEntry.Length > MaxXmlBytes) return null;
                     Folders.MakeEmpty(dir);
 
@@ -701,6 +716,7 @@ namespace TypoZen
                         {
                             if (part == "abstractNumId") def.AbstractId = GetWAttr(xr, "val");
                             else if (part == "lvlOverride") iv = WInt(xr, "ilvl", -1);
+                            else if (part == "startOverride" && iv >= 0) def.Starts[iv] = WInt(xr, "val", 1);
                             else if (part == "lvl" && iv >= 0) def.Overrides[iv] = ReadNumLevel(xr);
                         }
                         ctx.Nums[nid] = def;
@@ -821,11 +837,18 @@ namespace TypoZen
                 // carries its own in its last paragraph, ReadParaProps.)
                 ctx.Page.Type = ReadSectPr(xr, ctx.Page);
             }
-            else if (ln == "del" || ln == "moveFrom" || ln == "sectPr" || ln == "bookmarkStart" || ln == "bookmarkEnd")
+            else if (ln == "bookmarkStart") NoteAnchor(xr, ctx);
+            else if (ln == "del" || ln == "moveFrom" || ln == "sectPr" || ln == "bookmarkEnd")
             {
                 // Skip deleted track changes and section layout props.
                 SkipSubtree(xr);
             }
+        }
+
+        private static void NoteAnchor(XmlReader xr, ParseContext ctx)
+        {
+            string name = GetWAttr(xr, "name");
+            if (!ctx.Print && !string.IsNullOrEmpty(name) && name != "_GoBack") ctx.Anchors += "<span id=\"" + HtmlAttr(name) + "\"></span>";
         }
 
         private sealed class ParaProps : ParaLook
@@ -885,13 +908,15 @@ namespace TypoZen
             // so a heading shows the number Word does ("6.1"); the Reader shows none.
             string numLabel = null, numSuff = "tab";
             ctx.NumValue = 0;
-            if (ctx.Print && !ctx.FieldMode && ctx.NoFloat == 0 && hasInk && numId != null)
+            if (!ctx.FieldMode && ctx.NoFloat == 0 && hasInk && numId != null)
                 numLabel = NextNumber(ctx, numId, ilvl, out numSuff);
+            if (!ctx.Print) numLabel = null;
             if (heading > 0) numId = null;
 
             // Keep .docx as one continuous flow rather than splitting into ePub chapters,
             // so headings do not force blank columns or reset whole-document page numbers.
             string innerHtml = inline.ToString();
+            if (!ctx.Print && hasInk) { innerHtml = ctx.Anchors + innerHtml; ctx.Anchors = ""; }
             if (heading > 0 && !string.IsNullOrEmpty(numLabel))
             {
                 // After a page-break mark Word recorded at its start: the number is on the
@@ -987,9 +1012,9 @@ namespace TypoZen
                 if (!string.IsNullOrEmpty(numId) && lists)
                 {
                     SyncListStack(ctx, target, numId, ilvl);
-                    // Print Layout: Word's own count, so a list that carries on after other
-                    // paragraphs (or in another cell) does not start again at 1.
-                    if (ctx.Print && ctx.NumValue > 0 && ctx.ListStack.Count > 0 && ctx.ListStack[ctx.ListStack.Count - 1].Tag == "ol")
+                    // Word's own count, so a list that carries on after other paragraphs (or in
+                    // another cell) does not start again at 1.
+                    if (ctx.NumValue > 0 && ctx.ListStack.Count > 0 && ctx.ListStack[ctx.ListStack.Count - 1].Tag == "ol")
                         tabAttr += " value=\"" + ctx.NumValue.ToString(CultureInfo.InvariantCulture) + "\"";
                     target.Append(all.Length > 0 ? "<li class=\"" + all + "\"" + tabAttr + ">" : "<li" + tabAttr + ">");
                     target.Append(innerHtml).Append("</li>");
@@ -1107,6 +1132,7 @@ namespace TypoZen
             {
                 case "r": return ReadRun(xr, ctx, rels, inline, plain, textBoxes, out pageBreak);
                 case "hyperlink": return ReadHyperlink(xr, ctx, rels, inline, plain, textBoxes);
+                case "bookmarkStart": NoteAnchor(xr, ctx); return false;
                 case "fldSimple":
                     string page = ctx.FieldMode ? FieldPlaceholder(GetWAttr(xr, "instr")) : null;
                     if (page == null) goto case "ins";
@@ -1270,13 +1296,18 @@ namespace TypoZen
                         hasInk = true;
                     }
                 }
-                else if (ln == "drawing" || ln == "pict")
+                else if (ln == "sym" || ln == "symEx")
+                {
+                    string sym = SymbolText(xr);
+                    if (sym != null && !rp.Vanish && !InReplacedField(ctx)) { content.Append(HtmlEsc(sym)); plain.Append(sym); hasInk = true; }
+                }
+                else if (ln == "drawing" || ln == "pict" || ln == "object")
                 {
                     hasInk |= ReadDrawingOrPict(xr, ctx, rels, content, textBoxes);
                 }
                 else if (ln == "AlternateContent")
                 {
-                    hasInk |= ReadAlternateContent(xr, ctx, rels, content, textBoxes);
+                    hasInk |= ReadAlternateContent(xr, ctx, rels, content, textBoxes, rp.Vanish || InReplacedField(ctx));
                 }
                 else if (ln == "delText" || ln == "delInstrText")
                 {
@@ -1324,7 +1355,7 @@ namespace TypoZen
                 else if (ln == "i") rp.Italic = IsWOn(xr);
                 else if (ln == "u") rp.Underline = !string.Equals(GetWAttr(xr, "val"), "none", StringComparison.OrdinalIgnoreCase);
                 else if (ln == "strike" || ln == "dstrike") rp.Strike = IsWOn(xr);
-                else if (ln == "vanish" || ln == "webHidden") rp.Vanish = IsWOn(xr);
+                else if (ln == "vanish" || (ln == "webHidden" && !ctx.Print)) rp.Vanish = IsWOn(xr);      // a contents' page numbers: on paper, not on a page of the web
                 else if (ln == "vertAlign")
                 {
                     string v = (GetWAttr(xr, "val") ?? "").ToLowerInvariant();
@@ -1335,8 +1366,9 @@ namespace TypoZen
             }
         }
 
+        /// <param name="hidden">The run's text is not shown, an emoji's here included.</param>
         private static bool ReadAlternateContent(XmlReader xr, ParseContext ctx, Dictionary<string, RelInfo> rels,
-            StringBuilder content, List<string> textBoxes)
+            StringBuilder content, List<string> textBoxes, bool hidden)
         {
             // Render Choice only; skip Fallback so text boxes and images never duplicate.
             bool gotChoice = false;
@@ -1345,14 +1377,14 @@ namespace TypoZen
             {
                 if (ln == "Choice") gotChoice = true;
                 if (ln == "Choice" || (ln == "Fallback" && !gotChoice))
-                    hasInk |= ReadDrawingOrPict(xr, ctx, rels, content, textBoxes);
+                    hasInk |= ReadDrawingOrPict(xr, ctx, rels, content, textBoxes, hidden);
                 else if (ln == "Fallback") SkipSubtree(xr);
             }
             return hasInk;
         }
 
         private static bool ReadDrawingOrPict(XmlReader xr, ParseContext ctx, Dictionary<string, RelInfo> rels,
-            StringBuilder content, List<string> textBoxes)
+            StringBuilder content, List<string> textBoxes, bool hidden = false)
         {
             bool hasInk = false;
             bool isInline = false;
@@ -1364,7 +1396,12 @@ namespace TypoZen
             foreach (string ln in Inside(xr))
             {
 
-                if (ln == "inline") isInline = true;
+                if (ln == "symEx")
+                {
+                    string sym = SymbolText(xr);        // an emoji
+                    if (sym != null && !hidden) { content.Append(HtmlEsc(sym)); hasInk = true; }
+                }
+                else if (ln == "inline") isInline = true;
                 else if (ln == "extent" && widthPt <= 0)
                 {
                     // EMU: 12,700 to the point.
@@ -1654,6 +1691,15 @@ namespace TypoZen
             return null;
         }
 
+        private static int ListStart(ParseContext ctx, string numId, int ilvl)
+        {
+            int at;
+            if (ctx.Nums[numId].Starts.TryGetValue(ilvl, out at)) return at;
+            string abs;
+            var l = NumLevelOf(ctx, numId, ilvl, out abs);
+            return l != null ? l.Start : 1;
+        }
+
         /// <summary>
         /// A numbered paragraph's number, as Word shows it ("6.1"), advancing its list's count.
         /// Lists that share an abstract definition share their count, as in Word; a level not yet
@@ -1670,12 +1716,15 @@ namespace TypoZen
             if (!ctx.NumCounters.TryGetValue(absId, out c))
             {
                 c = new int[9];
-                for (int k = 0; k < 9; k++) { string a; var l = NumLevelOf(ctx, numId, k, out a); c[k] = (l != null ? l.Start : 1) - 1; }
+                for (int k = 0; k < 9; k++) c[k] = ListStart(ctx, numId, k) - 1;
                 ctx.NumCounters[absId] = c;
             }
+            NumDef def = ctx.Nums[numId];
+            if (!def.Used) foreach (var at in def.Starts) if (at.Key < 9) c[at.Key] = at.Value - 1;
+            def.Used = true;
             c[ilvl]++;
             ctx.NumValue = c[ilvl];
-            for (int k = ilvl + 1; k < 9; k++) { string a; var l = NumLevelOf(ctx, numId, k, out a); c[k] = (l != null ? l.Start : 1) - 1; }
+            for (int k = ilvl + 1; k < 9; k++) c[k] = ListStart(ctx, numId, k) - 1;
             suff = nl.Suff ?? "tab";
             if (nl.Format == "none" || nl.Format == "bullet" || string.IsNullOrEmpty(nl.Text)) return null;
             var sb = new StringBuilder();
@@ -2071,32 +2120,43 @@ namespace TypoZen
         private static string BulletMarkerClass(ParseContext ctx, NumLevel nl)
         {
             if (string.IsNullOrEmpty(nl.Text)) return null;
-            int c = nl.Text[0];
-            string font = (nl.Font ?? "").ToLowerInvariant();
-            if (c >= 0xF000 && c <= 0xF0FF) c -= 0xF000;
-            string glyph = null;
-            if (font.StartsWith("wingdings"))
-            {
-                switch (c)
-                {
-                    case 0xA7: glyph = "▪"; break;   // small square
-                    case 0xD8: glyph = "➢"; break;   // arrowhead
-                    case 0xFC: glyph = "✓"; break;   // tick
-                    case 0x76: glyph = "❖"; break;   // diamond of four
-                    case 0x71: glyph = "❑"; break;   // shadowed square
-                    case 0x6E: glyph = "■"; break;   // square
-                    case 0x6C: glyph = "●"; break;   // circle
-                    case 0x9F: glyph = "•"; break;
-                }
-            }
-            else if (font.StartsWith("symbol"))
-            {
-                if (c == 0xB7) glyph = "•";
-                else if (c == 0x2D) glyph = "−";
-            }
-            else if (nl.Text[0] < 0xE000 || nl.Text[0] > 0xF8FF) glyph = nl.Text.Substring(0, 1);
+            string glyph = Glyph(nl.Font, nl.Text[0]);
             if (glyph == null) return null;
             return MarkerClass(ctx, "bullet|" + glyph, "ul", CssString(glyph + " "));
+        }
+
+        // What the picture fonts show for a letter, in characters every font has.
+        private const string WingdingsFrom = "\u00A7\u00D8\u00FC\u0076\u0071\u006E\u006C\u009F\u00A8\u006F\u00FE\u00FD\u00FB\u00DF\u00E0\u00E1\u00E2\u00E8\u004A\u004C\u0028\u002A",
+            WingdingsTo = "▪➢✓❖❑■●•◻□☑☒✗←→↑↓➔☺☹☎✉";
+        private const string SymbolFrom = "\u00B7\u002DABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz\u00B1\u00A3\u00B3\u00B9\u00BB\u00B4\u00B8\u00B0\u00A5\u00AB\u00AC\u00AD\u00AE\u00AF\u00DE\u00E5\u00D6\u00B6\u00F2\u00CE\u00C7\u00C8",
+            SymbolTo = "•−ΑΒΧΔΕΦΓΗΙϑΚΛΜΝΟΠΘΡΣΤΥςΩΞΨΖαβχδεφγηιϕκλμνοπθρστυϖωξψζ±≤≥≠≈×÷°∞↔←↑→↓⇒∑√∂∫∈∩∪";
+
+        /// <summary>A character of a Word font as text; null if it is a picture with no letter of its own.</summary>
+        private static string Glyph(string font, int c)
+        {
+            font = (font ?? "").ToLowerInvariant();
+            int low = c >= 0xF000 && c <= 0xF0FF ? c - 0xF000 : c;
+            bool wing = font == "wingdings";
+            if (wing || font.StartsWith("symbol"))
+            {
+                int at = (wing ? WingdingsFrom : SymbolFrom).IndexOf((char)low);
+                return at >= 0 ? (wing ? WingdingsTo : SymbolTo).Substring(at, 1) : null;
+            }
+            return (c >= 0xE000 && c <= 0xF8FF) || (c >= 0xD800 && c <= 0xDFFF) || c < 32 || c > 0x10FFFF ? null : char.ConvertFromUtf32(c);
+        }
+
+        /// <summary>Insert > Symbol, and an emoji: the font and the character are attributes, with no text.</summary>
+        private static string SymbolText(XmlReader xr)
+        {
+            string font = null, code = null;
+            while (xr.MoveToNextAttribute())
+            {
+                if (xr.LocalName == "font") font = xr.Value;
+                else if (xr.LocalName == "char") code = xr.Value;
+            }
+            xr.MoveToElement();
+            int c;
+            return int.TryParse(code, NumberStyles.HexNumber, CultureInfo.InvariantCulture, out c) ? Glyph(font, c) : null;
         }
 
         /// <summary>The class that gives a list this marker, its rule written the first time it is used.</summary>
@@ -3101,7 +3161,15 @@ namespace TypoZen
             while (xr.Read())
             {
                 if (xr.NodeType == XmlNodeType.EndElement && xr.Depth == depth) yield break;
-                if (xr.NodeType == XmlNodeType.Element && (!direct || xr.Depth == depth + 1)) yield return xr.LocalName;
+                if (xr.NodeType != XmlNodeType.Element) continue;
+                if (xr.LocalName.EndsWith("Change", StringComparison.Ordinal))
+                {
+                    // A tracked change of formatting holds what it was before: read, it was put back.
+                    int at = xr.Depth;
+                    if (!xr.IsEmptyElement) while (xr.Read() && !(xr.NodeType == XmlNodeType.EndElement && xr.Depth == at)) { }
+                    continue;
+                }
+                if (!direct || xr.Depth == depth + 1) yield return xr.LocalName;
             }
         }
 

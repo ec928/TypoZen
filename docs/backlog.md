@@ -6,6 +6,13 @@ defects live in `known-issues.md`; this file is what is still to do.
 Open: a place lost once in Source and back, resuming Read Aloud, two checks on the main PC (Fast Start, below), and one day deleting `ux-tour`. Everything else is built or decided,
 kept so it is not redone.
 
+## Left open by the second reading of the app (2026-12-27)
+
+- **A book's contents links that point inside a chapter go to its top.** The part after `#` is dropped (`RelativeToOpf`, `bookTocToBlockIndices`).
+  Keeping it is easy; but every contents entry starts a page (`bookSections`), so a textbook would break its pages at each sub-section. Decide that first.
+- **In a PDF, a highlight can be a letter or two off after "fi" or "fl" printed as one letter.**
+- **A bookmark made on a line already edited is lost if the edits are then thrown away.** Its words were never in the file.
+
 ## The place lost in Source and back (2026-12-27) -- **open, seen once, no text lost**
 
 Random use of the app: a 1,000-line note, typed in at line 31, then Find, a PDF, a book, back to the note, Source and back to Preview. It came

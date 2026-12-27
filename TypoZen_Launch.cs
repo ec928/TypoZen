@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Text;
 
@@ -12,6 +13,8 @@ namespace TypoZen
     public sealed class LaunchRequest
     {
         public string FilePath;
+        /// <summary>Other files named with it: opened after it, each in a tab of its own.</summary>
+        public readonly List<string> More = new List<string>();
         public bool Reader;
         public string Search;
         /// <summary>0-based line from ZenSeek's extracted text, or -1.</summary>
@@ -71,11 +74,11 @@ namespace TypoZen
                 }
                 if (a.StartsWith("-", StringComparison.Ordinal))
                     continue;
-                if (string.IsNullOrEmpty(r.FilePath))
-                {
-                    try { r.FilePath = Path.GetFullPath(a); }
-                    catch (Exception fine) { Fault.Expected("what follows the program name need not be a path", fine); r.FilePath = a; }
-                }
+                string file = a;
+                try { file = Path.GetFullPath(a); }
+                catch (Exception fine) { Fault.Expected("what follows the program name need not be a path", fine); }
+                if (string.IsNullOrEmpty(r.FilePath)) r.FilePath = file;
+                else r.More.Add(file);
             }
             return r;
         }
