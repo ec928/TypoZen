@@ -545,17 +545,19 @@ namespace TypoZen
                     int.TryParse(parts[6], out selWords);
                     int.TryParse(parts[7], out selChars);
                 }
+                string readTime = ReadingTimeText(parts[2]);
                 if (_lblWordCount != null)
                 {
                     bool hasSel = selWords > 0 || selChars > 0;
                     _lblWordCount.Text = hasSel
                         ? (Grouped(selWords.ToString()) + " / " + Grouped(parts[0]) + " words")
                         : parts[0].Length == 0 ? "" : (Grouped(parts[0]) + " words");   // a PDF not counted yet
+                    string rtSuffix = readTime.Length > 0 ? " · " + readTime : "";
                     _lblWordCount.ToolTip = hasSel
-                        ? (Grouped(selChars.ToString()) + " / " + Grouped(parts[1]) + " characters\nWord count (selection / document)")
-                        : (parts[1].Length > 0 ? Grouped(parts[1]) + " characters" : "Word count");
+                        ? (Grouped(selChars.ToString()) + " / " + Grouped(parts[1]) + " characters" + rtSuffix + "\nWord count (selection / document)")
+                        : (parts[1].Length > 0 ? Grouped(parts[1]) + " characters" + rtSuffix : "Word count");
                 }
-                if (_lblReadingTime != null) _lblReadingTime.Text = ReadingTimeText(parts[2]);
+                if (_lblReadingTime != null) _lblReadingTime.Text = readTime;
                 bool dirty = parts[3] == "true";
                 _isDirty = dirty;
                 if (dirty) ArmAutosave();

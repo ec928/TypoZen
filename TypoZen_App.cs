@@ -45,7 +45,7 @@ namespace TypoZen
         /// with it when the template is prepared for navigation, so a bump here reaches
         /// the file properties and the UI together. Nothing else may hold a copy.
         /// </remarks>
-        internal const string AppVersion = "0.40.17";
+        internal const string AppVersion = "0.40.18";
 
         /// <summary>
         /// Where "Report a problem or suggest a feature" in About goes.
@@ -895,6 +895,7 @@ namespace TypoZen
         private TextBlock _lblEncoding;
         private TextBlock _lblZoom;
         private Border _statusIndicator;
+        private FrameworkElement _statusSaveChip;
 
         // WebView2 ZoomFactor (1.0 = 100%). Independent of theme font size.
         private const double ZoomMin = 0.5;
@@ -1612,9 +1613,14 @@ namespace TypoZen
             _lblEncoding = FindElement("lblEncoding") as TextBlock;
             _lblZoom = (TextBlock)FindElement("lblZoom");
             _statusIndicator = (Border)FindElement("statusIndicator");
+            _statusSaveChip = FindElement("statusSaveChip") as FrameworkElement;
             UpdateZoomLabel(); // reflects zoom restored from window_state
 
-            if (_lblStatus != null)
+            if (_statusSaveChip != null)
+            {
+                _statusSaveChip.MouseLeftButtonUp += LblStatus_MouseLeftButtonUp;
+            }
+            else if (_lblStatus != null)
             {
                 _lblStatus.MouseLeftButtonUp += LblStatus_MouseLeftButtonUp;
             }
@@ -11612,8 +11618,16 @@ namespace TypoZen
                 // nothing to do, and at full strength when there is.
                 bool unsaved = _isDirty || ActivePdfEdited();
                 _lblStatus.Text = unsaved ? "Unsaved" : "Saved";
-                _lblStatus.ToolTip = statusTip;
-                _lblStatus.Cursor = statusCursor;
+                if (_statusSaveChip != null)
+                {
+                    _statusSaveChip.ToolTip = statusTip;
+                    _statusSaveChip.Cursor = statusCursor;
+                }
+                else
+                {
+                    _lblStatus.ToolTip = statusTip;
+                    _lblStatus.Cursor = statusCursor;
+                }
                 _lblStatus.SetResourceReference(TextBlock.ForegroundProperty, unsaved ? "TzTextBrush" : "TzMutedTextBrush");
                 if (_statusIndicator != null)
                     _statusIndicator.Background = new SolidColorBrush((Color)ColorConverter.ConvertFromString(unsaved ? "#F59E0B" : "#10B981"));
