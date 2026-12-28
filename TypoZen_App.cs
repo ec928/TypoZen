@@ -45,7 +45,7 @@ namespace TypoZen
         /// with it when the template is prepared for navigation, so a bump here reaches
         /// the file properties and the UI together. Nothing else may hold a copy.
         /// </remarks>
-        internal const string AppVersion = "0.40.7";
+        internal const string AppVersion = "0.40.8";
 
         /// <summary>
         /// Where "Report a problem or suggest a feature" in About goes.
@@ -2024,6 +2024,7 @@ namespace TypoZen
         /// </summary>
         private void UpdateStatusBarBorder()
         {
+            if (_currentHost != _mainHost) return;
             var bar = FindElement("statusBar") as Border;
             if (bar == null) return;
             bool max = this.WindowState == WindowState.Maximized;
@@ -7547,7 +7548,7 @@ namespace TypoZen
             string scrubState = _prefs.Scrubber == "off"
                 ? "off"
                 : ((zen || _prefs.Scrubber == "auto") && !_bottomHover)
-                    ? (!StatusBarHidden ? "idle" : "off")
+                    ? (StatusBarByPage ? "idle" : "off")
                     : "on";
             if (scrubState != _scrubberState)
             {
@@ -7593,7 +7594,7 @@ namespace TypoZen
         /// <summary>Status bar (scrubber=false) or reading scrubber (scrubber=true): "on", "auto", "off".</summary>
         private void SetBarMode(bool scrubber, string mode)
         {
-            string value = WindowPrefs.NormalizeBarMode(mode);
+            string value = WindowPrefs.NormalizeBarMode(mode, scrubber ? "auto" : "on");
             if (scrubber) _prefs.Scrubber = value; else _prefs.StatusBar = value;
             if (_prefs.StatusBar != "auto" && _prefs.Scrubber != "auto" && !PageInZen)
             {
@@ -7786,7 +7787,7 @@ namespace TypoZen
                 SetChromeAutoHide(false);
                 SetSidebarAutoHide(false);
                 SetBarMode(false, "on");
-                SetBarMode(true, "on");
+                SetBarMode(true, "auto");
                 SetPdfThemeColours(false);
                 SetDocxPrintLayout(true);
             }
