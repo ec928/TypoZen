@@ -45,7 +45,7 @@ namespace TypoZen
         /// with it when the template is prepared for navigation, so a bump here reaches
         /// the file properties and the UI together. Nothing else may hold a copy.
         /// </remarks>
-        internal const string AppVersion = "0.40.9";
+        internal const string AppVersion = "0.40.10";
 
         /// <summary>
         /// Where "Report a problem or suggest a feature" in About goes.
@@ -4176,6 +4176,7 @@ namespace TypoZen
         /// <summary>A window came to the front, the main one or a detached one: the same for both.</summary>
         private void HostActivated(IDocSurfaceHost host)
         {
+            if (_detaching) return;
             // After the press that brought it up is handled: on a tab, or on Minimize or Close, it is not to be woken (HoldsWake).
             WakeSoon(host);
             // A menu closed while a dialog had the window. The caret return waited.

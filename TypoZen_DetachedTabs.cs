@@ -32,6 +32,7 @@ namespace TypoZen
         private DocTab _lastDockedTab;
 
         private bool _holdWake;
+        private bool _detaching;
         private SurfacePicture _leftPicture;    // of the tab LeaveTab has just left, for MoveSurface
 
         private void InitMainSurfaceHost(Border container)
@@ -263,19 +264,26 @@ namespace TypoZen
             // None when its own document goes: the picture would be of that one.
             _currentHost.Surface.ShowFrozen(sameDocument ? null : _leftPicture, left != null ? left.Title : "");
             _leftPicture = null;
+            _currentHost = target;
+            _bottomHover = false;
+            // Send zen / scrubber / statusbar changes before SetParent so the renderer
+            // starts switching out of toolbar padding in parallel with the HWND handoff.
+            TellPageWhatShows();
+            UpdateChromeWatch();
             try
             {
+                WebView2 wv = ActiveSurfaceView();
+                var prevSize = (wv != null && wv.IsHandleCreated) ? wv.Size : System.Drawing.Size.Empty;
                 int pxW, pxH;
                 TargetHostPixels(target.Window, out pxW, out pxH);
                 target.Surface.AttachWebViewPanel(_webViewPanel, coverUntilPainted: !sameDocument, fallbackPxW: pxW, fallbackPxH: pxH);
                 _webViewPanel.PerformLayout();
-                NudgeActiveWebViewBounds();
+                // Only nudge when bounds stayed identical (same-size SetParent needs a compositor
+                // wake); when the host already resized the WebView, w-1 -> w just forces two extra
+                // full relayouts.
+                if (wv == null || !wv.IsHandleCreated || wv.Size == prevSize) NudgeActiveWebViewBounds();
             }
             catch (Exception fault) { Fault.Report(fault); }
-            _currentHost = target;
-            _bottomHover = false;
-            TellPageWhatShows();
-            UpdateChromeWatch();
 
             var detached = target as DetachedTabWindow;
             var main = Background as SolidColorBrush;
@@ -365,8 +373,8 @@ namespace TypoZen
             // The Library is the main window's, and is over the active tab: that one would have taken it along.
             if (_librarySurfaceVisible) CloseLibrary(disposeWebView: false);
 
-            Rect place = PlaceForDetached(cursorScreenPx);
             bool live = tab == ActiveTab();
+            Rect place = PlaceForDetached(tab, live, cursorScreenPx);
             _lastDockedTab = EnsureAtLeastOneDockedTab(excluding: tab);
 
             DetachedTabWindow win = CreateDetachedWindowFor(tab, BuildPaletteFromTheme(live ? _chromeTheme : ThemeForTab(tab)), place);
@@ -374,9 +382,16 @@ namespace TypoZen
             // Docked tabs stay contiguous in _tabs[0 .. D-1]; detached tabs sit at _tabs[D .. N-1].
             MoveTabInList(tab, _tabs.Count - 1);
             if (!live) win.Surface.ShowFrozen(null, tab.Title);
-            win.Show();
-            // The tab on screen goes across as it is, with nothing loaded again.
-            if (live) MoveSurface(win, sameDocument: true);
+            // Suppress HostActivated (WakeSoon + CheckAllEngineTabsDisk) while bringing up the
+            // detached frame and moving the live surface into it in the same tick.
+            _detaching = true;
+            try
+            {
+                win.Show();
+                // The tab on screen goes across as it is, with nothing loaded again.
+                if (live) MoveSurface(win, sameDocument: true);
+            }
+            finally { _detaching = false; }
             RebuildTabStrip();
             if (!live) SwitchToTab(_tabs.IndexOf(tab));
             if (cursorScreenPx.HasValue)
@@ -415,15 +430,44 @@ namespace TypoZen
         }
 
         /// <summary>
-        /// The main window's size, or the one it goes back to from maximized, with all of it on the screen: a little
-        /// down and to the right of it, or with its tab under the pointer that is pulling it off.
+        /// Size a detached window for the tab it will hold: for the live tab, match the main
+        /// window's content height (subtracting toolbar + status bar chrome that the detached
+        /// frame does not carry) so the page moves across without re-breaking lines; for a
+        /// background tab, use that tab's own saved column/code geometry when known.
         /// </summary>
-        private Rect PlaceForDetached(Point? cursorScreenPx)
+        private Rect PlaceForDetached(DocTab tab, bool live, Point? cursorScreenPx)
         {
             Rect from = WindowState == WindowState.Normal ? new Rect(Left, Top, ActualWidth, ActualHeight) : RestoreBounds;
             Rect wa = WorkAreaOfWindow(cursorScreenPx.HasValue
                 ? WinForms.Screen.FromPoint(new System.Drawing.Point((int)cursorScreenPx.Value.X, (int)cursorScreenPx.Value.Y)) : null);
-            double w = Math.Min(from.Width, wa.Width), h = Math.Min(from.Height, wa.Height);
+            // DetachedTabWindow vertical frame: TabGap (4) + bottom inset (6) + titleBar (27) - contentFrame top overlap (1) = 36.
+            const double detachedFrameH = TabGap + 6 + CaptionHeightExpanded - 1;
+            double extraChromeH = 0;
+            var wvc = FindElement("webViewContainer") as FrameworkElement;
+            if (WindowState == WindowState.Normal && wvc != null && wvc.ActualHeight > 100)
+                extraChromeH = Math.Max(0, ActualHeight - wvc.ActualHeight - detachedFrameH);
+            else
+            {
+                var tb = FindElement("topToolbar") as FrameworkElement;
+                if (tb != null && tb.Visibility == Visibility.Visible) extraChromeH += tb.ActualHeight;
+                var sb = FindElement("statusBar") as FrameworkElement;
+                if (sb != null && sb.Visibility == Visibility.Visible) extraChromeH += sb.ActualHeight;
+            }
+
+            double rawW = from.Width, rawH = from.Height;
+            if (!live && tab != null)
+            {
+                int cols = EffectiveTabColumns(tab);
+                bool isCode = IsCodePath(tab.FilePath);
+                Rect? saved = _prefs.ColumnRect(cols == 2, isCode);
+                if (saved.HasValue && saved.Value.Width >= 360 && saved.Value.Height >= 260)
+                {
+                    rawW = saved.Value.Width;
+                    rawH = saved.Value.Height;
+                }
+            }
+            double w = Math.Min(rawW, wa.Width);
+            double h = Math.Min(Math.Max(260, rawH - extraChromeH), wa.Height);
             if (cursorScreenPx.HasValue)
             {
                 var dpi = VisualTreeHelper.GetDpi(this);

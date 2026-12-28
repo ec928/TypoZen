@@ -267,12 +267,27 @@
 
             // From here and not from where refitPages is: that module is there before the ones it needs, and a window that
             // changed size between the two was a fault (2026-12-28).
+            // Coalesce window.resize and ResizeObserver into one rAF refit so a single
+            // resize or detach does not run refitPages() twice back-to-back.
+            let _refitPending = false;
+            const scheduleRefitPages = function () {
+                if (_refitPending) return;
+                _refitPending = true;
+                requestAnimationFrame(function () {
+                    _refitPending = false;
+                    refitPages();
+                });
+            };
             window.addEventListener('resize', () => {
-                refitPages();
                 if (state.mode === 'source') resizeSourceEditor();
                 // Page breaks depend on the viewport, so a resize retires the map -- the counts,
                 // not the range on screen (PageChunks.invalidateCounts).
-                PageMap.invalidate(); PageChunks.invalidateCounts();
+                if (isPaginatedLayout()) {
+                    PageMap.invalidate(); PageChunks.invalidateCounts();
+                    scheduleRefitPages();
+                } else {
+                    refitPages();
+                }
             });
 
             // Anything that changes the editor's width changes the page width, and every
@@ -282,18 +297,6 @@
             // closing the sidebar on page 5 showed half of page 3 and half of page 4.
             // A ResizeObserver catches every cause, including the window and zoom.
             if (typeof ResizeObserver !== 'undefined' && editor) {
-                let _roPending = false;
-                // Out of the callback, into the next frame.
-                //
-                // relayout() writes height, column-width and column-gap, and hides the
-                // container's overflow. Doing that inside the observer's own callback is
-                // what "ResizeObserver loop completed with undelivered notifications" is
-                // reporting: the browser delivers an observation, the callback resizes the
-                // observed element, and the notifications it schedules cannot be delivered
-                // in the same frame. Idempotent writes do not help -- the first pass after
-                // any real change still mutates, and that is enough. A frame later the
-                // layout is settled and the same work is quiet.
-                const refitSoon = function () { _roPending = false; refitPages(); };
                 // Scrolling: a new width wraps every line above differently, and the text being
                 // read slid away -- up to thousands of pixels in a long file when the window was
                 // resized or the sidebar opened (0.33.6). So the block at the top is noted once
@@ -339,9 +342,7 @@
                     }
                     _heldW = 0;
                     checkWideTables();
-                    if (_roPending) return;
-                    _roPending = true;
-                    requestAnimationFrame(refitSoon);
+                    scheduleRefitPages();
                 });
                 ro.observe(editor);
             }
@@ -1785,7 +1786,16 @@
             'scrubber_on': function () { document.body.classList.remove("tz-no-scrubber", "tz-scrubber-idle"); requestAnimationFrame(() => { updatePageScrubber(); }); },
             'scrubber_idle': function () { document.body.classList.remove("tz-no-scrubber"); document.body.classList.add("tz-scrubber-idle"); requestAnimationFrame(() => { updatePageScrubber(); }); },
             'scrubber_off': function () { document.body.classList.remove("tz-scrubber-idle"); document.body.classList.add("tz-no-scrubber"); },
-            'zen:': function (cmd) { document.body.classList.toggle('tz-zen', cmd.endsWith(':1')); },
+            'zen:': function (cmd) {
+                const on = cmd.endsWith(':1');
+                if (document.body.classList.contains('tz-zen') === on) return;
+                document.documentElement.classList.add('tz-instant');
+                document.body.classList.toggle('tz-zen', on);
+                void document.body.offsetHeight;
+                requestAnimationFrame(function () {
+                    document.documentElement.classList.remove('tz-instant');
+                });
+            },
 
             // Search mode is shown in the host's status bar; the page's own notice only
             // stands in while that bar is not on screen. Clear search is the status bar's

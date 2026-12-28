@@ -264,22 +264,24 @@ namespace TypoZen
             _settleTimer.Stop();
             var panel = _offClipPanel;
             _offClipPanel = null;
-            bool revealed = false;
+            bool revealed = false, resized = false;
             try
             {
                 if (panel != null && panel.Parent == _hostSlot)
                 {
+                    var prevSize = panel.Size;
                     panel.Location = System.Drawing.Point.Empty;
                     panel.Dock = WinForms.DockStyle.Fill;
                     panel.BringToFront();
                     panel.PerformLayout();
+                    resized = panel.Size != prevSize;
                     revealed = true;
                 }
                 _coverBox.Visible = false;
                 ReleaseCoverBitmap();
             }
             catch (Exception fault) { Fault.Report(fault); }
-            if (revealed && _onRevealed != null) _onRevealed();
+            if (revealed && !resized && _onRevealed != null) _onRevealed();
         }
 
         public void ApplyTheme(SolidColorBrush bgBrush, System.Drawing.Color gdiBg)
