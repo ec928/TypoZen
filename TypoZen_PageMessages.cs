@@ -545,19 +545,38 @@ namespace TypoZen
                     int.TryParse(parts[6], out selWords);
                     int.TryParse(parts[7], out selChars);
                 }
+                var curTab = ActiveTab();
+                bool isBook = curTab != null && IsBookTab(curTab);
                 string readTime = ReadingTimeText(parts[2]);
-                if (_lblWordCount != null)
+                if (isBook)
                 {
-                    bool hasSel = selWords > 0 || selChars > 0;
-                    _lblWordCount.Text = hasSel
-                        ? (Grouped(selWords.ToString()) + " / " + Grouped(parts[0]) + " words")
-                        : parts[0].Length == 0 ? "" : (Grouped(parts[0]) + " words");   // a PDF not counted yet
-                    string rtSuffix = readTime.Length > 0 ? " · " + readTime : "";
-                    _lblWordCount.ToolTip = hasSel
-                        ? (Grouped(selChars.ToString()) + " / " + Grouped(parts[1]) + " characters" + rtSuffix + "\nWord count (selection / document)")
-                        : (parts[1].Length > 0 ? Grouped(parts[1]) + " characters" + rtSuffix : "Word count");
+                    long bw, bc, bm;
+                    _bookTotalWords = long.TryParse((parts[0] ?? "").Trim(), out bw) ? bw : -1;
+                    _bookTotalChars = long.TryParse((parts[1] ?? "").Trim(), out bc) ? bc : -1;
+                    _bookTotalMinutes = long.TryParse((parts[2] ?? "").Trim(), out bm) ? bm : -1;
+                    _bookSelWords = selWords;
+                    _bookSelChars = selChars;
+                    UpdateBookRemainingDisplay();
                 }
-                if (_lblReadingTime != null) _lblReadingTime.Text = readTime;
+                else
+                {
+                    if (_lblWordCount != null)
+                    {
+                        bool hasSel = selWords > 0 || selChars > 0;
+                        _lblWordCount.Text = hasSel
+                            ? (Grouped(selWords.ToString()) + " / " + Grouped(parts[0]) + " words")
+                            : parts[0].Length == 0 ? "" : (Grouped(parts[0]) + " words");   // a PDF not counted yet
+                        string rtSuffix = readTime.Length > 0 ? " · " + readTime : "";
+                        _lblWordCount.ToolTip = hasSel
+                            ? (Grouped(selChars.ToString()) + " / " + Grouped(parts[1]) + " characters" + rtSuffix + "\nWord count (selection / document)")
+                            : (parts[1].Length > 0 ? Grouped(parts[1]) + " characters" + rtSuffix : "Word count");
+                    }
+                    if (_lblReadingTime != null)
+                    {
+                        _lblReadingTime.Text = readTime;
+                        _lblReadingTime.ToolTip = null;
+                    }
+                }
                 bool dirty = parts[3] == "true";
                 _isDirty = dirty;
                 if (dirty) ArmAutosave();
@@ -837,18 +856,68 @@ namespace TypoZen
                 DispatcherPriority.Normal);
         }
 
+        private long _bookTotalWords = -1;
+        private long _bookTotalChars = -1;
+        private long _bookTotalMinutes = -1;
+        private double _bookProgressFrac = -1;
+        private int _bookSelWords;
+        private int _bookSelChars;
+
+        private void ResetBookStats()
+        {
+            _bookTotalWords = -1;
+            _bookTotalChars = -1;
+            _bookTotalMinutes = -1;
+            _bookProgressFrac = -1;
+            _bookSelWords = 0;
+            _bookSelChars = 0;
+        }
+
+        private void UpdateBookRemainingDisplay()
+        {
+            if (_lblReadingTime == null) return;
+            var curTab = ActiveTab();
+            if (curTab == null || !IsBookTab(curTab)) return;
+            if (_bookTotalMinutes < 0)
+            {
+                _lblReadingTime.Text = "";
+                _lblReadingTime.ToolTip = null;
+                return;
+            }
+            double frac = _bookProgressFrac >= 0 ? Math.Max(0.0, Math.Min(1.0, _bookProgressFrac)) : 0.0;
+            long remMin = Math.Max(0L, (long)Math.Round(_bookTotalMinutes * (1.0 - frac)));
+            _lblReadingTime.Text = FormatRemainingMinutes(remMin) + " remaining";
+            string totalTip = (_bookTotalWords >= 0 ? Grouped(_bookTotalWords.ToString()) + " words · " : "")
+                + (_bookTotalChars >= 0 ? Grouped(_bookTotalChars.ToString()) + " characters · " : "")
+                + FormatMinutes(_bookTotalMinutes) + " total";
+            _lblReadingTime.ToolTip = (_bookSelWords > 0 || _bookSelChars > 0)
+                ? ("Selection: " + Grouped(_bookSelWords.ToString()) + " words · " + Grouped(_bookSelChars.ToString()) + " characters\n" + totalTip)
+                : totalTip;
+        }
+
         private void MsgProgress(string msg)
         {
-            // "progress:24" -- how far through the book, by words. Books only.
-            string pct = msg.Substring(9);
+            // "progress:24|0.2415" -- how far through the book, by words. Books only.
+            string body = msg.Substring(9);
+            int sep = body.IndexOf('|');
+            string pct = sep >= 0 ? body.Substring(0, sep) : body;
             int pctNum;
-            if (int.TryParse(pct, out pctNum) && !string.IsNullOrEmpty(_currentFilePath))
+            double frac = -1;
+            if (sep >= 0) double.TryParse(body.Substring(sep + 1), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out frac);
+            if (int.TryParse(pct, out pctNum))
             {
-                try { RecordLibraryProgress(Path.GetFullPath(_currentFilePath), pctNum); } catch (Exception fault) { Fault.Report(fault); }
+                if (frac < 0) frac = pctNum / 100.0;
+                if (!string.IsNullOrEmpty(_currentFilePath))
+                {
+                    try { RecordLibraryProgress(Path.GetFullPath(_currentFilePath), pctNum); } catch (Exception fault) { Fault.Report(fault); }
+                }
             }
             Dispatcher.BeginInvoke(new Action(() =>
             {
                 if (_lblProgress != null) _lblProgress.Text = string.IsNullOrEmpty(pct) ? "" : ("Progress: " + pct + "%");
+                SyncBookProgressVisibility();
+                if (frac >= 0) _bookProgressFrac = frac;
+                UpdateBookRemainingDisplay();
             }));
         }
 
@@ -878,7 +947,11 @@ namespace TypoZen
                     if (_lblChapter == null) _lblChapter = FindElement("lblChapter") as TextBlock;
                     if (_lblChapter != null)
                     {
-                        _lblChapter.Text = string.IsNullOrEmpty(title) ? "" : ("\u00A7 " + title);
+                        bool hasSection = bi >= 0;
+                        var curTab = ActiveTab();
+                        bool markdownSection = hasSection && curTab != null && !IsBookTab(curTab) && !IsPdfTab(curTab);
+                        _lblChapter.Text = string.IsNullOrEmpty(title) ? "" : (markdownSection ? "# " + title : title);
+                        _lblChapter.ToolTip = hasSection ? "Current section — click to jump to its start" : "Current page — click to go to page";
                         _lblChapter.Visibility = string.IsNullOrEmpty(title)
                             ? Visibility.Collapsed : Visibility.Visible;
                     }

@@ -180,7 +180,7 @@
                 _bookWordPrefix = { blocks: blocks, prefix: prefix };
                 // Chapter marks on the scrubber move to their positions by words.
                 updatePageScrubber();
-                _lastProgressPosted = -1; postBookProgress();
+                _lastProgressPosted = ''; postBookProgress();
                 // Two more steps, each short: join the text (its parts are cached), then post
                 // the count without re-scanning it.
                 setTimeout(function () {
@@ -996,10 +996,8 @@
         const BOOK_NUMBER_WORDS = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10,
             eleven: 11, twelve: 12, thirteen: 13, fourteen: 14, fifteen: 15, sixteen: 16, seventeen: 17, eighteen: 18,
             nineteen: 19, twenty: 20, thirty: 30, forty: 40, fifty: 50, sixty: 60, seventy: 70, eighty: 80, ninety: 90 };
-        function bookTitleNumber(title) {
-            const t = String(title || '').trim();
-            let m = t.match(/^(?:chapter|ch\.)\s+([^\s:.\-–—]+(?:[\s-][^\s:.\-–—]+)?)/i);
-            const word = m ? m[1] : (t.match(/^([0-9]+|[ivxlcdm]+)(?=$|[\s.:\-–—])/i) || [])[1];
+        function parseChapterNumber(raw) {
+            const word = raw ? String(raw).replace(/[.:\-–—]+$/, '') : '';
             if (!word) return 0;
             if (/^[0-9]+$/.test(word)) return +word;
             if (/^[ivxlcdm]+$/i.test(word)) {
@@ -1018,6 +1016,27 @@
                 n += BOOK_NUMBER_WORDS[part];
             }
             return n;
+        }
+        function bookTitleNumber(title) {
+            const t = String(title || '').trim();
+            const m = t.match(/^(?:chapter|ch\.)\s+([^\s:.\-–—]+(?:[\s-][^\s:.\-–—]+)?)/i);
+            const raw = m ? m[1] : (t.match(/^([0-9]+|[ivxlcdm]+)(?=$|[\s.:\-–—])/i) || [])[1];
+            return parseChapterNumber(raw);
+        }
+
+        function formatChapterUnitLabel(numStr, rawTitle) {
+            const t = (rawTitle || '').trim();
+            if (!t) return numStr;
+            const m = t.match(/^(?:chapter|ch\.)\s+([^\s:.\-–—•]+(?:[\s-]+[^\s:.\-–—•]+)?)([\s:.\-–—•]*)(.*)$/i)
+                || t.match(/^(\d+)([\s:.\-–—•]*)(.*)$/);
+            let sep = '';
+            let clean = t;
+            if (m && parseChapterNumber(m[1]) > 0) {
+                sep = m[2] || '';
+                clean = (m[3] || '').trim();
+            }
+            if (!clean || clean.toLowerCase() === 'chapter') return numStr;
+            return numStr + (sep.indexOf(':') >= 0 ? ': ' : ' • ') + clean;
         }
 
         function bookBuildUnits(toc, blocks, landmarks, docStart, docStarts) {
@@ -1160,12 +1179,7 @@
                 for (const u of mine) {
                     if (chapters.indexOf(u) >= 0) {
                         const numStr = 'Chapter ' + numberOf(u) + ' of ' + total;
-                        const clean = (u.title || '').trim().replace(/^(chapter\s*\d+[\s\.\-:]*|\d+[\s\.\-:]*)/i, '').trim();
-                        if (clean && clean.toLowerCase() !== 'chapter') {
-                            u.label = numStr + ' • ' + clean;
-                        } else {
-                            u.label = numStr;
-                        }
+                        u.label = formatChapterUnitLabel(numStr, u.title);
                         u.isChapter = true;
                     }
                 }

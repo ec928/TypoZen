@@ -35,7 +35,8 @@ namespace TypoZen
             try
             {
                 // Only an X. Minimised, it would leave the main window locked with nothing to show why.
-                var win = Dialogs.Make(this, "Settings", 620);
+                double dlgWidth = Math.Min(940, Math.Max(620, SystemParameters.WorkArea.Width - 32));
+                var win = Dialogs.Make(this, "Settings", dlgWidth);
                 win.FontFamily = FontFamily;
                 win.Resources.MergedDictionaries.Add((ResourceDictionary)XamlReader.Parse(SettingsStyles));
                 win.Content = BuildSettings(win);
@@ -105,9 +106,19 @@ namespace TypoZen
         {
             _settingsSync.Clear();
             _openDictionariesFolder = OpenDictionariesFolder;
-            var page = new StackPanel { Margin = new Thickness(22, 2, 22, 18) };
+            var grid = new Grid { Margin = new Thickness(22, 6, 22, 20) };
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(24) });
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
 
-            var general = SettingsGroup(win, page, "General");
+            var left = new StackPanel();
+            var right = new StackPanel();
+            Grid.SetColumn(left, 0);
+            Grid.SetColumn(right, 2);
+            grid.Children.Add(left);
+            grid.Children.Add(right);
+
+            var general = SettingsGroup(win, left, "General");
             SettingsSwitch(win, general, "Fast Start", null, () => _fastStart, SetFastStart, false,
                 () => _fastStart && FastStart.BlockedByWindows()
                     ? "Waits in memory after you close it. Windows' Startup apps list stops it starting with Windows."
@@ -115,7 +126,7 @@ namespace TypoZen
             SettingsButton(win, general, "Library folder", () => string.IsNullOrEmpty(LibraryFolder()) ? "Not chosen yet" : LibraryFolder(),
                 "Choose...", "Choose the Library folder", () => ChooseLibraryFolder(false));
 
-            var saving = SettingsGroup(win, page, "Saving and history");
+            var saving = SettingsGroup(win, left, "Saving and history");
             SettingsSwitch(win, saving, "Autosave", "Saves a moment after you stop typing. Only documents that already have a file.",
                 () => _prefs.Autosave, SetAutosave, true);
             SettingsSwitch(win, saving, "Remember unsaved documents", "Text you have not saved is still there the next time TypoZen opens.",
@@ -125,7 +136,15 @@ namespace TypoZen
             SettingsButton(win, saving, "Stored data", () => "Choose what TypoZen should forget. Your documents are not touched.",
                 "Clear...", "Clear Stored Data", ClearStoredData);
 
-            var window = SettingsGroup(win, page, "Window");
+            var more = SettingsGroup(win, left, "Dictionary and extensions");
+            SettingsDictionary(win, more);
+            SettingsButton(win, more, "Extensions", () => "More voices, a larger dictionary and voice transcription.",
+                "Open...", "Open Extensions", ShowExtensionsDialog);
+
+            var window = SettingsGroup(win, right, "Window");
+            var menuModes = new[] { new[] { "on", "On" }, new[] { "auto", "Auto-hide" } };
+            SettingsChoices(win, window, "Menu", "When auto-hidden, moving to the top shows the menu and tabs.",
+                menuModes, () => _prefs.ChromeAutoHide ? "auto" : "on", m => SetChromeAutoHide(m == "auto"));
             var barModes = new[] { new[] { "on", "On" }, new[] { "auto", "Auto-hide" }, new[] { "off", "Off" } };
             SettingsChoices(win, window, "Status bar", null, barModes, () => _prefs.StatusBar, m => SetBarMode(false, m));
             SettingsChoices(win, window, "Scrubber", "Shows how far you have read. Drag it to move.",
@@ -133,7 +152,7 @@ namespace TypoZen
             SettingsSwitch(win, window, "Open the sidebar from the left edge", "When the sidebar is closed, moving the pointer to the edge shows it.",
                 () => _prefs.SidebarAutoHide, SetSidebarAutoHide, false);
 
-            var files = SettingsGroup(win, page, "PDF and Word");
+            var files = SettingsGroup(win, right, "PDF and Word");
             SettingsSwitch(win, files, "PDF pages in theme colours", "Good for text. Pictures are recoloured too.",
                 () => _prefs.PdfThemeColours, SetPdfThemeColours, false);
             SettingsSwitch(win, files, "Read text in scanned PDF pages", "Recognised on this computer, so it can be searched, selected and read aloud.",
@@ -141,29 +160,25 @@ namespace TypoZen
             SettingsSwitch(win, files, "Word documents in print layout", "Shows pages as in Word. When off, they read like a book.",
                 () => _prefs.WordPrintLayout, SetDocxPrintLayout, false);
 
-            var more = SettingsGroup(win, page, "Dictionary and extensions");
-            SettingsDictionary(win, more);
-            SettingsButton(win, more, "Extensions", () => "More voices, a larger dictionary and voice transcription.",
-                "Open...", "Open Extensions", ShowExtensionsDialog);
-
             // No Close button: X, Esc and a click outside close it, and every row fits without scrolling on a laptop.
-            return Dialogs.Scrolling(page);
+            return Dialogs.Scrolling(grid);
         }
 
         /// <summary>A heading, and the box its rows go in.</summary>
-        private static StackPanel SettingsGroup(Window win, StackPanel page, string title)
+        private static StackPanel SettingsGroup(Window win, StackPanel column, string title)
         {
-            page.Children.Add(new TextBlock
+            column.Children.Add(new TextBlock
             {
                 Text = title,
                 FontWeight = FontWeights.SemiBold,
                 FontSize = 13.5,
                 Foreground = win.TryFindResource("TzText") as Brush,
-                Margin = new Thickness(2, 10, 0, 5)
+                Margin = new Thickness(2, column.Children.Count == 0 ? 0 : 14, 0, 5)
             });
             var rows = new StackPanel();
-            page.Children.Add(new Border
+            column.Children.Add(new Border
             {
+                Background = win.TryFindResource("TzCard") as Brush,
                 BorderBrush = win.TryFindResource("TzBorder") as Brush,
                 BorderThickness = new Thickness(1),
                 CornerRadius = new CornerRadius(8),
@@ -224,7 +239,7 @@ namespace TypoZen
             var panel = new StackPanel { Orientation = Orientation.Horizontal };
             var pill = new Border
             {
-                Background = win.TryFindResource("TzField") as Brush,
+                Background = win.TryFindResource("TzBg") as Brush,
                 BorderBrush = win.TryFindResource("TzBorder") as Brush,
                 BorderThickness = new Thickness(1),
                 CornerRadius = new CornerRadius(7),
@@ -256,7 +271,7 @@ namespace TypoZen
         {
             TextBlock note;
             var text = SettingsText(win, title, about(), out note);
-            var button = new Button { Content = caption, MinWidth = 90, Height = 30, VerticalAlignment = VerticalAlignment.Center };
+            var button = new Button { Content = caption, MinWidth = 82, Height = 30, VerticalAlignment = VerticalAlignment.Center };
             AutomationProperties.SetName(button, spoken);
             button.Click += (s, e) => { click(); SyncSettings(); };
             _settingsSync.Add(() => note.Text = about());
@@ -268,7 +283,7 @@ namespace TypoZen
             var row = new Grid { Margin = new Thickness(14, 6, 14, 6) };
             row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-            control.Margin = new Thickness(16, 0, 0, 0);
+            control.Margin = new Thickness(12, 0, 0, 0);
             Grid.SetColumn(control, 1);
             row.Children.Add(text);
             row.Children.Add(control);
@@ -280,7 +295,7 @@ namespace TypoZen
         {
             TextBlock note;
             var text = SettingsText(win, "Dictionary", "Used by Look up. Extensions has a larger one.", out note);
-            var pick = new ComboBox { Width = 220, Height = 30 };
+            var pick = new ComboBox { Width = 170, Height = 30 };
             AutomationProperties.SetName(pick, "Dictionary");
             var ids = new List<string>();
             bool filling = false, keyOnOpenList = false;

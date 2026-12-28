@@ -33,12 +33,12 @@ group('Every control does something', { width: 1400, before: () => {
 
     // The host's own messages (TypoZen_App.cs: toolbar buttons, menus, shortcuts).
     const FMT = ['bold', 'italic', 'strike', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'list', 'ol', 'checklist', 'quote', 'link', 'table'];
-    const CMDS = ['cut', 'select_all', 'mark_toggle', 'show_marks', 'show_outline', 'show_search', 'toggle_focus',
+    const CMDS = ['select_all', 'mark_toggle', 'show_marks', 'show_outline', 'show_search', 'toggle_focus',
         'toggle_search_sidebar', 'toggle_sidebar', 'toggle_typewriter', 'find', 'find_replace', 'wordwrap_off', 'wordwrap_on',
         'sidebar_edge:1', 'sidebar_edge:0', 'view_set:mode:source', 'view_set:mode:reader', 'view_set:layout:pages'];
     // Commands whose whole effect is outside the page (the clipboard, a message to the host),
     // or closes what is not open, so "nothing changed on the page" is right for them. Kept short and named on purpose.
-    const NO_PAGE_EFFECT = new Set(['cmd:copy', 'cmd:view_sync', 'cmd:return_jump', 'cmd:sidebar_edge:0']);
+    const NO_PAGE_EFFECT = new Set(['cmd:view_sync', 'cmd:return_jump', 'cmd:sidebar_edge:0']);
 
     const DOC = '# Title\n\nFirst paragraph with some words.\n\n| A | B |\n|---|---|\n| 1 | 2 |\n\nLast paragraph here.';
 
@@ -92,14 +92,24 @@ group('Every control does something', { width: 1400, before: () => {
     for (const m of FMT.map(f => 'fmt:' + f).concat(CMDS.map(c => 'cmd:' + c), [...NO_PAGE_EFFECT])) {
         await fresh();
         pageErrors = [];
-        // There is something to cut when something is selected.
-        if (m === 'cmd:cut') { await page.keyboard.down('Shift'); await page.keyboard.press('ArrowRight'); await page.keyboard.up('Shift'); await settled(page); }
         // The left edge opens a sidebar that is closed.
         if (m === 'cmd:sidebar_edge:1') { await page.evaluate(() => { sidebar.classList.add('collapsed'); }); await settled(page); }
         const before = await snap();
         await page.evaluate((x) => window.__host(x), m);
         await settled(page);
         judge(m, before, await snap(), NO_PAGE_EFFECT.has(m));
+    }
+    // Edit > Copy / Cut invoke tzMenuCopyOrCut(isCut) directly so the host can write the Windows clipboard.
+    for (const isCut of [false, true]) {
+        await fresh();
+        pageErrors = [];
+        await page.keyboard.down('Shift'); await page.keyboard.press('ArrowRight'); await page.keyboard.up('Shift');
+        await settled(page);
+        const before = await snap();
+        const got = await page.evaluate((cut) => window.tzMenuCopyOrCut(cut), isCut);
+        await settled(page);
+        check(got && typeof got.text === 'string' && got.text.length > 0, (isCut ? 'tzMenuCopyOrCut(true)' : 'tzMenuCopyOrCut(false)') + ' returned empty');
+        judge(isCut ? 'menu:cut' : 'menu:copy', before, await snap(), !isCut);
     }
     console.log('  ' + (FMT.length + CMDS.length + NO_PAGE_EFFECT.size) + ' messages delivered');
 

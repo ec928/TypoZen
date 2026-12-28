@@ -11,6 +11,7 @@
          * forever once goToPage chains stacked.
          */
         let _resumeAtTimer = null;
+        let _resumeAtRaf = 0;
         let _externalFindGen = 0;
         let _externalFindTimers = [];
         let _externalFindActiveUntil = 0;
@@ -18,6 +19,7 @@
         function stopResuming() {
             clearTimeout(_resumeAtTimer);
             _resumeAtTimer = null;
+            if (_resumeAtRaf) { cancelAnimationFrame(_resumeAtRaf); _resumeAtRaf = 0; }
         }
         /**
          * The reader has moved (a page turned, the wheel, a key, a click) or gone somewhere (`went`: a link, a search).
@@ -44,6 +46,7 @@
             let tries = 0;
             const attempt = function () {
                 _resumeAtTimer = null;
+                _resumeAtRaf = 0;
                 // Search handoff wins over last-read restore.
                 if (Date.now() < _externalFindActiveUntil) return;
                 if (tabCaretOvertaken()) return;       // already typing: the view is at the caret
@@ -72,7 +75,7 @@
             // When the document is already loaded, jump on the next frame instead of flashing
             // line 1 for 400 ms; keep the 400 ms retry only while awaiting a staged fetch.
             if ((window.__shownGen || 0) === (window.__docGen || 0) && resumeAt < DocumentModel.blocks.length) {
-                requestAnimationFrame(attempt);
+                _resumeAtRaf = requestAnimationFrame(attempt);
             } else {
                 _resumeAtTimer = setTimeout(attempt, 400);
             }
@@ -744,7 +747,7 @@
             if (document.getElementById('tableModal').style.display === 'flex') closeTableModal();
             marksNewDocument();
             recoveryDocumentLoaded();
-            _lastProgressPosted = -1;
+            _lastProgressPosted = '';
             _lastChapterPosted = null;
         }
 

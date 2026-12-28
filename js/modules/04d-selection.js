@@ -116,7 +116,7 @@
             if (!bare && selectionIsWholeEditor(live.getRangeAt(0))) {
                 a = lineEndPoint(0, false);
                 f = lineEndPoint(DocumentModel.blocks.length - 1, true);
-            } else if (!bare && was && was.drawn && sameSpot(a, was.drawn.a)) {
+            } else if (!bare && !placed && was && was.drawn && sameSpot(a, was.drawn.a)) {
                 if (sameSpot(f, was.drawn.f)) return;                  // as we drew it: it stands
                 if (f) { drawn = { a: a, f: f }; a = was.a; }          // extended from there
             } else if (!bare && !a && f && was) {
@@ -204,6 +204,10 @@
          * anyone chose, so a change of tab or view does not carry it (startCaretStands).
          */
         let _startCaret = null;
+        let _suppressCaretPageTurnUntil = 0;
+        function suppressCaretPageTurn(ms) {
+            _suppressCaretPageTurnUntil = ms > 0 ? Math.max(_suppressCaretPageTurnUntil, Date.now() + ms) : 0;
+        }
         function startCaretStands() { return !!_startCaret && !!_sel && _sel.doc === _caretDocGen && isCaret(_sel) && sameSpot(_sel.a, _startCaret); }
         function startCaret() {
             const on = document.activeElement;
@@ -216,6 +220,7 @@
             if (!browsers && (currentSelection() ? !startCaretStands() || viewCaretIsShown() : !caretIsLost())) return;
             const range = startOfTextInView();
             if (!range) return;
+            suppressCaretPageTurn(120);
             selectRange(range);
             rememberSelection(true);
             _startCaret = _sel && _sel.a;
@@ -313,7 +318,7 @@
             // Shift+Arrow) must turn cleanly to the caret's page instead of letting Chromium
             // peek a sliver of the next column on the right.
             if (!source && isPaginatedLayout() && editor.isContentEditable && !_mouseDown
-                && !_pageSelectBusy && !_gotoPending && !isRestoring) {
+                && !_pageSelectBusy && !_gotoPending && !isRestoring && Date.now() >= _suppressCaretPageTurnUntil) {
                 const ae = document.activeElement;
                 if (ae === editor || editor.contains(ae)) {
                     const focusBlock = sel && sel.focusNode && editor.contains(sel.focusNode)

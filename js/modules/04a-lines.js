@@ -77,10 +77,12 @@
 
         /** Merge neighbouring inline elements that mean the same (bold next to bold, a link
          *  next to the same link), so a line put back together does not save as **a****b**. */
-        function mergeAdjacentInline(root) {
+        function mergeAdjacentInline(root, tags) {
+            const allow = tags || /^(STRONG|B|EM|I|CODE|DEL|S|STRIKE|MARK|U|A)$/;
             const same = function (a, b) {
                 if (!a || !b || a.nodeType !== 1 || b.nodeType !== 1 || a.tagName !== b.tagName) return false;
-                if (!/^(STRONG|B|EM|I|CODE|DEL|S|STRIKE|MARK|U|A)$/.test(a.tagName)) return false;
+                if (!allow.test(a.tagName)) return false;
+                if ((a.getAttribute('data-mark') || '') !== (b.getAttribute('data-mark') || '')) return false;
                 if (a.tagName === 'A' && a.getAttribute('href') !== b.getAttribute('href')) return false;
                 return true;
             };
@@ -93,7 +95,7 @@
                         next.remove();
                         continue;   // compare n with its new neighbour
                     }
-                    if (n.nodeType === 1) walk(n);
+                    if (n.nodeType === 1 && n.tagName !== 'PRE') walk(n);
                     n = n.nextSibling;
                 }
             };

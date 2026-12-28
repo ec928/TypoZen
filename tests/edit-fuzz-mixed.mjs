@@ -67,7 +67,7 @@ try {
     const pointSomewhere = () => page.evaluate((r1, r2) => {
             const on = [...editor.querySelectorAll('.block[data-model-index]')].filter(b => {
                 const r = b.getBoundingClientRect();
-                return r.width > 0 && r.top > 120 && r.top < innerHeight - 90 && r.left >= 0 && r.right <= innerWidth;
+                return r.width > 0 && Math.min(r.bottom, innerHeight - 90) - Math.max(r.top, 120) > 16 && r.left >= 0 && r.right <= innerWidth;
             });
             const odd = on.filter(b => b.querySelector('table,pre,li,blockquote,h2,strong,img')), from = r2 > 0.4 && odd.length ? odd : on;
             if (!from.length) return null;
@@ -75,7 +75,8 @@ try {
             const start = Math.floor(r1 * from.length);
             for (let i = 0; i < list.length; i++) {
                 const r = list[(start + i) % list.length].getBoundingClientRect();
-                const x = r.left + 6 + r2 * Math.min(r.width - 12, 420), y = Math.min(innerHeight - 70, r.top + 8 + r1 * (Math.min(r.height, 300) - 16));
+                const top = Math.max(124, r.top + 8), bot = Math.min(innerHeight - 70, r.bottom - 8);
+                const x = r.left + 6 + r2 * Math.min(r.width - 12, 420), y = top + r1 * Math.min(Math.max(0, bot - top), 300);
                 if (editor.contains(document.elementFromPoint(x, y))) return { x, y };      // not on the "Search mode" notice
             }
             return null;

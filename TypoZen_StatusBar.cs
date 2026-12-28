@@ -18,10 +18,11 @@ namespace TypoZen
     {
         // The items whose text can be shortened, and the widest each may ever be.
         private static readonly string[] StatusNames = { "lblAutosaveOff", "lblChapter", "lblVoice", "lblSearchMode" };
-        private static readonly double[] StatusNameMax = { 420, 280, 260, 440 };
+        private static readonly double[] StatusNameMax = { 420, 460, 260, 440 };
         // Shortened below this, a name says nothing: something steps out instead, in this order.
         private const double StatusNameLeast = 84;
-        private const double VoiceSymbolRoom = 15;     // icoVoice and its margin
+        private const double VoiceSymbolRoom = 16;     // icoVoice and its margin
+        private const double ZoomSymbolRoom = 12;      // icoZoom and its margin
         private static readonly string[] StatusStepsOut = { "lblReadingTime", "lblVoice", "lblWordCount", "lblChapter" };
         private static readonly string[] StatusShort = { "lblStatus", "lblSaveNote", "lblProgress", "lblWordCount", "lblLineCount", "lblReadingTime", "lblEncoding", "lblZoom", "lblThemeName", "lnkClearSearch" };
 
@@ -75,7 +76,7 @@ namespace TypoZen
                 {
                     var t = FindElement(n) as TextBlock;
                     if (t == null || !StatusItemShown(t)) continue;
-                    double gap = n == "lblZoom" || n == "lblThemeName" ? 0 : n == "lnkClearSearch" ? 39 : 12;   // 39: the search icon and margins
+                    double gap = n == "lblThemeName" ? 0 : n == "lblZoom" ? ZoomSymbolRoom : n == "lnkClearSearch" ? 39 : 12;   // 39: the search icon and margins
                     width[n] = WholeWidth(t) + gap;
                 }
                 var want = new Dictionary<string, double>();       // each name, whole or at its widest

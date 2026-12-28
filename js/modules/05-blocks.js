@@ -429,6 +429,7 @@
             };
 
             let clone = block.cloneNode(true);
+            mergeAdjacentInline(clone, /^(STRONG|B|EM|I|DEL|S|STRIKE)$/);
             // Tree walk preserves nested marks. The old order (em → strong → del) used
             // innerText on outer tags, so <strong><del>x</del></strong> became **x** and
             // strikethrough vanished when Preview → Source / flush. Walk children first.

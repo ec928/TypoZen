@@ -886,8 +886,8 @@
             // A book: the name of the unit the label describes, which may come from its own
             // heading rather than a contents entry ("Nemesis Games" after "Copyright").
             const unit = useBookUnits ? bookUnitOfBlock(bi) : null;
-            if (unit && unit.title) {
-                title = unit.title;
+            if (unit && (unit.label || unit.title)) {
+                title = unit.label || unit.title;
                 chapterBi = unit.start;
             } else if (list && list.length) {
                 for (let i = 0; i < list.length; i++) {
@@ -899,11 +899,13 @@
             }
             _currentChapterBi = chapterBi;
             if (typeof syncOutlineSelection === 'function') syncOutlineSelection();
-            if (title === _lastChapterPosted && chapterBi === _lastChapterBiPosted) return;
-            _lastChapterPosted = title;
+            const pageText = (typeof currentPageStatusText === 'function') ? currentPageStatusText() : '';
+            const fullTitle = pageText ? (title ? title + ' · ' + pageText : pageText) : title;
+            if (fullTitle === _lastChapterPosted && chapterBi === _lastChapterBiPosted) return;
+            _lastChapterPosted = fullTitle;
             _lastChapterBiPosted = chapterBi;
             // Host: "chapter:<blockIndex>\t<title>" so the status label is clickable.
-            postAboutDocument('chapter:' + (chapterBi >= 0 ? chapterBi : -1) + '\t' + title);
+            postAboutDocument('chapter:' + (chapterBi >= 0 ? chapterBi : -1) + '\t' + fullTitle);
         }
 
         /**

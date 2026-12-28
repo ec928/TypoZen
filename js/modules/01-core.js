@@ -282,76 +282,91 @@ function tzDecodeUrl(s, otherwise) {
          */
         function applyViewState(next) {
             _applyingViewState = true;
+            let changed = true;
             try {
                 const targetInternal = internalModeFromView(next.mode);
-                // Preview laid out again: the caret goes with it (04e-view-caret.js).
-                const relaid = targetInternal !== 'source' && DocumentModel.kind !== 'epub'
-                    && (next.columns !== state.columns
-                        || (next.scroll === 'pagination') !== state.pageAdvance);
-                if (relaid && state.mode !== 'source') holdViewCaretForLayout();
-                // Where the reader is, before anything is drawn again. The switch to Reader turns
-                // Pages on by itself, so asking afterwards whether it changed said no, and a long
-                // scrolled document opened in Reader hundreds of lines back (2026-12-26).
                 const wantAdvance = next.scroll === 'pagination';
-                const readingAt = state.pageAdvance !== wantAdvance && state.mode !== 'source' && DocumentModel.kind !== 'epub'
-                    ? currentReadingBlock() : -1;
-                // Preview -> Source goes straight there; toggling would pass through Reader
-                // (see mode_to_source in 03-shell.js). Other changes still step the cycle.
-                if (targetInternal === 'source' && state.mode === 'wysiwyg') handleCommand('mode_to_source');
-                for (let i = 0; i < 3 && state.mode !== targetInternal; i++) {
-                    handleCommand('toggle_mode');
-                }
+                const wantPageMode = wantAdvance && targetInternal !== 'source';
+                const pageModeInSync = !editor || (editor.classList.contains('page-mode') === wantPageMode
+                    && document.body.classList.contains('tz-pages') === wantPageMode);
+                if (targetInternal === state.mode
+                    && next.columns === state.columns
+                    && wantAdvance === state.pageAdvance
+                    && pageModeInSync) {
+                    changed = false;
+                    // Keep editability in sync (book→Preview) and still echo view_state so
+                    // the host updates _viewTab, without forcing a synchronous relayout.
+                    if (state.mode === 'wysiwyg') setEditorEditable(true);
+                    else setEditorEditable(false);
+                } else {
+                    // Preview laid out again: the caret goes with it (04e-view-caret.js).
+                    const relaid = targetInternal !== 'source' && DocumentModel.kind !== 'epub'
+                        && (next.columns !== state.columns
+                            || wantAdvance !== state.pageAdvance);
+                    if (relaid && state.mode !== 'source') holdViewCaretForLayout();
+                    // Where the reader is, before anything is drawn again. The switch to Reader turns
+                    // Pages on by itself, so asking afterwards whether it changed said no, and a long
+                    // scrolled document opened in Reader hundreds of lines back (2026-12-26).
+                    const readingAt = state.pageAdvance !== wantAdvance && state.mode !== 'source' && DocumentModel.kind !== 'epub'
+                        ? currentReadingBlock() : -1;
+                    // Preview -> Source goes straight there; toggling would pass through Reader
+                    // (see mode_to_source in 03-shell.js). Other changes still step the cycle.
+                    if (targetInternal === 'source' && state.mode === 'wysiwyg') handleCommand('mode_to_source');
+                    for (let i = 0; i < 3 && state.mode !== targetInternal; i++) {
+                        handleCommand('toggle_mode');
+                    }
 
-                if (next.columns !== state.columns) handleCommand('set_column_mode:' + next.columns);
+                    if (next.columns !== state.columns) handleCommand('set_column_mode:' + next.columns);
 
-                if (readingAt >= 0 || state.pageAdvance !== wantAdvance) {
-                    let anchorBlockIndex = -1;
-                    let anchorLineNumber = 1;
+                    if (readingAt >= 0 || state.pageAdvance !== wantAdvance) {
+                        let anchorBlockIndex = -1;
+                        let anchorLineNumber = 1;
 
-                    // Not in Source: going there from Pages also turns Pages off, and the switch
-                    // above has put the view and the caret in place. Measuring here read line 1
-                    // off the hidden Preview and sent both to the top (2026-12-23).
-                    if (state.mode !== 'source' && DocumentModel.kind !== 'epub') {
-                        anchorBlockIndex = readingAt >= 0 ? readingAt : currentReadingBlock();
-                        if (anchorBlockIndex < 0) anchorBlockIndex = _readingAnchor;
+                        // Not in Source: going there from Pages also turns Pages off, and the switch
+                        // above has put the view and the caret in place. Measuring here read line 1
+                        // off the hidden Preview and sent both to the top (2026-12-23).
+                        if (state.mode !== 'source' && DocumentModel.kind !== 'epub') {
+                            anchorBlockIndex = readingAt >= 0 ? readingAt : currentReadingBlock();
+                            if (anchorBlockIndex < 0) anchorBlockIndex = _readingAnchor;
+
+                            if (anchorBlockIndex >= 0) {
+                                anchorLineNumber = modelBlockStartLine(anchorBlockIndex);
+                            }
+                        }
+
+                        setLayout({ pages: wantAdvance });
+                        if (anchorBlockIndex >= 0) rememberStickyLine(anchorLineNumber);      // what a reload goes back to
+                        syncPaginationClass();
+                        const paint = window.__tzPaintGen;
 
                         if (anchorBlockIndex >= 0) {
-                            anchorLineNumber = modelBlockStartLine(anchorBlockIndex);
+                            if (wantAdvance) {
+                                goToPageHoldingBlock(anchorBlockIndex);
+                            } else if (!wantAdvance) {
+                                requestAnimationFrame(function() {
+                                    // Not in the next document, if one has come (a change of tab).
+                                    if (window.__tzPaintGen === paint) restoreStickyDocumentLine(anchorLineNumber, true, 0);
+                                });
+                            }
                         }
+                    } else {
+                        syncPaginationClass();
                     }
-                    
-                    setLayout({ pages: wantAdvance });
-                    if (anchorBlockIndex >= 0) rememberStickyLine(anchorLineNumber);      // what a reload goes back to
-                    syncPaginationClass();
-                    const paint = window.__tzPaintGen;
-                    
-                    if (anchorBlockIndex >= 0) {
-                        if (wantAdvance) {
-                            goToPageHoldingBlock(anchorBlockIndex);
-                        } else if (!wantAdvance) {
-                            requestAnimationFrame(function() {
-                                // Not in the next document, if one has come (a change of tab).
-                                if (window.__tzPaintGen === paint) restoreStickyDocumentLine(anchorLineNumber, true, 0);
-                            });
-                        }
-                    }
-                } else {
-                    syncPaginationClass();
-                }
 
-                applyEditorChromeForMode();
-                if (relaid) placeViewCaretAfterLayout();
-                // Always re-sync editability. toggle_mode is skipped when already on the
-                // target mode, which left contenteditable=false after book→Preview if
-                // leaveBook had set editable against the old reader mode.
-                if (state.mode === 'wysiwyg') setEditorEditable(true);
-                else setEditorEditable(false);
+                    applyEditorChromeForMode();
+                    if (relaid) placeViewCaretAfterLayout();
+                    // Always re-sync editability. toggle_mode is skipped when already on the
+                    // target mode, which left contenteditable=false after book→Preview if
+                    // leaveBook had set editable against the old reader mode.
+                    if (state.mode === 'wysiwyg') setEditorEditable(true);
+                    else setEditorEditable(false);
+                }
             } finally {
                 _applyingViewState = false;
             }
 
             postViewState(currentViewState());
-            scheduleSavePreferences();
+            if (changed) scheduleSavePreferences();
         }
 
         /**
@@ -406,7 +421,7 @@ function tzDecodeUrl(s, otherwise) {
         // A page starts a little below the toolbar, in Preview, Reader and books. The room comes from the foot, where the fullest
         // page left 30px, so a page holds as many lines as it did.
         // In Zen there is no toolbar and the empty line above is margin enough: as in Scroll (body.tz-zen, typozen.css).
-        const PAGE_HEAD = 'var(--page-head, 11px)';
+        const PAGE_HEAD = 'var(--page-head, 9px)';
         const BLOCK_SIDE_PAD = 8;   // .block { padding: 2px 8px } in typozen.css
         function applyEditorChromeForMode() {
             syncFindReplaceAvailability();

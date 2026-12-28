@@ -720,7 +720,7 @@
                          controls of a reading are on the reading bar, at the bottom of the page
                          (09a-read-bar.js, setReadBar). -->
                     <Button x:Name="btnReadAloud" Style="{StaticResource GhostToolbarButton}"
-                            Content="&#xE768;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="14"
+                            Content="&#xE767;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="14"
                             Width="30" MinWidth="30" Margin="0,0,8,0" ToolTip="Read Aloud"/>
 
                     <!-- Mode, in words like the layout beside it: the control a new
@@ -808,15 +808,18 @@
                         </Button.Template>
                         <StackPanel x:Name="statusVoice" Orientation="Horizontal" VerticalAlignment="Center"
                                     Background="Transparent">
-                            <!-- 15 wide with its margin: VoiceSymbolRoom, in FitStatusBar. -->
-                            <TextBlock x:Name="icoVoice" Text="&#xEFA9;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="11"
-                                       Width="11" Margin="0,1,4,0" VerticalAlignment="Center" Foreground="{DynamicResource TzMutedTextBrush}"/>
+                            <!-- 16 wide with its margin: VoiceSymbolRoom, in FitStatusBar. -->
+                            <Path x:Name="icoVoice"
+                                  Data="M 1.5,4.5 V 7.5 M 4.5,1.5 V 10.5 M 7.5,3 V 9 M 10.5,4.5 V 7.5"
+                                  Stroke="{DynamicResource TzMutedTextBrush}" StrokeThickness="1.5"
+                                  StrokeStartLineCap="Round" StrokeEndLineCap="Round"
+                                  Width="12" Height="12" Margin="0,1,4,0" VerticalAlignment="Center"/>
                             <TextBlock x:Name="lblVoice" Text="" FontSize="11" FontWeight="Normal" Foreground="{DynamicResource TzMutedTextBrush}"
                                        TextTrimming="CharacterEllipsis" MaxWidth="260" VerticalAlignment="Center"/>
                         </StackPanel>
                     </Button>
                     <TextBlock x:Name="lblChapter" Text="" FontSize="11" FontWeight="Normal" Foreground="{DynamicResource TzMutedTextBrush}" Margin="0,0,12,0"
-                               TextTrimming="CharacterEllipsis" MaxWidth="280"
+                               TextTrimming="CharacterEllipsis" MaxWidth="460"
                                Cursor="Hand" VerticalAlignment="Center" Visibility="Collapsed"
                                ToolTip="Current section — click to jump to its start"/>
                 </StackPanel>
@@ -841,9 +844,15 @@
                     <Button x:Name="btnZoomChip" Focusable="False" Cursor="Hand" VerticalAlignment="Center"
                             ToolTip="Zoom. Click to change it, or use Ctrl+scroll." AutomationProperties.Name="Zoom">
                         <Button.Template>
-                            <ControlTemplate TargetType="Button"><Border Background="Transparent"><ContentPresenter/></Border></ControlTemplate>
+                            <ControlTemplate TargetType="Button">
+                                <Border Background="Transparent"><ContentPresenter/></Border>
+                            </ControlTemplate>
                         </Button.Template>
-                        <TextBlock x:Name="lblZoom" Text="100%" FontSize="11" FontWeight="Normal" Foreground="{DynamicResource TzMutedTextBrush}" Typography.NumeralAlignment="Tabular"/>
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                            <TextBlock x:Name="icoZoom" Text="&#xE721;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="11"
+                                       Width="11" Margin="0,1,1,0" VerticalAlignment="Center" Foreground="{DynamicResource TzMutedTextBrush}"/>
+                            <TextBlock x:Name="lblZoom" Text="100%" FontSize="11" FontWeight="Normal" Foreground="{DynamicResource TzMutedTextBrush}" Typography.NumeralAlignment="Tabular"/>
+                        </StackPanel>
                     </Button>
                 </StackPanel>
 

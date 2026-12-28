@@ -530,18 +530,22 @@
                 if (!keepLive) currentActiveBlock = el;
                 if (held) caretLine = placeHeldViewCaret(held, noFocus);
                 else if (!noFocus && !keepLive) focusBlock(el, caretOffset != null ? caretOffset : 0);
-                // Focus/caret can nudge scroll in WebView2 — re-snap once
-                const r = el.getBoundingClientRect();
-                const c = mainContainer.getBoundingClientRect();
-                if (!caretLine && (r.bottom < c.top + 8 || r.top > c.bottom - 8 || r.top < c.top - 2)) {
-                    ensureModelBlockVisible(bi, { topPad: pad });
-                }
-                // exact: an edit putting the line back where it was. ensureModelBlockVisible
-                // lands within ~20 px of the padding (height estimates); close the gap.
-                if (exact && !isPaginatedLayout()) {
-                    const d = Math.round(el.getBoundingClientRect().top
-                        - mainContainer.getBoundingClientRect().top) - pad;
-                    if (Math.abs(d) > 1) mainContainer.scrollTop += d;
+                if (isPaginatedLayout()) {
+                    mainContainer.scrollTop = 0;
+                } else {
+                    // Focus/caret can nudge scroll in WebView2 — re-snap once
+                    const r = el.getBoundingClientRect();
+                    const c = mainContainer.getBoundingClientRect();
+                    if (!caretLine && (r.bottom < c.top + 8 || r.top > c.bottom - 8 || r.top < c.top - 2)) {
+                        ensureModelBlockVisible(bi, { topPad: pad });
+                    }
+                    // exact: an edit putting the line back where it was. ensureModelBlockVisible
+                    // lands within ~20 px of the padding (height estimates); close the gap.
+                    if (exact) {
+                        const d = Math.round(el.getBoundingClientRect().top
+                            - mainContainer.getBoundingClientRect().top) - pad;
+                        if (Math.abs(d) > 1) mainContainer.scrollTop += d;
+                    }
                 }
             }
             // Force status to sticky line — getCaretLineNumber often returns 1 right

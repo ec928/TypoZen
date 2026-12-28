@@ -1137,23 +1137,22 @@
         }
         /* A book's label goes nowhere when clicked; the scrubber moves through the book. */
         #page-indicator.book-label, #page-indicator.book-label .page-num { cursor: default; }
-        /* A book: its place at the left, its page at the right, each under its own column. */
-        #page-indicator.book-label { justify-content: space-between; }
-        #page-indicator.two-up .page-num { width: 50%; }
-        #page-indicator.book-label .page-num:first-child { text-align: left; max-width: 70%; }
-        #page-indicator.two-up .page-num:first-child { text-align: left; max-width: none; }
 
         /* Position in the whole book, in pages.
            Sits below the numbers, in space applyPageModeHeight() reserves for it, because
            unlike the numbers this one is dragged: text underneath it would be text you
            could not click. */
         #page-scrubber {
-            position: absolute;
+            position: fixed;    /* pinned to viewport bottom so #main-container.scrollTop never moves it */
             left: 0;            /* full width, replacing statusBar's top border in page mode */
             right: 0;
             bottom: 0;
             height: 15px;       /* exact integer 7px center for 1px track; keeps 10px thumb unclipped */
+            transition: left 0.3s cubic-bezier(0.4, 0, 0.2, 1);
             z-index: 6;
+        }
+        #sidebar:not(.collapsed) ~ #main-container #page-scrubber {
+            left: calc(280px / var(--host-zoom, 1));
         }
         /* Hidden by class, not by display: updatePageScrubber sets display on every page
            turn, so anything it can overwrite is not a setting. */

@@ -147,7 +147,7 @@ namespace TypoZen
         private const string LibraryDefaultTheme = "Gruvbox";
         private static readonly string[] LibraryHiddenChrome =
             { "commandRow", "statusIndicator", "lblStatus", "btnVoiceChip",
-              "lblProgress", "lblWordCount", "lblLineCount", "lblReadingTime", "lblEncoding", "lblZoom" };
+              "lblProgress", "lblWordCount", "lblLineCount", "lblReadingTime", "lblEncoding", "btnZoomChip" };
         private readonly Dictionary<string, Visibility> _libraryHiddenWas = new Dictionary<string, Visibility>();
         private string _libraryCounts = "";
         private string _libraryThemeName;   // null = not read from settings yet

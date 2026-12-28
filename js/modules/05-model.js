@@ -1067,11 +1067,13 @@
             opts = opts || {};
             // A document replaces a PDF on screen (10-pdf.js hides the editor while one is shown).
             if (window.tzPdfActive) window.tzClosePdf();
-            _contentCache = null;
+            const reuseModel = !!(opts && opts.reuseModel && DocumentModel.kind !== 'epub'
+                && DocumentModel.blocks && DocumentModel.blocks.length);
+            if (!reuseModel) _contentCache = null;
             tzForgetMissingImages();
             clearWarmPageChunk();
             releaseDocumentStateForHost();
-            const text = markdown == null ? '' : String(markdown);
+            const text = reuseModel ? '' : (markdown == null ? '' : String(markdown));
             tablePopMoved();
 
             // Column/pagination remounts used to call loadMarkdownContent(toMarkdown()) while
@@ -1094,7 +1096,7 @@
                 editor.innerHTML = '';
             }
 
-            DocumentModel.fromMarkdown(text);
+            if (!reuseModel) DocumentModel.fromMarkdown(text);
             // Not a book, still: a load that failed may have left its styles.
             if (wasBook) leaveBookViewForMarkdown(); else clearBookSession();
             // Markdown is editable in Preview. Defend against a stuck reader-mode /
@@ -1111,7 +1113,7 @@
             // A print copy belongs to the document it was made from (tzPreparePrint).
             tzEndPrintCopy();
 
-            if (sourceEditor) {
+            if (!reuseModel && sourceEditor) {
                 sourceEditor.value = text;
             }
 
@@ -1145,7 +1147,7 @@
                 // line 16 → 1 before restore could run. On a fresh document load, DO reset:
                 // otherwise sticky still says ~500 while the view is at the cover until
                 // resume lands (and forever if resume is skipped).
-                if (!stickyWanted) {
+                if (!stickyWanted && !reuseModel) {
                     if (!restoringAtStart) noteFreshDocumentForCaret();
                     _lastCaretLine = 1;
                     rememberStickyLine(1);
@@ -1154,7 +1156,7 @@
                     && !HistoryManager.isRestoring) {
                     HistoryManager.startWith(text);
                 }
-                _contentCache = text;
+                if (!reuseModel) _contentCache = text;
                 // Marks may have arrived before this document did, and an edit that draws it again moves lines.
                 invalidateMarkCaches();
                 resolveMarksAfterDocumentLoad();
@@ -1166,7 +1168,7 @@
                 // rendering event, not a navigation. Unconditional, it lit whatever happened to be
                 // at the top of the mounted window: a search result on line 13 with "Section 1 of
                 // 140" glowing at the top of the document.
-                if (!stickyWanted) setFocusedBlock(editor.querySelector('.block'));
+                if (!stickyWanted && !reuseModel) setFocusedBlock(editor.querySelector('.block'));
                 seedHistoryAndCache();
                 syncScratchEmpty();
                 updateOutline();
@@ -1179,7 +1181,7 @@
                 DocumentModel.virtEnabled = true;
                 editor.innerHTML = '';
                 // Only jump to top when this is a fresh open without a saved resume target.
-                if (!stickyWanted && !resumeTarget && mainContainer) mainContainer.scrollTop = 0;
+                if (!stickyWanted && !resumeTarget && !reuseModel && mainContainer) mainContainer.scrollTop = 0;
                 bindVirtScroll();
                 mountVirtWindow(true);
                 partIsOnPage();
@@ -1189,7 +1191,7 @@
                     // Settle once after real block heights replace estimates.
                     scheduleResumeAtBlock(resumeTarget);
                 }
-                if (!stickyWanted) updateStatsNow();
+                if (!stickyWanted && !reuseModel) updateStatsNow();
                 return;
             }
             // (virt path returns above; the full-mount path continues below)
@@ -1248,7 +1250,7 @@
                 for (let i = 0; i < blocks.length; i++) {
                     blocks[i].setAttribute('data-model-index', String(i));
                 }
-                setFocusedBlock(blocks[0] || null);   // see above: one adder only
+                if (!reuseModel) setFocusedBlock(blocks[0] || null);   // see above: one adder only
                 seedHistoryAndCache();
                 syncScratchEmpty();
             }

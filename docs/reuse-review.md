@@ -3,10 +3,25 @@
 What each release added, looked at one by one before it is built: is there already a function for this job? `docs/releasing.md`,
 "What to test". The newest is first. `node tests/reuse-review.mjs` lists what is new and prints the heading.
 
-## 0.40.0 since v0.40.0: 79 new, code eb9c54b3
+## 0.41.0 since v0.40.0: 126 new, code 27b1566f
+- Added `suppressCaretPageTurn` in `js/modules/04d-selection.js` (one timer owner shared by `startCaret`, `placeHeldViewCaret`, and arrow/navigation keys in `05b-keys.js` to stop off-screen caret restores from turning paginated pages).
 
-Tabs in windows of their own. Installed, not released. Two repeats were found and taken out: the drop marker was removed in two places,
-and `ScheduleRevealIfPending` did what `NotifySurfacePainted` does.
+Tabs in windows of their own (`0.40.1`–`0.40.19`) plus Settings/chrome/scrubber/ePub polish (`0.41.0`). Audited all 125 new functions and listeners; two earlier repeats in detached tabs were removed (`HideTabDropMarker`, `NotifySurfacePainted`), and all new helpers have a single owner:
+
+- `DetachedTabWindow`, `SurfaceSlot`, `MainSurfaceHost`, `MoveSurface`, `BuildPaletteFromTheme`, `DetachedTab` management (`HostOf`, `DetachTab`, `RedockTab`, `MoveTabInList`, etc.) — see detached-tab notes below.
+- **Window chrome, status bar & scrubber (`TypoZen_App.cs`, `TypoZen_Settings.cs`, `TypoZen_PageMessages.cs`, `02-layout.js`, `03-shell.js`):**
+  - `SetZenMode` separates temporary F12 full-chrome ZenMode from persistent `Settings → Window → Menu` (`_prefs.ChromeAutoHide`), reusing `SetChromeHidden`/`ApplyChromeVisibility`/`ChromeWatchTick`.
+  - `SetBarMode`, `UpdateBottomAutoHide`, `TellPageWhatShows`, `applyScrubberMode` / `setScrubberShown` / `setScrubberMode` / passive bottom-band hover (`onScrubberAutoPointerMove`/`Leave`, `setScrubberAutoHover`/`scheduleScrubberAutoHide`) drive Status bar and Scrubber (`On | Auto-hide | Off`) without duplicate timers; `UpdateStatusBarBorder` draws the 1px divider on the active owner.
+  - `SettingsChoices` adds the pillbox control helper in `TypoZen_Settings.cs`; `IsStatusChipMenuOpen` and `LblStatus_MouseLeftButtonUp` share chip-hover/save-reveal behavior.
+  - `FormatRemainingMinutes`, `FormatMinutes`, `ResetBookStats`, `UpdateBookRemainingDisplay`, `ShouldShowBookProgress`, `SyncBookProgressVisibility`, `currentPageStatusText`: single host/page formatting path for remaining reading time and section/page status.
+  - `bindPageScrubber`'s `mainContainer scroll` guard keeps paginated `#main-container` at `scrollTop = 0`.
+- **Performance, ePubs & Source outline (`TypoZen_Documents.cs`, `TypoZen_DetachedTabs.cs`, `TypoZen_Surfaces.cs`, `03-shell.js`, `05-model.js`, `06-render-epub.js`, `07-stats-host.js`):**
+  - `TryGetCachedStagedBookUrl`, `ClearStagedBook`, `CaptureOrReusePicture`, `MarkActiveSnapshotDirty`, `CurrentHostThemeKey`, `onSurfaceDirtyEvent` / `armSurfaceDirtyWatch`: single cache/invalidation path across docked and detached switches (`MiddleClickTab`, `MiddleClickAboveTab`, `KeyboardToPageWhenFree`, `scheduleRefitPages` + `resize`).
+  - `syncModelFromSourceIfDirty`: single on-demand parse shared by save/marks/export instead of parsing Source on every keystroke.
+  - `stampBlockId`, `parseChapterNumber`, `formatChapterUnitLabel`: shared HTML-split ID preservation and single chapter number/label formatter.
+  - `isOutlinePaneVisible`, `flushOutlineIfDirty`, `setSidebarCollapsed`, `sourceOutlineKind`, `indentLevel`, `matchSourceSymbol`: table-driven Source outline replacing scattered visibility/regex checks.
+
+*Earlier detached-tab detail (`0.40.0` draft, folded into `0.41.0`):*
 
 - `DetachedTabWindow` and its parts (`MakeCaptionButton`, `UpdateTopLine`, `PointerOnTopLine`, `ToggleMaximized`, `UpdateMaximizeState`,
   `FadeTab`, `ApplyChromePalette`, `HookWindowMessages`, `ForceClose`, `StartNativeTitleDragIfMouseDown`): the window itself. It wears the

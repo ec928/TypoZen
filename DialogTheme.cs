@@ -24,7 +24,7 @@ namespace TypoZen
             Color t = fg != null ? fg.Color : Colors.Black;
             bool dark = Luma(b) < 0.5;
             Color accent = Accent(owner, b);
-            bool darkAccent = RelLuma(accent) <= 0.179;
+            bool darkAccent = ContrastRatio(Colors.White, accent) >= 3.0;
             Color accentHover = Mix(accent, darkAccent ? 0.14 : -0.10);
             Color accentPressed = Mix(accent, darkAccent ? -0.15 : -0.22);
             Color accentText = darkAccent ? Colors.White : Colors.Black;
@@ -36,8 +36,9 @@ namespace TypoZen
             d["TzBg"] = Freeze(new SolidColorBrush(b));
             d["TzText"] = Freeze(new SolidColorBrush(t));
             d["TzMuted"] = alpha(t, 0.68);
-            // Inputs sit a little into the page; buttons stand a little out of it.
+            // Inputs sit a little into the page; cards lift slightly off it; buttons stand out of it.
             d["TzField"] = shade(dark ? -0.28 : 0.6);
+            d["TzCard"] = shade(dark ? 0.04 : 0.45);
             d["TzButton"] = shade(dark ? 0.10 : -0.05);
             d["TzHover"] = shade(dark ? 0.18 : -0.10);
             d["TzPressed"] = shade(dark ? 0.25 : -0.16);
@@ -58,8 +59,8 @@ namespace TypoZen
             win.Resources.MergedDictionaries.Add(d);
             if (bg != null) win.Background = bg;
             if (fg != null) win.Foreground = fg;
-            ApplyDwmWindowChrome(win, dark);
-            win.SourceInitialized += (s, e) => ApplyDwmWindowChrome(win, dark);
+            ApplyDwmWindowChrome(win, dark, b, t);
+            win.SourceInitialized += (s, e) => ApplyDwmWindowChrome(win, dark, b, t);
         }
 
         /// <summary>1px top-bordered footer strip shared across TypoZen dialogs.</summary>
@@ -104,7 +105,7 @@ namespace TypoZen
         [System.Runtime.InteropServices.DllImport("dwmapi.dll")]
         private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int attrValue, int attrSize);
 
-        internal static void ApplyDwmWindowChrome(Window win, bool dark)
+        internal static void ApplyDwmWindowChrome(Window win, bool dark, Color? captionColor = null, Color? textColor = null)
         {
             if (win == null) return;
             try
@@ -115,6 +116,16 @@ namespace TypoZen
                 DwmSetWindowAttribute(hwnd, 33, ref round, sizeof(int));
                 int darkMode = dark ? 1 : 0;
                 DwmSetWindowAttribute(hwnd, 20, ref darkMode, sizeof(int));
+                if (captionColor.HasValue)
+                {
+                    int cap = captionColor.Value.R | (captionColor.Value.G << 8) | (captionColor.Value.B << 16);
+                    DwmSetWindowAttribute(hwnd, 35, ref cap, sizeof(int)); // DWMWA_CAPTION_COLOR (Win11+)
+                }
+                if (textColor.HasValue)
+                {
+                    int tx = textColor.Value.R | (textColor.Value.G << 8) | (textColor.Value.B << 16);
+                    DwmSetWindowAttribute(hwnd, 36, ref tx, sizeof(int));  // DWMWA_TEXT_COLOR (Win11+)
+                }
             }
             catch (Exception fault) { Fault.Report(fault); }
         }

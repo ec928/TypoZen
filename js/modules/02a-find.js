@@ -156,6 +156,7 @@
             keyboardToText();
             if (range && range.startContainer && range.startContainer.isConnected) {
                 selectRange(range);
+                rememberSelection(true);
             }
         }
 
@@ -899,6 +900,7 @@
                 // on blue".
                 if (navigate && isFindBarOpen() && !findBarHasFocus()) {
                     selectRange(active);
+                    rememberSelection(true);
                 }
                 return true;
             }
@@ -1137,6 +1139,7 @@
                 if (navigate && findState.index >= 0 && findState.ranges[findState.index]) {
                     scrollRangeIntoMain(findState.ranges[findState.index]);
                     selectRange(findState.ranges[findState.index]);
+                    rememberSelection(true);
                 }
             }
             updateFindCount();
@@ -1300,6 +1303,7 @@
             if (!r) return null;
             revealVisualRange(r);
             selectRange(r);
+            rememberSelection(true);
             return r;
         }
 

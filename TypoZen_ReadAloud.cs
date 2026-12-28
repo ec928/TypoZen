@@ -409,24 +409,21 @@ namespace TypoZen
 
         // ---- The toolbar button and the menu ---------------------------------------------------------
 
-        /// <summary>Read Aloud's symbol: the A with sound waves, or MDL2's speaker (Volume).</summary>
+        /// <summary>Read Aloud's symbol: speaker with sound waves.</summary>
         private string ReadAloudGlyph()
         {
-            return IconFont() == "Segoe Fluent Icons" ? "" : "";
+            return "\uE767";
         }
 
         /// <summary>
-        /// The toolbar's read-aloud button in its two states. Idle: an "A" with sound waves,
-        /// the read-aloud convention (Edge, Windows) -- it was Play, which reads as "play
-        /// media". Reading: a stop square on the highlight, showing what a press will do.
-        /// The A-with-waves glyph is only in Segoe Fluent Icons (Windows 11); Segoe MDL2
-        /// Assets (Windows 10) gets the speaker with waves instead.
+        /// The toolbar's read-aloud button in its two states: speaker with sound waves in both,
+        /// highlighted via SetToolbarActive while reading instead of swapping to a solid stop square.
         /// </summary>
         private bool _readAloudHold;
 
         /// <summary>
-        /// "playing", "paused" or "idle". The speaker stays Stop for both live states;
-        /// Pause swaps to Resume while held. Idle collapses the group back to the speaker.
+        /// "playing", "paused" or "idle". Keeps the speaker highlighted for both live states;
+        /// Pause swaps to Resume while held. Idle clears the highlight.
         /// </summary>
         private void ShowReadAloudTransport(string mode)
         {
@@ -443,15 +440,14 @@ namespace TypoZen
             var btn = this.FindName("btnReadAloud") as System.Windows.Controls.Button;
             if (btn == null) return;
             btn.FontFamily = new FontFamily(IconFont());
+            btn.Content = ReadAloudGlyph();
             SetToolbarActive(btn, reading);
             if (reading)
             {
-                btn.Content = "";                                   // StopSolid
                 btn.ToolTip = "Stop reading";
             }
             else
             {
-                btn.Content = ReadAloudGlyph();
                 btn.ToolTip = "Read aloud (the selection, or the page)";
                 _readAloudHold = false;
             }

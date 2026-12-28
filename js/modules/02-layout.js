@@ -86,7 +86,8 @@
                 leaves = PageGeometry.localCount();
             }
             const spread = PageGeometry.localIndex();
-            let leaf = twoCol ? spread * 2 + 1 : spread;
+            const rightLeaf = Math.min(leaves - 1, twoCol ? spread * 2 + 1 : spread);
+            let leaf = twoCol ? spread * 2 : spread;
             if (leaf > leaves - 1) leaf = leaves - 1;
 
             let a = 0, b = n;
@@ -128,16 +129,18 @@
             const next = (k + 1 < list.length) ? list[k + 1].leaf : leaves;
             return { label: list[k].u.label, title: list[k].u.title, page: leaf - first + 1,
                 pages: Math.max(1, next - first), unit: list[k].u,
-                atEnd: b >= n && leaf >= leaves - 1 };
+                atEnd: b >= n && rightLeaf >= leaves - 1 };
         }
 
-        /** Progress to the status bar ("progress:24"), only when the percentage changes. */
-        let _lastProgressPosted = -1;
+        /** Progress to the status bar ("progress:24|0.2415"), when percent or minute-scale fraction changes. */
+        let _lastProgressPosted = '';
         function postBookProgress() {
-            const p = Math.max(0, Math.min(100, Math.round(bookProgress() * 100)));
-            if (p === _lastProgressPosted) return;
-            _lastProgressPosted = p;
-            postAboutDocument('progress:' + p);
+            const prog = Math.max(0, Math.min(1, bookProgress()));
+            const p = Math.round(prog * 100);
+            const sig = p + '|' + Math.round(prog * 1000);
+            if (sig === _lastProgressPosted) return;
+            _lastProgressPosted = sig;
+            postAboutDocument('progress:' + p + '|' + prog.toFixed(4));
         }
 
         /** Progress through a book, 0..1, by words before the page on screen. */
@@ -205,37 +208,11 @@
             editor.addEventListener('error', onPic, true);
         }
 
-        function updatePageIndicator() {
-            updatePageScrubber();
-            const host = document.getElementById('page-indicator');
-            if (!host) return;
-            // Nothing for a PDF. The status bar says "Page X of Y", and the number here sat on
-            // top of the page's own text at 100% zoom (Ed, 2026-10-01). Hidden rather than left
-            // to the document behind it, which showed its own numbers over the PDF (2026-09-30).
-            // Nor over a Word document's own pages (11-print-layout.js), which these do not count.
-            if (window.tzPdfActive || (window.tzPrintLayout && window.tzPrintLayout.active)) { host.style.display = 'none'; return; }
-            // Shown wherever the document is actually paginated, not only in Reader.
-            // Preview + Pagination is a real paginated view, and hiding the numbers there
-            // meant the one mode being tested was the one with no way to see the page state.
-            if (!isPaginatedLayout() || !PageMap.ensure()) {
-                host.style.display = 'none';
-                return;
-            }
-            // A book says where you are in its own terms: the place ("Chapter 2 of 38",
-            // "Copyright", "Exultant • Chapter 1 of 59") under the left-hand page and the page
-            // within it ("Page 2 of 15") under the right (split across the spread in 0.12.11).
-            // Counted, not estimated (bookPagePosition).
+        function currentPageStatusText() {
+            if (window.tzPdfActive || (window.tzPrintLayout && window.tzPrintLayout.active)) return '';
+            if (!isPaginatedLayout() || !PageMap.ensure()) return '';
             const bookPos = bookPagePosition();
             if (bookPos) {
-                const two = state.columns === 2;
-                host.style.display = 'flex';
-                host.classList.toggle('two-up', two);
-                host.classList.add('book-label');
-                // A book's pictures load lazily, and one not loaded yet takes almost no room,
-                // so the page total grows as they load (a scanned encyclopedia read "of 46" at
-                // open and "of 430" near the end, 2026-11-22). While any is still loading the
-                // total is marked as an estimate, as a document's is. Only pictures in this
-                // section count: one before it moves the section's start and end alike.
                 let picsLoading = false;
                 const u = bookPos.unit || {};
                 Array.prototype.some.call(editor.querySelectorAll('img'), function (im) {
@@ -246,47 +223,19 @@
                     picsLoading = true;
                     return true;
                 });
-                host.title = (bookPos.title || '') + (picsLoading
-                    ? (bookPos.title ? ' — ' : '') + 'the page total is an estimate until the pictures have loaded' : '');
-                host.removeAttribute('role');
-                host.textContent = '';
-                const sLeft = document.createElement('span');
-                sLeft.className = 'page-num';
-                sLeft.textContent = bookPos.label;
-                host.appendChild(sLeft);
-                
-                const sRight = document.createElement('span');
-                sRight.className = 'page-num';
-                sRight.textContent = 'Page ' + bookPos.page + ' of ' + (picsLoading ? '~' : '') + bookPos.pages;
-                host.appendChild(sRight);
-                postBookProgress();
-                postChapterLabel();
-                return;
+                return 'Page ' + bookPos.page + ' of ' + (picsLoading ? '~' : '') + bookPos.pages;
             }
-            host.classList.remove('book-label', 'two-up');
-            // count(), not pages.length. Under page windowing pages.length is the MOUNTED
-            // range's page count while current() is the spread within the whole document.
-            const twoCol = state.columns === 2;
-            const d = pageDisplayFromSpread(PageMap.current(), PageMap.count(), twoCol);
-            host.style.display = 'flex';
-            // ~ while any range is still estimated. The page you are ON is always exact --
-            // it is measured, you are looking at it -- so only the total carries the mark.
-            const approx = pageTotalIsApproximate();
-            host.title = approx
-                ? 'Click to go to page — the total is an estimate until the whole document has been laid out'
-                : 'Click to go to page';
-            host.setAttribute('role', 'button');
-            // One number, under the right-hand page: the left page's is always one less (Ed, 2026-12-26).
-            host.innerHTML = '<span class="page-num">' + d.right + ' / '
-                + (approx ? '~' : '') + d.totalLeaves + '</span>';
-            if (!host.__tzGotoBound) {
-                host.__tzGotoBound = true;
-                host.addEventListener('click', function (e) {
-                    e.preventDefault();
-                    e.stopPropagation();
-                    openGoToPageDialog();
-                });
-            }
+            const d = pageDisplayFromSpread(PageMap.current(), PageMap.count(), state.columns === 2);
+            return 'Page ' + d.left + ' of ' + (pageTotalIsApproximate() ? '~' : '') + d.totalLeaves;
+        }
+
+        function updatePageIndicator() {
+            updatePageScrubber();
+            const host = document.getElementById('page-indicator');
+            if (host) host.style.display = 'none';
+            if (window.tzPdfActive || (window.tzPrintLayout && window.tzPrintLayout.active)) return;
+            if (!isPaginatedLayout() || !PageMap.ensure()) return;
+            if (bookPagePosition()) postBookProgress();
             postChapterLabel();
         }
 
@@ -585,6 +534,15 @@
         }
 
         function bindPageScrubber() {
+            if (mainContainer && !mainContainer.__tzPageScrollGuard) {
+                mainContainer.__tzPageScrollGuard = true;
+                mainContainer.addEventListener('scroll', function () {
+                    if (isPaginatedLayout() && (mainContainer.scrollTop !== 0 || mainContainer.scrollLeft !== 0)) {
+                        mainContainer.scrollTop = 0;
+                        mainContainer.scrollLeft = 0;
+                    }
+                }, { passive: true });
+            }
             const range = document.getElementById('page-scrubber-range');
             const bubble = document.getElementById('page-scrubber-bubble');
             if (!range || range.__tzBound) return;
@@ -722,6 +680,11 @@
             // Entering or leaving pagination changes what a page is, so nothing measured
             // under the old layout describes the new one.
             PageChunks.invalidate();
+            if (on && mainContainer) {
+                mainContainer.scrollTop = 0;
+                mainContainer.scrollLeft = 0;
+                mainContainer.style.overflow = 'hidden';
+            }
             if (!on) {
                 editor.scrollLeft = 0;
                 currentTwoColPage = 0;
@@ -733,11 +696,10 @@
                 editor.style.paddingLeft = '';
                 editor.style.paddingRight = '';
             }
-            // The page numbers and the scrubber belong to a paginated layout, and this is
-            // the one place every route into and out of one passes through. Without it the
-            // scrubber stayed on screen after a switch to scrolling, offering to seek pages
-            // that no longer existed.
-            updatePageIndicator();
+            // Leaving pagination: hide the scrubber immediately before any remount.
+            // Entering pagination: wait until after any remount so PageMap doesn't measure
+            // the stale virtualized blocks first and throw the work away.
+            if (!on) updatePageIndicator();
 
             // Pagination and virtualisation are incompatible: the browser can only break
             // content into pages it has actually laid out, so a mounted window of blocks
@@ -749,10 +711,16 @@
                 // Going to Source: Preview is hidden and is built afresh on the way back. A
                 // remount here laid out the whole document unseen and moved Source's caret to
                 // the start of its line (2026-12-23).
-                if (state.mode === 'source') return;
+                if (state.mode === 'source') {
+                    if (on) updatePageIndicator();
+                    return;
+                }
                 const shouldVirt = DocumentModel.shouldVirtualize();
                 // Pages drew one part: out of it the rest has to come, or the page is taken for the whole document.
-                if (DocumentModel.virtEnabled === shouldVirt && !DocumentModel.partDrawn) return;
+                if (DocumentModel.virtEnabled === shouldVirt && !DocumentModel.partDrawn) {
+                    if (on) updatePageIndicator();
+                    return;
+                }
                 const wasRestoring = HistoryManager.isRestoring;
                 HistoryManager.isRestoring = true;
                 const line = _stickyLineCache ? _stickyLineCache : 1;
@@ -779,16 +747,25 @@
                         ? _readingAnchor
                         : modelLocationFromDocumentLine(Math.max(1, line | 0)).blockIndex;
                     remountBookSurface(anchor);
+                    if (on) updatePageIndicator();
                 } else if (windowing) {
                     DocumentModel.virtEnabled = false;
                     unbindVirtScroll();
                     PageChunks.ensure(DocumentModel.blocks.length);
                     const anchor = modelLocationFromDocumentLine(Math.max(1, line | 0)).blockIndex;
                     mountPageChunk(PageChunks.chunkOfBlock(anchor));
+                    if (on) updatePageIndicator();
                 } else {
                     PageChunks.mounted = -1;
-                    const md = DocumentModel.toMarkdown();
-                    loadMarkdownContent(md, { deferPaint: true, stickyLine: line });
+                    // DocumentModel.blocks is already parsed in memory; skip toMarkdown/fromMarkdown.
+                    // When applyViewState is driving the switch, it owns the landing jump via
+                    // goToPageHoldingBlock / restoreStickyDocumentLine so omit the competing 20ms timer.
+                    loadMarkdownContent(null, {
+                        deferPaint: true,
+                        reuseModel: true,
+                        stickyLine: _applyingViewState ? 0 : line
+                    });
+                    if (on) updatePageIndicator();
                 }
                 HistoryManager.isRestoring = wasRestoring;
             } catch (e) {
@@ -821,7 +798,7 @@
         // Native scrollbars are hidden (body.tz-pages); the scrubber is the only track.
         // -----------------------------------------------------------------------------
         const PAGE_EDGE_SLOP = 12;
-        const PAGE_FOOT_RESERVE = 30;
+        const PAGE_FOOT_RESERVE = 20;
         function getPageTwoColGap() {
             const ed = document.getElementById('editor');
             const fs = (ed && parseFloat(window.getComputedStyle(ed).fontSize)) || 16;
@@ -834,10 +811,12 @@
             _pageH: 0,
             _twoCol: false,
 
-            /** The height a page has: the document's area, less the room for the page number. */
+            /** The height a page has: the document's area, less top padding and scrubber clearance. */
             _roomH: function () {
                 const box = document.getElementById('editor-wrapper') || mainContainer;
-                return Math.max(0, (box ? box.clientHeight : 0) - PAGE_FOOT_RESERVE);
+                if (!box) return 0;
+                const padTop = parseFloat(window.getComputedStyle(box).paddingTop) || 0;
+                return Math.max(0, box.clientHeight - Math.round(padTop) - PAGE_FOOT_RESERVE);
             },
 
             /** Has the area changed size since the pages were laid out for it? */
@@ -1192,6 +1171,7 @@
         /** Turn to the page an element starts on, or anything with a rect (a match, a caret). False: it has none. */
         function turnToPageOf(el) {
             const lp = el ? twoColPageOfElement(el) : null, was = PageMap.localCurrent();
+            if (lp != null && lp !== was && !_gotoPending) cancelPendingGoto();
             if (lp != null) PageMap.gotoLocal(lp);
             // Another page: that is what is being read now.
             const top = lp != null && PageMap.localCurrent() !== was ? topLeftModelIndexTwoCol() : -1;
@@ -1276,9 +1256,19 @@
          * A document just opened and not yet back at its place: that place.
          */
         function lineBeingRead() {
-            if (_resumeAtTimer && !_resumeShown && _resumeTo > 0) return _resumeTo;
+            if ((_resumeAtTimer || _resumeAtRaf) && !_resumeOver && _resumeTo > 0) return _resumeTo;
             const paged = isPaginatedLayout() && state.mode !== 'source' && !(window.tzPrintLayout && window.tzPrintLayout.active);
-            return paged && _readingAnchor >= 0 ? _readingAnchor : currentReadingBlock();
+            if (paged && _readingAnchor >= 0) {
+                if (_gotoPending || PageGeometry.outgrown()) return _readingAnchor;
+                const el = lineOnPage(_readingAnchor);
+                if (el) {
+                    const lp = twoColPageOfElement(el), cur = PageMap.localCurrent();
+                    if (lp === cur) return _readingAnchor;
+                    const r = drawnRect(el), host = editor && editor.getBoundingClientRect();
+                    if (r && host && r.right > host.left + 1 && r.left < host.right - 1) return _readingAnchor;
+                }
+            }
+            return currentReadingBlock();
         }
 
         /**

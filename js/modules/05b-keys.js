@@ -46,10 +46,12 @@
         function onEditorKey(e) {
             // The browser's own spelling menu replaced the marker it had stored, not the word on
             // screen, and deleted paragraphs (2026-10-05). TypoZen's popover replaces words itself.
-            // Nor its own formatting (Ctrl+U): drawn, never saved.
-            if (/^(insertReplacementText|format)/.test(e.inputType)) { e.preventDefault(); return; }
+            // Nor its own formatting (Ctrl+U) or native undo/redo on #editor behind HistoryManager
+            // (which also fires if Ctrl+Z in an empty Find box falls through to contenteditable).
+            if (/^(insertReplacementText|format|historyUndo|historyRedo)/.test(e.inputType)) { e.preventDefault(); return; }
             const k = keyPress(e);
             if (!k) return;
+            if (!k.input && /^(Arrow|Home|End|Page)/.test(k.key)) suppressCaretPageTurn(0);
             noteCaretDirection(k);
             for (let i = 0; i < EDIT_KEYS.length; i++) {
                 const done = EDIT_KEYS[i](k);
@@ -116,9 +118,9 @@
 
         /** Shift+Down from a line's end selects only the blank line below: the letter goes on that line. */
         function onlyBlankLineSelected(k) {
-            if (!k.block || /[^\s\u200B]/.test(k.sel.toString()) || k.range.cloneContents().querySelector('img')) return null;
+            if (!k.block || /[^\r\n\u200B\uFEFF]/.test(k.sel.toString()) || k.range.cloneContents().querySelector('img')) return null;
             const ends = [k.range.endContainer, k.range.startContainer].map(getAncestorBlock);
-            const blank = ends[0] !== ends[1] && ends.find(blockIsVisuallyEmpty);
+            const blank = ends[0] !== ends[1] && ends.find(function (b) { return b && (b.getAttribute('data-raw') || '') === ''; });
             return blank ? { line: DocumentModel.modelIndexOfEl(blank) } : null;
         }
 

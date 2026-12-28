@@ -45,7 +45,7 @@ namespace TypoZen
         /// with it when the template is prepared for navigation, so a bump here reaches
         /// the file properties and the UI together. Nothing else may hold a copy.
         /// </remarks>
-        internal const string AppVersion = "0.40.19";
+        internal const string AppVersion = "0.41.0";
 
         /// <summary>
         /// Where "Report a problem or suggest a feature" in About goes.
@@ -1688,7 +1688,7 @@ namespace TypoZen
             BindClick("mFullscreen", (s, e) => ToggleFullscreen());
 
             // Chrome visibility, word wrap, status bar, print
-            BindClick("mChromeAutoHide", (s, e) => SetChromeAutoHide(!_prefs.ChromeAutoHide));
+            BindClick("mChromeAutoHide", (s, e) => SetZenMode(!_zenMode));
             BindClick("mResetView", (s, e) => ResetViewSettings());
             for (int i = 0; i < FontOverrides.Length; i++)
             {
@@ -1743,9 +1743,9 @@ namespace TypoZen
                 {
                     _lblChapter.MouseLeftButtonUp += (s, e) =>
                     {
-                        if (_librarySurfaceVisible || _chapterBlockIndex < 0) return;
-                        KeyboardToPage();
-                        SendMsg("cmd:goto_chapter");
+                        if (_librarySurfaceVisible) return;
+                        if (_chapterBlockIndex >= 0) { KeyboardToPage(); SendMsg("cmd:goto_chapter"); }
+                        else if (ShownInPages && !ActiveIsPdf() && !IsBookTab(ActiveTab())) { KeyboardToPage(); SendMsg("cmd:goto_page"); }
                     };
                 }
             }
@@ -5355,7 +5355,7 @@ namespace TypoZen
             double waHeight = SystemParameters.WorkArea.Height;
             
             // On ultrawide or 4K/8K monitors, limit to sensible reading dimensions
-            double h = Math.Min(waHeight * 0.90, 1200);
+            double h = Math.Min(waHeight * 0.91, 1200);
             double w1 = Math.Min(waWidth * 0.55, 1000);
             double w2 = Math.Min(waWidth * 0.85, 1700);
             
@@ -6730,6 +6730,7 @@ namespace TypoZen
                 // Painted from a message rather than from the view state, so it needs
                 // repainting here too or it keeps the previous theme's accent.
                 SetToolbarActive(FindElement("btnToggleSidebar") as Button, _sidebarOpen);
+                SetToolbarActive(FindElement("btnReadAloud") as Button, _readBarLive);
 
                 this.Background = bgBrush;
                 this.Foreground = txBrush;
@@ -7198,6 +7199,7 @@ namespace TypoZen
         private const double BottomReachPx = 24;
 
         private bool _chromeHidden;
+        private bool _zenMode;
         private DispatcherTimer _chromeWatch;
         private DateTime _chromeHideAfter = DateTime.MaxValue;
         private DateTime _bottomHideAfter = DateTime.MaxValue;
@@ -7247,7 +7249,8 @@ namespace TypoZen
         {
             get
             {
-                return _prefs.ChromeAutoHide
+                return _zenMode
+                    || _prefs.ChromeAutoHide
                     || _prefs.StatusBar == "auto"
                     || (_prefs.SidebarAutoHide && !_sidebarOpen)
                     || _currentHost != _mainHost;
@@ -7377,7 +7380,7 @@ namespace TypoZen
                     }
                 }
 
-                if (!_prefs.ChromeAutoHide) return;
+                if (!_zenMode && !_prefs.ChromeAutoHide) return;
 
                 // Keep chrome up while the pointer is in the left band too: collapsing the
                 // toolbar resizes the WebView and slides the sidebar controls under the
@@ -7484,7 +7487,7 @@ namespace TypoZen
         {
             get
             {
-                return _chromeHidden
+                return (_zenMode && _chromeHidden)
                     || _prefs.StatusBar == "off"
                     || (_prefs.StatusBar == "auto" && !_bottomHover);
             }
@@ -7560,12 +7563,13 @@ namespace TypoZen
 
             bool zen = PageInZen;
             if (zen != _zenSent) { _zenSent = zen; SendToAllPages("cmd:zen:" + (zen ? "1" : "0")); }
+            bool detached = _currentHost != _mainHost;
             string scrubState;
             if (_prefs.Scrubber == "off")
                 scrubState = "off";
             else if (!ChromeWatchNeeded && _prefs.Scrubber == "auto")
                 scrubState = StatusBarByPage ? "auto_idle" : "auto_off";
-            else if ((zen || _prefs.Scrubber == "auto") && !_bottomHover)
+            else if ((detached || (_zenMode && _chromeHidden) || _prefs.Scrubber == "auto") && !_bottomHover)
                 scrubState = StatusBarByPage ? "idle" : "off";
             else
                 scrubState = "on";
@@ -7613,15 +7617,16 @@ namespace TypoZen
         /// <summary>Status bar (scrubber=false) or reading scrubber (scrubber=true): "on", "auto", "off".</summary>
         private void SetBarMode(bool scrubber, string mode)
         {
-            string value = WindowPrefs.NormalizeBarMode(mode, scrubber ? "auto" : "on");
+            string value = WindowPrefs.NormalizeBarMode(mode, "on");
             if (scrubber) _prefs.Scrubber = value; else _prefs.StatusBar = value;
-            if (_prefs.StatusBar != "auto" && _prefs.Scrubber != "auto" && !PageInZen)
+            if (_prefs.StatusBar != "auto" && _prefs.Scrubber != "auto" && _currentHost == _mainHost && !_zenMode)
             {
                 _bottomHover = false;
                 _bottomHideAfter = DateTime.MaxValue;
             }
             ApplyChromeVisibility();
             UpdateChromeWatch();
+            if (scrubber) SyncBookProgressVisibility();
             if (!_applyingRestoredSettings) SaveWindowState();
         }
 
@@ -7736,10 +7741,8 @@ namespace TypoZen
         private void SetChromeAutoHide(bool on)
         {
             _prefs.ChromeAutoHide = on;
-            SetMenuChecked("mChromeAutoHide", on);
-
             _chromeHideAfter = DateTime.MaxValue;
-            if (!on) SetChromeHidden(false);
+            if (!on && !_zenMode) SetChromeHidden(false);
             // Pointer watch also drives left-edge sidebar hover when the bar is unpinned
             // and that reveal is switched on.
             UpdateChromeWatch();
@@ -7748,18 +7751,38 @@ namespace TypoZen
             if (!_applyingRestoredSettings) SaveWindowState();
         }
 
+        private void SetZenMode(bool on, bool hideNow = false)
+        {
+            _zenMode = on;
+            SetMenuChecked("mChromeAutoHide", on);
+            _chromeHideAfter = DateTime.MaxValue;
+            if (!on)
+            {
+                if (!_prefs.ChromeAutoHide) SetChromeHidden(false);
+                else ApplyChromeVisibility();
+            }
+            else if (hideNow)
+            {
+                SetChromeHidden(true);
+            }
+            else
+            {
+                ApplyChromeVisibility();
+            }
+            UpdateChromeWatch();
+        }
+
         /// <summary>F12. Unlike the menu item, it hides at once: whoever pressed the key knows how to get back.</summary>
         private void ToggleZenMode()
         {
             if (IsAnyDetachedWindowActive()) return;    // it is the main window's
-            SetChromeAutoHide(!_prefs.ChromeAutoHide);
-            if (_prefs.ChromeAutoHide) SetChromeHidden(true);
+            SetZenMode(!_zenMode, hideNow: true);
         }
 
         /// <summary>The page reports typing; hide the chrome if that is the chosen mode.</summary>
         private void OnUserTyping()
         {
-            if (!_prefs.ChromeAutoHide) return;
+            if (!_zenMode && !_prefs.ChromeAutoHide) return;
             if (_chromeHidden) return;
             if (IsAnyMenuOpen()) return;
             SetChromeHidden(true);
@@ -7803,10 +7826,11 @@ namespace TypoZen
             {
                 SetFontType(0);
                 SetZoom(1.0);
+                SetZenMode(false);
                 SetChromeAutoHide(false);
                 SetSidebarAutoHide(false);
                 SetBarMode(false, "on");
-                SetBarMode(true, "auto");
+                SetBarMode(true, "on");
                 SetPdfThemeColours(false);
                 SetDocxPrintLayout(true);
             }
@@ -7873,11 +7897,28 @@ namespace TypoZen
 
         /// <summary>The status bar's reading time: "45 min read", and past the hour "12 h 6 min
         /// read" -- a novel read "726 min read".</summary>
+        private static string FormatRemainingMinutes(long m)
+        {
+            if (m < 0) m = 0;
+            if (m < 60) return m.ToString("N0") + " min";
+            double halfHours = Math.Round(m / 30.0, MidpointRounding.AwayFromZero) * 0.5;
+            if (halfHours <= 1.0) return "1 hour";
+            return halfHours.ToString("0.#", System.Globalization.CultureInfo.InvariantCulture) + " hours";
+        }
+
+        private static string FormatMinutes(long m)
+        {
+            if (m < 0) m = 0;
+            if (m < 60) return m.ToString("N0") + " min";
+            return (m / 60).ToString("N0") + " h" + (m % 60 > 0 ? " " + (m % 60) + " min" : "");
+        }
+
+        /// <summary>"726 min read" -> "12 h 6 min read".</summary>
         private static string ReadingTimeText(string minutes)
         {
             long m;
             if (!long.TryParse((minutes ?? "").Trim(), out m) || m < 60) return Grouped(minutes) + " min read";
-            return (m / 60).ToString("N0") + " h" + (m % 60 > 0 ? " " + (m % 60) + " min" : "") + " read";
+            return FormatMinutes(m) + " read";
         }
 
         private static bool IsEpubPath(string path)
@@ -8864,6 +8905,7 @@ namespace TypoZen
         {
             _prefs.WordPrintLayout = on;
             SendToAllPages("docx_print_layout:" + (on ? "1" : "0"));
+            SyncBookProgressVisibility();
             if (_applyingRestoredSettings) return;
             var tab = ActiveTab();
             if (InWordPages(tab)) { FillBookColumns(tab); RequestTabLayout(tab); }
@@ -9829,6 +9871,24 @@ namespace TypoZen
             return GetDocType(tab.FilePath);
         }
 
+        private bool ShouldShowBookProgress()
+        {
+            var tab = ActiveTab();
+            if (tab == null || !IsBookTab(tab) || _librarySurfaceVisible) return false;
+            return _prefs.Scrubber != "on" || !ShownInPages || InWordPages(tab);
+        }
+
+        private void SyncBookProgressVisibility()
+        {
+            if (_lblProgress == null) return;
+            var vis = ShouldShowBookProgress() ? Visibility.Visible : Visibility.Collapsed;
+            if (_lblProgress.Visibility != vis)
+            {
+                _lblProgress.Visibility = vis;
+                FitStatusBar();
+            }
+        }
+
         private void ApplyStatusLayout(DocType dt)
         {
             var panel = FindElement("statusCounts") as Panel;
@@ -9837,7 +9897,7 @@ namespace TypoZen
             FrameworkElement[] order;
             switch (dt)
             {
-                case DocType.EPub: order = new[] { _lblProgress, _lblWordCount, _lblReadingTime, _lblEncoding, zoom }; break;
+                case DocType.EPub: order = new[] { _lblProgress, _lblReadingTime, _lblEncoding, zoom }; break;
                 case DocType.Pdf: order = new[] { _lblLineCount, _lblWordCount, _lblEncoding, zoom }; break;
                 default: order = new[] { _lblWordCount, _lblLineCount, _lblEncoding, zoom }; break;
             }
@@ -9845,6 +9905,7 @@ namespace TypoZen
             foreach (var t in all) if (t != null && t.Parent == panel) panel.Children.Remove(t);
             foreach (var t in order) if (t != null) { panel.Children.Add(t); if (t != _lblEncoding) t.Visibility = Visibility.Visible; }
             foreach (var t in all) if (t != null && Array.IndexOf(order, t) < 0) { panel.Children.Add(t); t.Visibility = Visibility.Collapsed; }
+            if (_lblProgress != null && dt == DocType.EPub) _lblProgress.Visibility = ShouldShowBookProgress() ? Visibility.Visible : Visibility.Collapsed;
             // The last one shown carries no trailing gap before the theme.
             foreach (var t in all) if (t != null) t.Margin = new Thickness(0, 0, t == zoom ? 0 : 12, 0);
             FitStatusBar();
@@ -10915,10 +10976,12 @@ namespace TypoZen
         /// </summary>
         private void ClearStatusFigures()
         {
+            ResetBookStats();
             foreach (var t in new[] { _lblChapter, _lblProgress, _lblWordCount, _lblLineCount, _lblReadingTime })
                 if (t != null) t.Text = "";
             if (_lblChapter != null) _lblChapter.Visibility = Visibility.Collapsed;
             if (_lblWordCount != null) _lblWordCount.ToolTip = null;
+            if (_lblReadingTime != null) _lblReadingTime.ToolTip = null;
         }
 
         private async void EnsureNativeWebViewAsync()
@@ -11282,9 +11345,8 @@ namespace TypoZen
             if (tab == null) return;
             if (ActiveTab() == null || ActiveTab() != tab)
                 return;
-            // The bar is on screen and stays there. Zen Mode hides it a moment after the
-            // menu closes, which is too soon to read, so that case uses the page instead.
-            bool barStays = _prefs.StatusBar == "on" && !_chromeHidden && !_prefs.ChromeAutoHide;
+            // The bar is on screen and stays there unless ZenMode is active or Status bar is Auto-hide/Off.
+            bool barStays = _prefs.StatusBar == "on" && !_zenMode;
             if (barStays || _nativeSurfaceVisible)
             {
                 ShowStatusSaveNote();
