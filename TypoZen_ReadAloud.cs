@@ -496,9 +496,11 @@ namespace TypoZen
             cm.VerticalOffset = MenuShadowRoom - 4;   // 4 px above the voice name, as the theme list is
             cm.Closed += (s, e) =>
             {
+                if (_voiceChipMenu == cm) _voiceChipMenu = null;
                 _returnEditorFocusPending = true;
                 Dispatcher.BeginInvoke(new Action(TryReturnEditorFocus), DispatcherPriority.ContextIdle);
             };
+            _voiceChipMenu = cm;
             cm.IsOpen = true;
         }
 

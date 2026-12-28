@@ -45,7 +45,7 @@ namespace TypoZen
         /// with it when the template is prepared for navigation, so a bump here reaches
         /// the file properties and the UI together. Nothing else may hold a copy.
         /// </remarks>
-        internal const string AppVersion = "0.40.6";
+        internal const string AppVersion = "0.40.7";
 
         /// <summary>
         /// Where "Report a problem or suggest a feature" in About goes.
@@ -2001,9 +2001,35 @@ namespace TypoZen
                 SetCaptionHeight();
                 // The strip below the status bar is the bar's own colour, so it counts as the
                 // room under its text: 6 above, 7 below (Ed, 2026-12-26). Maximized, none of it shows.
-                ((Border)FindElement("statusBar")).Padding = new Thickness(10, 6, 10, max ? 7 : 1);
+                UpdateStatusBarBorder();
             }
             catch (Exception fault) { Fault.Report(fault); }
+        }
+
+        private bool ScrubberReplacesStatusBorder
+        {
+            get
+            {
+                return !_nativeSurfaceVisible
+                    && _scrubberState != "off"
+                    && ShownInPages
+                    && _viewMode != "source";
+            }
+        }
+
+        /// <summary>
+        /// In Page mode when the scrubber (or its idle border hairline) is shown, the full-width
+        /// 1px track at the bottom of the page replaces the status bar's own top border; trim top
+        /// padding to keep the same gap above the status bar text with zero jump or reflow.
+        /// </summary>
+        private void UpdateStatusBarBorder()
+        {
+            var bar = FindElement("statusBar") as Border;
+            if (bar == null) return;
+            bool max = this.WindowState == WindowState.Maximized;
+            bool replaced = ScrubberReplacesStatusBorder;
+            bar.BorderThickness = replaced ? new Thickness(0) : new Thickness(0, 1, 0, 0);
+            bar.Padding = new Thickness(10, replaced ? 1 : 6, 10, max ? 7 : 1);
         }
 
         private void WireTabScrollButtons()
@@ -7158,6 +7184,8 @@ namespace TypoZen
         private bool _chromeHidden;
         private DispatcherTimer _chromeWatch;
         private DateTime _chromeHideAfter = DateTime.MaxValue;
+        private DateTime _bottomHideAfter = DateTime.MaxValue;
+        private ContextMenu _voiceChipMenu;
         // Device-independent pixels. Generous on purpose: a thin strip is a game of
         // pixel-hunting, and the cost of revealing too eagerly is trivial.
         private const int ChromeHotZonePx = 28;     // how close to the top counts as "reaching for it"
@@ -7198,7 +7226,24 @@ namespace TypoZen
             try { if (_chromeWatch != null) _chromeWatch.Stop(); } catch (Exception fault) { Fault.Report(fault); }
         }
 
-        private bool ChromeWatchNeeded { get { return _prefs.ChromeAutoHide || (_prefs.SidebarAutoHide && !_sidebarOpen) || _currentHost != _mainHost; } }
+        private bool ChromeWatchNeeded
+        {
+            get
+            {
+                return _prefs.ChromeAutoHide
+                    || _prefs.StatusBar == "auto"
+                    || _prefs.Scrubber == "auto"
+                    || (_prefs.SidebarAutoHide && !_sidebarOpen)
+                    || _currentHost != _mainHost;
+            }
+        }
+
+        private bool IsStatusChipMenuOpen()
+        {
+            return (_themeChipMenu != null && _themeChipMenu.IsOpen)
+                || (_zoomChipMenu != null && _zoomChipMenu.IsOpen)
+                || (_voiceChipMenu != null && _voiceChipMenu.IsOpen);
+        }
 
         /// <summary>True while a menu or toolbar dropdown is open — never hide under it.</summary>
         /// <summary>The menus ChromeWatchTick polls. Created by the XAML load, never replaced.</summary>
@@ -7268,14 +7313,31 @@ namespace TypoZen
                 // window is the natural gesture, and it used to sail straight past.
                 bool nearTop = !covered && ShouldRevealChrome(x, y, chromeBottom, _chromeHidden);
 
-                // The bottom band brings the scrubber back on its own, without disturbing
-                // the menu. Reading with no chrome at all is the point of auto-hide, and
-                // reaching for the scrubber should not also flash the toolbar back.
-                bool nearBottom = ShouldRevealScrubber(pageWindow, q.X, q.Y);
-                if (nearBottom != _bottomHover)
+                // The bottom band brings the scrubber and/or auto-hidden status bar back on
+                // its own, without disturbing the top menu. Keep it up while a status-bar
+                // menu is open or the left mouse button is held (e.g. dragging the scrubber).
+                bool nearBottom = ShouldRevealScrubber(pageWindow, q.X, q.Y)
+                    || IsStatusChipMenuOpen()
+                    || (_bottomHover && GetAsyncKeyState(1) < 0);
+                if (nearBottom)
                 {
-                    _bottomHover = nearBottom;
-                    TellPageWhatShows();
+                    _bottomHideAfter = DateTime.MaxValue;
+                    if (!_bottomHover)
+                    {
+                        _bottomHover = true;
+                        UpdateBottomAutoHide();
+                    }
+                }
+                else if (_bottomHover)
+                {
+                    if (_bottomHideAfter == DateTime.MaxValue)
+                        _bottomHideAfter = DateTime.UtcNow.AddMilliseconds(ChromeHideDelayMs);
+                    else if (DateTime.UtcNow >= _bottomHideAfter)
+                    {
+                        _bottomHideAfter = DateTime.MaxValue;
+                        _bottomHover = false;
+                        UpdateBottomAutoHide();
+                    }
                 }
 
                 // Extreme left edge: temporary sidebar unless the user pinned it open —
@@ -7402,10 +7464,27 @@ namespace TypoZen
         /// page rather than the shell, so it is set by message, and while auto-hide is on it
         /// answers to the pointer being near the bottom instead of the top.
         /// </summary>
+        private bool StatusBarHidden
+        {
+            get
+            {
+                return _chromeHidden
+                    || _prefs.StatusBar == "off"
+                    || (_prefs.StatusBar == "auto" && !_bottomHover);
+            }
+        }
+
+        private void UpdateBottomAutoHide()
+        {
+            var sbar = FindElement("statusBar") as UIElement;
+            if (sbar != null) sbar.Visibility = StatusBarHidden ? Visibility.Collapsed : Visibility.Visible;
+            TellPageWhatShows();
+        }
+
         private void ApplyChromeVisibility()
         {
             bool menuGone   = _chromeHidden;
-            bool statusGone = _chromeHidden || !_prefs.StatusBar;
+            bool statusGone = StatusBarHidden;
 
             var bar = FindElement("topToolbar") as UIElement;
             if (bar != null) bar.Visibility = menuGone ? Visibility.Collapsed : Visibility.Visible;
@@ -7465,18 +7544,23 @@ namespace TypoZen
 
             bool zen = PageInZen;
             if (zen != _zenSent) { _zenSent = zen; SendToAllPages("cmd:zen:" + (zen ? "1" : "0")); }
-            bool scrubGone = !_prefs.Scrubber || (zen && !_bottomHover);
-            if (scrubGone != _scrubberSuppressed)
+            string scrubState = _prefs.Scrubber == "off"
+                ? "off"
+                : ((zen || _prefs.Scrubber == "auto") && !_bottomHover)
+                    ? (!StatusBarHidden ? "idle" : "off")
+                    : "on";
+            if (scrubState != _scrubberState)
             {
-                _scrubberSuppressed = scrubGone;
-                SendToAllPages(scrubGone ? "cmd:scrubber_off" : "cmd:scrubber_on");
+                _scrubberState = scrubState;
+                SendToAllPages("cmd:scrubber_" + scrubState);
             }
+            UpdateStatusBarBorder();
         }
 
         /// <summary>Nothing around the page: Zen, or a detached window.</summary>
         private bool PageInZen { get { return _chromeHidden || _currentHost != _mainHost; } }
         private bool _zenSent;
-        private bool StatusBarByPage { get { return !_chromeHidden && _prefs.StatusBar && _currentHost == _mainHost; } }
+        private bool StatusBarByPage { get { return !StatusBarHidden && _currentHost == _mainHost; } }
 
         /// <summary>The one place that sets the tab bar's height, and the strip that drags the window with it.</summary>
         private void SetCaptionHeight()
@@ -7494,7 +7578,8 @@ namespace TypoZen
             catch (Exception fault) { Fault.Report(fault); }
         }
 
-        private bool _scrubberSuppressed;
+        private string _scrubberState = "on";
+        private bool _scrubberSuppressed { get { return _scrubberState != "on"; } }
         private bool _bottomHover;
         private bool _leftHover;
         private const int LeftHotZonePx = 10;
@@ -7505,11 +7590,18 @@ namespace TypoZen
         private const int LeftStayPx = 340;
         private const int LeftReachPx = 24;
 
-        /// <summary>The reading scrubber, which lives in the page.</summary>
-        private void SetScrubberVisible(bool on)
+        /// <summary>Status bar (scrubber=false) or reading scrubber (scrubber=true): "on", "auto", "off".</summary>
+        private void SetBarMode(bool scrubber, string mode)
         {
-            _prefs.Scrubber = on;
+            string value = WindowPrefs.NormalizeBarMode(mode);
+            if (scrubber) _prefs.Scrubber = value; else _prefs.StatusBar = value;
+            if (_prefs.StatusBar != "auto" && _prefs.Scrubber != "auto" && !PageInZen)
+            {
+                _bottomHover = false;
+                _bottomHideAfter = DateTime.MaxValue;
+            }
             ApplyChromeVisibility();
+            UpdateChromeWatch();
             if (!_applyingRestoredSettings) SaveWindowState();
         }
 
@@ -7693,8 +7785,8 @@ namespace TypoZen
                 SetZoom(1.0);
                 SetChromeAutoHide(false);
                 SetSidebarAutoHide(false);
-                SetStatusBarVisible(true);
-                SetScrubberVisible(true);
+                SetBarMode(false, "on");
+                SetBarMode(true, "on");
                 SetPdfThemeColours(false);
                 SetDocxPrintLayout(true);
             }
@@ -8110,13 +8202,6 @@ namespace TypoZen
         {
             if (core == null) return;
             try { core.PostWebMessageAsString("cmd:statusbar_shown:" + (StatusBarByPage ? "1" : "0")); } catch (Exception fault) { Fault.Report(fault); }
-        }
-
-        private void SetStatusBarVisible(bool on)
-        {
-            _prefs.StatusBar = on;
-            ApplyChromeVisibility();
-            if (!_applyingRestoredSettings) SaveWindowState();
         }
 
         // Four steps each, centred on what the stylesheet already shipped: one notch
@@ -8783,8 +8868,8 @@ namespace TypoZen
                 SetSidebarAutoHide(_prefs.SidebarAutoHide);
                 SetPrivacyMode(_prefs.PrivacyMode);
                 SetAutosave(_prefs.Autosave);
-                SetStatusBarVisible(_prefs.StatusBar);
-                SetScrubberVisible(_prefs.Scrubber);
+                SetBarMode(false, _prefs.StatusBar);
+                SetBarMode(true, _prefs.Scrubber);
                 SetMenuChecked("mRecentEnabled", _prefs.RecentFiles);
                 if (includePageSettings)
                 {
@@ -8799,7 +8884,7 @@ namespace TypoZen
                     // page exists. ApplyChromeVisibility above ran against no WebView and
                     // its message went nowhere; resend now, or a reader who switched the
                     // scrubber off would find it back on every launch.
-                    SendMsg(_scrubberSuppressed ? "cmd:scrubber_off" : "cmd:scrubber_on");
+                    SendMsg("cmd:scrubber_" + _scrubberState);
                     SendMsg("cmd:zen:" + (PageInZen ? "1" : "0"));
                     SendMsg("cmd:debug_log:" + (Program.DebugLogEnabled ? "1" : "0"));
 
@@ -10629,7 +10714,7 @@ namespace TypoZen
                 // Settings made before this page existed.
                 core.PostWebMessageAsString("pdf_theme_colours:" + (_prefs.PdfThemeColours ? "1" : "0"));
                 core.PostWebMessageAsString("pdf_ocr:" + (_prefs.PdfOcr ? "1" : "0"));
-                if (_scrubberSuppressed) core.PostWebMessageAsString("cmd:scrubber_off");
+                if (_scrubberState != "on") core.PostWebMessageAsString("cmd:scrubber_" + _scrubberState);
                 int theme = ThemeIndexOf(LoadHostPrefs().For(GetDocType(_currentFilePath)));
                 if (theme >= 0) core.PostWebMessageAsString("set_theme:" + theme);
             }
@@ -11171,7 +11256,7 @@ namespace TypoZen
                 return;
             // The bar is on screen and stays there. Zen Mode hides it a moment after the
             // menu closes, which is too soon to read, so that case uses the page instead.
-            bool barStays = _prefs.StatusBar && !_chromeHidden && !_prefs.ChromeAutoHide;
+            bool barStays = _prefs.StatusBar == "on" && !_chromeHidden && !_prefs.ChromeAutoHide;
             if (barStays || _nativeSurfaceVisible)
             {
                 ShowStatusSaveNote();

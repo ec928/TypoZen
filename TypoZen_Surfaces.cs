@@ -34,6 +34,7 @@ namespace TypoZen
             // The Library is native as far as every guard is concerned: SendMsg keeps editor
             // commands off the hidden document, the Ctrl shortcuts that edit stand down.
             _nativeSurfaceVisible = to == Surface.Native || to == Surface.Library;
+            UpdateStatusBarBorder();
             if (to == Surface.Editor) FollowPageSidebar(_editorPageSidebar);
             if (to == Surface.Pdf) FollowPageSidebar(_pdfPageSidebar);
             UpdateSearchModeStatus();

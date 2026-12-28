@@ -126,9 +126,10 @@ namespace TypoZen
                 "Clear...", "Clear Stored Data", ClearStoredData);
 
             var window = SettingsGroup(win, page, "Window");
-            SettingsSwitch(win, window, "Status bar", null, () => _prefs.StatusBar, SetStatusBarVisible, false);
-            SettingsSwitch(win, window, "Scrubber", "Shows how far you have read. Drag it to move.",
-                () => _prefs.Scrubber, SetScrubberVisible, false);
+            var barModes = new[] { new[] { "on", "On" }, new[] { "auto", "Auto-hide" }, new[] { "off", "Off" } };
+            SettingsChoices(win, window, "Status bar", null, barModes, () => _prefs.StatusBar, m => SetBarMode(false, m));
+            SettingsChoices(win, window, "Scrubber", "Shows how far you have read. Drag it to move.",
+                barModes, () => _prefs.Scrubber, m => SetBarMode(true, m));
             SettingsSwitch(win, window, "Open the sidebar from the left edge", "When the sidebar is closed, moving the pointer to the edge shows it.",
                 () => _prefs.SidebarAutoHide, SetSidebarAutoHide, false);
 
@@ -214,6 +215,41 @@ namespace TypoZen
                 else if (aboutNow != null) note.Text = aboutNow();
             });
             SettingsAdd(win, group, box);
+        }
+
+        private void SettingsChoices(Window win, StackPanel group, string title, string about, string[][] choices, Func<string> get, Action<string> set)
+        {
+            TextBlock note;
+            var text = SettingsText(win, title, about, out note);
+            var panel = new StackPanel { Orientation = Orientation.Horizontal };
+            var pill = new Border
+            {
+                Background = win.TryFindResource("TzField") as Brush,
+                BorderBrush = win.TryFindResource("TzBorder") as Brush,
+                BorderThickness = new Thickness(1),
+                CornerRadius = new CornerRadius(7),
+                Padding = new Thickness(2),
+                VerticalAlignment = VerticalAlignment.Center,
+                Child = panel
+            };
+            string groupName = "TzChoice_" + title;
+            var style = win.TryFindResource("TzSettingChoice") as Style;
+            var buttons = new List<KeyValuePair<string, RadioButton>>();
+            foreach (var c in choices)
+            {
+                string value = c[0], label = c[1];
+                var rb = new RadioButton { Content = label, GroupName = groupName, Style = style };
+                AutomationProperties.SetName(rb, title + ": " + label);
+                rb.Click += (s, e) => { set(value); SyncSettings(); };
+                panel.Children.Add(rb);
+                buttons.Add(new KeyValuePair<string, RadioButton>(value, rb));
+            }
+            _settingsSync.Add(() =>
+            {
+                string current = get();
+                foreach (var pair in buttons) pair.Value.IsChecked = pair.Key == current;
+            });
+            SettingsAdd(win, group, SettingsRow(text, pill));
         }
 
         private void SettingsButton(Window win, StackPanel group, string title, Func<string> about, string caption, string spoken, Action click)
@@ -320,6 +356,35 @@ namespace TypoZen
             <Trigger Property='IsEnabled' Value='False'>
               <Setter TargetName='words' Property='Opacity' Value='0.6'/>
               <Setter TargetName='track' Property='Opacity' Value='0.4'/>
+            </Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
+  <Style x:Key='TzSettingChoice' TargetType='RadioButton'>
+    <Setter Property='Foreground' Value='{DynamicResource TzMuted}'/>
+    <Setter Property='FontSize' Value='12'/>
+    <Setter Property='FocusVisualStyle' Value='{x:Null}'/>
+    <Setter Property='Cursor' Value='Hand'/>
+    <Setter Property='Template'>
+      <Setter.Value>
+        <ControlTemplate TargetType='RadioButton'>
+          <Border x:Name='chip' Background='Transparent' BorderBrush='Transparent' BorderThickness='1' CornerRadius='5' Padding='10,3'>
+            <ContentPresenter HorizontalAlignment='Center' VerticalAlignment='Center'/>
+          </Border>
+          <ControlTemplate.Triggers>
+            <Trigger Property='IsMouseOver' Value='True'>
+              <Setter TargetName='chip' Property='Background' Value='{DynamicResource TzButton}'/>
+              <Setter Property='Foreground' Value='{DynamicResource TzText}'/>
+            </Trigger>
+            <Trigger Property='IsChecked' Value='True'>
+              <Setter TargetName='chip' Property='Background' Value='{DynamicResource TzAccent}'/>
+              <Setter Property='Foreground' Value='{DynamicResource TzAccentText}'/>
+              <Setter Property='FontWeight' Value='SemiBold'/>
+            </Trigger>
+            <Trigger Property='IsKeyboardFocused' Value='True'>
+              <Setter TargetName='chip' Property='BorderBrush' Value='{DynamicResource TzAccent}'/>
             </Trigger>
           </ControlTemplate.Triggers>
         </ControlTemplate>

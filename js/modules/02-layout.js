@@ -506,7 +506,7 @@
                 host.insertBefore(cv, range);
             }
             cv.style.display = 'block';
-            const w = range.clientWidth, h = range.clientHeight || 14;
+            const w = range.clientWidth, h = range.clientHeight || 15;
             const tx = getComputedStyle(document.documentElement).getPropertyValue('--tx').trim() || '#888888';
             const dpr = window.devicePixelRatio || 1;
             // A document's thumb moves by page, and its page total is part estimate until every

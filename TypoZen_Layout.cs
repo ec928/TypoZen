@@ -129,6 +129,7 @@ namespace TypoZen
                 any |= mi.IsEnabled;
             }
             ((MenuItem)FindElement("menuViewLayout")).IsEnabled = any;
+            UpdateStatusBarBorder();
         }
 
         /// <summary>Lay the page out as this tab was left. A PDF's goes with its load_pdf instead.</summary>

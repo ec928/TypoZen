@@ -147,8 +147,8 @@ namespace TypoZen
             public double CodeW, CodeH;                     // its size for code files, in any layout
             public double Zoom = 1.0;
             public string Chrome = "always";                // "auto": hidden until the pointer nears the top
-            public bool StatusBar = true;
-            public bool Scrubber = true;
+            public string StatusBar = "on";                 // "on", "auto", "off"
+            public string Scrubber = "on";                  // "on", "auto", "off"
             /// <summary>
             /// Whether the left screen edge reveals the sidebar while it is closed. Off: the
             /// reveal fires on any pointer travel into the leftmost strip, which for someone who
@@ -185,6 +185,16 @@ namespace TypoZen
                 SettingsFile.Read(this, SettingsFile.Values(json));
                 if (FontType < 0 || FontType >= FontOverrides.Length) FontType = 0;
                 Zoom = ClampZoom(Zoom);
+                StatusBar = NormalizeBarMode(StatusBar);
+                Scrubber = NormalizeBarMode(Scrubber);
+            }
+
+            internal static string NormalizeBarMode(string value)
+            {
+                if (string.Equals(value, "auto", StringComparison.OrdinalIgnoreCase)) return "auto";
+                if (string.Equals(value, "off", StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(value, "false", StringComparison.OrdinalIgnoreCase)) return "off";
+                return "on";
             }
 
             // Not a field, so not saved: Chrome is.

@@ -667,7 +667,7 @@
             const c = 'var(--mark-ink, #E8A33D)';
             const img = uniq.map(function (pct) {
                 return 'linear-gradient(' + c + ', ' + c + ') no-repeat calc(' + pct +
-                    '% - 1.5px) 3px / 3px 8px';      // as tall as a section mark (paintChapterMarks), and thicker (Ed, 2026-12-26)
+                    '% - 1.5px) center / 3px 8px';   // as tall as a section mark (paintChapterMarks), and thicker (Ed, 2026-12-26)
             }).join(', ');
             host.style.setProperty('--tick-image', img);
         }
