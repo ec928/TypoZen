@@ -88,6 +88,7 @@
                 // this one, and block count alone cannot always tell them apart.
                 invalidateMarkCaches();
                 resolveMarksAfterDocumentLoad();
+                updateOutline();
                 setTimeout(function () { updateStatsNow(); }, 0);
                 scheduleSpellCheck();
                 return;
@@ -112,6 +113,7 @@
                 // while showing line 1, or opened part-way down.
                 sourceEditor.setSelectionRange(0, 0);
                 sourceEditor.scrollTop = 0;
+                updateOutline();
             }
             syncModeSurface();
             postViewState(currentViewState());

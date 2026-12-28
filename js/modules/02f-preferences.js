@@ -43,7 +43,10 @@
             // Last, with everything above in place. One surface+chrome path so the host's mode
             // buttons match #editor vs Source.
             ['mode', () => state.mode || 'wysiwyg', v => {
-                setLayout({ mode: v === 'source' || v === 'reader' ? v : 'wysiwyg' });
+                // Never force a book into Source mode or dump its raw HTML into sourceEditor.
+                const want = (v === 'source' && DocumentModel.kind !== 'epub') ? 'source'
+                    : (v === 'reader' || DocumentModel.kind === 'epub') ? 'reader' : 'wysiwyg';
+                setLayout({ mode: want });
                 if (state.mode === 'source') {
                     const text = getMarkdownContent();
                     if (text && text.trim() !== '') sourceEditor.value = text;

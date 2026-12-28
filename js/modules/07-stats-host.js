@@ -585,11 +585,11 @@
                     if (!lineStr.trim()) continue;
                     let title = null;
                     let level = 1;
-                    let m = lineStr.match(/^\s*(?:public\s+|private\s+|protected\s+|internal\s+|export\s+|default\s+|abstract\s+|sealed\s+|static\s+|partial\s+)*(class|struct|interface|enum|record|namespace)\s+([A-Za-z0-9_]+)/);
+                    let m = lineStr.match(/^\s*(?:public\s+|private\s+|protected\s+|internal\s+|export\s+|default\s+|abstract\s+|sealed\s+|static\s+|partial\s+)*(class|struct|interface|enum|record|namespace)\s+([A-Za-z0-9_.]+)/);
                     if (m) {
                         title = m[1] + ' ' + m[2];
-                        level = 1;
-                    } else if ((m = lineStr.match(/^\s*(?:public\s+|private\s+|protected\s+|internal\s+|export\s+|static\s+|async\s+|virtual\s+|override\s+|new\s+)*([A-Za-z0-9_<>\[\]\?]+)\s+([A-Za-z0-9_]+)\s*\(/))) {
+                        level = lineStr.search(/\S/) / 4 + 1;
+                    } else if ((m = lineStr.match(/^\s*(?:public\s+|private\s+|protected\s+|internal\s+|export\s+|static\s+|async\s+|virtual\s+|override\s+|sealed\s+|partial\s+|readonly\s+|extern\s+|new\s+)*([A-Za-z0-9_<>\[\]\?]+)\s+([A-Za-z0-9_]+)\s*\(/))) {
                         const name = m[2];
                         const retType = m[1];
                         if (!/^(if|while|for|foreach|switch|catch|using|lock|typeof|sizeof|nameof)$/.test(name) && !/^(else|return|new|await|throw|yield|case|var|let|const|typeof)$/.test(retType)) {

@@ -244,6 +244,12 @@
                 rereadMarksSoon();
                 HistoryManager.snapshot();
                 updateStatsNow();
+                if (!updateStats._outlineTimer) {
+                    updateStats._outlineTimer = setTimeout(() => {
+                        updateStats._outlineTimer = null;
+                        if (state.mode === 'source') updateOutline();
+                    }, 300);
+                }
                 scheduleSpellCheck();
                 searchAgainSoon();
             });
@@ -2040,6 +2046,7 @@
                     settleHeldViewCaret();
                     applyEditorChromeForMode();
                     resizeSourceEditor();
+                    updateOutline();
                     // Restore immediately (not only next frame) so status/scroll match Source.
                     restoreStickyDocumentLine(stickyLine);
                     const genToSource = window.__tzPaintGen;   // see genToPreview below
