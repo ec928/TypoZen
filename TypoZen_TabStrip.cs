@@ -30,7 +30,7 @@ namespace TypoZen
                 {
                     pin.ClearValue(FrameworkElement.HeightProperty);
                     pin.VerticalAlignment = VerticalAlignment.Stretch;
-                    pin.Margin = new Thickness(0, 5, 0, 0);
+                    pin.Margin = new Thickness(0);
                     pin.CornerRadius = new CornerRadius(7, 7, 0, 0);
                     pin.Background = _tabLook.TabBg;
                     pin.BorderBrush = _tabLook.Border;
@@ -391,8 +391,8 @@ namespace TypoZen
         /// <summary>
         /// One tab: its symbol, its name and, with the mouse over it, a close button on the end of the
         /// name, so that no tab keeps room for one (Ed, 2026-12-26: the tab you are in did, and showed
-        /// the least of its name of them all). The strip is 5 down in a bar of 36 with its line at 35:
-        /// the tab you are in reaches over that line and is open below, one piece with the menu bar.
+        /// the least of its name of them all). The tabs start at the top of the bar, CaptionHeightExpanded:
+        /// the tab you are in reaches over its line and is open below, one piece with the menu bar.
         /// </summary>
         private Border TabChip(int idx)
         {
@@ -412,11 +412,13 @@ namespace TypoZen
             IDocSurfaceHost host = tab.DetachedHost;        // null: the main window, which may not have its own yet
             double side = active ? ActiveTabSide : TabSide;
             SolidColorBrush behind = host != null ? look.Bg : active ? look.TabBg : look.TabHover;
+            // With its edge of 1 the tab you are in has its name level with the others'; alone on a detached window, with the buttons.
+            double above = !active ? 3 : host != null ? 4 : 2;
             var chip = new Border
             {
                 Height = active ? TabHeight + 5 : TabHeight,
                 CornerRadius = host != null ? new CornerRadius(0) : active ? new CornerRadius(7, 7, 0, 0) : new CornerRadius(6),
-                Padding = active ? new Thickness(side - 1, 4, side - 1, 4) : new Thickness(side, 3, side, 3),
+                Padding = active ? new Thickness(side - 1, above, side - 1, 4) : new Thickness(side, above, side, 3),
                 BorderThickness = active ? new Thickness(1, 1, 1, 0) : new Thickness(0),
                 BorderBrush = host != null ? Brushes.Transparent : look.Border,
                 Background = active && host == null ? look.TabBg : Brushes.Transparent,
@@ -510,7 +512,7 @@ namespace TypoZen
                 {
                     Height = 12,
                     VerticalAlignment = VerticalAlignment.Top,
-                    Margin = new Thickness(-side, -5, -side, 0),
+                    Margin = new Thickness(-side, -above - 1, -side, 0),
                     CornerRadius = chip.CornerRadius,
                     BorderThickness = new Thickness(0, 2, 0, 0),
                     BorderBrush = look.Accent,
@@ -527,8 +529,8 @@ namespace TypoZen
         }
 
         /// <summary>
-        /// The strip above the tabs is the title bar's, and moves the window. For the middle button it is the tab's below it,
-        /// as in a browser: at the top of a maximized window that is where the pointer stops, and it did nothing (2026-12-27).
+        /// The strip above the tabs is the window's edge, for sizing it. For the middle button it is the tab's below it, as in a
+        /// browser (2026-12-27). Maximized there is none: the tabs are at the top of the screen.
         /// </summary>
         private bool MiddleClickAboveTab(int msg, IntPtr lParam)
         {
@@ -747,7 +749,7 @@ namespace TypoZen
             protected override void OnRender(DrawingContext dc)
             {
                 if (X < 0) return;
-                dc.DrawRectangle(_brush, null, new Rect(X - 1, 2, 2, 26));
+                dc.DrawRectangle(_brush, null, new Rect(X - 1, 2, 2, 23));
             }
         }
     }

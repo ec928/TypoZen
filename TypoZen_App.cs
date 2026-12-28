@@ -45,7 +45,7 @@ namespace TypoZen
         /// with it when the template is prepared for navigation, so a bump here reaches
         /// the file properties and the UI together. Nothing else may hold a copy.
         /// </remarks>
-        internal const string AppVersion = "0.40.4";
+        internal const string AppVersion = "0.40.5";
 
         /// <summary>
         /// Where "Report a problem or suggest a feature" in About goes.
@@ -1920,6 +1920,7 @@ namespace TypoZen
         /// Caption buttons are custom: UseAeroCaptionButtons + GlassFrameThickness 0
         /// often draws no ─□× at all on modern Windows.
         /// </summary>
+        private const double ResizeEdge = 8;        // the 6 round the page and 2 over it
         private void ApplyNotepadTitleChrome()
         {
             try
@@ -1927,10 +1928,9 @@ namespace TypoZen
                 // contentRoot Margin (XAML = 6) leaves a WPF strip outside the WebView HWND.
                 // Without it, WinFormsHost covers the client and WindowChrome never sees
                 // left/right/bottom edge hits — only status-bar/corners worked.
-                const double resizeInset = 6;
                 var chrome = new WindowChrome
                 {
-                    ResizeBorderThickness = new Thickness(resizeInset + 2),
+                    ResizeBorderThickness = new Thickness(ResizeEdge),
                     GlassFrameThickness = new Thickness(1),
                     CornerRadius = new CornerRadius(0),
                     UseAeroCaptionButtons = false
@@ -1997,7 +1997,9 @@ namespace TypoZen
                 bool max = this.WindowState == WindowState.Maximized;
                 double m = 6;
                 if (max) m = MaximizedOverhang(this);
-                root.Margin = new Thickness(m);
+                // 4 above the tabs, and none on a maximized window: the top of the screen is theirs (Ed, 2026-12-28).
+                root.Margin = new Thickness(m, max ? m : 4, m, m);
+                SetCaptionHeight();
                 // The strip below the status bar is the bar's own colour, so it counts as the
                 // room under its text: 6 above, 7 below (Ed, 2026-12-26). Maximized, none of it shows.
                 ((Border)FindElement("statusBar")).Padding = new Thickness(10, 6, 10, max ? 7 : 1);
@@ -7365,7 +7367,7 @@ namespace TypoZen
         }
 
         // Full caption with tab chips vs slim strip (drag + min/max/close only).
-        private const double CaptionHeightExpanded = 30;
+        private const double CaptionHeightExpanded = 27;        // the names of the tabs are in line with the window's buttons
         private const double CaptionHeightCollapsed = 24;
 
         private double ChromeHeight()
@@ -7485,7 +7487,9 @@ namespace TypoZen
                 var band = FindElement("tabBar") as FrameworkElement;
                 if (band != null) band.Height = h;
                 var chrome = WindowChrome.GetWindowChrome(this);
-                if (chrome != null) chrome.CaptionHeight = h;
+                // Windows counts it from under the edge that sizes the window: to the end of the bar, and not into the menus.
+                var root = FindElement("contentRoot") as FrameworkElement;
+                if (chrome != null) chrome.CaptionHeight = Math.Max(0, h + (root != null ? root.Margin.Top : 0) - ResizeEdge);
             }
             catch (Exception fault) { Fault.Report(fault); }
         }

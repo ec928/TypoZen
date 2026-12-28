@@ -265,7 +265,10 @@
             }, { passive: true });
             sourceEditor.addEventListener('keydown', onSourceKey);
 
+            // From here and not from where refitPages is: that module is there before the ones it needs, and a window that
+            // changed size between the two was a fault (2026-12-28).
             window.addEventListener('resize', () => {
+                refitPages();
                 if (state.mode === 'source') resizeSourceEditor();
                 // Page breaks depend on the viewport, so a resize retires the map -- the counts,
                 // not the range on screen (PageChunks.invalidateCounts).

@@ -476,18 +476,18 @@
                     <Button x:Name="btnTabScrollLeft" Grid.Column="1" Style="{StaticResource GhostToolbarButton}"
                             Content="&#xE76B;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="10"
                             Width="24" MinWidth="24" MinHeight="24" Height="24" Padding="0"
-                            VerticalAlignment="Top" Margin="0,5,2,0"
+                            VerticalAlignment="Top" Margin="0,1,2,0"
                             ToolTip="Scroll tabs left" Visibility="Collapsed"/>
                     <ScrollViewer x:Name="tabScroller" Grid.Column="2"
                                   HorizontalScrollBarVisibility="Hidden" VerticalScrollBarVisibility="Disabled"
                                   Focusable="False" VerticalAlignment="Stretch"
                                   ClipToBounds="False" PanningMode="HorizontalOnly">
-                        <StackPanel x:Name="tabStrip" Orientation="Horizontal" VerticalAlignment="Top" Margin="0,5,0,0"/>
+                        <StackPanel x:Name="tabStrip" Orientation="Horizontal" VerticalAlignment="Top"/>
                     </ScrollViewer>
                     <Button x:Name="btnTabScrollRight" Grid.Column="3" Style="{StaticResource GhostToolbarButton}"
                             Content="&#xE76C;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="10"
                             Width="24" MinWidth="24" MinHeight="24" Height="24" Padding="0"
-                            VerticalAlignment="Top" Margin="2,5,0,0"
+                            VerticalAlignment="Top" Margin="2,1,0,0"
                             ToolTip="Scroll tabs right" Visibility="Collapsed"/>
                 </Grid>
                 <StackPanel x:Name="captionButtons" Grid.Column="1" Orientation="Horizontal"

@@ -2594,5 +2594,4 @@
             holdTextForCurrentGoto(here);
             if (!turnToPageOf(gotoTextRange(_gotoBlockGen, to) || lineOnPage(to))) { PageGeometry.snap(); updatePageIndicator(); }
         }
-        window.addEventListener('resize', refitPages);
 
