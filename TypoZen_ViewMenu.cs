@@ -48,9 +48,6 @@ namespace TypoZen
                 mi.StaysOpenOnClick = true;
                 mi.Click += (s, e) => SyncViewMenu();
             }
-            var themes = (MenuItem)FindElement("mThemesMenu");
-            themes.SubmenuOpened += (s, e) => { foreach (var t in _themeMenuItems) t.StaysOpenOnClick = true; };
-            themes.SubmenuClosed += (s, e) => { foreach (var t in _themeMenuItems) t.StaysOpenOnClick = false; };
         }
 
         private string TickedIn(string menu)

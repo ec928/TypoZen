@@ -112,14 +112,12 @@ namespace TypoZen
             {
                 int place = i;
                 var t = themes[i];
-                var item = new MenuItem { Header = t.Name, IsCheckable = true };
+                var item = new MenuItem { Header = t.Name, IsCheckable = true, StaysOpenOnClick = true };
                 item.Click += (s, e) =>
                 {
                     _themePickByUser = true;
                     try { ApplyTheme(place); }          // and ticks it: the click unticked it, if it was worn already
                     finally { _themePickByUser = false; }
-                    CloseMenuTree(menu);
-                    CloseThemeChipMenu();
                 };
                 _themeMenuItems.Add(item);
                 (t.Custom ? custom : t.FN.IndexOf("mono", StringComparison.OrdinalIgnoreCase) >= 0 ? mono
