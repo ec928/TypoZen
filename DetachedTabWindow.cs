@@ -223,7 +223,7 @@ namespace TypoZen
         /// pixels completely behind _coverBox while Chromium stays un-occluded and composites
         /// the incoming document's GPU frame.
         /// </summary>
-        public void AttachWebViewPanel(WinForms.Panel webViewPanel, bool coverUntilPainted, int fallbackPxW, int fallbackPxH)
+        public void AttachWebViewPanel(WinForms.Panel webViewPanel, bool coverUntilPainted, int fallbackPxW, int fallbackPxH, bool useLastPicture = true, System.Drawing.Color? coverBg = null)
         {
             _revealTimer.Stop();
             _settleTimer.Stop();
@@ -232,7 +232,9 @@ namespace TypoZen
 
             if (coverUntilPainted)
             {
-                LoadCoverBitmap();
+                if (coverBg.HasValue) _coverBox.BackColor = coverBg.Value;
+                if (useLastPicture) LoadCoverBitmap();
+                else ReleaseCoverBitmap();
                 _coverBox.Visible = true;
                 _coverBox.BringToFront();
 

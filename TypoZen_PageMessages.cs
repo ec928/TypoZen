@@ -977,12 +977,13 @@ namespace TypoZen
 
         private void MsgLoadDone(string msg)
         {
+            _awaitingLoadDone = false;
             // Whatever failed before, this tab is loaded now: let it be retried again.
             _restagedBookTabId = -1;
             // Large staged open / book open finished — apply ZenSeek jump/highlight.
             ScheduleApplyPendingLaunch();
-            // Re-apply THIS tab's view bag + position after content is really on the page.
-            // Column remount must run before resume, or we land at the top again.
+            // Re-apply THIS tab's view bag after content is really on the page (no-op when
+            // the profile already arrived with the load; fetch_and_load/book already landed at |at=).
             try
             {
                 int idx = _activeTabIndex;
@@ -993,7 +994,6 @@ namespace TypoZen
                         if (idx < 0 || idx >= _tabs.Count || idx != _activeTabIndex) return;
                         var t = _tabs[idx];
                         ApplyTabView(t);
-                        RequestTabResume(t);
                         NotifySurfacePainted(fromLoadDone: true);
                     }
                     catch (Exception fault) { Fault.Report(fault); }
@@ -1004,6 +1004,7 @@ namespace TypoZen
 
         private void MsgLoadFailed(string msg)
         {
+            _awaitingLoadDone = false;
             // A book's payload is a staged file, and staged files go away.
             //
             // ShowBook writes book_<guid>.json into LoadStageDir() and sends the page a

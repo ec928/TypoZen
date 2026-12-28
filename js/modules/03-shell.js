@@ -31,6 +31,8 @@
             stopResuming();
         }
 
+        let _pendingResumeAt = 0;
+
         function scheduleResumeAtBlock(resumeAt) {
             if (!(resumeAt > 0) || _resumeOver) return;
             stopResuming();
@@ -57,20 +59,23 @@
                     requestAnimationFrame(startCaret);
                 };
                 back();
-                {
-                    // Once more when the layout has settled. The first jump happens
-                    // while most block heights are still estimates, and on a 3,767-block
-                    // document that landed 42 blocks -- most of a screen -- above the
-                    // block asked for. The second lands on measured heights.
+                // Virtualized scroll estimates unmeasured block heights; settle once after heights measure.
+                if (DocumentModel.virtEnabled) {
                     _resumeAtTimer = setTimeout(function () {
                         _resumeAtTimer = null;
                         if (Date.now() < _externalFindActiveUntil) return;
                         if (tabCaretOvertaken()) return;
                         back();
-                    }, 700);
+                    }, 350);
                 }
             };
-            _resumeAtTimer = setTimeout(attempt, 400);
+            // When the document is already loaded, jump on the next frame instead of flashing
+            // line 1 for 400 ms; keep the 400 ms retry only while awaiting a staged fetch.
+            if ((window.__shownGen || 0) === (window.__docGen || 0) && resumeAt < DocumentModel.blocks.length) {
+                requestAnimationFrame(attempt);
+            } else {
+                _resumeAtTimer = setTimeout(attempt, 400);
+            }
         }
 
         /**
@@ -783,7 +788,6 @@
                 .then(function (got) {
                     if (over()) return;
                     put(got, spec);
-                    scheduleResumeAtBlock(parseInt(spec.at, 10));
                     applyTabCaret();
                     postAboutDocument('load_done');
                 })
@@ -905,15 +909,23 @@
             },
             'fetch_and_load_book:': function (text) {
                 // "<url>[|at=<block>]": where this reader was when the book was last closed.
+                _pendingResumeAt = 0;
                 fetchDocument(text, function (json, spec) {
                     if (!loadBookPayload(json, parseInt(spec.at, 10))) throw new Error('book');
                 });
             },
             'fetch_and_load:': function (text) {
                 // "<url>[|at=<block>][|plain=1][|dirty=1]": plain opens in Source, dirty is unsaved text.
+                _pendingResumeAt = 0;
                 fetchDocument(text, function (text, spec) {
-                    finishLoadContent(text, spec.dirty === '1', spec.plain === '1');
+                    finishLoadContent(text, spec.dirty === '1', spec.plain === '1', parseInt(spec.at, 10) || 0);
                 });
+            },
+            'pending_resume_at:': function (text) {
+                // Arrives just before inline load_content: so finishLoadContent lands directly
+                // at the saved block before stats/reveal (no flash of block 0).
+                const n = parseInt(text, 10);
+                _pendingResumeAt = isFinite(n) && n > 0 ? n : 0;
             },
             'resume_at:': function (text) {
                 // After an inline load_content: host already has the path; jump when laid out.

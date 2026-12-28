@@ -243,10 +243,12 @@ namespace TypoZen
         /// Called from MsgLoadDone and MsgStats to reveal an off-clipped WebView once the
         /// incoming tab's DOM is mounted and Chromium has composited its frame.
         /// </summary>
+        private bool _awaitingLoadDone;
+
         private void NotifySurfacePainted(bool fromLoadDone)
         {
             if (_currentHost == null || !_currentHost.Surface.IsRevealPending) return;
-            if (!fromLoadDone && IsBookTab(ActiveTab())) return;
+            if (!fromLoadDone && _awaitingLoadDone) return;
             _currentHost.Surface.ScheduleRevealAfterFrame();
             if (_activeSnapshotClean) SendMsg("cmd:watch_surface_dirty");
         }
@@ -279,9 +281,9 @@ namespace TypoZen
             _bottomHover = false;
             DocTab incoming = ActiveTab();
             SurfacePicture prevPic = target.Surface.LastPicture;
-            _activeSnapshotClean = !sameDocument && prevPic != null && incoming != null
-                && (incoming.Kind == DocKind.Engine || incoming.Kind == DocKind.Book)
-                && prevPic.TabId == incoming.Id;
+            bool useCoverPic = !sameDocument && prevPic != null && incoming != null && prevPic.TabId == incoming.Id;
+            _activeSnapshotClean = useCoverPic
+                && (incoming.Kind == DocKind.Engine || incoming.Kind == DocKind.Book);
             // Send zen / scrubber / statusbar changes before SetParent so the renderer
             // starts switching out of toolbar padding in parallel with the HWND handoff.
             TellPageWhatShows();
@@ -292,7 +294,9 @@ namespace TypoZen
                 var prevSize = (wv != null && wv.IsHandleCreated) ? wv.Size : System.Drawing.Size.Empty;
                 int pxW, pxH;
                 TargetHostPixels(target.Window, out pxW, out pxH);
-                target.Surface.AttachWebViewPanel(_webViewPanel, coverUntilPainted: !sameDocument, fallbackPxW: pxW, fallbackPxH: pxH);
+                System.Drawing.Color coverBg = BuildPaletteFromTheme(ThemeForTab(incoming)).GdiBg;
+                target.Surface.AttachWebViewPanel(_webViewPanel, coverUntilPainted: !sameDocument,
+                    fallbackPxW: pxW, fallbackPxH: pxH, useLastPicture: useCoverPic, coverBg: coverBg);
                 _webViewPanel.PerformLayout();
                 // Only nudge when bounds stayed identical (same-size SetParent needs a compositor
                 // wake); when the host already resized the WebView, w-1 -> w just forces two extra

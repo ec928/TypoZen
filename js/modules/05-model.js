@@ -28,14 +28,17 @@
          * Markdown of any size: WYSIWYG build via loadMarkdownContent(), which chooses
          * immediate paint, progressive paint, or virtualization by document size.
          */
-        function finishLoadContent(content, markDirty, forcePlain) {
+        function finishLoadContent(content, markDirty, forcePlain, resumeAt) {
             content = content == null ? '' : String(content);
+            const rawResume = (resumeAt > 0 ? resumeAt : (typeof _pendingResumeAt === 'number' ? _pendingResumeAt : 0)) | 0;
+            if (typeof _pendingResumeAt === 'number') _pendingResumeAt = 0;
+            const wantResume = (rawResume > 0 && Date.now() >= _externalFindActiveUntil) ? rawResume : 0;
             // This document's look, held for it (view_profile in 03-shell.js): in force
             // before it is laid out, so it paints once, in its final look.
             takePendingViewProfile();
             documentArrived();
-            // At its top, not where the last document was scrolled to. Its own place follows (resume_at).
-            if (mainContainer) mainContainer.scrollTop = 0;
+            // At its top unless we already know the block to land on.
+            if (!wantResume && mainContainer) mainContainer.scrollTop = 0;
             // Source-vs-Preview is the HOST's decision, made by document type
             // (.txt/.log/.csv). This used to add "or >= LARGE_DOC_CHARS", a second copy
             // of a size rule the host also had — so every markdown file over 16 KB was
@@ -83,6 +86,10 @@
                 }
                 _lastCaretLine = 1;
                 currentActiveBlock = null;
+                if (wantResume > 0 && wantResume < DocumentModel.blocks.length) {
+                    _bookPosLast = wantResume;
+                    goToModelBlock(wantResume, { resume: true, noFocus: false });
+                }
                 invalidateSearchForDocumentChange();
                 // Different document: bookmark fingerprints cached for the old one are not
                 // this one, and block count alone cannot always tell them apart.
@@ -96,7 +103,7 @@
 
             window.__tzDeferredWysiwyg = null;
             // replaceBook: allow leaving an epub for real markdown/text content.
-            loadMarkdownContent(content, { replaceBook: true });
+            loadMarkdownContent(content, { replaceBook: true, resumeAt: wantResume });
             tzRequestPendingImages(editor);
             tzScheduleImageRescan();
             // Baseline from the model after mount (matches later dirty checks) without
@@ -106,13 +113,13 @@
             state.lastSavedContent = markDirty ? '\0__session_unsaved__' : _hostText;
             if (state.mode === 'source' && sourceEditor) {
                 sourceEditor.value = content;
-                // A new document starts at its top, caret included, as Preview's load does
-                // (a saved position comes back afterwards, by the host's resume message).
-                // Setting the value puts the caret at the end, as a textarea does, and keeps
-                // the last document's scroll: a file opened in Source said Ln 4000/4000
-                // while showing line 1, or opened part-way down.
-                sourceEditor.setSelectionRange(0, 0);
-                sourceEditor.scrollTop = 0;
+                if (wantResume > 0 && wantResume < DocumentModel.blocks.length) {
+                    _bookPosLast = wantResume;
+                    goToModelBlock(wantResume, { resume: true, noFocus: false });
+                } else {
+                    sourceEditor.setSelectionRange(0, 0);
+                    sourceEditor.scrollTop = 0;
+                }
                 updateOutline();
             }
             syncModeSurface();
@@ -1109,6 +1116,8 @@
             }
 
             const stickyWanted = (opts && opts.stickyLine >= 1) ? (opts.stickyLine | 0) : 0;
+            const resumeTarget = (!stickyWanted && opts && opts.resumeAt > 0 && opts.resumeAt < DocumentModel.blocks.length)
+                ? (opts.resumeAt | 0) : 0;
             // A mode switch wants the line at the very top, where it was in Source.
             // An edit that reloads passes stickyPad: where the line was on screen before.
             const stickyPad = (opts && opts.stickyAtTop) ? 0
@@ -1169,11 +1178,17 @@
             if (DocumentModel.shouldVirtualize()) {
                 DocumentModel.virtEnabled = true;
                 editor.innerHTML = '';
-                // Only jump to top when this is a fresh open, not a mode-switch restore
-                if (!stickyWanted && mainContainer) mainContainer.scrollTop = 0;
+                // Only jump to top when this is a fresh open without a saved resume target.
+                if (!stickyWanted && !resumeTarget && mainContainer) mainContainer.scrollTop = 0;
                 bindVirtScroll();
                 mountVirtWindow(true);
                 partIsOnPage();
+                if (resumeTarget) {
+                    _bookPosLast = resumeTarget;
+                    goToModelBlock(resumeTarget, { resume: true, noFocus: true });
+                    // Settle once after real block heights replace estimates.
+                    scheduleResumeAtBlock(resumeTarget);
+                }
                 if (!stickyWanted) updateStatsNow();
                 return;
             }
@@ -1196,10 +1211,15 @@
                     if (!restoringAtStart) PageChunks.invalidate();
                     clearWarmPageChunk();
                     PageChunks.ensure(DocumentModel.blocks.length);
-                    mountPageChunk(PageChunks.chunkOfBlock(0));
+                    mountPageChunk(PageChunks.chunkOfBlock(resumeTarget));
                     partIsOnPage();
                     if (!stickyWanted) {
-                        PageMap.gotoLocal(0);
+                        if (resumeTarget) {
+                            _bookPosLast = resumeTarget;
+                            goToModelBlock(resumeTarget, { resume: true, noFocus: true });
+                        } else {
+                            PageMap.gotoLocal(0);
+                        }
                         updateStatsNow();
                     }
                     updatePageIndicator();
@@ -1241,6 +1261,11 @@
                 // range now that the paint has finished; doing it earlier is what the
                 // deferred batches buried.
                 if (!ensurePageWindow()) updatePageIndicator();
+                if (resumeTarget && state.mode !== 'source') {
+                    _bookPosLast = resumeTarget;
+                    goToModelBlock(resumeTarget, { resume: true, noFocus: true });
+                    requestAnimationFrame(startCaret);
+                }
             }
 
             function startPaint() {
@@ -1256,6 +1281,10 @@
                     }, 20);
                 }
                 if (progressive) {
+                    if (resumeTarget && state.mode !== 'source') {
+                        _bookPosLast = resumeTarget;
+                        goToModelBlock(resumeTarget, { resume: true, noFocus: true });
+                    }
                     if (outlineList) {
                         outlineList.innerHTML = '<div class="outline-item" style="opacity:0.5;">Rendering preview…</div>';
                     }

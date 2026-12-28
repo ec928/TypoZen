@@ -45,7 +45,7 @@ namespace TypoZen
         /// with it when the template is prepared for navigation, so a bump here reaches
         /// the file properties and the UI together. Nothing else may hold a copy.
         /// </remarks>
-        internal const string AppVersion = "0.40.14";
+        internal const string AppVersion = "0.40.15";
 
         /// <summary>
         /// Where "Report a problem or suggest a feature" in About goes.
@@ -9092,8 +9092,9 @@ namespace TypoZen
             {
                 if (content.Length <= LoadContentInlineMaxChars)
                 {
+                    _awaitingLoadDone = false;
+                    if (resumeAt > 0) SendMsg("pending_resume_at:" + resumeAt);
                     SendInline(content, plain, markDirty);
-                    // Inline loads resume via RequestTabResume after ApplyTabView.
                     return;
                 }
 
@@ -9102,19 +9103,22 @@ namespace TypoZen
                 // bodies (OneDrive, Privacy Mode).
                 string fileName = "body_" + Guid.NewGuid().ToString("N") + ".md";
                 string url = StageLoadPayload(fileName, content) + (plain ? "|plain=1" : "");
-                if (resumeAt > 0 && !plain)
+                if (resumeAt > 0)
                     url += "|at=" + resumeAt;
                 // With the load, as SendInline has it: told after it, the load had
                 // recorded the unsaved text as saved by then.
                 // Coming back to an unsaved tab over 96 KB showed it as clean, and closing it
                 // asked nothing.
                 if (markDirty) url += "|dirty=1";
+                _awaitingLoadDone = true;
                 SendMsg("fetch_and_load:" + url);
             }
             catch (Exception ex)
             {
                 try
                 {
+                    _awaitingLoadDone = false;
+                    if (resumeAt > 0) SendMsg("pending_resume_at:" + resumeAt);
                     SendInline(content, plain, markDirty);
                 }
                 catch (Exception fault)

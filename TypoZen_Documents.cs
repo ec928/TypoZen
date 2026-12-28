@@ -575,6 +575,11 @@ namespace TypoZen
                 if (kind != DocKind.Engine) ClearStatusFigures();
                 UpdateStatusDisplay();
 
+                // Check BEFORE ShowText, because ShowText calls RememberEnginePageLoad right after
+                // queueing the async load_content / fetch_and_load message. Checking after made
+                // every cross-window switch to Markdown reveal the old ePub/document immediately.
+                bool wasAlreadyOnPage = kind == DocKind.Engine && EngineTabAlreadyOnPage(tab, tab.Content ?? "");
+
                 if (_editorPageLoading && kind != DocKind.Native && kind != DocKind.Pdf) _awaitingPageTab = tab;     // MsgReady shows it
                 else if (kind == DocKind.Engine) ShowText(tab);
                 else if (kind == DocKind.Native) ShowNative(tab);
@@ -591,8 +596,7 @@ namespace TypoZen
                 // When returning to the main window from a detached host, force column/code
                 // geometry reconciliation so main window always matches this docked tab.
                 SyncMainWindowGeometryFor(tab, forceColumns: moved);
-                if (moved && (kind == DocKind.Pdf || kind == DocKind.Native
-                    || (kind == DocKind.Engine && EngineTabAlreadyOnPage(tab, tab.Content ?? ""))))
+                if (moved && (kind == DocKind.Pdf || kind == DocKind.Native || wasAlreadyOnPage))
                     NotifySurfacePainted(true);
             }
             catch (Exception ex)
@@ -635,6 +639,7 @@ namespace TypoZen
                 {
                     // A new document on the page like any other load, so anything the page
                     // still has to say about the last one is not taken as this tab's.
+                    _awaitingLoadDone = false;
                     BumpDocGen();
                     SendMsg("new_document");
                 }
@@ -642,7 +647,11 @@ namespace TypoZen
                     LoadContentToEditor(content, tab.IsDirty, tab.FilePath, tab.ResumeBlock);
                 RememberEnginePageLoad(tab, content);
             }
-            RequestTabResume(tab);
+            else
+            {
+                _awaitingLoadDone = false;
+                RequestTabResume(tab);
+            }
             SendMsg("caret_at:" + tab.Caret);      // none yet: the page starts one in the text on screen
         }
 
@@ -752,6 +761,7 @@ namespace TypoZen
             double dw, dh;
             PredictColumnWindowChange(tab.Columns, moved, out dw, out dh);
             ApplyViewSettingsForType(DocType.EPub, true, tab.Columns, dw, dh);
+            _awaitingLoadDone = true;
             SendMsg("fetch_and_load_book:" + url + (resumeAt > 0 ? "|at=" + resumeAt : ""));
             Program.PerfMark("open book: sent to the page");
         }
@@ -759,6 +769,7 @@ namespace TypoZen
         /// <summary>It could not be read: an empty page, not the last tab's text under this one's name, nor its top as the place in it.</summary>
         private void ShowNothingFor(DocTab tab)
         {
+            _awaitingLoadDone = false;
             BumpDocGen();
             SendMsg("new_document");
             _awaitingPageTab = tab;
@@ -767,6 +778,7 @@ namespace TypoZen
         /// <summary>A PDF, on its own page, read by PDF.js (10-pdf.js).</summary>
         private async Task ShowPdf(DocTab tab)
         {
+            _awaitingLoadDone = false;
             // Opens 1-5 share one renderer. Leaving the fifth destroys it (see
             // LeavePdfSurface). Opening another while the fifth is still up destroys
             // it here, before this open is counted, so the sixth open is the slow one
@@ -811,6 +823,7 @@ namespace TypoZen
         /// <summary>An image, media file or web page, read-only on Chromium's own surface (docs/archive/native-reader-plan.md).</summary>
         private void ShowNative(DocTab tab)
         {
+            _awaitingLoadDone = false;
             ApplyTabView(tab);          // its own look, the documents': it kept whichever the last tab had
             NavigateNative(tab);
             PaintNativeChrome(tab.NativeRole);
