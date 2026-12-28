@@ -132,7 +132,7 @@ because the shortcut had silently moved. Neither party noticed.
 ### A quick install
 
 ```
-.\tools\Quick-Install.ps1
+.\tools\Quick-Install.ps1 "What changed"
 ```
 
 For a small change on this PC, not a release: 0.40.0 becomes 0.40.1, so the copy in use can be told apart. About a minute. It builds with the quick
@@ -144,7 +144,9 @@ checks, makes the installer, runs it silently, and compares every installed file
   (`COULD_LOSE_TEXT` in `app-chaos-fuzz.mjs`). That list goes by file, and some saving code is in `TypoZen_App.cs` with everything else: install a
   change there the full way. Both are done at the next full installer, for everything since the last release.
 - **A public release after it takes a higher number** than the one installed.
-- It commits, tags and publishes nothing. TypoZen has to be closed.
+- **It always ends in a commit to the local `master`** (Ed, 2026-12-28), named with the version and what you say changed. It has to be run on
+  `master`, and refuses while there are new files git does not know: `git add` them first.
+- It tags and publishes nothing, and does not push. TypoZen has to be closed.
 
 ### Version numbers
 

@@ -1771,6 +1771,7 @@
             // set directly.
             'scrubber_on': function () { document.body.classList.remove("tz-no-scrubber"); requestAnimationFrame(() => { updatePageScrubber(); }); },
             'scrubber_off': function () { document.body.classList.add("tz-no-scrubber"); },
+            'zen:': function (cmd) { document.body.classList.toggle('tz-zen', cmd.endsWith(':1')); },
 
             // Search mode is shown in the host's status bar; the page's own notice only
             // stands in while that bar is not on screen. Clear search is the status bar's

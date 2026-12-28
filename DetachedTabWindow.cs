@@ -363,7 +363,7 @@ namespace TypoZen
         private const int WM_MOVING = 0x0216;
         private const int WM_NCLBUTTONDOWN = 0x00A1;
         private const int HTCAPTION = 2;
-        private const double ResizeInset = 6;
+        private const double ResizeInset = 6, LineHeight = 31;     // the tab's (TabLook)
 
         [StructLayout(LayoutKind.Sequential)]
         private struct POINT { public int X; public int Y; }
@@ -430,7 +430,7 @@ namespace TypoZen
             {
                 CaptionHeight = 0,          // the top line moves it itself: over a caption the pointer is never seen
                 ResizeBorderThickness = new Thickness(ResizeInset + 2),
-                GlassFrameThickness = new Thickness(0),     // Windows' own frame would go round the see-through line too
+                GlassFrameThickness = new Thickness(1),     // Windows' own edge, corners and shadow, as the main window has
                 CornerRadius = new CornerRadius(0),
                 UseAeroCaptionButtons = false
             };
@@ -464,21 +464,20 @@ namespace TypoZen
             _buttons = new Border
             {
                 Child = buttons,
-                Height = 31,
+                Height = LineHeight,
                 Padding = new Thickness(4, 1, 4, 0),
-                CornerRadius = new CornerRadius(7, 7, 0, 0),
                 HorizontalAlignment = HorizontalAlignment.Right,
                 VerticalAlignment = VerticalAlignment.Bottom
             };
-            _tabHolder = new Border { Margin = new Thickness(0, 5, 0, 0), HorizontalAlignment = HorizontalAlignment.Left };
+            // In line with the text, and clear of the window's round corner.
+            _tabHolder = new Border { Margin = new Thickness(8, 0, 0, 0), HorizontalAlignment = HorizontalAlignment.Left };
 
-            // As in the main window: the tab is 5 down in a line of 36, and covers the edge of the document under it.
-            // The rest of the line is see-through, so the main window's tabs can be seen while this one is put among them.
+            // As the main window in Zen: the line is the page's top margin, and the tab and the buttons are there with the pointer
+            // on it. Always as high as they are, so the text does not move when they come: nothing can be drawn over a page.
             var line = new Grid();
             line.Children.Add(_buttons);
             line.Children.Add(_tabHolder);
-            _titleBar = new Border { Height = 36, Margin = new Thickness(0, 0, 0, -1), Child = line };
-            Panel.SetZIndex(_titleBar, 1);
+            _titleBar = new Border { Height = LineHeight, Child = line };
             WindowChrome.SetIsHitTestVisibleInChrome(_tabHolder, true);
             _titleBar.MouseEnter += (s, e) => UpdateTopLine();
             _titleBar.MouseLeave += (s, e) => UpdateTopLine();
@@ -536,6 +535,7 @@ namespace TypoZen
             {
                 HookWindowMessages();
                 MakeSeeThrough();
+                ApplyChromePalette(_palette);
             };
         }
 
@@ -578,9 +578,6 @@ namespace TypoZen
                 var blur = new DWM_BLURBEHIND { Flags = 3, Enable = true, Region = none };
                 DwmEnableBlurBehindWindow(src.Handle, ref blur);
                 DeleteObject(none);
-                int noBorder = unchecked((int)0xFFFFFFFE), square = 1;
-                DwmSetWindowAttribute(src.Handle, 34, ref noBorder, sizeof(int));
-                DwmSetWindowAttribute(src.Handle, 33, ref square, sizeof(int));
             }
             catch (Exception fault) { Fault.Report(fault); }
         }
@@ -588,7 +585,6 @@ namespace TypoZen
         [StructLayout(LayoutKind.Sequential)]
         private struct DWM_BLURBEHIND { public int Flags; public bool Enable; public IntPtr Region; public bool OnMaximized; }
         [DllImport("dwmapi.dll")] private static extern int DwmEnableBlurBehindWindow(IntPtr hwnd, ref DWM_BLURBEHIND how);
-        [DllImport("dwmapi.dll")] private static extern int DwmSetWindowAttribute(IntPtr hwnd, int what, ref int value, int size);
         [DllImport("gdi32.dll")] private static extern IntPtr CreateRectRgn(int left, int top, int right, int bottom);
         [DllImport("gdi32.dll")] private static extern bool DeleteObject(IntPtr o);
 
@@ -628,7 +624,7 @@ namespace TypoZen
         }
 
         /// <summary>The room for the tab, with that for the buttons and some of the line to hold on to left free.</summary>
-        public double TabRoom { get { return (ActualWidth > 0 ? ActualWidth : Width) - 190; } }
+        public double TabRoom { get { return (ActualWidth > 0 ? ActualWidth : Width) - 196; } }
         /// <summary>What the tab shown was drawn from.</summary>
         public object TabDrawnFor { get; private set; }
 
@@ -639,8 +635,8 @@ namespace TypoZen
             TabDrawnFor = drawnFor;
         }
 
-        /// <summary>Held over the main window's tabs, it lets them be seen through it.</summary>
-        public void FadeTab(bool on) { _tabHolder.Opacity = on ? 0.5 : 1; }
+        /// <summary>Held over the main window's tabs, the whole line lets them be seen through it.</summary>
+        public void FadeLine(bool on) { _titleBar.Opacity = on ? 0.5 : 1; }
 
         public void ApplyChromePalette(HostChromePalette palette)
         {
@@ -651,25 +647,24 @@ namespace TypoZen
             Resources[SystemColors.ControlTextBrushKey] = palette.Text;
             if (palette.Hover != null) Resources["TzSubtleHoverBrush"] = palette.Hover;
             if (palette.Pressed != null) Resources["TzSubtlePressedBrush"] = palette.Pressed;
-            _buttons.Background = palette.TabBg;
             _contentFrame.Background = palette.Bg;
-            _contentFrame.BorderBrush = palette.Border;
+            _titleBar.Background = palette.Bg;
+            DialogTheme.ApplyDwmWindowChrome(this, palette.GdiBg.GetBrightness() < 0.5f);
             _slot.ApplyTheme(palette.Bg, palette.GdiBg);
             UpdateTopLine();
         }
 
         private void ToggleMaximized() { WindowState = WindowState == WindowState.Maximized ? WindowState.Normal : WindowState.Maximized; }
 
-        /// <summary>
-        /// The buttons are there with the pointer on the line, and gone while the window is moved, when what is behind them
-        /// is looked for. Maximized there is nothing behind it to see: a line like the main window's, with its buttons.
-        /// </summary>
+        /// <summary>The tab and the buttons are there with the pointer on the line, and for as long as the window is moved by it.</summary>
         private void UpdateTopLine()
         {
-            bool max = WindowState == WindowState.Maximized;
-            _titleBar.Background = max ? (Brush)_palette.Bg : Brushes.Transparent;     // transparent, not none: the pointer is seen on it
-            _buttons.Visibility = max || (!_moving && _titleBar.IsMouseOver && PointerOnTopLine()) ? Visibility.Visible : Visibility.Hidden;
+            Visibility shown = _moving || (_titleBar.IsMouseOver && PointerOnTopLine()) ? Visibility.Visible : Visibility.Hidden;
+            _buttons.Visibility = shown;
+            _tabHolder.Visibility = shown;
         }
+
+        public bool IsMoving { get { return _moving; } }
 
         /// <summary>Measured: a window that went from under the pointer (restored, minimized, snapped) is not told that it left.</summary>
         private bool PointerOnTopLine()
@@ -685,9 +680,7 @@ namespace TypoZen
             _btnMax.Content = max ? "\uE923" : "\uE922";
             _btnMax.ToolTip = max ? "Restore" : "Maximize";
             _root.Margin = new Thickness(max ? TypoZenWindow.MaximizedOverhang(this) : 0);
-            _contentFrame.BorderThickness = max ? new Thickness(0, 1, 0, 0) : new Thickness(1);
-            _contentFrame.CornerRadius = new CornerRadius(0, max ? 0 : 6, max ? 0 : 6, max ? 0 : 6);
-            _contentFrame.Padding = max ? new Thickness(0) : new Thickness(ResizeInset - 1, 0, ResizeInset - 1, ResizeInset - 1);
+            _contentFrame.Padding = max ? new Thickness(0) : new Thickness(ResizeInset, 0, ResizeInset, ResizeInset);
             UpdateTopLine();
         }
 

@@ -273,6 +273,9 @@ namespace TypoZen
             }
             catch (Exception fault) { Fault.Report(fault); }
             _currentHost = target;
+            _bottomHover = false;
+            TellPageWhatShows();
+            UpdateChromeWatch();
 
             var detached = target as DetachedTabWindow;
             var main = Background as SolidColorBrush;
@@ -556,7 +559,7 @@ namespace TypoZen
         {
             int slot;
             bool over = HitTestMainTabStrip(cursorScreenPx, out slot);
-            win.FadeTab(over);      // where it would go is under it
+            win.FadeLine(over);      // where it would go is under it
             if (over) ShowTabDropMarker(slot);
             else ClearRedockDropMarker();
         }
@@ -566,7 +569,7 @@ namespace TypoZen
             int slot;
             bool over = HitTestMainTabStrip(cursorScreenPx, out slot);
             ClearRedockDropMarker();
-            if (tab.DetachedHost != null) tab.DetachedHost.FadeTab(false);
+            if (tab.DetachedHost != null) tab.DetachedHost.FadeLine(false);
             if (over && moved) RedockTab(tab, slot);
         }
 
@@ -712,6 +715,7 @@ namespace TypoZen
                         + ",\"h\":" + Math.Round(w.Height)
                         + ",\"bg\":" + Json.Text(bg)
                         + ",\"frozen\":" + (w.Surface.HasFrozenSnapshot ? "true" : "false")
+                        + ",\"scrubber\":" + (_scrubberSuppressed ? "false" : "true")
                         + ",\"live\":" + (_currentHost == w ? "true" : "false") + "}");
                 }
             }

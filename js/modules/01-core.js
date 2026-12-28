@@ -405,7 +405,8 @@ function tzDecodeUrl(s, otherwise) {
          */
         // A page starts a little below the toolbar, in Preview, Reader and books. The room comes from the foot, where the fullest
         // page left 30px, so a page holds as many lines as it did.
-        const PAGE_HEAD = 11;
+        // In Zen there is no toolbar and the empty line above is margin enough: as in Scroll (body.tz-zen, typozen.css).
+        const PAGE_HEAD = 'var(--page-head, 11px)';
         const BLOCK_SIDE_PAD = 8;   // .block { padding: 2px 8px } in typozen.css
         function applyEditorChromeForMode() {
             syncFindReplaceAvailability();
@@ -440,7 +441,7 @@ function tzDecodeUrl(s, otherwise) {
             } else {
                 // Less .block's own 8px side padding, so Preview's text starts and ends where
                 // Source's does: the margin setting is the distance to the text in both views.
-                wrapper.style.padding = (isTwoCol ? PAGE_HEAD : p.top) + 'px ' + Math.max(0, p.right - BLOCK_SIDE_PAD) + 'px 0 ' + wrapLeft + 'px';
+                wrapper.style.padding = (isTwoCol ? PAGE_HEAD : p.top + 'px') + ' ' + Math.max(0, p.right - BLOCK_SIDE_PAD) + 'px 0 ' + wrapLeft + 'px';
 
                 // Configure the container BEFORE measuring it. This used to run the other
                 // way round, so clientHeight was read while main-container still carried

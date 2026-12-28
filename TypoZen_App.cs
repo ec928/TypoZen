@@ -45,7 +45,7 @@ namespace TypoZen
         /// with it when the template is prepared for navigation, so a bump here reaches
         /// the file properties and the UI together. Nothing else may hold a copy.
         /// </remarks>
-        internal const string AppVersion = "0.40.2";
+        internal const string AppVersion = "0.40.4";
 
         /// <summary>
         /// Where "Report a problem or suggest a feature" in About goes.
@@ -7179,8 +7179,8 @@ namespace TypoZen
         /// Run the pointer watch only while a setting actually needs it.
         /// </summary>
         /// <remarks>
-        /// The condition is ChromeWatchTick's own guard, stated once: chrome auto-hide, or
-        /// an unpinned sidebar with edge-reveal switched on. Nothing used to stop the timer
+        /// The condition is ChromeWatchTick's own guard: chrome auto-hide, an unpinned sidebar
+        /// with edge-reveal switched on, or the page in a detached window. Nothing used to stop the timer
         /// -- turning both settings off left it ticking for the life of the process, waking
         /// the UI thread ~17 times a second to re-read that guard and return. Cheap per
         /// tick, but it keeps the process off idle and out of the OS timer coalescing that
@@ -7189,13 +7189,15 @@ namespace TypoZen
         /// </remarks>
         private void UpdateChromeWatch()
         {
-            if (_prefs.ChromeAutoHide || (_prefs.SidebarAutoHide && !_sidebarOpen))
+            if (ChromeWatchNeeded)
             {
                 StartChromeWatch();
                 return;
             }
             try { if (_chromeWatch != null) _chromeWatch.Stop(); } catch (Exception fault) { Fault.Report(fault); }
         }
+
+        private bool ChromeWatchNeeded { get { return _prefs.ChromeAutoHide || (_prefs.SidebarAutoHide && !_sidebarOpen) || _currentHost != _mainHost; } }
 
         /// <summary>True while a menu or toolbar dropdown is open — never hide under it.</summary>
         /// <summary>The menus ChromeWatchTick polls. Created by the XAML load, never replaced.</summary>
@@ -7240,10 +7242,7 @@ namespace TypoZen
 
         private void ChromeWatchTick()
         {
-            // Always run while auto-hide is on, or while the sidebar can edge-reveal —
-            // which needs both the setting (View → Sidebar Auto-hide, off by default)
-            // and a sidebar the user has actually closed.
-            if (!_prefs.ChromeAutoHide && (_sidebarOpen || !_prefs.SidebarAutoHide)) return;
+            if (!ChromeWatchNeeded) return;
             try
             {
                 // Convert the physical cursor position into the SAME units as ActualWidth
@@ -7255,27 +7254,34 @@ namespace TypoZen
                 double x = p.X;
                 double y = p.Y;
 
+                // The page may be in a detached window: its bottom and left are that one's. Over it the pointer is not at the
+                // main window's top, unless it is held there to be docked.
+                Window pageWindow = ActiveHostWindow();
+                Point q = pageWindow == this ? p : pageWindow.PointFromScreen(new Point(screenPos.X, screenPos.Y));
+                bool covered = pageWindow != this && !((DetachedTabWindow)pageWindow).IsMoving
+                    && new Rect(pageWindow.RenderSize).Contains(q);
+
                 double chromeBottom = ChromeHeight();
                 // Reveal from anywhere in the top band INCLUDING the title bar above the
                 // client area (y is negative there) — moving the pointer to the top of the
                 // window is the natural gesture, and it used to sail straight past.
-                bool nearTop = ShouldRevealChrome(x, y, chromeBottom, _chromeHidden);
+                bool nearTop = !covered && ShouldRevealChrome(x, y, chromeBottom, _chromeHidden);
 
                 // The bottom band brings the scrubber back on its own, without disturbing
                 // the menu. Reading with no chrome at all is the point of auto-hide, and
                 // reaching for the scrubber should not also flash the toolbar back.
-                bool nearBottom = ShouldRevealScrubber(x, y);
+                bool nearBottom = ShouldRevealScrubber(pageWindow, q.X, q.Y);
                 if (nearBottom != _bottomHover)
                 {
                     _bottomHover = nearBottom;
-                    ApplyChromeVisibility();
+                    TellPageWhatShows();
                 }
 
                 // Extreme left edge: temporary sidebar unless the user pinned it open —
                 // and only when the reveal has been asked for. With the setting off the
                 // band is dead, so the tick can still be running for chrome auto-hide
                 // without the side panel following the pointer.
-                bool nearLeft = _prefs.SidebarAutoHide && ShouldRevealSidebar(x, y);
+                bool nearLeft = _prefs.SidebarAutoHide && ShouldRevealSidebar(pageWindow, q.X, q.Y);
                 if (nearLeft != _leftHover)
                 {
                     _leftHover = nearLeft;
@@ -7335,10 +7341,10 @@ namespace TypoZen
         /// against a real cursor, and the watcher moves the pointer state out from under any
         /// test that tries.
         /// </summary>
-        internal bool ShouldRevealScrubber(double x, double y)
+        private static bool ShouldRevealScrubber(Window w, double x, double y)
         {
-            if (x < 0 || x > ActualWidth) return false;
-            return y >= ActualHeight - BottomBandPx && y <= ActualHeight + BottomReachPx;
+            if (x < 0 || x > w.ActualWidth) return false;
+            return y >= w.ActualHeight - BottomBandPx && y <= w.ActualHeight + BottomReachPx;
         }
 
         /// <summary>
@@ -7348,9 +7354,9 @@ namespace TypoZen
         /// hover sticky via _leftHover, or pinned via _sidebarOpen). Match case / Whole word
         /// sit on the right of the 280px bar — stay band must cover those buttons.
         /// </summary>
-        internal bool ShouldRevealSidebar(double x, double y)
+        private bool ShouldRevealSidebar(Window w, double x, double y)
         {
-            if (y < -TitleBarReachPx || y > ActualHeight + BottomReachPx) return false;
+            if (y < -TitleBarReachPx || y > w.ActualHeight + BottomReachPx) return false;
             // Stay wide while the bar is open so chrome auto-hide and edge-close do not
             // fire mid-click on search options.
             bool stayWide = _leftHover || _sidebarOpen;
@@ -7398,7 +7404,6 @@ namespace TypoZen
         {
             bool menuGone   = _chromeHidden;
             bool statusGone = _chromeHidden || !_prefs.StatusBar;
-            bool scrubGone  = !_prefs.Scrubber || (_chromeHidden && !_bottomHover);
 
             var bar = FindElement("topToolbar") as UIElement;
             if (bar != null) bar.Visibility = menuGone ? Visibility.Collapsed : Visibility.Visible;
@@ -7413,22 +7418,7 @@ namespace TypoZen
             var sbar = FindElement("statusBar") as UIElement;
             if (sbar != null) sbar.Visibility = statusGone ? Visibility.Collapsed : Visibility.Visible;
 
-            // Search mode shows in the status bar; while the bar is gone the page stands in
-            // with its own notice, so tell both pages when that changes. Posted directly:
-            // SendMsg reaches only the surface on screen, and the other page must not keep
-            // a stale answer.
-            if (_statusShownSent != !statusGone)
-            {
-                _statusShownSent = !statusGone;
-                if (_webView != null) PostStatusBarShown(_webView.CoreWebView2);
-                if (_pdfWebView != null) PostStatusBarShown(_pdfWebView.CoreWebView2);
-            }
-
-            if (scrubGone != _scrubberSuppressed)
-            {
-                _scrubberSuppressed = scrubGone;
-                SendToAllPages(scrubGone ? "cmd:scrubber_off" : "cmd:scrubber_on");
-            }
+            TellPageWhatShows();
 
             bool hidden = menuGone;
 
@@ -7453,6 +7443,38 @@ namespace TypoZen
 
             SetCaptionHeight();
         }
+
+        /// <summary>
+        /// The scrubber, and whether the status bar is on screen with the page. A detached window is always as Zen is: no
+        /// status bar, and the scrubber with the pointer at its bottom.
+        /// </summary>
+        private void TellPageWhatShows()
+        {
+            // Search mode shows in the status bar; while the bar is gone the page stands in
+            // with its own notice, so tell both pages when that changes. Posted directly:
+            // SendMsg reaches only the surface on screen, and the other page must not keep
+            // a stale answer.
+            if (_statusShownSent != StatusBarByPage)
+            {
+                _statusShownSent = StatusBarByPage;
+                if (_webView != null) PostStatusBarShown(_webView.CoreWebView2);
+                if (_pdfWebView != null) PostStatusBarShown(_pdfWebView.CoreWebView2);
+            }
+
+            bool zen = PageInZen;
+            if (zen != _zenSent) { _zenSent = zen; SendToAllPages("cmd:zen:" + (zen ? "1" : "0")); }
+            bool scrubGone = !_prefs.Scrubber || (zen && !_bottomHover);
+            if (scrubGone != _scrubberSuppressed)
+            {
+                _scrubberSuppressed = scrubGone;
+                SendToAllPages(scrubGone ? "cmd:scrubber_off" : "cmd:scrubber_on");
+            }
+        }
+
+        /// <summary>Nothing around the page: Zen, or a detached window.</summary>
+        private bool PageInZen { get { return _chromeHidden || _currentHost != _mainHost; } }
+        private bool _zenSent;
+        private bool StatusBarByPage { get { return !_chromeHidden && _prefs.StatusBar && _currentHost == _mainHost; } }
 
         /// <summary>The one place that sets the tab bar's height, and the strip that drags the window with it.</summary>
         private void SetCaptionHeight()
@@ -8083,8 +8105,7 @@ namespace TypoZen
         private void PostStatusBarShown(CoreWebView2 core)
         {
             if (core == null) return;
-            bool shown = !_chromeHidden && _prefs.StatusBar;   // ApplyChromeVisibility's rule
-            try { core.PostWebMessageAsString("cmd:statusbar_shown:" + (shown ? "1" : "0")); } catch (Exception fault) { Fault.Report(fault); }
+            try { core.PostWebMessageAsString("cmd:statusbar_shown:" + (StatusBarByPage ? "1" : "0")); } catch (Exception fault) { Fault.Report(fault); }
         }
 
         private void SetStatusBarVisible(bool on)
@@ -8775,6 +8796,7 @@ namespace TypoZen
                     // its message went nowhere; resend now, or a reader who switched the
                     // scrubber off would find it back on every launch.
                     SendMsg(_scrubberSuppressed ? "cmd:scrubber_off" : "cmd:scrubber_on");
+                    SendMsg("cmd:zen:" + (PageInZen ? "1" : "0"));
                     SendMsg("cmd:debug_log:" + (Program.DebugLogEnabled ? "1" : "0"));
 
                     // Restore through the resolver, not set_column_mode. The raw command

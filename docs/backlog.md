@@ -10,7 +10,7 @@ kept so it is not redone.
 
 The strip of 5 above the tabs, the very top of a maximized screen included, is the title bar's, so a middle click there closed nothing: 0 of 20 with the
 real mouse, and 40 of 40 on the middle and the bottom of the tabs (Antigravity). It is the tab's below it now (`MiddleClickAboveTab`); the left button still
-moves the window there. A detached window's own tab has the same strip above it, left as it is.
+moves the window there.
 For the next test with a real mouse: one that stops while it moves the mouse (`execFileSync`) holds up new PDF pages, as it is attached to them. That
 looked like a PDF reader taking 7 to 12 seconds to start, and cost an evening. It takes 0.3.
 

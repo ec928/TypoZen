@@ -726,6 +726,8 @@
             transition: padding 0.3s cubic-bezier(0.16, 1, 0.3, 1);
         }
 
+        body.tz-zen { --page-head: 2px; }     /* getPageMarginPads().top */
+
         /* WYSIWYG Editor */
         /* Word wrap off: lines run long and the pane scrolls sideways. Only where there
            is a sideways to scroll -- see the page-mode override further down. */

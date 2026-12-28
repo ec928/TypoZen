@@ -406,19 +406,20 @@ namespace TypoZen
 
         /// <summary>The same tab in the strip and on top of a detached window, with its close button and its menu.</summary>
         /// <param name="room">The most its name may have.</param>
-        /// <param name="look">The colours of the window it is in.</param>
+        /// <param name="look">The colours of the window it is in. On a detached one it is its name under a flat bar, with nothing behind it.</param>
         private Border TabLook(DocTab tab, bool active, double room, HostChromePalette look)
         {
             IDocSurfaceHost host = tab.DetachedHost;        // null: the main window, which may not have its own yet
             double side = active ? ActiveTabSide : TabSide;
+            SolidColorBrush behind = host != null ? look.Bg : active ? look.TabBg : look.TabHover;
             var chip = new Border
             {
                 Height = active ? TabHeight + 5 : TabHeight,
-                CornerRadius = active ? new CornerRadius(7, 7, 0, 0) : new CornerRadius(6),
+                CornerRadius = host != null ? new CornerRadius(0) : active ? new CornerRadius(7, 7, 0, 0) : new CornerRadius(6),
                 Padding = active ? new Thickness(side - 1, 4, side - 1, 4) : new Thickness(side, 3, side, 3),
                 BorderThickness = active ? new Thickness(1, 1, 1, 0) : new Thickness(0),
-                BorderBrush = look.Border,
-                Background = active ? look.TabBg : Brushes.Transparent,
+                BorderBrush = host != null ? Brushes.Transparent : look.Border,
+                Background = active && host == null ? look.TabBg : Brushes.Transparent,
                 Cursor = Cursors.Hand,
                 VerticalAlignment = VerticalAlignment.Top,
                 SnapsToDevicePixels = true,
@@ -472,7 +473,7 @@ namespace TypoZen
             {
                 Width = 28,
                 Margin = new Thickness(-24, 0, -4, 0),
-                Background = Fading(active ? look.TabBg : look.TabHover, 8, 0),
+                Background = Fading(behind, 8, 0),
                 Child = closeBtn,
                 Opacity = 0,
                 IsHitTestVisible = false
