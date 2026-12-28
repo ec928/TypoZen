@@ -45,7 +45,7 @@ namespace TypoZen
         /// with it when the template is prepared for navigation, so a bump here reaches
         /// the file properties and the UI together. Nothing else may hold a copy.
         /// </remarks>
-        internal const string AppVersion = "0.40.11";
+        internal const string AppVersion = "0.40.12";
 
         /// <summary>
         /// Where "Report a problem or suggest a feature" in About goes.
@@ -819,6 +819,16 @@ namespace TypoZen
             /// anything else, and for a Word document, which shows its file name as Word does.
             /// </summary>
             public string BookTitle = "";
+            /// <summary>
+            /// Staged book JSON URL cached for this tab so switching back to an open ePub/Docx
+            /// skips re-reading, host-prefix rewriting, and re-writing a multi-MB payload to disk.
+            /// </summary>
+            public string StagedBookUrl;
+            public string StagedBookFile;
+            public string StagedBookHost;
+            public string StagedBookLoadHost;
+            public DateTime StagedBookWriteTimeUtc;
+            public long StagedBookLength = -1;
             public string Title
             {
                 get
@@ -1090,6 +1100,15 @@ namespace TypoZen
             try
             {
                 if (_privateLoadDir == null || !Directory.Exists(_privateLoadDir)) return;
+                foreach (DocTab t in _tabs)
+                {
+                    if (!string.IsNullOrEmpty(t.StagedBookFile)
+                        && t.StagedBookFile.StartsWith(_privateLoadDir, StringComparison.OrdinalIgnoreCase))
+                    {
+                        t.StagedBookUrl = null;
+                        t.StagedBookFile = null;
+                    }
+                }
                 foreach (string f in Directory.GetFiles(_privateLoadDir))
                 {
                     SafeFile.Delete(f);
@@ -1219,7 +1238,10 @@ namespace TypoZen
                     {
                         try
                         {
-                            if (File.GetLastWriteTimeUtc(f) <= cutoff) File.Delete(f);
+                            bool inUse = maxAgeMinutes > 0 && _tabs.Exists(t =>
+                                !string.IsNullOrEmpty(t.StagedBookFile)
+                                && string.Equals(t.StagedBookFile, f, StringComparison.OrdinalIgnoreCase));
+                            if (!inUse && File.GetLastWriteTimeUtc(f) <= cutoff) File.Delete(f);
                         }
                         catch (Exception fine) { Fault.Expected("the file may be gone or in use", fine); }
                     }
@@ -6369,8 +6391,10 @@ namespace TypoZen
             if (msg.StartsWith("sidebar_state:", StringComparison.Ordinal))
             {
                 bool open = msg.Substring(14) == "1";
+                bool? was = fromPdf ? _pdfPageSidebar : _editorPageSidebar;
                 if (fromPdf) _pdfPageSidebar = open; else _editorPageSidebar = open;
                 if (fromPdf != ActiveIsPdf()) return;
+                if (was.HasValue && open != was.Value) MarkActiveSnapshotDirty();
             }
             // The Library page: its own lib_* messages, plus the shared tab and menu keys.
             if (_libraryWebView != null && _libraryWebView.CoreWebView2 != null
@@ -6382,6 +6406,7 @@ namespace TypoZen
                 return;
 
             // These two need to know who sent them. The rest are in TypoZen_PageMessages.cs.
+            if (msg == "surface_dirty") { MarkActiveSnapshotDirty(); return; }
             if (msg == "host_open_dropped") { MsgHostOpenDropped(e); return; }
             if (msg.StartsWith("search_mode:", StringComparison.Ordinal)) { MsgSearchMode(msg, fromPdf, sender as CoreWebView2); return; }
             if (HandleReadAloudMessage(msg)) return;
@@ -7211,11 +7236,12 @@ namespace TypoZen
         private void UpdateChromeWatch()
         {
             if (ChromeWatchNeeded)
-            {
                 StartChromeWatch();
-                return;
-            }
-            try { if (_chromeWatch != null) _chromeWatch.Stop(); } catch (Exception fault) { Fault.Report(fault); }
+            else
+                try { if (_chromeWatch != null) _chromeWatch.Stop(); } catch (Exception fault) { Fault.Report(fault); }
+            // When Scrubber is Auto-hide and no shell auto-hide needs the 60ms timer,
+            // TellPageWhatShows hands bottom-band hover off to passive page pointer events.
+            if (_prefs.Scrubber == "auto") TellPageWhatShows();
         }
 
         private bool ChromeWatchNeeded
@@ -7224,7 +7250,6 @@ namespace TypoZen
             {
                 return _prefs.ChromeAutoHide
                     || _prefs.StatusBar == "auto"
-                    || _prefs.Scrubber == "auto"
                     || (_prefs.SidebarAutoHide && !_sidebarOpen)
                     || _currentHost != _mainHost;
             }
@@ -7536,11 +7561,15 @@ namespace TypoZen
 
             bool zen = PageInZen;
             if (zen != _zenSent) { _zenSent = zen; SendToAllPages("cmd:zen:" + (zen ? "1" : "0")); }
-            string scrubState = _prefs.Scrubber == "off"
-                ? "off"
-                : ((zen || _prefs.Scrubber == "auto") && !_bottomHover)
-                    ? (StatusBarByPage ? "idle" : "off")
-                    : "on";
+            string scrubState;
+            if (_prefs.Scrubber == "off")
+                scrubState = "off";
+            else if (!ChromeWatchNeeded && _prefs.Scrubber == "auto")
+                scrubState = StatusBarByPage ? "auto_idle" : "auto_off";
+            else if ((zen || _prefs.Scrubber == "auto") && !_bottomHover)
+                scrubState = StatusBarByPage ? "idle" : "off";
+            else
+                scrubState = "on";
             if (scrubState != _scrubberState)
             {
                 _scrubberState = scrubState;

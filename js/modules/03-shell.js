@@ -1788,10 +1788,14 @@
             // The scrubber is the one piece of reading chrome the page owns rather than the
             // shell, so hiding it has to come through here. A class, because
             // updatePageScrubber writes display on every page turn and would undo anything
-            // set directly.
-            'scrubber_on': function () { document.body.classList.remove("tz-no-scrubber", "tz-scrubber-idle"); requestAnimationFrame(() => { updatePageScrubber(); }); },
-            'scrubber_idle': function () { document.body.classList.remove("tz-no-scrubber"); document.body.classList.add("tz-scrubber-idle"); requestAnimationFrame(() => { updatePageScrubber(); }); },
-            'scrubber_off': function () { document.body.classList.remove("tz-scrubber-idle"); document.body.classList.add("tz-no-scrubber"); },
+            // set directly. In auto_idle/auto_off the page drives bottom-band hover via
+            // passive pointer events so the host needs no 60ms polling timer.
+            'scrubber_on': function () { setScrubberMode('on'); },
+            'scrubber_idle': function () { setScrubberMode('idle'); },
+            'scrubber_off': function () { setScrubberMode('off'); },
+            'scrubber_auto_idle': function () { setScrubberMode('auto_idle'); },
+            'scrubber_auto_off': function () { setScrubberMode('auto_off'); },
+            'watch_surface_dirty': function () { armSurfaceDirtyWatch(); },
             'zen:': function (cmd) {
                 const on = cmd.endsWith(':1');
                 if (document.body.classList.contains('tz-zen') === on) return;
@@ -2173,6 +2177,7 @@
                 if (sidebar.classList.contains('collapsed')) {
                     sidebar.classList.remove('collapsed');
                     postSidebarState();
+                    if (typeof flushOutlineIfDirty === 'function') flushOutlineIfDirty();
                 } else if (_sidebarEdgeOnly) {
                     postSidebarState(); // keep open, pin permanently
                 } else {
@@ -2193,6 +2198,7 @@
                     if (!sidebar.classList.contains('collapsed')) return; // already open (pinned)
                     sidebar.classList.remove('collapsed');
                     _sidebarEdgeOnly = true;
+                    if (typeof flushOutlineIfDirty === 'function') flushOutlineIfDirty();
                 } else {
                     if (!_sidebarEdgeOnly) return; // pinned open stays open
                     // Host leave-hot-zone: keep open while the pointer is still on the bar.
@@ -2361,6 +2367,91 @@
                     openTzOverlay('aboutModal', 'aboutClose', 'aboutOk');
             },
         };
+
+        let _scrubberAutoMode = null; // null | 'idle' | 'off'
+        let _scrubberAutoHover = false;
+        let _scrubberAutoHideTimer = null;
+        const SCRUBBER_AUTO_BAND_PX = 40;
+        const SCRUBBER_AUTO_HIDE_MS = 400;
+
+        function applyScrubberClass(mode) {
+            if (mode === 'on') {
+                document.body.classList.remove("tz-no-scrubber", "tz-scrubber-idle");
+                requestAnimationFrame(() => { updatePageScrubber(); });
+            } else if (mode === 'idle') {
+                document.body.classList.remove("tz-no-scrubber");
+                document.body.classList.add("tz-scrubber-idle");
+                requestAnimationFrame(() => { updatePageScrubber(); });
+            } else {
+                document.body.classList.remove("tz-scrubber-idle");
+                document.body.classList.add("tz-no-scrubber");
+            }
+        }
+
+        function setScrubberAutoHover(on) {
+            if (!_scrubberAutoMode || _scrubberAutoHover === on) return;
+            _scrubberAutoHover = on;
+            applyScrubberClass(on ? 'on' : _scrubberAutoMode);
+        }
+
+        function scheduleScrubberAutoHide() {
+            if (_scrubberAutoHideTimer) clearTimeout(_scrubberAutoHideTimer);
+            _scrubberAutoHideTimer = setTimeout(() => {
+                _scrubberAutoHideTimer = null;
+                setScrubberAutoHover(false);
+            }, SCRUBBER_AUTO_HIDE_MS);
+        }
+
+        function onScrubberAutoPointerMove(e) {
+            if (!_scrubberAutoMode) return;
+            const nearBottom = e.clientY >= (window.innerHeight - SCRUBBER_AUTO_BAND_PX)
+                || (_scrubberAutoHover && (e.buttons & 1) !== 0);
+            if (nearBottom) {
+                if (_scrubberAutoHideTimer) { clearTimeout(_scrubberAutoHideTimer); _scrubberAutoHideTimer = null; }
+                setScrubberAutoHover(true);
+            } else if (_scrubberAutoHover && !_scrubberAutoHideTimer) {
+                scheduleScrubberAutoHide();
+            }
+        }
+
+        function onScrubberAutoPointerLeave(e) {
+            if (!_scrubberAutoMode || !_scrubberAutoHover || (e && (e.buttons & 1) !== 0)) return;
+            scheduleScrubberAutoHide();
+        }
+
+        function setScrubberMode(mode) {
+            if (_scrubberAutoHideTimer) { clearTimeout(_scrubberAutoHideTimer); _scrubberAutoHideTimer = null; }
+            const autoBase = mode === 'auto_idle' ? 'idle' : (mode === 'auto_off' ? 'off' : null);
+            const wasAuto = !!_scrubberAutoMode;
+            _scrubberAutoMode = autoBase;
+            if (autoBase && !wasAuto) {
+                window.addEventListener('pointermove', onScrubberAutoPointerMove, { passive: true });
+                document.addEventListener('pointerleave', onScrubberAutoPointerLeave, { passive: true });
+            } else if (!autoBase && wasAuto) {
+                window.removeEventListener('pointermove', onScrubberAutoPointerMove);
+                document.removeEventListener('pointerleave', onScrubberAutoPointerLeave);
+                _scrubberAutoHover = false;
+            }
+            applyScrubberClass(autoBase ? (_scrubberAutoHover ? 'on' : autoBase) : mode);
+        }
+
+        let _surfaceDirtyWatched = false;
+        const SURFACE_DIRTY_EVENTS = ['pointerdown', 'keydown', 'wheel', 'input', 'scroll'];
+        function onSurfaceDirtyEvent() {
+            if (!_surfaceDirtyWatched) return;
+            _surfaceDirtyWatched = false;
+            for (let i = 0; i < SURFACE_DIRTY_EVENTS.length; i++) {
+                window.removeEventListener(SURFACE_DIRTY_EVENTS[i], onSurfaceDirtyEvent, true);
+            }
+            postMsg('surface_dirty');
+        }
+        function armSurfaceDirtyWatch() {
+            if (_surfaceDirtyWatched) return;
+            _surfaceDirtyWatched = true;
+            for (let i = 0; i < SURFACE_DIRTY_EVENTS.length; i++) {
+                window.addEventListener(SURFACE_DIRTY_EVENTS[i], onSurfaceDirtyEvent, { capture: true, passive: true });
+            }
+        }
 
         function viewFlagsChanged() {
             postViewFlags();

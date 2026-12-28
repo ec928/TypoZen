@@ -501,9 +501,18 @@
                 const s0 = m.s, e0 = m.e;
                 // Its words on another line written just now: lines changed places, or a list was numbered again.
                 const key = markKey(markFingerprint(m.was));
-                if (markKey(markFingerprint(raws[m.block])) !== key) {
+                const nowKey = markKey(markFingerprint(raws[m.block]));
+                if (nowKey !== key) {
                     const next = nearestOccurrence((idx.byFp[key] || []).filter(function (i) { return _linesTouched.has(i); }), m.block);
                     if (next >= 0) m.block = next;
+                    else if (nowKey && _marks.some(function (o) { return o !== m && o.block < 0 && markKey(o.fp) === nowKey; })) {
+                        // This line was deleted and another unlinked mark's line shifted into its slot:
+                        // release the slot instead of stealing it and shrinking the highlight span.
+                        m.hint = Math.max(0, m.block);
+                        m.block = -1;
+                        m.was = null;
+                        return;
+                    }
                 }
                 const now = String(raws[m.block] || ''), fp = markFingerprint(now);
                 // What it covered in each text the line has had: undo gives back a highlight whose words were deleted.

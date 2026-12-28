@@ -92,6 +92,9 @@ namespace TypoZen
         public byte[] Png;
         public double DipW;
         public double DipH;
+        public int TabId;
+        public string ThemeKey;
+        public double ZoomFactor;
     }
 
     /// <summary>
@@ -113,11 +116,13 @@ namespace TypoZen
         private WinForms.Panel _offClipPanel;
         private System.Drawing.Image _coverGdi;
         private byte[] _lastPng;
+        private SurfacePicture _lastPicture;
 
         public Grid Visual { get; private set; }
         public WinForms.Panel HostSlot { get { return _hostSlot; } }
         public bool IsRevealPending { get { return _offClipPanel != null; } }
         public bool HasFrozenSnapshot { get { return _frozenImage.Source != null; } }
+        public SurfacePicture LastPicture { get { return _lastPicture; } }
 
         public SurfaceSlot(SolidColorBrush bgBrush, System.Drawing.Color gdiBg, bool startLive, Action onWake, Action onRevealed)
         {
@@ -198,6 +203,7 @@ namespace TypoZen
             _offClipPanel = null;
             ReleaseCoverBitmap();
             _coverBox.Visible = false;
+            _lastPicture = picture;
             _lastPng = picture != null ? picture.Png : null;
             _frozenImage.Source = picture != null ? picture.Bitmap : null;
             if (picture != null)

@@ -172,7 +172,7 @@ namespace TypoZen
         private bool LeaveTab(IDocSurfaceHost to)
         {
             bool library = _librarySurfaceVisible;
-            _leftPicture = !library && to != _currentHost ? TakePicture() : null;
+            _leftPicture = !library && to != _currentHost ? CaptureOrReusePicture() : null;
             if (library) UncoverActiveTab();
             EnsureAtLeastOneTab();
             if (!TakeActiveTab(LeaveTimeoutMs))
@@ -547,6 +547,7 @@ namespace TypoZen
                 IDocSurfaceHost host = HostOf(tab);
                 bool moved = host != _currentHost;
                 if (moved) MoveSurface(host);
+                else MarkActiveSnapshotDirty();
                 NoteDockedTabShown(tab);
 
                 DocKind kind = IsBookPath(tab.FilePath) || IsPdfPath(tab.FilePath) ? ClassifyDocKind(tab.FilePath)
@@ -577,8 +578,13 @@ namespace TypoZen
                 else if (kind == DocKind.Engine) ShowText(tab);
                 else if (kind == DocKind.Native) ShowNative(tab);
                 else if (kind == DocKind.Pdf) await ShowPdf(tab);
-                else if ((book = book ?? ReadBook(tab.FilePath)) != null) ShowBook(tab, book, moved);
-                else ShowNothingFor(tab);
+                else
+                {
+                    string cachedUrl = book == null ? TryGetCachedStagedBookUrl(tab) : null;
+                    if (cachedUrl != null) ShowBook(tab, null, moved, cachedUrl);
+                    else if ((book = book ?? ReadBook(tab.FilePath)) != null) ShowBook(tab, book, moved, null);
+                    else ShowNothingFor(tab);
+                }
                 if (kind != DocKind.Native) SendBookmarksForCurrentDocument();
                 // After the document is on its way: resizing first would hold up a book.
                 // When returning to the main window from a detached host, force column/code
@@ -662,21 +668,60 @@ namespace TypoZen
         }
 
         /// <summary>
+        /// Reuse a tab's previously staged book JSON URL when the file, privacy host, and
+        /// staged file on disk are all unchanged.
+        /// </summary>
+        private string TryGetCachedStagedBookUrl(DocTab tab)
+        {
+            if (tab == null || string.IsNullOrEmpty(tab.StagedBookUrl) || string.IsNullOrEmpty(tab.StagedBookFile))
+                return null;
+            if (!string.Equals(tab.StagedBookHost, BookHostName(), StringComparison.OrdinalIgnoreCase)
+                || !string.Equals(tab.StagedBookLoadHost, LoadHostName(), StringComparison.OrdinalIgnoreCase))
+                return null;
+            try
+            {
+                if (string.IsNullOrEmpty(tab.FilePath) || !File.Exists(tab.StagedBookFile)) return null;
+                var fi = new FileInfo(tab.FilePath);
+                if (!fi.Exists || fi.LastWriteTimeUtc != tab.StagedBookWriteTimeUtc || fi.Length != tab.StagedBookLength)
+                    return null;
+                try { File.SetLastWriteTimeUtc(tab.StagedBookFile, DateTime.UtcNow); } catch (Exception fine) { Fault.Expected("mtime refresh best-effort", fine); }
+                return tab.StagedBookUrl;
+            }
+            catch (Exception fault) { Fault.Report(fault); return null; }
+        }
+
+        /// <summary>
         /// A book: the page gets its own HTML, not text. The payload is staged to a file and
         /// fetched, because a single omnibus runs to tens of megabytes of markup.
         /// </summary>
-        private void ShowBook(DocTab tab, string payload, bool moved)
+        private void ShowBook(DocTab tab, string payload, bool moved, string cachedStagedUrl = null)
         {
-            bool docx = IsDocxPath(tab.FilePath);
-            string title = docx ? "" : PayloadTitle(payload);
-            if (title != tab.BookTitle)
+            string url = cachedStagedUrl;
+            if (string.IsNullOrEmpty(url))
             {
-                tab.BookTitle = title;
-                RebuildTabStrip();
+                bool docx = IsDocxPath(tab.FilePath);
+                string title = docx ? "" : PayloadTitle(payload);
+                if (title != tab.BookTitle)
+                {
+                    tab.BookTitle = title;
+                    RebuildTabStrip();
+                }
+                string fileName = "book_" + Guid.NewGuid().ToString("N") + ".json";
+                url = StageLoadPayload(fileName, payload);
+                try
+                {
+                    var fi = new FileInfo(tab.FilePath);
+                    tab.StagedBookUrl = url;
+                    tab.StagedBookFile = Path.Combine(LoadStageDir(), fileName);
+                    tab.StagedBookHost = BookHostName();
+                    tab.StagedBookLoadHost = LoadHostName();
+                    tab.StagedBookWriteTimeUtc = fi.Exists ? fi.LastWriteTimeUtc : DateTime.MinValue;
+                    tab.StagedBookLength = fi.Exists ? fi.Length : -1;
+                }
+                catch (Exception fault) { Fault.Report(fault); }
             }
             // With a Qwen voice reading, start the narrator while the book opens.
             WakeNarrator(false);
-            string url = StageLoadPayload("book_" + Guid.NewGuid().ToString("N") + ".json", payload);
             BumpDocGen();
             // Where they stopped reading, or the cover. Not for the book a ZenSeek launch searches:
             // the match and the remembered place fought over the view (page thrash 13↔141). Only
@@ -780,6 +825,8 @@ namespace TypoZen
             Dispatcher.BeginInvoke(new Action(() =>
             {
                 if (tab != ActiveTab()) return;
+                tab.StagedBookUrl = null;
+                tab.StagedBookFile = null;
                 InvalidateEnginePageLoad();
                 ShowTab(tab);
             }), DispatcherPriority.Normal);

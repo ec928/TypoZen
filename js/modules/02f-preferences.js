@@ -24,6 +24,7 @@
                 if (v === undefined) return;
                 sidebar.classList.toggle('collapsed', !!v);
                 if (v) postMsg('sidebar_state:0');
+                else if (typeof flushOutlineIfDirty === 'function') flushOutlineIfDirty();
             }],
             ['focusMode', () => !!state.focusMode, v => {
                 state.focusMode = !!v;

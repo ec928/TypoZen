@@ -66,7 +66,7 @@
         function focusFindInput(selectAll) {
             const input = document.getElementById('findInput');
             if (!input || !isFindBarOpen()) return false;
-            return keyboardTo(input, { select: selectAll, until: () => typingReplacement() || !isFindBarOpen() });
+            return keyboardTo(input, { select: selectAll, until: () => typingReplacement() || typingInText() || !isFindBarOpen() });
         }
 
         function openFindBar(prefill, focusReplace) {
@@ -1141,9 +1141,9 @@
             }
             updateFindCount();
             setFindStatus(findState.matches.length === 0 ? 'No results' : '');
-            // Searching again as the text is edited leaves the keyboard in it: with the bar open in
-            // Source, all but the first letter typed went into the bar's box (2026-12-26).
-            if (isFindBarOpen() && !typingReplacement() && (navigate || !typingInText())) focusFindInput(false);
+            // Never yank focus back to #findInput if the user has already clicked into
+            // #replaceInput or back into the document text while a debounced search ran.
+            if (isFindBarOpen() && !typingReplacement() && !typingInText()) focusFindInput(false);
         }
 
         function setFindStatus(text) {

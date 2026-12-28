@@ -248,6 +248,17 @@ namespace TypoZen
             if (_currentHost == null || !_currentHost.Surface.IsRevealPending) return;
             if (!fromLoadDone && IsBookTab(ActiveTab())) return;
             _currentHost.Surface.ScheduleRevealAfterFrame();
+            if (_activeSnapshotClean) SendMsg("cmd:watch_surface_dirty");
+        }
+
+        private bool _activeSnapshotClean;
+        private void MarkActiveSnapshotDirty() { _activeSnapshotClean = false; }
+
+        private string CurrentHostThemeKey()
+        {
+            var detached = _currentHost as DetachedTabWindow;
+            ThemeInfo t = detached != null && detached.Palette != null ? detached.Palette.Theme : _chromeTheme;
+            return t == null ? "" : (t.Bg + "|" + t.Tx + "|" + t.Hi);
         }
 
         // ---- The page goes to another window -------------------------------------------
@@ -266,6 +277,11 @@ namespace TypoZen
             _leftPicture = null;
             _currentHost = target;
             _bottomHover = false;
+            DocTab incoming = ActiveTab();
+            SurfacePicture prevPic = target.Surface.LastPicture;
+            _activeSnapshotClean = !sameDocument && prevPic != null && incoming != null
+                && (incoming.Kind == DocKind.Engine || incoming.Kind == DocKind.Book)
+                && prevPic.TabId == incoming.Id;
             // Send zen / scrubber / statusbar changes before SetParent so the renderer
             // starts switching out of toolbar padding in parallel with the HWND handoff.
             TellPageWhatShows();
@@ -339,6 +355,35 @@ namespace TypoZen
             catch (Exception fault) { Fault.Report(fault); }
         }
 
+        /// <summary>
+        /// Reuse the active host's last captured picture when the tab, viewport size, theme, and
+        /// zoom have not changed and the user did not interact with the page (e.g. quick cross-window
+        /// reference switches). Falls back to a fresh CapturePreviewAsync otherwise.
+        /// </summary>
+        private SurfacePicture CaptureOrReusePicture()
+        {
+            if (_activeSnapshotClean && _currentHost != null)
+            {
+                SurfacePicture cached = _currentHost.Surface.LastPicture;
+                DocTab cur = ActiveTab();
+                WebView2 wv = ActiveSurfaceView();
+                if (cached != null && cur != null && cached.TabId == cur.Id
+                    && (cur.Kind == DocKind.Engine || cur.Kind == DocKind.Book)
+                    && wv != null && wv.IsHandleCreated && wv.Width > 0 && wv.Height > 0)
+                {
+                    var dpi = VisualTreeHelper.GetDpi(ActiveHostWindow());
+                    double dipW = wv.Width / dpi.DpiScaleX, dipH = wv.Height / dpi.DpiScaleY;
+                    if (Math.Abs(dipW - cached.DipW) <= 1.5 && Math.Abs(dipH - cached.DipH) <= 1.5
+                        && string.Equals(cached.ThemeKey, CurrentHostThemeKey(), StringComparison.Ordinal)
+                        && Math.Abs(wv.ZoomFactor - cached.ZoomFactor) < 0.001)
+                    {
+                        return cached;
+                    }
+                }
+            }
+            return TakePicture();
+        }
+
         /// <summary>The page as it looks now. Null when it does not answer in time: its window then shows the name.</summary>
         private SurfacePicture TakePicture()
         {
@@ -346,6 +391,10 @@ namespace TypoZen
             if (wv == null || wv.CoreWebView2 == null || !wv.IsHandleCreated || wv.Width <= 0 || wv.Height <= 0) return null;
             var dpi = VisualTreeHelper.GetDpi(ActiveHostWindow());
             double dipW = wv.Width / dpi.DpiScaleX, dipH = wv.Height / dpi.DpiScaleY;
+            DocTab cur = ActiveTab();
+            int tabId = cur != null ? cur.Id : 0;
+            string themeKey = CurrentHostThemeKey();
+            double zoom = wv.ZoomFactor;
             var ms = new MemoryStream();
             return WaitOnPage(() => wv.CoreWebView2.CapturePreviewAsync(CoreWebView2CapturePreviewImageFormat.Png, ms).ContinueWith(t =>
             {
@@ -357,7 +406,7 @@ namespace TypoZen
                 bmp.StreamSource = ms;
                 bmp.EndInit();
                 bmp.Freeze();
-                return new SurfacePicture { Bitmap = bmp, Png = ms.ToArray(), DipW = dipW, DipH = dipH };
+                return new SurfacePicture { Bitmap = bmp, Png = ms.ToArray(), DipW = dipW, DipH = dipH, TabId = tabId, ThemeKey = themeKey, ZoomFactor = zoom };
             }, TaskScheduler.Default), PictureTimeoutMs, "picture");
         }
         private const int PictureTimeoutMs = 500;
@@ -646,6 +695,7 @@ namespace TypoZen
         {
             var win = tab.DetachedHost;
             if (win == null) return;
+            if (win == _currentHost) MarkActiveSnapshotDirty();
             double room = Math.Min(TabNameWidth(tab.Title, true) + 1, Math.Max(LeastTabName, win.TabRoom - TabSymbol - 2 * ActiveTabSide));
             object drawnFor = Tuple.Create(tab.Title, tab.FilePath, TabGlyph(tab), room, win.Palette);
             if (drawnFor.Equals(win.TabDrawnFor)) return;

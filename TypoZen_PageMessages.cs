@@ -734,6 +734,8 @@ namespace TypoZen
             int block;
             if (int.TryParse(msg.Substring(14), out block))
             {
+                DocTab cur = ActiveTab();
+                if (cur != null && cur.ResumeBlock != block) MarkActiveSnapshotDirty();
                 // Not while a tab operation is in flight. The page debounces this, so a
                 // report armed by the document being left can arrive after the switch
                 // has already pointed _currentFilePath at the new one -- which wrote a

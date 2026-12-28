@@ -71,9 +71,14 @@ try {
             });
             const odd = on.filter(b => b.querySelector('table,pre,li,blockquote,h2,strong,img')), from = r2 > 0.4 && odd.length ? odd : on;
             if (!from.length) return null;
-            const r = from[Math.floor(r1 * from.length)].getBoundingClientRect();
-            const x = r.left + 6 + r2 * Math.min(r.width - 12, 420), y = Math.min(innerHeight - 70, r.top + 8 + r1 * (Math.min(r.height, 300) - 16));
-            return editor.contains(document.elementFromPoint(x, y)) ? { x, y } : null;      // not on the "Search mode" notice
+            const list = from === odd ? from.concat(on) : from;
+            const start = Math.floor(r1 * from.length);
+            for (let i = 0; i < list.length; i++) {
+                const r = list[(start + i) % list.length].getBoundingClientRect();
+                const x = r.left + 6 + r2 * Math.min(r.width - 12, 420), y = Math.min(innerHeight - 70, r.top + 8 + r1 * (Math.min(r.height, 300) - 16));
+                if (editor.contains(document.elementFromPoint(x, y))) return { x, y };      // not on the "Search mode" notice
+            }
+            return null;
         }, rnd(), rnd());
     const clickSomewhere = async () => { const pt = await pointSomewhere(); if (pt) await page.mouse.click(pt.x, pt.y); };
     await page.evaluate(() => handleCommand('view_set:mode:preview'));

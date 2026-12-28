@@ -490,24 +490,57 @@
         // who scrolled the outline to a distant heading had it pulled back before they could
         // click it: only nearby headings could be reached (Ed, 2026-11-23, long file).
         let _outlineFollowedBi = -1;
+        let _outlineFollowedLine = -1;
+        let _outlineDirty = false;
+
+        function isOutlinePaneVisible() {
+            if (!sidebar || sidebar.classList.contains('collapsed')) return false;
+            const pane = document.getElementById('tab-outline');
+            return !!(pane && pane.classList.contains('active'));
+        }
+
+        window.flushOutlineIfDirty = function() {
+            if (_outlineDirty && isOutlinePaneVisible()) updateOutline();
+        };
+
         window.syncOutlineSelection = function(forceScroll) {
             if (!outlineList || !outlineList.offsetParent) return; // Not visible
-            let targetBi = -1;
-            if (typeof _currentChapterBi === 'number') targetBi = _currentChapterBi;
-            if (targetBi < 0) return;
-            const moved = targetBi !== _outlineFollowedBi;
-            _outlineFollowedBi = targetBi;
-
-            const items = outlineList.querySelectorAll('.outline-item[data-bi]');
             let targetEl = null;
-            for (let i = 0; i < items.length; i++) {
-                const el = items[i];
-                const bi = parseInt(el.getAttribute('data-bi'), 10);
-                if (bi === targetBi) {
-                    targetEl = el;
-                    if (!el.classList.contains('active')) el.classList.add('active');
-                } else {
-                    if (el.classList.contains('active')) el.classList.remove('active');
+            let moved = false;
+
+            if (state.mode === 'source') {
+                const curLine = (_lastCaretLine > 0 ? _lastCaretLine : (sourceEditor && sourceEditor.topLine ? sourceEditor.topLine() : 1)) | 0;
+                const items = outlineList.querySelectorAll('.outline-item[data-line]');
+                let targetLine = -1;
+                for (let i = 0; i < items.length; i++) {
+                    const ln = parseInt(items[i].getAttribute('data-line'), 10);
+                    if (ln <= curLine) { targetEl = items[i]; targetLine = ln; }
+                    else break;
+                }
+                if (!targetEl && items.length) { targetEl = items[0]; targetLine = parseInt(items[0].getAttribute('data-line'), 10); }
+                if (!targetEl) return;
+                moved = targetLine !== _outlineFollowedLine;
+                _outlineFollowedLine = targetLine;
+                for (let i = 0; i < items.length; i++) {
+                    items[i].classList.toggle('active', items[i] === targetEl);
+                }
+            } else {
+                let targetBi = -1;
+                if (typeof _currentChapterBi === 'number') targetBi = _currentChapterBi;
+                if (targetBi < 0) return;
+                moved = targetBi !== _outlineFollowedBi;
+                _outlineFollowedBi = targetBi;
+
+                const items = outlineList.querySelectorAll('.outline-item[data-bi]');
+                for (let i = 0; i < items.length; i++) {
+                    const el = items[i];
+                    const bi = parseInt(el.getAttribute('data-bi'), 10);
+                    if (bi === targetBi) {
+                        targetEl = el;
+                        if (!el.classList.contains('active')) el.classList.add('active');
+                    } else {
+                        if (el.classList.contains('active')) el.classList.remove('active');
+                    }
                 }
             }
 
@@ -555,14 +588,102 @@
             updateOutline();
         }
 
+        function sourceOutlineKind() {
+            const ext = String((state && state.docExt) || '').toLowerCase();
+            if (!ext || /^(md|markdown|mdown|mkd|mkdn|mdwn|mdtxt|mdtext|txt)$/.test(ext)) return 'markdown';
+            const lang = window.CODE_LANGUAGES ? window.CODE_LANGUAGES[ext] : null;
+            if (lang === 'xml' || /^(xml|xaml|axaml|html|htm|svg|csproj|props|targets|config|resx|xsd|plist)$/.test(ext)) return 'markup';
+            if (lang === 'json' || /^(json|jsonc)$/.test(ext)) return 'json';
+            if (/^(py|pyw)$/.test(ext)) return 'python';
+            if (/^(ps1|psm1|psd1|sh|bash|zsh)$/.test(ext)) return 'script';
+            if (lang === 'clike' || /^(cs|js|mjs|cjs|ts|tsx|jsx|java|c|h|cpp|hpp|cc|go|rs|swift|kt|php|rb|css|scss|less)$/.test(ext)) return 'code';
+            return 'markdown';
+        }
+
+        function indentLevel(lineStr) {
+            let cols = 0;
+            for (let k = 0; k < lineStr.length; k++) {
+                const ch = lineStr.charCodeAt(k);
+                if (ch === 32) cols++;
+                else if (ch === 9) cols += 4;
+                else break;
+            }
+            return Math.max(1, Math.min(6, Math.floor(cols / 4) + 1));
+        }
+
         // A rebuild empties the list, which put its scroll back at the top: keep where the reader
         // had scrolled it (a heading edited while they were looking further down).
         function updateOutline() {
             if (!outlineList) return;
+            // Source mode has no status-bar chapter label, so defer scanning and DOM work
+            // while the Outline pane is collapsed or hidden behind Search/Marks.
+            if (state.mode === 'source' && !isOutlinePaneVisible()) {
+                _outlineDirty = true;
+                _outlineSig = null;
+                return;
+            }
+            _outlineDirty = false;
             const keepTop = outlineList.scrollTop;
             try { buildOutline(); } finally {
                 if (keepTop > 0 && outlineList.scrollTop !== keepTop) outlineList.scrollTop = keepTop;
             }
+        }
+
+        const SOURCE_FN_RULES = {
+            python: [/^\s*(?:async\s+)?def\s+([A-Za-z_][A-Za-z0-9_]*)\s*\(/],
+            script: [
+                /^\s*(?:function|filter)\s+([A-Za-z_][A-Za-z0-9_:-]*)/i,
+                /^\s*([A-Za-z_][A-Za-z0-9_-]*)\s*\(\s*\)\s*\{/
+            ],
+            code: [
+                /^\s*(?:export\s+)?(?:default\s+)?(?:async\s+)?function\s+([A-Za-z0-9_$]+)/,
+                /^\s*(?:pub(?:\([^)]*\))?\s+)?(?:async\s+)?fn\s+([A-Za-z0-9_]+)/,
+                /^\s*func\s+(?:\([^)]*\)\s*)?([A-Za-z0-9_]+)\s*\(/,
+                /^\s*(?:public\s+|private\s+|protected\s+|internal\s+|override\s+|suspend\s+)*fun\s+([A-Za-z0-9_]+)/,
+                /^\s*(?:export\s+)?(?:const|let|var)\s+([A-Za-z0-9_$]+)\s*=\s*(?:async\s+)?(?:function|\([^)]*\)\s*=>)/
+            ]
+        };
+
+        function matchSourceSymbol(lineStr, trimmed, kind) {
+            let m = null;
+            if (kind === 'markup') {
+                if (trimmed.startsWith('<!--')) return null;
+                if ((m = lineStr.match(/^\s*<([A-Za-z][A-Za-z0-9_.:-]*)\b[^>]*(?:x:Name|Name|id)="([^"]+)"/i)))
+                    return { title: '<' + m[1] + '> ' + m[2], level: indentLevel(lineStr) };
+                if ((m = lineStr.match(/^\s*<(Window|Page|UserControl|Grid|StackPanel|DockPanel|WrapPanel|ScrollViewer|Canvas|ListView|TreeView|TabControl|Menu|section|article|main|header|footer|nav)\b/i)))
+                    return { title: '<' + m[1] + '>', level: indentLevel(lineStr) };
+                return null;
+            }
+            if (kind === 'json') {
+                if ((m = lineStr.match(/^\s*"([^"]+)"\s*:\s*[\{\[]/))) {
+                    const lvl = indentLevel(lineStr);
+                    return lvl <= 2 ? { title: m[1], level: lvl } : null;
+                }
+                return null;
+            }
+            if (trimmed.startsWith('#') || (kind === 'code' && (trimmed.startsWith('//') || trimmed.startsWith('/*') || trimmed.startsWith('*'))))
+                return null;
+            if (kind === 'code') {
+                if ((m = lineStr.match(/^\s*(?:public\s+|private\s+|protected\s+|internal\s+|export\s+|default\s+|abstract\s+|sealed\s+|static\s+|partial\s+|pub(?:\([^)]*\))?\s+)*(class|struct|interface|enum|record|namespace|trait|impl|mod)\s+([A-Za-z0-9_.<>]+)/)))
+                    return { title: m[1] + ' ' + m[2], level: indentLevel(lineStr) };
+            } else if ((m = lineStr.match(/^\s*class\s+([A-Za-z_][A-Za-z0-9_-]*)/i))) {
+                return { title: 'class ' + m[1], level: indentLevel(lineStr) };
+            }
+            const fnRules = SOURCE_FN_RULES[kind];
+            if (fnRules) {
+                for (let r = 0; r < fnRules.length; r++) {
+                    if ((m = lineStr.match(fnRules[r]))) return { title: m[1] + '()', level: indentLevel(lineStr) };
+                }
+            }
+            if (kind === 'code' && (m = lineStr.match(/^\s*(?:public\s+|private\s+|protected\s+|internal\s+|export\s+|static\s+|async\s+|virtual\s+|override\s+|sealed\s+|partial\s+|readonly\s+|extern\s+|new\s+)*([A-Za-z0-9_<>\[\]\?]+)\s+([A-Za-z0-9_]+)\s*(?:<[^>]+>)?\s*\(/))) {
+                const name = m[2], retType = m[1], parenAt = lineStr.indexOf('=');
+                if (!(parenAt >= 0 && parenAt < lineStr.indexOf('('))
+                    && !/^(if|while|for|foreach|switch|catch|using|lock|typeof|sizeof|nameof)$/.test(name)
+                    && !/^(else|return|new|await|throw|yield|case|var|let|const|typeof|delete|in|of)$/.test(retType)) {
+                    return { title: name + '()', level: indentLevel(lineStr) };
+                }
+            }
+            return null;
         }
 
         function buildOutline() {
@@ -576,57 +697,47 @@
             outlineList.innerHTML = '';
             let found = 0;
             _chapterEntries = [];
+            const frag = document.createDocumentFragment();
 
             if (state.mode === 'source' && sourceEditor) {
+                _outlineFollowedLine = -1;
                 const text = sourceEditor.value || '';
                 const lines = text.split(/\r?\n/);
+                const kind = sourceOutlineKind();
+                let inFence = false;
                 for (let i = 0; i < lines.length; i++) {
                     const lineStr = lines[i];
-                    if (!lineStr.trim()) continue;
-                    let title = null;
-                    let level = 1;
-                    let m = lineStr.match(/^\s*(?:public\s+|private\s+|protected\s+|internal\s+|export\s+|default\s+|abstract\s+|sealed\s+|static\s+|partial\s+)*(class|struct|interface|enum|record|namespace)\s+([A-Za-z0-9_.]+)/);
-                    if (m) {
-                        title = m[1] + ' ' + m[2];
-                        level = lineStr.search(/\S/) / 4 + 1;
-                    } else if ((m = lineStr.match(/^\s*(?:public\s+|private\s+|protected\s+|internal\s+|export\s+|static\s+|async\s+|virtual\s+|override\s+|sealed\s+|partial\s+|readonly\s+|extern\s+|new\s+)*([A-Za-z0-9_<>\[\]\?]+)\s+([A-Za-z0-9_]+)\s*\(/))) {
-                        const name = m[2];
-                        const retType = m[1];
-                        if (!/^(if|while|for|foreach|switch|catch|using|lock|typeof|sizeof|nameof)$/.test(name) && !/^(else|return|new|await|throw|yield|case|var|let|const|typeof)$/.test(retType)) {
-                            title = name + '()';
-                            level = lineStr.search(/\S/) / 4 + 1;
-                        }
-                    } else if ((m = lineStr.match(/^\s*(?:export\s+)?function\s+([A-Za-z0-9_]+)/))) {
-                        title = 'function ' + m[1];
-                        level = lineStr.search(/\S/) / 4 + 1;
-                    } else if ((m = lineStr.match(/^\s*(?:export\s+)?(?:const|let|var)\s+([A-Za-z0-9_]+)\s*=\s*(?:function|\([^)]*\)\s*=>)/))) {
-                        title = m[1] + '()';
-                        level = lineStr.search(/\S/) / 4 + 1;
-                    } else if ((m = lineStr.match(/^\s*<([A-Z][A-Za-z0-9_]*)\b[^>]*(?:x:Name|Name|id|class)="([^"]+)"/i))) {
-                        title = '<' + m[1] + '> ' + m[2];
-                        level = lineStr.search(/\S/) / 4 + 1;
-                    } else if ((m = lineStr.match(/^\s*<(Window|Page|UserControl|Grid|StackPanel|DockPanel|WrapPanel|ScrollViewer|Canvas|ListView|TreeView|TabControl|Menu)\b/))) {
-                        title = '<' + m[1] + '>';
-                        level = lineStr.search(/\S/) / 4 + 1;
-                    } else if ((m = lineStr.match(/^(#{1,6})\s+(.+)/))) {
-                        title = m[2].replace(/[*_]/g, '');
-                        level = m[1].length;
+                    const trimmed = lineStr.trim();
+                    if (!trimmed) continue;
+                    let entry = null;
+                    if (kind === 'markdown') {
+                        if (/^(?:`{3,}|~{3,})/.test(trimmed)) { inFence = !inFence; continue; }
+                        const m = !inFence ? lineStr.match(/^(#{1,6})\s+(.+)/) : null;
+                        if (m) entry = { title: m[2].replace(/[*`_]/g, ''), level: m[1].length };
+                    } else {
+                        entry = matchSourceSymbol(lineStr, trimmed, kind);
                     }
-                    if (title) {
+                    if (entry) {
                         const line1Based = i + 1;
                         found++;
                         const item = document.createElement('div');
-                        item.className = 'outline-item outline-h' + Math.floor(Math.max(1, Math.min(6, level)));
-                        item.innerText = title;
-                        item.onclick = function () { 
+                        item.className = 'outline-item outline-h' + entry.level;
+                        item.innerText = entry.title;
+                        item.setAttribute('data-line', line1Based);
+                        item.onclick = function () {
                             captureReturnJump();
+                            _lastCaretLine = line1Based;
                             goToModelBlock(modelLocationFromDocumentLine(line1Based).blockIndex, { line: line1Based });
+                            if (typeof syncOutlineSelection === 'function') syncOutlineSelection(false);
                         };
-                        outlineList.appendChild(item);
+                        frag.appendChild(item);
                     }
                 }
                 if (found === 0) {
                     outlineList.innerHTML = '<div class="outline-item" style="opacity:0.5;">No headings yet</div>';
+                } else {
+                    outlineList.appendChild(frag);
+                    if (typeof syncOutlineSelection === 'function') syncOutlineSelection(false);
                 }
                 return;
             }
@@ -677,7 +788,7 @@
                     const at = link && link.id ? findBookBlockWithId(link.id, link.file) : -1;      // a place inside the chapter
                     jumpToModelBlock(at >= 0 && _bookBlockFile[at] === _bookBlockFile[link.file] ? at : idx);
                 };
-                outlineList.appendChild(item);
+                frag.appendChild(item);
             }
 
             // A book's own table of contents wins over anything inferred from its markup.
@@ -704,6 +815,8 @@
 
             if (found === 0) {
                 outlineList.innerHTML = '<div class="outline-item" style="opacity:0.5;">' + ((DocumentModel.kind === 'epub') ? 'No headings' : 'No headings yet') + '</div>';
+            } else {
+                outlineList.appendChild(frag);
             }
             postChapterLabel();
         }
@@ -828,6 +941,7 @@
             if (tab !== 'outline' && tab !== 'search' && tab !== 'marks') tab = 'outline';
             if (tab === 'outline') {
                 setTimeout(function() {
+                    if (typeof flushOutlineIfDirty === 'function') flushOutlineIfDirty();
                     if (typeof syncOutlineSelection === 'function') syncOutlineSelection(true);
                 }, 10);
             }
@@ -872,6 +986,7 @@
             document.querySelectorAll('.tab-pane').forEach(p => {
                 p.classList.toggle('active', p.id === 'tab-' + tab);
             });
+            if (tab === 'outline' && typeof flushOutlineIfDirty === 'function') flushOutlineIfDirty();
             // Remember Outline vs Search across restarts (global pref, not per tab).
             scheduleSavePreferences();
         };
