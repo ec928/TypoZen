@@ -45,7 +45,7 @@ namespace TypoZen
         /// with it when the template is prepared for navigation, so a bump here reaches
         /// the file properties and the UI together. Nothing else may hold a copy.
         /// </remarks>
-        internal const string AppVersion = "0.40.8";
+        internal const string AppVersion = "0.40.9";
 
         /// <summary>
         /// Where "Report a problem or suggest a feature" in About goes.
@@ -2006,21 +2006,11 @@ namespace TypoZen
             catch (Exception fault) { Fault.Report(fault); }
         }
 
-        private bool ScrubberReplacesStatusBorder
-        {
-            get
-            {
-                return !_nativeSurfaceVisible
-                    && _scrubberState != "off"
-                    && ShownInPages
-                    && _viewMode != "source";
-            }
-        }
-
         /// <summary>
-        /// In Page mode when the scrubber (or its idle border hairline) is shown, the full-width
-        /// 1px track at the bottom of the page replaces the status bar's own top border; trim top
-        /// padding to keep the same gap above the status bar text with zero jump or reflow.
+        /// Editor and PDF pages draw their own 1px divider (the 1px scrubber track in Pages mode,
+        /// or a matching 1px hairline at bottom:6px in Scroll/Source/Word) so the status bar keeps
+        /// one constant height across every layout and WebView2 never resizes on mode switches.
+        /// Native and Library tabs keep the WPF hairline border directly on statusBar.
         /// </summary>
         private void UpdateStatusBarBorder()
         {
@@ -2028,9 +2018,9 @@ namespace TypoZen
             var bar = FindElement("statusBar") as Border;
             if (bar == null) return;
             bool max = this.WindowState == WindowState.Maximized;
-            bool replaced = ScrubberReplacesStatusBorder;
-            bar.BorderThickness = replaced ? new Thickness(0) : new Thickness(0, 1, 0, 0);
-            bar.Padding = new Thickness(10, replaced ? 1 : 6, 10, max ? 7 : 1);
+            bool pageDrawsBorder = !_nativeSurfaceVisible;
+            bar.BorderThickness = pageDrawsBorder ? new Thickness(0) : new Thickness(0, 1, 0, 0);
+            bar.Padding = new Thickness(10, pageDrawsBorder ? 1 : 6, 10, max ? 7 : 1);
         }
 
         private void WireTabScrollButtons()
@@ -8885,6 +8875,7 @@ namespace TypoZen
                     // page exists. ApplyChromeVisibility above ran against no WebView and
                     // its message went nowhere; resend now, or a reader who switched the
                     // scrubber off would find it back on every launch.
+                    if (_webView != null) PostStatusBarShown(_webView.CoreWebView2);
                     SendMsg("cmd:scrubber_" + _scrubberState);
                     SendMsg("cmd:zen:" + (PageInZen ? "1" : "0"));
                     SendMsg("cmd:debug_log:" + (Program.DebugLogEnabled ? "1" : "0"));
@@ -10715,6 +10706,7 @@ namespace TypoZen
                 // Settings made before this page existed.
                 core.PostWebMessageAsString("pdf_theme_colours:" + (_prefs.PdfThemeColours ? "1" : "0"));
                 core.PostWebMessageAsString("pdf_ocr:" + (_prefs.PdfOcr ? "1" : "0"));
+                PostStatusBarShown(core);
                 if (_scrubberState != "on") core.PostWebMessageAsString("cmd:scrubber_" + _scrubberState);
                 int theme = ThemeIndexOf(LoadHostPrefs().For(GetDocType(_currentFilePath)));
                 if (theme >= 0) core.PostWebMessageAsString("set_theme:" + theme);

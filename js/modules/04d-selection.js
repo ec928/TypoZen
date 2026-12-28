@@ -306,8 +306,21 @@
         document.addEventListener('selectionchange', function () {
             const source = state.mode === 'source';
             rememberSelection();
-            if (source ? !isSourceFocused() : !editor.contains(window.getSelection().anchorNode)) { updateStats(false); return; }
+            const sel = window.getSelection();
+            if (source ? !isSourceFocused() : !editor.contains(sel && sel.anchorNode)) { updateStats(false); return; }
             updateActiveBlock();
+            // In paginated Preview, moving the caret across a page break (arrows, Home/End,
+            // Shift+Arrow) must turn cleanly to the caret's page instead of letting Chromium
+            // peek a sliver of the next column on the right.
+            if (!source && isPaginatedLayout() && editor.isContentEditable && !_mouseDown
+                && !_pageSelectBusy && !_gotoPending && !isRestoring) {
+                const ae = document.activeElement;
+                if (ae === editor || editor.contains(ae)) {
+                    const focusBlock = sel && sel.focusNode && editor.contains(sel.focusNode)
+                        ? getAncestorBlock(sel.focusNode) : null;
+                    if (focusBlock) ensureCaretVisible(focusBlock);
+                }
+            }
             if (source) rememberStickyFromSourceIfFocused(); else rememberStickyFromPreviewIfFocused();
             updateStats(false);
         });

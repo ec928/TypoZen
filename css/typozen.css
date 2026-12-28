@@ -1156,7 +1156,29 @@
         }
         /* Hidden by class, not by display: updatePageScrubber sets display on every page
            turn, so anything it can overwrite is not a setting. */
-        body.tz-no-scrubber #page-scrubber { display: none !important; }
+        body.tz-no-scrubber #page-scrubber,
+        body.tz-print-active #page-scrubber { display: none !important; }
+        /* Status bar top hairline when the scrubber is not drawing it (Scroll, Source,
+           Word print layout, or Scrubber=Off). Sits at bottom:6px — the same vertical pixel
+           as the 1px scrubber track — so statusBar keeps one constant height in every mode. */
+        body.tz-statusbar-shown:not(.tz-scrubber-active),
+        body.tz-statusbar-shown.tz-no-scrubber,
+        body.tz-statusbar-shown.tz-print-active {
+            padding-bottom: 7px;
+        }
+        body.tz-statusbar-shown:not(.tz-scrubber-active)::after,
+        body.tz-statusbar-shown.tz-no-scrubber::after,
+        body.tz-statusbar-shown.tz-print-active::after {
+            content: '';
+            position: fixed;
+            left: 0;
+            right: 0;
+            bottom: 6px;
+            height: 1px;
+            background: color-mix(in srgb, var(--tx, #888888) 16%, transparent);
+            pointer-events: none;
+            z-index: 6;
+        }
         /* Auto-hide over a visible status bar: keep the 1px hairline at the exact border
            position, hide only the thumb and ticks so revealing causes zero jump or reflow. */
         body.tz-scrubber-idle #page-scrubber { pointer-events: none; }
@@ -3332,6 +3354,8 @@
         #saveNote[hidden] { display: none !important; }
 
         @media print {
+            body { padding-bottom: 0 !important; }
+            body::after { display: none !important; }
             html, body {
                 height: auto !important;
                 min-height: 0 !important;

@@ -442,24 +442,28 @@
             const host = document.getElementById('page-scrubber');
             const range = document.getElementById('page-scrubber-range');
             if (!host || !range) return;
+            const setScrubberShown = function (on) {
+                host.style.display = on ? 'block' : 'none';
+                document.body.classList.toggle('tz-scrubber-active', on);
+            };
             // A PDF in Pages mode gets the same scrubber, over its own pages (tzPdfPaging,
             // 10-pdf.js). It had a scroll bar there that did nothing useful and no way to
             // cross the document at a glance (Ed, 2026-09-30).
             if (window.tzPdfActive) {
                 paintChapterMarks();   // hides the marks: a PDF has none
                 const p = (typeof window.tzPdfPaging === 'function') ? window.tzPdfPaging() : null;
-                if (!p) { host.style.display = 'none'; return; }
-                host.style.display = 'block';
+                if (!p) { setScrubberShown(false); return; }
+                setScrubberShown(true);
                 if (_scrubDragging) return;
                 range.max = String(Math.max(0, p.pages - 1));
                 range.value = String(Math.max(0, Math.min(p.page - 1, p.pages - 1)));
                 return;
             }
             if (!isPaginatedLayout() || !PageMap.ensure()) {
-                host.style.display = 'none';
+                setScrubberShown(false);
                 return;
             }
-            host.style.display = 'block';
+            setScrubberShown(true);
             // While a drag is in flight the thumb belongs to the reader: writing a position
             // into it from the view they have not arrived at yet fights their hand.
             if (_scrubDragging) return;

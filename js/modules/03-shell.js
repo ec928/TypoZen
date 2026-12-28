@@ -529,14 +529,24 @@
                 editor.addEventListener('scroll', function () {
                     if (!isPaginatedLayout()) return;
                     if (_selDragging) return;   // mid-selection: see above
-                    // A letter typed at the start of a page's first line, partway through a paragraph: the
-                    // browser scrolls back to the page before. Put right before it is drawn.
-                    if (Date.now() - (window.__tzLastUserEditAt || 0) < 200) ensureCaretVisible(currentActiveBlock);
                     if (window.getProgScrollUntil && Date.now() <= window.getProgScrollUntil()) return;
+                    // #editor.page-mode is overflow-x:hidden, so any non-programmatic scroll came
+                    // from Chromium auto-scrolling for the caret (typing or arrowing across a
+                    // column break). Turn cleanly to the caret's page before it is drawn.
+                    if (editor.isContentEditable) {
+                        const ae = document.activeElement;
+                        if (ae === editor || editor.contains(ae)) {
+                            const s = window.getSelection();
+                            const fb = s && s.focusNode && editor.contains(s.focusNode) ? getAncestorBlock(s.focusNode) : null;
+                            ensureCaretVisible(fb || currentActiveBlock);
+                            if (window.getProgScrollUntil && Date.now() <= window.getProgScrollUntil()) return;
+                        }
+                    }
                     if (_snapTimer) clearTimeout(_snapTimer);
                     _snapTimer = setTimeout(function () {
                         _snapTimer = null;
                         if (!isPaginatedLayout()) return;
+                        if (window.getProgScrollUntil && Date.now() <= window.getProgScrollUntil()) return;
                         if (PageGeometry.snap) {
                             PageGeometry.snap();
                             updatePageIndicator();
@@ -1782,6 +1792,7 @@
             // way out of search mode, the same as the notice's button.
             'statusbar_shown:': function (cmd) {
                 window.__tzStatusBarShown = cmd.endsWith(":1");
+                document.body.classList.toggle('tz-statusbar-shown', window.__tzStatusBarShown);
                 syncSearchModeNotice();
             },
             'clear_search': function () {

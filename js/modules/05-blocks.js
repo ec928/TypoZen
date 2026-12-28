@@ -282,16 +282,18 @@
             // (Ed, 2026-11-26: the view stayed on the old page).
             if (isPaginatedLayout()) {
                 let q = bRect;
-                {
-                    const s = window.getSelection();
-                    if (s && s.rangeCount && block.contains(s.anchorNode)) {
-                        const r = s.getRangeAt(0).cloneRange(); r.collapse(true);
-                        q = r.getClientRects()[0] || bRect;
-                    }
+                const s = window.getSelection();
+                if (s && s.rangeCount && s.focusNode && block.contains(s.focusNode)) {
+                    q = caretBox(s.focusNode, s.focusOffset) || bRect;
                 }
-                // The caret's own page: its paragraph may begin on the one before.
+                // The caret's own page: its paragraph may begin on the one before. Also snap
+                // when Chromium nudged scrollLeft off the page boundary to peek at the next column.
                 const caret = { getBoundingClientRect: function () { return q; } };
-                if (twoColPageOfElement(caret) !== PageGeometry.localIndex()) turnToPageOf(caret);
+                const lp = twoColPageOfElement(caret);
+                const target = lp != null ? Math.min(lp * PageGeometry.stride(), PageGeometry.maxScroll()) : -1;
+                if (lp != null && (lp !== PageGeometry.localIndex() || Math.abs((editor.scrollLeft || 0) - target) > 1)) {
+                    turnToPageOf(caret);
+                }
                 return;
             }
             const margin = 28;   // a little breathing room, not flush against the edge

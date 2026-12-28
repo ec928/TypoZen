@@ -100,6 +100,7 @@
                 const anchor = at >= 0 ? at
                     : (typeof _readingAnchor === 'number' && _readingAnchor >= 0) ? _readingAnchor : 0;
                 root.classList.add('on');
+                document.body.classList.add('tz-print-active');
                 active = true;
                 bindKeys();
                 if (builtKey !== key) {
@@ -119,6 +120,7 @@
                 if (layingOut) { seq++; layingOut = 0; }
                 active = false;
                 root.classList.remove('on');
+                document.body.classList.remove('tz-print-active');
                 if (returnReader && bi >= 0 && DocumentModel.kind === 'epub') {
                     goToModelBlock(bi);
                 }
