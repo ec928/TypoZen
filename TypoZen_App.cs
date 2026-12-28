@@ -45,7 +45,7 @@ namespace TypoZen
         /// with it when the template is prepared for navigation, so a bump here reaches
         /// the file properties and the UI together. Nothing else may hold a copy.
         /// </remarks>
-        internal const string AppVersion = "0.40.13";
+        internal const string AppVersion = "0.40.14";
 
         /// <summary>
         /// Where "Report a problem or suggest a feature" in About goes.
@@ -1104,10 +1104,7 @@ namespace TypoZen
                 {
                     if (!string.IsNullOrEmpty(t.StagedBookFile)
                         && t.StagedBookFile.StartsWith(_privateLoadDir, StringComparison.OrdinalIgnoreCase))
-                    {
-                        t.StagedBookUrl = null;
-                        t.StagedBookFile = null;
-                    }
+                        ClearStagedBook(t);
                 }
                 foreach (string f in Directory.GetFiles(_privateLoadDir))
                 {

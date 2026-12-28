@@ -499,9 +499,15 @@
             return !!(pane && pane.classList.contains('active'));
         }
 
-        window.flushOutlineIfDirty = function() {
+        function flushOutlineIfDirty() {
             if (_outlineDirty && isOutlinePaneVisible()) updateOutline();
-        };
+        }
+
+        function setSidebarCollapsed(collapsed) {
+            if (!sidebar) return;
+            sidebar.classList.toggle('collapsed', !!collapsed);
+            if (!collapsed) flushOutlineIfDirty();
+        }
 
         window.syncOutlineSelection = function(forceScroll, fromScroll) {
             if (!outlineList || !outlineList.offsetParent) return; // Not visible
@@ -592,13 +598,14 @@
 
         function sourceOutlineKind() {
             const ext = String((state && state.docExt) || '').toLowerCase();
-            if (!ext || /^(md|markdown|mdown|mkd|mkdn|mdwn|mdtxt|mdtext|txt)$/.test(ext)) return 'markdown';
+            if (!ext) return 'markdown';
             const lang = window.CODE_LANGUAGES ? window.CODE_LANGUAGES[ext] : null;
-            if (lang === 'xml' || /^(xml|xaml|axaml|html|htm|svg|csproj|props|targets|config|resx|xsd|plist)$/.test(ext)) return 'markup';
-            if (lang === 'json' || /^(json|jsonc)$/.test(ext)) return 'json';
+            if (lang === 'xml') return 'markup';
+            if (lang === 'json') return 'json';
+            if (lang === 'clike') return 'code';
             if (/^(py|pyw)$/.test(ext)) return 'python';
             if (/^(ps1|psm1|psd1|sh|bash|zsh)$/.test(ext)) return 'script';
-            if (lang === 'clike' || /^(cs|js|mjs|cjs|ts|tsx|jsx|java|c|h|cpp|hpp|cc|go|rs|swift|kt|php|rb|css|scss|less)$/.test(ext)) return 'code';
+            if (/^(rb|scss|less)$/.test(ext)) return 'code';
             return 'markdown';
         }
 
@@ -922,7 +929,7 @@
         /** The sidebar opened, and kept open, on one of its tabs. */
         function openSidebarOn(tab) {
             if (!sidebar) return;
-            sidebar.classList.remove('collapsed');
+            setSidebarCollapsed(false);
             postSidebarState();
             switchTab(tab);
         }
@@ -943,7 +950,7 @@
             if (tab !== 'outline' && tab !== 'search' && tab !== 'marks') tab = 'outline';
             if (tab === 'outline') {
                 setTimeout(function() {
-                    if (typeof flushOutlineIfDirty === 'function') flushOutlineIfDirty();
+                    flushOutlineIfDirty();
                     if (typeof syncOutlineSelection === 'function') syncOutlineSelection(true);
                 }, 10);
             }
@@ -988,7 +995,7 @@
             document.querySelectorAll('.tab-pane').forEach(p => {
                 p.classList.toggle('active', p.id === 'tab-' + tab);
             });
-            if (tab === 'outline' && typeof flushOutlineIfDirty === 'function') flushOutlineIfDirty();
+            if (tab === 'outline') flushOutlineIfDirty();
             // Remember Outline vs Search across restarts (global pref, not per tab).
             scheduleSavePreferences();
         };

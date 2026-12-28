@@ -22,9 +22,8 @@
                 // Only when the prefs say: page load applies an empty set before the host's
                 // arrive, and reopening here undid a new install's closed sidebar (2026-12-06).
                 if (v === undefined) return;
-                sidebar.classList.toggle('collapsed', !!v);
+                setSidebarCollapsed(!!v);
                 if (v) postMsg('sidebar_state:0');
-                else if (typeof flushOutlineIfDirty === 'function') flushOutlineIfDirty();
             }],
             ['focusMode', () => !!state.focusMode, v => {
                 state.focusMode = !!v;

@@ -260,18 +260,38 @@ namespace TypoZen
             return (ReadIfThere(path) ?? "").Split(new[] { "\r\n", "\n" }, StringSplitOptions.RemoveEmptyEntries);
         }
 
-        private HostPrefs LoadHostPrefs() { return new HostPrefs(ReadIfThere(PrefsPath())); }
+        private HostPrefs _cachedHostPrefs;
+        private string _cachedPrefsPath;
+        private long _cachedPrefsTicks = long.MinValue;
+
+        private HostPrefs LoadHostPrefs()
+        {
+            string path = PrefsPath();
+            long ticks = File.Exists(path) ? File.GetLastWriteTimeUtc(path).Ticks : 0;
+            if (_cachedHostPrefs != null && ticks == _cachedPrefsTicks
+                && string.Equals(_cachedPrefsPath, path, StringComparison.OrdinalIgnoreCase))
+                return _cachedHostPrefs;
+            var p = new HostPrefs(ReadIfThere(path));
+            _cachedHostPrefs = p;
+            _cachedPrefsPath = path;
+            _cachedPrefsTicks = ticks;
+            return p;
+        }
 
         /// <summary>The only way settings.json is written: read it, change it, write it whole.</summary>
         private void ChangePrefs(Action<HostPrefs> change)
         {
             try
             {
-                var p = LoadHostPrefs();
+                string path = PrefsPath();
+                var p = new HostPrefs(ReadIfThere(path));
                 change(p);
-                WriteKept(PrefsPath(), p.ToJson());
+                WriteKept(path, p.ToJson());
+                _cachedHostPrefs = p;
+                _cachedPrefsPath = path;
+                _cachedPrefsTicks = File.Exists(path) ? File.GetLastWriteTimeUtc(path).Ticks : 0;
             }
-            catch (Exception ex) { LogFault("settings", ex); }
+            catch (Exception ex) { _cachedHostPrefs = null; LogFault("settings", ex); }
         }
 
         /// <summary>The page's own settings (save_prefs:), or null: just the file on screen.</summary>

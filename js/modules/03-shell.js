@@ -1561,7 +1561,7 @@
                 _sidebarEdgeCloseTimer = setTimeout(function () {
                     _sidebarEdgeCloseTimer = null;
                     if (_pointerOverSidebar || !_sidebarEdgeOnly) return;
-                    sidebar.classList.add('collapsed');
+                    setSidebarCollapsed(true);
                     _sidebarEdgeOnly = false;
                 }, 220);
             });
@@ -2182,13 +2182,12 @@
                 // state must pin it, not slam it shut.
                 if (!sidebar) return;
                 if (sidebar.classList.contains('collapsed')) {
-                    sidebar.classList.remove('collapsed');
+                    setSidebarCollapsed(false);
                     postSidebarState();
-                    if (typeof flushOutlineIfDirty === 'function') flushOutlineIfDirty();
                 } else if (_sidebarEdgeOnly) {
                     postSidebarState(); // keep open, pin permanently
                 } else {
-                    sidebar.classList.add('collapsed');
+                    setSidebarCollapsed(true);
                     postSidebarState();
                 }
                 viewFlagsChanged();
@@ -2203,9 +2202,8 @@
                         _sidebarEdgeCloseTimer = null;
                     }
                     if (!sidebar.classList.contains('collapsed')) return; // already open (pinned)
-                    sidebar.classList.remove('collapsed');
+                    setSidebarCollapsed(false);
                     _sidebarEdgeOnly = true;
-                    if (typeof flushOutlineIfDirty === 'function') flushOutlineIfDirty();
                 } else {
                     if (!_sidebarEdgeOnly) return; // pinned open stays open
                     // Host leave-hot-zone: keep open while the pointer is still on the bar.
@@ -2218,7 +2216,7 @@
                     _sidebarEdgeCloseTimer = setTimeout(function () {
                         _sidebarEdgeCloseTimer = null;
                         if (!_sidebarEdgeOnly || _pointerOverSidebar) return;
-                        sidebar.classList.add('collapsed');
+                        setSidebarCollapsed(true);
                         _sidebarEdgeOnly = false;
                     }, 180);
                 }
@@ -2256,7 +2254,7 @@
                         if (liveCaret >= 1) savedSticky = liveCaret;
                     }
                     if (window.markProgrammaticScroll) window.markProgrammaticScroll(800);
-                    sidebar.classList.remove('collapsed');
+                    setSidebarCollapsed(false);
                     postSidebarState();
                     if (savedSticky !== null && savedSticky >= 1) {
                         rememberStickyLine(savedSticky);
@@ -2289,7 +2287,7 @@
                 } else {
                     const savedStickyClose = (_stickyLineCache | 0);
                     if (window.markProgrammaticScroll) window.markProgrammaticScroll(800);
-                    sidebar.classList.add('collapsed');
+                    setSidebarCollapsed(true);
                     postSidebarState();
                     if (savedStickyClose !== null && savedStickyClose >= 1) {
                         rememberStickyLine(savedStickyClose);

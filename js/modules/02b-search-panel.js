@@ -101,7 +101,7 @@
             // would race the reassert loop below. One owner of the caret, this one.
             {
                 if (sidebar && sidebar.classList.contains('collapsed')) {
-                    sidebar.classList.remove('collapsed');
+                    setSidebarCollapsed(false);
                     postSidebarState();
                 }
                 const pane = document.getElementById('tab-search');

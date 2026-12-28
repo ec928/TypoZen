@@ -572,28 +572,20 @@
             const map = {};
             if (DocumentModel.kind !== 'epub') return map;
             const re = /\b(?:id|name)\s*=\s*(?:"([^"]+)"|'([^']+)'|([^\s>]+))/gi;
+            const add = function (id, idx) {
+                if (!id) return;
+                if (!Object.prototype.hasOwnProperty.call(map, id)) map[id] = [];
+                map[id].push(idx);
+            };
             const blocks = DocumentModel.blocks;
             for (let i = 0; i < blocks.length; i++) {
                 const r = blocks[i].raw;
                 if (!r || r.indexOf('=') < 0) continue;
                 let m;
                 re.lastIndex = 0;
-                while ((m = re.exec(r))) {
-                    const id = m[1] || m[2] || m[3];
-                    if (!id) continue;
-                    if (!Object.prototype.hasOwnProperty.call(map, id)) map[id] = [];
-                    map[id].push(i);
-                }
+                while ((m = re.exec(r))) add(m[1] || m[2] || m[3], i);
                 const tzIds = r.match(/\bdata-tz-ids="([^"]+)"/);
-                if (tzIds) {
-                    const extra = tzIds[1].split(/\s+/);
-                    for (let j = 0; j < extra.length; j++) {
-                        const eid = extra[j];
-                        if (!eid) continue;
-                        if (!Object.prototype.hasOwnProperty.call(map, eid)) map[eid] = [];
-                        map[eid].push(i);
-                    }
-                }
+                if (tzIds) tzIds[1].split(/\s+/).forEach(function (eid) { add(eid, i); });
             }
             return map;
         }

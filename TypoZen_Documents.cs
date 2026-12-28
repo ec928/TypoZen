@@ -278,14 +278,7 @@ namespace TypoZen
             bool shownInMain = tab == TabOn(_mainHost);
             int at = _tabs.IndexOf(tab);
             _tabs.Remove(tab);
-            if (!string.IsNullOrEmpty(tab.StagedBookFile))
-            {
-                string staged = tab.StagedBookFile;
-                tab.StagedBookFile = null;
-                tab.StagedBookUrl = null;
-                if (!_tabs.Exists(t => string.Equals(t.StagedBookFile, staged, StringComparison.OrdinalIgnoreCase)))
-                    SafeFile.Delete(staged);
-            }
+            ClearStagedBook(tab, deleteIfUnshared: true);
             if (DockedTabCount() == 0) AddTab();
             if (tab != active)
             {
@@ -675,6 +668,18 @@ namespace TypoZen
                 : payload.Replace("https://localbooks/", "https://" + BookHostName() + "/");
         }
 
+        /// <summary>Clear a tab's cached staged book URL/file, optionally deleting the temp file if unshared.</summary>
+        private void ClearStagedBook(DocTab tab, bool deleteIfUnshared = false)
+        {
+            if (tab == null) return;
+            string staged = tab.StagedBookFile;
+            tab.StagedBookUrl = null;
+            tab.StagedBookFile = null;
+            if (deleteIfUnshared && !string.IsNullOrEmpty(staged)
+                && !_tabs.Exists(t => string.Equals(t.StagedBookFile, staged, StringComparison.OrdinalIgnoreCase)))
+                SafeFile.Delete(staged);
+        }
+
         /// <summary>
         /// Reuse a tab's previously staged book JSON URL when the file, privacy host, and
         /// staged file on disk are all unchanged.
@@ -833,8 +838,7 @@ namespace TypoZen
             Dispatcher.BeginInvoke(new Action(() =>
             {
                 if (tab != ActiveTab()) return;
-                tab.StagedBookUrl = null;
-                tab.StagedBookFile = null;
+                ClearStagedBook(tab);
                 InvalidateEnginePageLoad();
                 ShowTab(tab);
             }), DispatcherPriority.Normal);
