@@ -457,13 +457,13 @@
                         <ColumnDefinition Width="Auto"/>
                     </Grid.ColumnDefinitions>
                     <StackPanel x:Name="libraryPinHost" Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Stretch" Margin="0">
-                        <Border x:Name="btnLibraryPin" Width="30" Height="24" CornerRadius="5"
+                        <Border x:Name="btnLibraryPin" Width="30" Height="24"
                                 Background="Transparent" BorderBrush="Transparent" BorderThickness="0"
                                 VerticalAlignment="Center" Margin="0,0,0,1" Cursor="Hand" SnapsToDevicePixels="True"
                                 ToolTip="Library (Ctrl+L)" AutomationProperties.Name="Library">
                             <Grid>
-                                <Border x:Name="libraryPinAccent" Height="12" VerticalAlignment="Top" BorderThickness="0,2,0,0"
-                                        CornerRadius="7,7,0,0" Margin="-1,-1,-1,0" IsHitTestVisible="False"
+                                <Border x:Name="libraryPinAccent" VerticalAlignment="Top" BorderThickness="0,2,0,0"
+                                        Margin="-1,-1,-1,0" IsHitTestVisible="False"
                                         Visibility="Collapsed"/>
                                 <TextBlock x:Name="libraryPinIcon" Text="&#xE8F1;"
                                            FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="13"

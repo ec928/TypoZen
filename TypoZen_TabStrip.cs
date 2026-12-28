@@ -31,7 +31,6 @@ namespace TypoZen
                     pin.ClearValue(FrameworkElement.HeightProperty);
                     pin.VerticalAlignment = VerticalAlignment.Stretch;
                     pin.Margin = new Thickness(0);
-                    pin.CornerRadius = new CornerRadius(7, 7, 0, 0);
                     pin.Background = _tabLook.TabBg;
                     pin.BorderBrush = _tabLook.Border;
                     pin.BorderThickness = new Thickness(1, 1, 1, 0);
@@ -41,7 +40,6 @@ namespace TypoZen
                     pin.Height = 24;
                     pin.VerticalAlignment = VerticalAlignment.Center;
                     pin.Margin = new Thickness(0, 0, 0, 1);
-                    pin.CornerRadius = new CornerRadius(5);
                     pin.Background = Brushes.Transparent;
                     pin.BorderBrush = Brushes.Transparent;
                     pin.BorderThickness = new Thickness(0);
@@ -405,6 +403,7 @@ namespace TypoZen
         }
 
         /// <summary>The same tab in the strip and on top of a detached window, with its close button and its menu.</summary>
+        /// <remarks>Square corners and a flat bar, in both windows (Ed, 2026-12-28).</remarks>
         /// <param name="room">The most its name may have.</param>
         /// <param name="look">The colours of the window it is in. On a detached one it is its name under a flat bar, with nothing behind it.</param>
         private Border TabLook(DocTab tab, bool active, double room, HostChromePalette look)
@@ -412,12 +411,10 @@ namespace TypoZen
             IDocSurfaceHost host = tab.DetachedHost;        // null: the main window, which may not have its own yet
             double side = active ? ActiveTabSide : TabSide;
             SolidColorBrush behind = host != null ? look.Bg : active ? look.TabBg : look.TabHover;
-            // With its edge of 1 the tab you are in has its name level with the others'; alone on a detached window, with the buttons.
-            double above = !active ? 3 : host != null ? 4 : 2;
+            double above = active ? 2 : 3;      // the tab you are in has an edge of 1: its name is level with the others'
             var chip = new Border
             {
                 Height = active ? TabHeight + 5 : TabHeight,
-                CornerRadius = host != null ? new CornerRadius(0) : active ? new CornerRadius(7, 7, 0, 0) : new CornerRadius(6),
                 Padding = active ? new Thickness(side - 1, above, side - 1, 4) : new Thickness(side, above, side, 3),
                 BorderThickness = active ? new Thickness(1, 1, 1, 0) : new Thickness(0),
                 BorderBrush = host != null ? Brushes.Transparent : look.Border,
@@ -507,13 +504,11 @@ namespace TypoZen
 
             var all = new Grid();
             all.Children.Add(row);
-            if (active)     // the accent, along the top and round its corners
+            if (active)     // the accent, flat along the top
                 all.Children.Add(new Border
                 {
-                    Height = 12,
                     VerticalAlignment = VerticalAlignment.Top,
                     Margin = new Thickness(-side, -above - 1, -side, 0),
-                    CornerRadius = chip.CornerRadius,
                     BorderThickness = new Thickness(0, 2, 0, 0),
                     BorderBrush = look.Accent,
                     IsHitTestVisible = false

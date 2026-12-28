@@ -45,7 +45,7 @@ namespace TypoZen
         /// with it when the template is prepared for navigation, so a bump here reaches
         /// the file properties and the UI together. Nothing else may hold a copy.
         /// </remarks>
-        internal const string AppVersion = "0.40.5";
+        internal const string AppVersion = "0.40.6";
 
         /// <summary>
         /// Where "Report a problem or suggest a feature" in About goes.
@@ -1997,8 +1997,7 @@ namespace TypoZen
                 bool max = this.WindowState == WindowState.Maximized;
                 double m = 6;
                 if (max) m = MaximizedOverhang(this);
-                // 4 above the tabs, and none on a maximized window: the top of the screen is theirs (Ed, 2026-12-28).
-                root.Margin = new Thickness(m, max ? m : 4, m, m);
+                root.Margin = new Thickness(m, max ? m : TabGap, m, m);
                 SetCaptionHeight();
                 // The strip below the status bar is the bar's own colour, so it counts as the
                 // room under its text: 6 above, 7 below (Ed, 2026-12-26). Maximized, none of it shows.
@@ -7367,7 +7366,8 @@ namespace TypoZen
         }
 
         // Full caption with tab chips vs slim strip (drag + min/max/close only).
-        private const double CaptionHeightExpanded = 27;        // the names of the tabs are in line with the window's buttons
+        internal const double TabGap = 4;      // above the tabs, main window or detached; none on a maximized one (Ed, 2026-12-28)
+        internal const double CaptionHeightExpanded = 27;        // the names of the tabs are in line with the window's buttons
         private const double CaptionHeightCollapsed = 24;
 
         private double ChromeHeight()

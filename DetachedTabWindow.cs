@@ -363,7 +363,7 @@ namespace TypoZen
         private const int WM_MOVING = 0x0216;
         private const int WM_NCLBUTTONDOWN = 0x00A1;
         private const int HTCAPTION = 2;
-        private const double ResizeInset = 6, LineHeight = 31;     // the tab's (TabLook)
+        private const double ResizeInset = 6;
 
         [StructLayout(LayoutKind.Sequential)]
         private struct POINT { public int X; public int Y; }
@@ -464,10 +464,7 @@ namespace TypoZen
             _buttons = new Border
             {
                 Child = buttons,
-                Height = LineHeight,
-                Padding = new Thickness(4, 1, 4, 0),
-                HorizontalAlignment = HorizontalAlignment.Right,
-                VerticalAlignment = VerticalAlignment.Bottom
+                HorizontalAlignment = HorizontalAlignment.Right
             };
             // In line with the text, and clear of the window's round corner.
             _tabHolder = new Border { Margin = new Thickness(8, 0, 0, 0), HorizontalAlignment = HorizontalAlignment.Left };
@@ -477,7 +474,7 @@ namespace TypoZen
             var line = new Grid();
             line.Children.Add(_buttons);
             line.Children.Add(_tabHolder);
-            _titleBar = new Border { Height = LineHeight, Child = line };
+            _titleBar = new Border { Child = line };
             WindowChrome.SetIsHitTestVisibleInChrome(_tabHolder, true);
             _titleBar.MouseEnter += (s, e) => UpdateTopLine();
             _titleBar.MouseLeave += (s, e) => UpdateTopLine();
@@ -494,7 +491,8 @@ namespace TypoZen
 
             // The inset (UpdateMaximizeState) leaves a WPF strip outside the WebView HWND so
             // WindowChrome resize edge hits work identically to TypoZenWindow.
-            _contentFrame = new Border { Child = _slot.Visual };
+            // Its colour goes 1 up over the line: both can end inside a pixel, and what is behind the window shone through.
+            _contentFrame = new Border { Child = _slot.Visual, Margin = new Thickness(0, -1, 0, 0) };
 
             var root = _root = new Grid();
             root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
@@ -680,7 +678,11 @@ namespace TypoZen
             _btnMax.Content = max ? "\uE923" : "\uE922";
             _btnMax.ToolTip = max ? "Restore" : "Maximize";
             _root.Margin = new Thickness(max ? TypoZenWindow.MaximizedOverhang(this) : 0);
-            _contentFrame.Padding = max ? new Thickness(0) : new Thickness(ResizeInset, 0, ResizeInset, ResizeInset);
+            // The tab and the buttons stand where the main window's do.
+            double gap = max ? 0 : TypoZenWindow.TabGap;
+            _titleBar.Padding = new Thickness(0, gap, max ? 0 : ResizeInset, 0);
+            _titleBar.Height = gap + TypoZenWindow.CaptionHeightExpanded;
+            _contentFrame.Padding = max ? new Thickness(0, 1, 0, 0) : new Thickness(ResizeInset, 1, ResizeInset, ResizeInset);
             UpdateTopLine();
         }
 
