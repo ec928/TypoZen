@@ -503,13 +503,15 @@
             if (_outlineDirty && isOutlinePaneVisible()) updateOutline();
         };
 
-        window.syncOutlineSelection = function(forceScroll) {
+        window.syncOutlineSelection = function(forceScroll, fromScroll) {
             if (!outlineList || !outlineList.offsetParent) return; // Not visible
             let targetEl = null;
             let moved = false;
 
             if (state.mode === 'source') {
-                const curLine = (_lastCaretLine > 0 ? _lastCaretLine : (sourceEditor && sourceEditor.topLine ? sourceEditor.topLine() : 1)) | 0;
+                const curLine = (fromScroll && sourceEditor && sourceEditor.topLine
+                    ? sourceEditor.topLine()
+                    : (_lastCaretLine > 0 ? _lastCaretLine : (sourceEditor && sourceEditor.topLine ? sourceEditor.topLine() : 1))) | 0;
                 const items = outlineList.querySelectorAll('.outline-item[data-line]');
                 let targetLine = -1;
                 for (let i = 0; i < items.length; i++) {
@@ -727,7 +729,7 @@
                         item.onclick = function () {
                             captureReturnJump();
                             _lastCaretLine = line1Based;
-                            goToModelBlock(modelLocationFromDocumentLine(line1Based).blockIndex, { line: line1Based });
+                            goToModelBlock(0, { line: line1Based });
                             if (typeof syncOutlineSelection === 'function') syncOutlineSelection(false);
                         };
                         frag.appendChild(item);
@@ -1027,6 +1029,7 @@
         }
 
         async function generateExportHtml() {
+            if (typeof syncModelFromSourceIfDirty === 'function') syncModelFromSourceIfDirty();
             // The model is the document. editor.innerHTML is a window under
             // virtualisation or page windowing — the same projection Print refuses
             // and Copy already answers from DocumentModel.

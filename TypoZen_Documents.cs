@@ -260,7 +260,7 @@ namespace TypoZen
                 if (!active)
                 {
                     RebuildTabStrip();
-                    PersistTabSession();
+                    SaveSessionSoon();
                 }
             }
             finally { EndTabOp(); }
@@ -278,6 +278,14 @@ namespace TypoZen
             bool shownInMain = tab == TabOn(_mainHost);
             int at = _tabs.IndexOf(tab);
             _tabs.Remove(tab);
+            if (!string.IsNullOrEmpty(tab.StagedBookFile))
+            {
+                string staged = tab.StagedBookFile;
+                tab.StagedBookFile = null;
+                tab.StagedBookUrl = null;
+                if (!_tabs.Exists(t => string.Equals(t.StagedBookFile, staged, StringComparison.OrdinalIgnoreCase)))
+                    SafeFile.Delete(staged);
+            }
             if (DockedTabCount() == 0) AddTab();
             if (tab != active)
             {

@@ -21,9 +21,7 @@ Three lines for Markdown and text, a size smaller, as that symbol fills its squa
 
 ## Left open by the second reading of the app (2026-12-27)
 
-- **A book's contents entry for a section goes to the chapter's top when the id is on a box round the section** (`<section id="s2">`, usual in ePub 3).
-  The box is split into its lines (`bookBlocksFromHtml`) and its id goes with it. An id on a heading, a paragraph or a link works (0.40.0). Give the box's id
-  to its first line as `data-id`, which `buildBookAnchorIndex` already reads; check first that marks do not compare that line's markup.
+- **A book's contents entry for a section goes to the chapter's top when the id is on a box round the section** (`<section id="s2">`, usual in ePub 3) — **fixed** (`0.40.13`, `bookBlocksFromHtml` preserves unwrapped wrapper `id`s via `data-tz-ids` and `buildBookAnchorIndex` indexes them).
 - **A bookmark made on a line already edited is lost if the edits are then thrown away.** Its words were never in the file, and
   guessing the line it came from could put it on the wrong one: left as it is, shown as not found.
 

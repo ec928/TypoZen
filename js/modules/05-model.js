@@ -273,6 +273,23 @@
             overscan: 40,
             /** Per-block pixel heights for virt scroll mapping (null = rebuild). */
             blockHeights: null,
+            /** Lazily built Int32Array(blocks.length + 1) of 1-based start lines (null = rebuild). */
+            _lineStarts: null,
+            invalidateLineStarts: function () { this._lineStarts = null; },
+            lineStarts: function () {
+                const n = this.blocks.length;
+                if (this._lineStarts && this._lineStarts.length === n + 1) return this._lineStarts;
+                const arr = new Int32Array(n + 1);
+                const book = this.kind === 'epub';
+                let line = 1;
+                arr[0] = 1;
+                for (let i = 0; i < n; i++) {
+                    line += linesInBlockRaw(book ? this.blockText(i) : (this.blocks[i] ? this.blocks[i].raw : ''));
+                    arr[i + 1] = line;
+                }
+                this._lineStarts = arr;
+                return arr;
+            },
 
             /**
              * What a block's `raw` holds: 'markdown' or 'epub'.
@@ -346,6 +363,8 @@
                     });
                 }
                 this.invalidateHeights();
+                this.invalidateLineStarts();
+                _sourceModelDirty = false;
                 // The empty-scratch-tab hint is definitionally wrong now.
                 //
                 // syncScratchEmpty() already declines to set it on a book, but nothing on
@@ -378,6 +397,8 @@
                     this.blocks.push({ id: this._nextId++, raw: '' });
                 }
                 this.blockHeights = null;
+                this.invalidateLineStarts();
+                _sourceModelDirty = false;
                 return this;
             },
 
@@ -402,7 +423,11 @@
                     coerceBlockRaw(raw);
                 const prev = this.blocks[index].raw;
                 this.blocks[index].raw = next;
-                if (next !== prev) { warmPageChunkChanged(index); markedLineChanged(index, prev); }
+                if (next !== prev) {
+                    warmPageChunkChanged(index);
+                    markedLineChanged(index, prev);
+                    if (this._lineStarts && linesInBlockRaw(next) !== linesInBlockRaw(prev)) this.invalidateLineStarts();
+                }
                 // Only discard a measured height when the text actually CHANGED.
                 // mountVirtWindow() calls syncMountedToModel() on every scroll frame,
                 // which lands here for every mounted block with identical text. Always
@@ -462,6 +487,8 @@
                     this.blocks.push({ id: this._nextId++, raw: '' });
                 }
                 this.blockHeights = null;
+                this.invalidateLineStarts();
+                _sourceModelDirty = false;
             },
 
             shouldVirtualize: function () {
@@ -630,6 +657,7 @@
                     this.shiftMountedModelIndices(newIdx, 1);
                 }
                 this.spliceHeights(newIdx, 0, [item.raw]);
+                this.invalidateLineStarts();
                 return newIdx;
             },
 
@@ -647,6 +675,7 @@
                         .concat(items.map(function (b) { return self.estimateBlockHeight(b.raw); }), this.blockHeights.slice(at));
                 }
                 this.shiftMountedModelIndices(at, items.length);
+                this.invalidateLineStarts();
                 return index + items.length;
             },
 
@@ -655,11 +684,13 @@
                 if (this.blocks.length <= 1) {
                     this.blocks[0].raw = '';
                     this.invalidateHeights();
+                    this.invalidateLineStarts();
                     return;
                 }
                 this.blocks.splice(index, 1);
                 this.shiftMountedModelIndices(index + 1, -1);
                 this.spliceHeights(index, 1, null);
+                this.invalidateLineStarts();
             },
 
             /** Remove a range of block indices [from, to] inclusive. */
@@ -670,6 +701,7 @@
                 if (from > to) return;
                 if (from === 0 && to === this.blocks.length - 1) {
                     this.blocks = [{ id: this._nextId++, raw: '' }];
+                    this.invalidateLineStarts();
                     return;
                 }
                 this.blocks.splice(from, to - from + 1);
@@ -679,8 +711,19 @@
                     this.blocks.push({ id: this._nextId++, raw: '' });
                     this.invalidateHeights();
                 }
+                this.invalidateLineStarts();
             }
         };
+
+        let _sourceModelDirty = false;
+        /** Sync DocumentModel from sourceEditor lazily when a consumer needs Preview blocks. */
+        function syncModelFromSourceIfDirty() {
+            if (!_sourceModelDirty || state.mode !== 'source' || !sourceEditor) return;
+            _sourceModelDirty = false;
+            try { DocumentModel.fromMarkdown(sourceEditor.value); } catch (eS) {
+                window.tzLogException('fromMarkdown syncModelFromSource', eS);
+            }
+        }
 
         let _virtScrollBound = false;
         let _virtScrollRaf = null;

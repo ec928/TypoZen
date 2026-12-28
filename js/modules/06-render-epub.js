@@ -584,6 +584,16 @@
                     if (!Object.prototype.hasOwnProperty.call(map, id)) map[id] = [];
                     map[id].push(i);
                 }
+                const tzIds = r.match(/\bdata-tz-ids="([^"]+)"/);
+                if (tzIds) {
+                    const extra = tzIds[1].split(/\s+/);
+                    for (let j = 0; j < extra.length; j++) {
+                        const eid = extra[j];
+                        if (!eid) continue;
+                        if (!Object.prototype.hasOwnProperty.call(map, eid)) map[eid] = [];
+                        map[eid].push(i);
+                    }
+                }
             }
             return map;
         }
@@ -677,6 +687,19 @@
                 });
                 end();
             };
+            const stampBlockId = function (frag, id) {
+                if (!id || !frag) return frag;
+                const safe = String(id).replace(/"/g, '&quot;');
+                const existing = frag.match(/\bdata-tz-ids="([^"]*)"/);
+                if (existing) {
+                    if (existing[1].split(/\s+/).indexOf(safe) >= 0) return frag;
+                    return frag.replace(/\bdata-tz-ids="([^"]*)"/, 'data-tz-ids="' + existing[1] + ' ' + safe + '"');
+                }
+                const gt = frag.indexOf('>');
+                if (gt <= 0) return frag;
+                const pos = frag.charCodeAt(gt - 1) === 47 ? gt - 1 : gt;
+                return frag.slice(0, pos) + ' data-tz-ids="' + safe + '"' + frag.slice(pos);
+            };
             const push = function (el, depth) {
                 const kids = el.children;
                 // Descend through pure wrappers. Depth is capped because a book that nests
@@ -685,20 +708,25 @@
                 // Also descend a single wrapper (Calibre often wraps a whole chapter in one
                 // DIV with one child DIV) and oversized containers with a few children —
                 // one enormous block defeats pagination and page windowing.
+                const unwrap = function (fn) {
+                    const start = out.length;
+                    fn();
+                    if (el.id && out.length > start) out[start] = stampBlockId(out[start], el.id);
+                };
                 const tagOk = WRAP.test(el.tagName);
                 if (depth < 4 && tagOk && kids.length === 1 && WRAP.test(kids[0].tagName)) {
-                    push(kids[0], depth + 1);
+                    unwrap(function () { push(kids[0], depth + 1); });
                     return;
                 }
                 if (depth < 3 && tagOk && kids.length > 3) {
-                    parts(el, depth);
+                    unwrap(function () { parts(el, depth); });
                     return;
                 }
                 // The text length only decides this last case, so it is measured only here.
                 // It used to be read for every element visited -- a full walk and a string
                 // for each of an omnibus's 45,000 paragraphs, used for none of them.
                 if (depth < 3 && tagOk && kids.length >= 2 && (el.textContent || '').length > 8000) {
-                    parts(el, depth);
+                    unwrap(function () { parts(el, depth); });
                     return;
                 }
                 const frag = el.outerHTML;
@@ -2781,8 +2809,8 @@
             // Stage B: DocumentModel is save authority after flush / source read.
             if (state.mode === 'source') {
                 const v = sourceEditor ? sourceEditor.value : '';
-                try { DocumentModel.fromMarkdown(v); } catch (eS) {
-                    window.tzLogException('fromMarkdown getMarkdownContent', eS);
+                if (opts && opts.flushActive === true && typeof syncModelFromSourceIfDirty === 'function') {
+                    syncModelFromSourceIfDirty();
                 }
                 return v;
             }

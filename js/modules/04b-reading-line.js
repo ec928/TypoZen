@@ -103,18 +103,10 @@
          * 1-based line of the first line of model block `blockIndex` (0-based).
          */
         function modelBlockStartLine(blockIndex) {
-            if (!DocumentModel.blocks) return 1;
-            let line = 1;
-            const n = Math.min(blockIndex | 0, DocumentModel.blocks.length);
-            // A book's raw is HTML, so counting newlines in it measures the markup rather
-            // than the reading position -- and everything that navigates by line then lands
-            // somewhere unrelated. Its text is what a line means here.
-            const book = DocumentModel.kind === 'epub';
-            for (let i = 0; i < n; i++) {
-                line += book ? linesInBlockRaw(DocumentModel.blockText(i))
-                             : linesInBlockRaw(DocumentModel.blocks[i] ? DocumentModel.blocks[i].raw : '');
-            }
-            return line;
+            if (!DocumentModel.blocks || !DocumentModel.blocks.length) return 1;
+            const starts = DocumentModel.lineStarts();
+            const n = Math.max(0, Math.min(blockIndex | 0, DocumentModel.blocks.length));
+            return starts[n];
         }
 
         /**
@@ -212,23 +204,20 @@
             const blocks = DocumentModel.blocks
                 ? DocumentModel.blocks : [];
             if (!blocks.length) return { blockIndex: 0, within: 0 };
-            // The inverse of modelBlockStartLine, and it has to measure the same thing: a
-            // book's lines are its text. Counting newlines in the markup instead sent every
-            // line-based restore to an unrelated block.
-            const book = DocumentModel.kind === 'epub';
-            const linesOf = function (bi) {
-                return linesInBlockRaw(book ? DocumentModel.blockText(bi) : blocks[bi].raw);
-            };
-            let remaining = Math.max(1, line1Based | 0);
-            for (let bi = 0; bi < blocks.length; bi++) {
-                const bl = linesOf(bi);
-                if (remaining <= bl) {
-                    return { blockIndex: bi, within: remaining - 1 };
-                }
-                remaining -= bl;
+            const starts = DocumentModel.lineStarts();
+            const target = Math.max(1, line1Based | 0);
+            const total = starts[blocks.length] - 1;
+            if (target >= total) {
+                const last = blocks.length - 1;
+                return { blockIndex: last, within: Math.max(0, starts[last + 1] - starts[last] - 1) };
             }
-            const last = blocks.length - 1;
-            return { blockIndex: last, within: Math.max(0, linesOf(last) - 1) };
+            let lo = 0, hi = blocks.length - 1;
+            while (lo < hi) {
+                const mid = (lo + hi + 1) >> 1;
+                if (starts[mid] <= target) lo = mid;
+                else hi = mid - 1;
+            }
+            return { blockIndex: lo, within: target - starts[lo] };
         }
 
         /**

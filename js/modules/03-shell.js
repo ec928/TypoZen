@@ -238,12 +238,12 @@
                 window.__tzLastUserEditAt = Date.now();
                 rememberStickyFromSourceIfFocused();
                 resizeSourceEditor();
-                try { DocumentModel.fromMarkdown(sourceEditor.value); } catch (eM) {
-                    window.tzLogException('fromMarkdown source input', eM);
-                }
+                // Defer full Markdown block parsing until Preview / save / marks need it;
+                // parsing thousands of lines on every keypress made huge code files sluggish.
+                _sourceModelDirty = true;
                 rereadMarksSoon();
                 HistoryManager.snapshot();
-                updateStatsNow();
+                updateStats(true);
                 if (!updateStats._outlineTimer) {
                     updateStats._outlineTimer = setTimeout(() => {
                         updateStats._outlineTimer = null;
@@ -264,10 +264,17 @@
             });
             // Scroll without caret move: freeze sticky to viewport so Source→Preview
             // does not land on a stale caret line hundreds of rows away.
+            let _srcOutlineScrollTimer = null;
             sourceEditor.addEventListener('scroll', function () {
                 if (state.mode !== 'source') return;
                 const viewLine = hardLineFromSourceScrollTop();
                 if (viewLine >= 1) rememberStickyLine(viewLine);
+                if (!_srcOutlineScrollTimer && typeof syncOutlineSelection === 'function') {
+                    _srcOutlineScrollTimer = setTimeout(function () {
+                        _srcOutlineScrollTimer = null;
+                        if (state.mode === 'source') syncOutlineSelection(false, true);
+                    }, 120);
+                }
             }, { passive: true });
             sourceEditor.addEventListener('keydown', onSourceKey);
 

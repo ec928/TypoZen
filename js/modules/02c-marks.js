@@ -417,6 +417,7 @@
             clearTimeout(_marksReread);
             _marksReread = setTimeout(function () {
                 if (gen !== window.__shownGen || state.mode !== 'source') return;
+                if (typeof syncModelFromSourceIfDirty === 'function') syncModelFromSourceIfDirty();
                 invalidateMarkCaches();
                 resolveMarksAfterDocumentLoad();
                 if (_marksDue) settleMarks();
@@ -784,6 +785,7 @@
          */
         function markTargetBlock(top) {
             if (pdfMarks()) return window.tzPdfReadStart();
+            if (typeof syncModelFromSourceIfDirty === 'function') syncModelFromSourceIfDirty();
             let here = -1;
             here = cursorBlock();
             if (!(here >= 0)) here = top >= 0 ? top : currentReadingBlock();

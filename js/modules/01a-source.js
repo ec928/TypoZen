@@ -500,7 +500,11 @@
             }, true);
 
             // Word wrap follows body.nowrap, as the textarea's CSS did.
+            let lastNowrap = document.body.classList.contains('nowrap');
             new MutationObserver(() => {
+                const now = document.body.classList.contains('nowrap');
+                if (now === lastNowrap) return;
+                lastNowrap = now;
                 view.dispatch({ effects: wrapping.reconfigure(wrapExt()), annotations: programmatic.of(true) });
             }).observe(document.body, { attributes: true, attributeFilter: ['class'] });
 

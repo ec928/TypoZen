@@ -31,3 +31,30 @@ Six concrete reliability, UX, and performance improvements identified during the
 ## 6. Defer Source outline rebuilds while the sidebar is collapsed & batch DOM writes — Done
 - Added `_outlineDirty`, `isOutlinePaneVisible()`, and `flushOutlineIfDirty()` (`js/modules/07-stats-host.js`, `js/modules/03-shell.js`, `js/modules/02f-preferences.js`) so Source outline scanning is skipped while the sidebar is collapsed or on another tab and flushed synchronously on reveal.
 - Batched all outline DOM insertions in `buildOutline()` through a single `DocumentFragment`.
+
+
+---
+
+# Part 2 — Source Typing, Line-Offset Cache, ePub Anchors & Tab Close (`0.40.13`)
+
+Six additional performance and polish items identified in a follow-up code audit. **Status: All 6 implemented and verified in `0.40.13`.**
+
+## 7. Defer full-file Markdown re-parsing & debounce stats during Source typing (`js/modules/03-shell.js`, `js/modules/05-model.js`, `js/modules/06-render-epub.js`, `js/modules/02c-marks.js`, `js/modules/07-stats-host.js`) — Done
+- Source `input` now sets `_sourceModelDirty = true` and calls debounced `updateStats(true)` instead of running synchronous `DocumentModel.fromMarkdown(sourceEditor.value)` and `updateStatsNow()` on every keypress.
+- Added `syncModelFromSourceIfDirty()` called on demand by `getMarkdownContent({ flushActive: true })`, `rereadMarksSoon()`, `markTargetBlock()`, and `generateExportHtml()`, and avoided forcing a model lookup when clicking Source outline items.
+
+## 8. Guard CodeMirror `nowrap` `MutationObserver` against unrelated body classes (`js/modules/01a-source.js`) — Done
+- Cached `lastNowrap = document.body.classList.contains('nowrap')` in the body class observer so scrubber hover (`tz-scrubber-idle`), Zen, and status-bar class changes no longer trigger `wrapping.reconfigure(...)`.
+
+## 9. Cache `DocumentModel` line-offset prefix table (`js/modules/05-model.js`, `js/modules/04b-reading-line.js`) — Done
+- Added lazily built `Int32Array` prefix table `DocumentModel.lineStarts()` invalidated on structural edits or line-count-changing `setBlockRaw` edits (single-line character edits keep the cache valid).
+- Rewrote `modelBlockStartLine()` as O(1) lookup and `modelLocationFromDocumentLine()` as O(log N) binary search.
+
+## 10. Preserve ePub 3 wrapper `id`s when splitting container blocks (`js/modules/06-render-epub.js`) — Done
+- Updated `bookBlocksFromHtml()` to stamp unwrapped `<section id="...">` / `<div id="...">` IDs onto their first emitted child block via `data-tz-ids="..."` (supporting nested wrappers), and extended `buildBookAnchorIndex()` to index `data-tz-ids`.
+
+## 11. Follow wheel scrolling in Source outline (`js/modules/03-shell.js`, `js/modules/07-stats-host.js`) — Done
+- Wired a 120ms debounced `syncOutlineSelection(false, true)` on Source `scroll` using `sourceEditor.topLine()` when the Outline pane is visible.
+
+## 12. Immediate staged-book cleanup & async session persist on tab close (`TypoZen_Documents.cs`) — Done
+- `RemoveTab()` deletes `tab.StagedBookFile` immediately when no other open tab references it, and `CloseTabAt()` uses `SaveSessionSoon()` instead of blocking the UI thread on synchronous `PersistTabSession()`.
