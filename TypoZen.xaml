@@ -760,10 +760,7 @@
 
                 <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
                     <Border x:Name="statusIndicator" Width="7" Height="7" CornerRadius="4" Background="#10B981" Margin="0,0,5,0" Opacity="0.85"/>
-                    <TextBlock x:Name="lblStatus" Text="Ready" FontSize="11" FontWeight="Normal" Foreground="{DynamicResource TzMutedTextBrush}" Margin="0,0,12,0"/>
-                    <TextBlock x:Name="lblFilePath" Text="Untitled.md" FontSize="11" Foreground="{DynamicResource TzMutedTextBrush}"
-                               TextTrimming="CharacterEllipsis" MaxWidth="280"
-                               Cursor="Hand" VerticalAlignment="Center"/>
+                    <TextBlock x:Name="lblStatus" Text="Ready" FontSize="11" FontWeight="Normal" Foreground="{DynamicResource TzMutedTextBrush}" VerticalAlignment="Center"/>
                     <!-- Appears for a moment after File > Save or Ctrl+S. The chip beside
                          the dot stays Saved / Unsaved; this is the keypress, not the dirty flag. -->
                     <TextBlock x:Name="lblSaveNote" Text="Saved just now" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource TzTextBrush}"
@@ -826,9 +823,8 @@
                                ToolTip="Current chapter — click to jump to its start"/>
                     <TextBlock x:Name="lblProgress" Text="" FontSize="11" FontWeight="Normal" Foreground="{DynamicResource TzMutedTextBrush}" Typography.NumeralAlignment="Tabular" Margin="0,0,12,0"
                                Visibility="Collapsed" ToolTip="How far through the book, by words"/>
-                    <TextBlock x:Name="lblWordCount" Text="0 words" FontSize="11" FontWeight="Normal" Foreground="{DynamicResource TzMutedTextBrush}" Typography.NumeralAlignment="Tabular" Margin="0,0,12,0" ToolTip="Word count (selection / document when text is selected)"/>
+                    <TextBlock x:Name="lblWordCount" Text="0 words" FontSize="11" FontWeight="Normal" Foreground="{DynamicResource TzMutedTextBrush}" Typography.NumeralAlignment="Tabular" Margin="0,0,12,0" ToolTip="0 characters"/>
                     <TextBlock x:Name="lblLineCount" Text="Ln 1/1" FontSize="11" FontWeight="Normal" Foreground="{DynamicResource TzMutedTextBrush}" Typography.NumeralAlignment="Tabular" Margin="0,0,12,0" ToolTip="Current line / total lines"/>
-                    <TextBlock x:Name="lblCharCount" Text="0 chars" FontSize="11" FontWeight="Normal" Foreground="{DynamicResource TzMutedTextBrush}" Typography.NumeralAlignment="Tabular" Margin="0,0,12,0" ToolTip="Character count (selection / document when text is selected)"/>
                     <TextBlock x:Name="lblReadingTime" Text="0 min read" FontSize="11" FontWeight="Normal" Foreground="{DynamicResource TzMutedTextBrush}" Typography.NumeralAlignment="Tabular" Margin="0,0,12,0"/>
                     <!-- Only shown when the file was not plain UTF-8. This used to be a
                          modal MessageBox on every such file opened, which interrupted a

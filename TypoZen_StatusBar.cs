@@ -17,13 +17,13 @@ namespace TypoZen
     public partial class TypoZenWindow
     {
         // The items whose text can be shortened, and the widest each may ever be.
-        private static readonly string[] StatusNames = { "lblFilePath", "lblAutosaveOff", "lblChapter", "lblVoice", "lblSearchMode" };
-        private static readonly double[] StatusNameMax = { 280, 420, 280, 260, 440 };
+        private static readonly string[] StatusNames = { "lblAutosaveOff", "lblChapter", "lblVoice", "lblSearchMode" };
+        private static readonly double[] StatusNameMax = { 420, 280, 260, 440 };
         // Shortened below this, a name says nothing: something steps out instead, in this order.
         private const double StatusNameLeast = 84;
         private const double VoiceSymbolRoom = 15;     // icoVoice and its margin
-        private static readonly string[] StatusStepsOut = { "lblCharCount", "lblReadingTime", "lblVoice", "lblWordCount", "lblChapter" };
-        private static readonly string[] StatusShort = { "lblStatus", "lblSaveNote", "lblProgress", "lblWordCount", "lblLineCount", "lblCharCount", "lblReadingTime", "lblEncoding", "lblZoom", "lblThemeName", "lnkClearSearch" };
+        private static readonly string[] StatusStepsOut = { "lblReadingTime", "lblVoice", "lblWordCount", "lblChapter" };
+        private static readonly string[] StatusShort = { "lblStatus", "lblSaveNote", "lblProgress", "lblWordCount", "lblLineCount", "lblReadingTime", "lblEncoding", "lblZoom", "lblThemeName", "lnkClearSearch" };
 
         private void HookStatusFit()
         {

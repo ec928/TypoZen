@@ -45,7 +45,7 @@ namespace TypoZen
         /// with it when the template is prepared for navigation, so a bump here reaches
         /// the file properties and the UI together. Nothing else may hold a copy.
         /// </remarks>
-        internal const string AppVersion = "0.40.16";
+        internal const string AppVersion = "0.40.17";
 
         /// <summary>
         /// Where "Report a problem or suggest a feature" in About goes.
@@ -888,10 +888,8 @@ namespace TypoZen
         private TextBlock _lblChapter;
         /// <summary>Model block index for the chapter shown in the status bar (-1 = none).</summary>
         private int _chapterBlockIndex = -1;
-        private TextBlock _lblFilePath;
         private TextBlock _lblWordCount;
         private TextBlock _lblLineCount;
-        private TextBlock _lblCharCount;
         private TextBlock _lblReadingTime;
         private TextBlock _lblProgress;
         private TextBlock _lblEncoding;
@@ -1607,10 +1605,8 @@ namespace TypoZen
             _lblStatus = (TextBlock)FindElement("lblStatus");
             _lblSaveNote = FindElement("lblSaveNote") as TextBlock;
             _lblChapter = FindElement("lblChapter") as TextBlock;
-            _lblFilePath = (TextBlock)FindElement("lblFilePath");
             _lblWordCount = (TextBlock)FindElement("lblWordCount");
             _lblLineCount = (TextBlock)FindElement("lblLineCount");
-            _lblCharCount = (TextBlock)FindElement("lblCharCount");
             _lblReadingTime = (TextBlock)FindElement("lblReadingTime");
             _lblProgress = FindElement("lblProgress") as TextBlock;
             _lblEncoding = FindElement("lblEncoding") as TextBlock;
@@ -1618,10 +1614,9 @@ namespace TypoZen
             _statusIndicator = (Border)FindElement("statusIndicator");
             UpdateZoomLabel(); // reflects zoom restored from window_state
 
-            if (_lblFilePath != null)
+            if (_lblStatus != null)
             {
-                _lblFilePath.Cursor = Cursors.Hand;
-                _lblFilePath.MouseLeftButtonUp += LblFilePath_MouseLeftButtonUp;
+                _lblStatus.MouseLeftButtonUp += LblStatus_MouseLeftButtonUp;
             }
 
             // Bind Menu & Toolbar buttons
@@ -9838,9 +9833,9 @@ namespace TypoZen
             {
                 case DocType.EPub: order = new[] { _lblChapter, _lblProgress, _lblWordCount, _lblReadingTime, _lblEncoding, zoom }; break;
                 case DocType.Pdf: order = new[] { _lblChapter, _lblLineCount, _lblWordCount, _lblEncoding, zoom }; break;
-                default: order = new[] { _lblChapter, _lblWordCount, _lblCharCount, _lblLineCount, _lblEncoding, zoom }; break;
+                default: order = new[] { _lblChapter, _lblWordCount, _lblLineCount, _lblEncoding, zoom }; break;
             }
-            var all = new[] { _lblChapter, _lblProgress, _lblWordCount, _lblLineCount, _lblCharCount, _lblReadingTime, _lblEncoding, zoom };
+            var all = new[] { _lblChapter, _lblProgress, _lblWordCount, _lblLineCount, _lblReadingTime, _lblEncoding, zoom };
             foreach (var t in all) if (t != null && t.Parent == panel) panel.Children.Remove(t);
             foreach (var t in order) if (t != null) { panel.Children.Add(t); if (t != _lblEncoding) t.Visibility = Visibility.Visible; }
             foreach (var t in all) if (t != null && Array.IndexOf(order, t) < 0) { panel.Children.Add(t); t.Visibility = Visibility.Collapsed; }
@@ -10914,8 +10909,9 @@ namespace TypoZen
         /// </summary>
         private void ClearStatusFigures()
         {
-            foreach (var t in new[] { _lblChapter, _lblProgress, _lblWordCount, _lblLineCount, _lblCharCount, _lblReadingTime })
+            foreach (var t in new[] { _lblChapter, _lblProgress, _lblWordCount, _lblLineCount, _lblReadingTime })
                 if (t != null) t.Text = "";
+            if (_lblWordCount != null) _lblWordCount.ToolTip = null;
         }
 
         private async void EnsureNativeWebViewAsync()
@@ -11573,33 +11569,28 @@ namespace TypoZen
         private void UpdateStatusDisplay()
         {
             RefreshSuspectIndicator();
-            if (_lblFilePath != null)
+            string statusTip = "Unsaved document";
+            Cursor statusCursor = Cursors.Arrow;
+            if (!string.IsNullOrEmpty(_currentFilePath))
             {
-                if (!string.IsNullOrEmpty(_currentFilePath))
-                {
-                    _lblFilePath.Text = Path.GetFileName(_currentFilePath);
-                    var activeTab = ActiveTab();
-                    string enc = (activeTab != null && !string.IsNullOrEmpty(activeTab.SourceEncoding))
-                        ? activeTab.SourceEncoding : "UTF-8";
-                    // Only a text document is rewritten on save. A book or a native tab
-                    // carries a kind label here ("Epub", "PDF"), not a character encoding,
-                    // and saving never converts it.
-                    bool isTextDoc = activeTab == null || activeTab.Kind == DocKind.Engine;
-                    bool converts = isTextDoc && !(enc.StartsWith("UTF-8", StringComparison.Ordinal) && enc.IndexOf("BOM") < 0);
-                    string encLine = converts
-                        ? "Encoding: " + enc + " (saving asks whether to convert it to UTF-8)"
-                        : "Encoding: " + enc;
-                    _lblFilePath.ToolTip = _currentFilePath + "\n" + encLine + "\n\nClick to show in File Explorer";
-                    _lblFilePath.Cursor = Cursors.Hand;
-                    ShowEncodingChip(converts ? enc : null);
-                }
-                else
-                {
-                    _lblFilePath.Text = "Untitled.md";
-                    _lblFilePath.ToolTip = "Unsaved document";
-                    _lblFilePath.Cursor = Cursors.Arrow;
-                    ShowEncodingChip(null);
-                }
+                var activeTab = ActiveTab();
+                string enc = (activeTab != null && !string.IsNullOrEmpty(activeTab.SourceEncoding))
+                    ? activeTab.SourceEncoding : "UTF-8";
+                // Only a text document is rewritten on save. A book or a native tab
+                // carries a kind label here ("Epub", "PDF"), not a character encoding,
+                // and saving never converts it.
+                bool isTextDoc = activeTab == null || activeTab.Kind == DocKind.Engine;
+                bool converts = isTextDoc && !(enc.StartsWith("UTF-8", StringComparison.Ordinal) && enc.IndexOf("BOM") < 0);
+                string encLine = converts
+                    ? "Encoding: " + enc + " (saving asks whether to convert it to UTF-8)"
+                    : "Encoding: " + enc;
+                statusTip = _currentFilePath + "\n" + encLine + "\n\nClick to show in File Explorer";
+                statusCursor = Cursors.Hand;
+                ShowEncodingChip(converts ? enc : null);
+            }
+            else
+            {
+                ShowEncodingChip(null);
             }
 
             if (_lblStatus != null)
@@ -11621,6 +11612,8 @@ namespace TypoZen
                 // nothing to do, and at full strength when there is.
                 bool unsaved = _isDirty || ActivePdfEdited();
                 _lblStatus.Text = unsaved ? "Unsaved" : "Saved";
+                _lblStatus.ToolTip = statusTip;
+                _lblStatus.Cursor = statusCursor;
                 _lblStatus.SetResourceReference(TextBlock.ForegroundProperty, unsaved ? "TzTextBrush" : "TzMutedTextBrush");
                 if (_statusIndicator != null)
                     _statusIndicator.Background = new SolidColorBrush((Color)ColorConverter.ConvertFromString(unsaved ? "#F59E0B" : "#10B981"));
@@ -11685,7 +11678,7 @@ namespace TypoZen
             catch (Exception fault) { Fault.Report(fault); }
         }
 
-        private void LblFilePath_MouseLeftButtonUp(object sender, MouseButtonEventArgs e)
+        private void LblStatus_MouseLeftButtonUp(object sender, MouseButtonEventArgs e)
         {
             if (!string.IsNullOrEmpty(_currentFilePath)) Folders.Show(_currentFilePath);
         }

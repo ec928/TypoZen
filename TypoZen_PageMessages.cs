@@ -547,15 +547,13 @@ namespace TypoZen
                 }
                 if (_lblWordCount != null)
                 {
-                    _lblWordCount.Text = selWords > 0 || selChars > 0
+                    bool hasSel = selWords > 0 || selChars > 0;
+                    _lblWordCount.Text = hasSel
                         ? (Grouped(selWords.ToString()) + " / " + Grouped(parts[0]) + " words")
                         : parts[0].Length == 0 ? "" : (Grouped(parts[0]) + " words");   // a PDF not counted yet
-                }
-                if (_lblCharCount != null)
-                {
-                    _lblCharCount.Text = selWords > 0 || selChars > 0
-                        ? (Grouped(selChars.ToString()) + " / " + Grouped(parts[1]) + " chars")
-                        : (Grouped(parts[1]) + " chars");
+                    _lblWordCount.ToolTip = hasSel
+                        ? (Grouped(selChars.ToString()) + " / " + Grouped(parts[1]) + " characters\nWord count (selection / document)")
+                        : (parts[1].Length > 0 ? Grouped(parts[1]) + " characters" : "Word count");
                 }
                 if (_lblReadingTime != null) _lblReadingTime.Text = ReadingTimeText(parts[2]);
                 bool dirty = parts[3] == "true";
