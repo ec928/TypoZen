@@ -878,7 +878,7 @@ namespace TypoZen
                     if (_lblChapter == null) _lblChapter = FindElement("lblChapter") as TextBlock;
                     if (_lblChapter != null)
                     {
-                        _lblChapter.Text = string.IsNullOrEmpty(title) ? "" : title;
+                        _lblChapter.Text = string.IsNullOrEmpty(title) ? "" : ("\u00A7 " + title);
                         _lblChapter.Visibility = string.IsNullOrEmpty(title)
                             ? Visibility.Collapsed : Visibility.Visible;
                     }

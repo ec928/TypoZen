@@ -45,7 +45,7 @@ namespace TypoZen
         /// with it when the template is prepared for navigation, so a bump here reaches
         /// the file properties and the UI together. Nothing else may hold a copy.
         /// </remarks>
-        internal const string AppVersion = "0.40.18";
+        internal const string AppVersion = "0.40.19";
 
         /// <summary>
         /// Where "Report a problem or suggest a feature" in About goes.
@@ -9837,11 +9837,11 @@ namespace TypoZen
             FrameworkElement[] order;
             switch (dt)
             {
-                case DocType.EPub: order = new[] { _lblChapter, _lblProgress, _lblWordCount, _lblReadingTime, _lblEncoding, zoom }; break;
-                case DocType.Pdf: order = new[] { _lblChapter, _lblLineCount, _lblWordCount, _lblEncoding, zoom }; break;
-                default: order = new[] { _lblChapter, _lblWordCount, _lblLineCount, _lblEncoding, zoom }; break;
+                case DocType.EPub: order = new[] { _lblProgress, _lblWordCount, _lblReadingTime, _lblEncoding, zoom }; break;
+                case DocType.Pdf: order = new[] { _lblLineCount, _lblWordCount, _lblEncoding, zoom }; break;
+                default: order = new[] { _lblWordCount, _lblLineCount, _lblEncoding, zoom }; break;
             }
-            var all = new[] { _lblChapter, _lblProgress, _lblWordCount, _lblLineCount, _lblReadingTime, _lblEncoding, zoom };
+            var all = new[] { _lblProgress, _lblWordCount, _lblLineCount, _lblReadingTime, _lblEncoding, zoom };
             foreach (var t in all) if (t != null && t.Parent == panel) panel.Children.Remove(t);
             foreach (var t in order) if (t != null) { panel.Children.Add(t); if (t != _lblEncoding) t.Visibility = Visibility.Visible; }
             foreach (var t in all) if (t != null && Array.IndexOf(order, t) < 0) { panel.Children.Add(t); t.Visibility = Visibility.Collapsed; }
@@ -10917,6 +10917,7 @@ namespace TypoZen
         {
             foreach (var t in new[] { _lblChapter, _lblProgress, _lblWordCount, _lblLineCount, _lblReadingTime })
                 if (t != null) t.Text = "";
+            if (_lblChapter != null) _lblChapter.Visibility = Visibility.Collapsed;
             if (_lblWordCount != null) _lblWordCount.ToolTip = null;
         }
 
