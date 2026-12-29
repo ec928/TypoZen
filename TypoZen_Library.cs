@@ -114,6 +114,7 @@ namespace TypoZen
         private void ShowActiveTabAgain()
         {
             var tab = ActiveTab();
+            if (tab != null && IsPdfTab(tab) && !PdfPageUp) { ShowAgain(tab); return; }     // its page died under the Library
             Surface on = SurfaceOf(tab);
             ShowSurface(on);
             if (on == Surface.Native) PaintNativeChrome(tab.NativeRole);
@@ -324,6 +325,14 @@ namespace TypoZen
                 if (wv != _libraryWebView || wv.CoreWebView2 == null) return;
 
                 var core = wv.CoreWebView2;
+                WatchPage(core, "library", again =>
+                {
+                    if (wv != _libraryWebView) return;
+                    _libraryPageReady = false;
+                    DiscardView(ref _libraryWebView);
+                    if (!_librarySurfaceVisible) return;
+                    if (again) CloseLibrary(disposeWebView: true); else ShowLibrarySurface();
+                });
                 core.Settings.AreDevToolsEnabled = Program.DebugLogEnabled;
                 core.Settings.AreDefaultContextMenusEnabled = false;   // the page has its own
                 try { core.Settings.AreBrowserAcceleratorKeysEnabled = false; } catch (Exception fault) { Fault.Report(fault); }
@@ -381,7 +390,7 @@ namespace TypoZen
         {
             string folder = LibraryFolder();
             bool missing = false;
-            try { missing = folder.Length > 0 && !Directory.Exists(folder); } catch (Exception fault) { Fault.Report(fault); }
+            try { missing = folder.Length > 0 && !Folders.FolderThere(folder); } catch (Exception fault) { Fault.Report(fault); }
             var o = new Dictionary<string, object>
             {
                 { "folder", folder },
@@ -421,12 +430,9 @@ namespace TypoZen
         {
             if (_libraryProgress != null) return;
             _libraryProgress = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
-            if (SuppressDocumentTraces()) return;
             try
             {
-                string p = LibraryProgressPath();
-                if (!File.Exists(p)) return;
-                foreach (string line in File.ReadAllLines(p))
+                foreach (string line in LinesIfThere(LibraryProgressPath()))
                 {
                     int tab = line.IndexOf('\t');
                     if (tab <= 0) continue;
@@ -443,23 +449,22 @@ namespace TypoZen
 
         private void RecordLibraryProgress(string fullPath, int pct)
         {
-            if (string.IsNullOrEmpty(fullPath)) return;
+            // Not even in memory: the list is written whole, and what was read in Privacy Mode went to the disk after it. Started
+            // in Privacy Mode the list was empty, and that was written over everyone's progress (2026-12-29).
+            if (string.IsNullOrEmpty(fullPath) || SuppressDocumentTraces()) return;
             if (pct < 0) pct = 0; else if (pct > 100) pct = 100;
             LoadLibraryProgress();
             int prev;
             if (_libraryProgress.TryGetValue(fullPath, out prev) && prev == pct) return;
             _libraryProgress[fullPath] = pct;
-            if (!SuppressDocumentTraces())
+            try
             {
-                try
-                {
-                    var sb = new System.Text.StringBuilder();
-                    foreach (var kv in _libraryProgress)
-                        sb.AppendLine(kv.Value + "\t" + kv.Key);
-                    SafeFile.Write(LibraryProgressPath(), sb.ToString());
-                }
-                catch (Exception fault) { Fault.Report(fault); }
+                var sb = new System.Text.StringBuilder();
+                foreach (var kv in _libraryProgress)
+                    sb.AppendLine(kv.Value + "\t" + kv.Key);
+                WriteKept(LibraryProgressPath(), sb.ToString());
             }
+            catch (Exception fault) { Fault.Report(fault); }
             if (_libraryPageReady) PushLibraryProgress();
         }
 
@@ -600,8 +605,9 @@ namespace TypoZen
         private void PlayLibraryBook(string path)
         {
             if (!IsLibraryBookPath(path)) return;
-            if (!File.Exists(path))
+            if (!Folders.FileThere(path))
             {
+                if (Folders.WhenAwake(path, () => Later(() => PlayLibraryBook(path)))) { ShowStatusNote("Waiting for the drive this book is on...", 8000); return; }
                 ThemedPrompt.Show("This book is no longer in its folder:\n\n" + path,
                     "Library", WinForms.MessageBoxButtons.OK, WinForms.MessageBoxIcon.Information);
                 StartLibraryScan();
@@ -698,11 +704,21 @@ namespace TypoZen
             CancelLibraryScan();
             // A scan part-way through a book writes its cover, so let it stop first. It posts
             // to the UI thread without waiting for it, so this cannot deadlock.
-            if (scan != null) try { scan.Wait(2000); } catch (Exception fine) { Fault.Expected("it may have ended already", fine); }
-            try { File.Delete(LibraryCatalog.CatalogPath(CacheDir())); }
-            catch (Exception ex) { LogFault("clear library", ex); }
-            // Emptied but kept: the folder is mapped as a virtual host for the page.
-            ExtensionInstaller.Purge(LibraryCatalog.CoverDir(CacheDir()), false);
+            string cache = CacheDir();
+            BeginTabOp();
+            try
+            {
+                OffThread(() =>
+                {
+                    if (scan != null) try { scan.Wait(2000); } catch (Exception fine) { Fault.Expected("it may have ended already", fine); }
+                    try { File.Delete(LibraryCatalog.CatalogPath(cache)); }
+                    catch (Exception ex) { LogFault("clear library", ex); }
+                    // Emptied but kept: the folder is mapped as a virtual host for the page.
+                    ExtensionInstaller.Purge(LibraryCatalog.CoverDir(cache), false);
+                    return true;
+                });
+            }
+            finally { EndTabOp(); }
             _libraryBooks = null;
             _libraryBooksFolder = null;
             if (_libraryPageReady)
@@ -801,8 +817,9 @@ namespace TypoZen
         private void StartLibraryScan()
         {
             string folder = LibraryFolder();
-            if (string.IsNullOrEmpty(folder) || !Directory.Exists(folder))
+            if (string.IsNullOrEmpty(folder) || !Folders.FolderThere(folder))
             {
+                if (!string.IsNullOrEmpty(folder)) Folders.WhenAwake(folder, () => Later(StartLibraryScan));
                 PushLibraryState();
                 return;
             }
@@ -834,6 +851,8 @@ namespace TypoZen
                     {
                         LibraryCatalogFile saved;
                         lock (_librarySaveLock) saved = LibraryCatalog.Load(cache);
+                        // Held by another program: a scan that knows nothing deletes every cover as nobody's.
+                        if (CouldNotRead(LibraryCatalog.CatalogPath(cache))) throw new IOException("the Library's list could not be read");
                         known = new List<LibraryBook>(saved.elsewhere);
                         known.AddRange(saved.books);
                     }
@@ -851,8 +870,10 @@ namespace TypoZen
                             PushLibraryState();
                         }));
                     });
-                    if (result != null && !priv && !cts.IsCancellationRequested)
-                        LibraryCatalog.Save(cache, new LibraryCatalogFile { folder = folder, books = result, elsewhere = elsewhere });
+                    if (result != null && !priv)
+                        lock (_librarySaveLock)
+                            if (!cts.IsCancellationRequested && !_prefs.PrivacyMode)     // turned on meanwhile
+                                LibraryCatalog.Save(cache, new LibraryCatalogFile { folder = folder, books = result, elsewhere = elsewhere });
                 }
                 catch (Exception ex) { err = ex; }
                 string all = result != null ? LibraryCatalog.ToJson(result) : null;

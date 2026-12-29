@@ -27,8 +27,7 @@ namespace TypoZen
             _pdfZoomsOrder.Clear();
             try
             {
-                if (!File.Exists(PdfZoomsPath())) return;
-                foreach (string line in File.ReadAllLines(PdfZoomsPath()))
+                foreach (string line in LinesIfThere(PdfZoomsPath()))
                 {
                     // "<scale>\t<path>", newest first, as book_positions.txt is.
                     int tab = line.IndexOf('\t');
@@ -90,7 +89,7 @@ namespace TypoZen
                 var sb = new StringBuilder();
                 foreach (string path in _pdfZoomsOrder.Newest(_pdfZooms.Keys, MaxRememberedBooks))
                     sb.AppendLine(_pdfZooms[path].ToString("0.####", CultureInfo.InvariantCulture) + "\t" + path);
-                SafeFile.Write(PdfZoomsPath(), sb.ToString());
+                WriteKept(PdfZoomsPath(), sb.ToString());
             }
             catch (Exception fault) { Fault.Report(fault); }
         }

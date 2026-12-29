@@ -707,7 +707,7 @@
                 };
                 const tagOk = WRAP.test(el.tagName);
                 if (depth < 4 && tagOk && kids.length === 1 && WRAP.test(kids[0].tagName)) {
-                    unwrap(function () { push(kids[0], depth + 1); });
+                    unwrap(function () { parts(el, depth); });
                     return;
                 }
                 if (depth < 3 && tagOk && kids.length > 3) {
@@ -2253,46 +2253,104 @@
         }
 
         const BOLD_LOOK_LINES = 12;
-        /** How many ** a line has outside code spans. */
-        function boldMarkersIn(raw) {
-            return (String(raw).replace(/`[^`]+`/g, '').match(/\*\*/g) || []).length;
+        const _loneBold = new Map();            // a line drawn asks about the 24 around it
+        /**
+         * The ** of a line that no other mark on it goes with, in order: { opens, closes }, whether a bold could begin or end there.
+         * As in other programs, one begins right before a word and ends right after one. They were only counted, and two lines with
+         * a ** of their own (src/**, 5 ** 2, **kwargs) were taken for one bold: an edit wrote more ** into them (2026-12-29).
+         */
+        function loneBoldMarks(raw) {
+            raw = String(raw);
+            if (raw.indexOf('**') < 0) return [];
+            let found = _loneBold.get(raw);
+            if (found) return found;
+            const left = plainRangeToRawOffsets(raw, 0, 0).left, re = /\*{2,}/g, blank = /^(?:\s|$)/, sign = /^[^\s\p{L}\p{N}\uE000]$/u;
+            found = [];
+            for (let m = re.exec(left); m; m = re.exec(left)) {
+                const before = left.charAt(m.index - 1), after = left.charAt(m.index + m[0].length);
+                const opens = !blank.test(after) && (!sign.test(after) || blank.test(before) || sign.test(before));
+                const closes = !blank.test(before) && (!sign.test(before) || blank.test(after) || sign.test(after));
+                for (let n = m[0].length >> 1; n > 0; n--) found.push({ opens: opens, closes: closes });
+            }
+            if (_loneBold.size > 500) _loneBold.clear();
+            _loneBold.set(raw, found);
+            return found;
         }
         /**
          * A bold that opens on one line and closes on a later one in the same paragraph (a
          * hard-wrapped file). One line is one block, so neither line alone has a pair and the
-         * asterisks showed as text. Returns what to draw this line as if it had: display only,
-         * the line itself does not change (blockDomToMarkdown takes them back off).
+         * asterisks showed as text. Returns which of the two marks is on another line; inlineAcross
+         * draws the line so.
          * Looks a bounded way each side, so the cost per line is fixed.
          */
         function boldAcrossLines(block, raw) {
+            if (block._tzAcross) return block._tzAcross;                // drawnOffPage
             const none = { pre: false, post: false };
             const mi = parseInt(block.getAttribute('data-model-index'), 10);
             if (!(mi >= 0) || !DocumentModel.blocks) return none;
             const all = DocumentModel.blocks;
-            if (!all[mi] || all[mi].raw !== raw) return none;
+            return all[mi] && all[mi].raw === raw ? boldAcrossAt(function (i) { return all[i].raw; }, all.length, mi) : none;
+        }
+        /** The same for line `mi` of any `count` lines, `rawAt(i)` each. */
+        function boldAcrossAt(rawAt, count, mi) {
+            const none = { pre: false, post: false }, raw = rawAt(mi);
             // This runs for every line drawn, and nearly always there is no ** anywhere near.
             let near = false;
-            const nearEnd = Math.min(all.length - 1, mi + BOLD_LOOK_LINES);
-            for (let i = Math.max(0, mi - BOLD_LOOK_LINES); i <= nearEnd && !near; i++) near = all[i].raw.indexOf('**') >= 0;
+            const nearEnd = Math.min(count - 1, mi + BOLD_LOOK_LINES);
+            for (let i = Math.max(0, mi - BOLD_LOOK_LINES); i <= nearEnd && !near; i++) near = rawAt(i).indexOf('**') >= 0;
             if (!near) return none;
             const stops = function (r) { return !String(r).trim() || r.indexOf('\n') >= 0 || /^#{1,6}\s/.test(r) || isThematicBreakLine(r); };
             if (stops(raw)) return none;
             let from = mi;
-            while (from > 0 && mi - from < BOLD_LOOK_LINES && !parseListLine(all[from].raw) && !stops(all[from - 1].raw)) from--;
+            while (from > 0 && mi - from < BOLD_LOOK_LINES && !parseListLine(rawAt(from)) && !stops(rawAt(from - 1))) from--;
             let to = mi;
-            while (to + 1 < all.length && to - mi < BOLD_LOOK_LINES && !stops(all[to + 1].raw) && !parseListLine(all[to + 1].raw)) to++;
+            while (to + 1 < count && to - mi < BOLD_LOOK_LINES && !stops(rawAt(to + 1)) && !parseListLine(rawAt(to + 1))) to++;
+            // Open from the line `open` on; a line can end one bold and begin the next. One that is never closed is no bold.
             let open = -1;
+            const here = { pre: false, post: false };
             for (let i = from; i <= to; i++) {
-                if (boldMarkersIn(all[i].raw) % 2 === 0) continue;
-                if (open < 0) { open = i; continue; }
-                if (mi >= open && mi <= i) {
-                    if (mi === open) return { pre: false, post: true };
-                    if (mi === i) return { pre: true, post: false };
-                    return boldMarkersIn(raw) ? none : { pre: true, post: true };
-                }
-                open = -1;
+                loneBoldMarks(rawAt(i)).forEach(function (m) {
+                    if (open >= 0 && open < i && m.closes) {                   // the bold from line `open` ends on line i
+                        if (open < mi && mi <= i) here.pre = true;
+                        if (open <= mi && mi < i) here.post = true;
+                        open = -1;
+                    } else if (m.opens) open = i;
+                });
             }
-            return none;
+            return here;
+        }
+        /** A line's Markdown with a bold ended at its end, or begun before its first word. */
+        function boldEnded(raw) { return raw.replace(/\s*$/, '**$&'); }
+        function boldBegun(raw) { const m = tzMarkerPrefix(raw); return m + raw.slice(m.length).replace(/^\s*/, '$&**'); }
+        /**
+         * The lines `now` in place of `count` lines at `from`, and no mark of a bold that ran on left alone: where the line that
+         * had its other mark is gone, or a blank line or an item came between, each side gets a mark of its own. An edit on one
+         * line left "**" on the other (2026-12-29). Returns { from, count, lines }, wider if other lines change.
+         */
+        function mendBold(all, from, count, now) {
+            const lo = Math.max(0, from - BOLD_LOOK_LINES), hi = Math.min(all.length, from + count + BOLD_LOOK_LINES);
+            const was = all.slice(lo, hi), old = { from: from, count: count, lines: now };
+            const runs = was.map(function (r, i) { return boldAcrossAt(function (k) { return was[k]; }, was.length, i); });
+            if (!runs.some(function (r) { return r.pre || r.post; })) return old;
+            const next = was.slice(0, from - lo).concat(now, was.slice(from - lo + count)), shift = now.length - count;
+            const at = function (i) { return boldAcrossAt(function (k) { return next[k]; }, next.length, i); };
+            const close = function (i) { next[i] = boldEnded(next[i]); };
+            const open = function (i) { next[i] = boldBegun(next[i]); };
+            // Outwards from the edit: with the nearest line mended, those behind it are a whole bold again.
+            for (let i = from - lo - 1; i >= 0; i--) if (runs[i].post && !at(i).post) close(i);
+            for (let i = from - lo + now.length; i < next.length; i++) if (runs[i - shift].pre && !at(i).pre) open(i);
+            // Of the lines written, those of a bold that ran on. Any other with one ** in it is the reader's own (2**3, src/**): an
+            // Enter anywhere put a second one on every such line of the document (2026-12-29).
+            const inRun = function (i) { return !!runs[i] && (runs[i].pre || runs[i].post); };
+            const alone = new Set(was.filter(function (r, i) { return !inRun(i); }));
+            const cut = runs.slice(from - lo, from - lo + count).some(function (r) { return r.pre || r.post; });
+            for (let i = from - lo; i < from - lo + now.length; i++) {
+                if (now.length === count ? !inRun(i) : !cut || alone.has(next[i])) continue;
+                const r = at(i), lone = next[i].indexOf('\n') >= 0 ? [] : loneBoldMarks(next[i]);
+                if (r.pre || r.post || !lone.length) continue;
+                if (lone[0].closes) open(i); else if (lone[lone.length - 1].opens) close(i);
+            }
+            return { from: lo, count: was.length, lines: next };
         }
         /** Is a line on the page drawn with bold that runs on from the line before, or to the next? */
         function boldRunsOn(block) {
@@ -2305,12 +2363,44 @@
                 if (el && (want.pre !== el.hasAttribute('data-md-bold-pre') || want.post !== el.hasAttribute('data-md-bold-post'))) writeBlockRaw(el, raw);
             }
         }
-        /** The line's text with the markers boldAcrossLines asked for, inside its own spacing. */
-        function withBoldAcross(text, wrap) {
-            let t = String(text);
-            if (wrap.pre) t = t.replace(/^\s*/, function (m) { return m + '**'; });
-            if (wrap.post) t = t.replace(/\s*$/, function (m) { return '**' + m; });
-            return t;
+        /**
+         * The line's text drawn, bold where the bold began on a line before (pre) or ends on a later one (post). The bold words
+         * say so themselves, and are saved without that mark. The mark was drawn as if it were the line's, and the first or last
+         * ** of whatever the line said by then was taken off again: after an edit, that was another word's (2026-12-29).
+         */
+        function inlineAcross(text, wrap) {
+            if (!wrap.pre && !wrap.post) return parseInline(text);
+            const box = document.createElement('div'), gap = document.createRange();
+            box.innerHTML = parseInline(String(text).replace(/^\s*/, wrap.pre ? '$&**' : '$&').replace(/\s*$/, wrap.post ? '**$&' : '$&'));
+            const bold = Array.prototype.filter.call(box.querySelectorAll('strong'), function (b) { return !b.parentElement.closest('strong'); });
+            const first = bold[0], last = bold[bold.length - 1];
+            const atEdge = function (el, end) {
+                if (!el) return false;
+                gap.selectNodeContents(box);
+                if (end) gap.setStartAfter(el); else gap.setEndBefore(el);
+                return !gap.toString().trim();
+            };
+            const drawn = (!wrap.pre || atEdge(first, false)) && (!wrap.post || atEdge(last, true));
+            if (!drawn) box.innerHTML = parseInline(text);                  // as it is written
+            else {
+                if (wrap.pre) first.setAttribute('data-md-opened-before', '');
+                if (wrap.post) last.setAttribute('data-md-closed-after', '');
+            }
+            box.querySelectorAll('strong').forEach(function (b) { b.setAttribute('data-md-drawn', ''); });      // noteNewBold
+            return box.innerHTML;
+        }
+        /**
+         * Typing over all of a bold that runs on, the browser puts the words in a bold element of its own. It is in the place of
+         * the one that was there, so its mark is on the other line too.
+         */
+        function noteNewBold(block) {
+            if (!block.isConnected || !boldRunsOn(block)) return;
+            const note = function (side, name) {
+                const fresh = block.hasAttribute(side) && !block.querySelector('[' + name + ']') && block.querySelector('strong:not([data-md-drawn]), b');
+                if (fresh) fresh.setAttribute(name, '');
+            };
+            note('data-md-bold-pre', 'data-md-opened-before');
+            note('data-md-bold-post', 'data-md-closed-after');
         }
 
         function renderBlockPreview(block, rawInput = null) {
@@ -2415,7 +2505,7 @@
                         `</div></div>`;
                     return;
                 }
-                const text = parseInline(withBoldAcross(html.replace(/^>\s*/, ''), boldWrap));
+                const text = inlineAcross(html.replace(/^>\s*/, ''), boldWrap);
                 block.innerHTML = `<blockquote>${text}</blockquote>`;
                 return;
             }
@@ -2433,7 +2523,7 @@
             if (list) {
                 block.classList.add('list-block');
                 if (list.indent > 0) block.classList.add('list-indent-' + list.indent);
-                const text = parseInline(withBoldAcross(list.body, boldWrap));
+                const text = inlineAcross(list.body, boldWrap);
                 if (list.kind === 'task') {
                     block.innerHTML =
                         `<ul class="task-list"><li class="task-list-item">` +
@@ -2460,7 +2550,7 @@
             }
 
             // Standard Paragraph
-            block.innerHTML = `<p>${parseInline(withBoldAcross(html, boldWrap))}</p>`;
+            block.innerHTML = `<p>${inlineAcross(html, boldWrap)}</p>`;
             tzRequestPendingImages(block);
         }
 
@@ -2498,6 +2588,8 @@
                 return a ? ' style="text-align:' + a + '"' : '';
             };
 
+            // A line break between the cells: without it the end of one and the start of the next are the same place in the text
+            // every place is counted in, and bold on a cell found none. takeStrayAroundTable leaves them.
             let html = '<div class="table-wrapper"><table class="zen-table"><thead><tr>\n';
             model.header.forEach(function (cell, i) {
                 html += '<th' + alignStyle(model.align[i]) + '>' + tableCellInline(cell) + '</th>\n';
@@ -2625,6 +2717,17 @@
                     '" contenteditable="false" draggable="true" class="zen-img"' +
                     ' style="max-width:100%;border-radius:6px;margin:8px 0;" />';
             });
+            // The tags made here are set aside for what comes next, as code spans are, so that it sees only text. The underscore
+            // of target="_blank" opened an _italic_ (2026-10-17), and a picture's "x[1].png" a link (2026-12-29).
+            // A link's text stays outside, so [**bold**](url) is still bold.
+            const tagSpans = [];
+            const setTagsAside = function () {
+                res = res.replace(/<a [^>]*>|<\/a>|<img [^>]*\/>/g, function (m) {
+                    tagSpans.push(m);
+                    return '@@TZTAG' + (tagSpans.length - 1) + '@@';
+                });
+            };
+            setTagsAside();
             res = res.replace(TZ_MD_LINK, function (m, label, dest) {
                 const parts = splitLinkTitle(dest);
                 const u = safeUrl(parts.url, false);
@@ -2633,46 +2736,11 @@
                 return '<a href="' + u + '" target="_blank"' + keptSourceAttr('data-md-title', parts.title) + '>' + label + '</a>';
             });
 
-            // The tags just made are set aside while emphasis runs, as code spans are, so the
-            // rules below see only text. They used to see the tags: the underscore of
-            // target="_blank" opened an _italic_ later in the paragraph, the link showed
-            // `blank">` as text, and editing the paragraph saved that into the file (found
-            // 2026-10-17). A link's text stays outside, so [**bold**](url) is still bold.
-            const tagSpans = [];
-            res = res.replace(/<a [^>]*>|<\/a>|<img [^>]*\/>/g, function (m) {
-                tagSpans.push(m);
-                return '@@TZTAG' + (tagSpans.length - 1) + '@@';
-            });
+            setTagsAside();
 
-            // 4. Emphasis. Longest marker first. Markers must hug non-space text so
-            //    "2 * 3 and 4 * 5" stays literal, and underscores never match inside a
-            //    word so snake_case / MAX_BUFFER_SIZE survive untouched (they used to
-            //    render as <em> and then serialize back as some*var*name).
-            // data-mark records which marker the author typed so blockHtmlToMarkdown can
-            // put the same one back. Without it every _italic_ in a file turned into
-            // *italic* the first time the document was saved.
-            // A run of markers with nothing else between them is text, as in Markdown. A line of
-            // asterisks (a comment rule, "' *****") or underscores ("Signature: ______") drew as
-            // empty bold and italic, so it showed one character, and End + typing on that line
-            // saved two more asterisks than it had (found in real notes, 2026-12-08).
-            const onlyMarkers = /^[\s*_~]*$/;
-            const em = function (open, close) {
-                return function (m, content) { return onlyMarkers.test(content) ? m : open + content + close; };
-            };
-            const emAfter = function (open, close) {
-                return function (m, lead, content) { return onlyMarkers.test(content) ? m : lead + open + content + close; };
-            };
-            // Strikethrough (GitHub flavoured) before emphasis, so ~~a *b* c~~ nests right.
-            res = res.replace(/~~(?=\S)(.*?\S)~~/g, em('<del>', '</del>'));
-            res = res.replace(/\*\*\*(?=\S)(.*?\S)\*\*\*/g, em('<strong><em>', '</em></strong>'));
-            // NB: the marker value is "u", not "_". Emitting a literal underscore here
-            // fed the underscore rules below their own output attributes.
-            res = res.replace(/(^|[^\w])___(?=\S)(.*?\S)___(?!\w)/g,
-                emAfter('<strong data-mark="u"><em data-mark="u">', '</em></strong>'));
-            res = res.replace(/\*\*(?=\S)(.*?\S)\*\*/g, em('<strong>', '</strong>'));
-            res = res.replace(/(^|[^\w])__(?=\S)(.*?\S)__(?!\w)/g, emAfter('<strong data-mark="u">', '</strong>'));
-            res = res.replace(/\*(?=\S)(.*?\S)\*/g, em('<em>', '</em>'));
-            res = res.replace(/(^|[^\w])_(?=\S)(.*?\S)_(?!\w)/g, emAfter('<em data-mark="u">', '</em>'));
+            // 4. Strike and emphasis (TZ_MARK_RULES). data-mark says which marker was typed, so that it is saved again:
+            // without it every _italic_ became *italic* on the first save.
+            res = replaceMarks(res, function (rule, lead, inner) { return lead + rule.open + inner + rule.close; });
 
             // A tab shows at its width (Tab types one, typeTabAtCaret); plain HTML
             // collapses it to a space. The span serializes back to the tab itself.
@@ -2702,6 +2770,7 @@
 
         function toggleTask(checkbox, event) {
             event.stopPropagation();
+            if (!mayEdit()) { event.preventDefault(); return; }
             const i = DocumentModel.modelIndexOfEl(checkbox.closest('.block'));
             const raw = documentLines()[i], item = parseListLine(raw);
             if (!item || item.kind !== 'task') return;
@@ -2738,7 +2807,6 @@
                 selectRange(r);
                 keyboardToText();
                 updateActiveBlock();
-                rememberSelection(true);
             }, true);
         }
         // Image load failure: error does not bubble, but it can be captured, and on the

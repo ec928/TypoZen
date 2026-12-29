@@ -181,7 +181,7 @@
         S.pendingReveal = false;
         S.blocks = null; S.blocksKey = ''; S.textReady = false;
         S.ocrRun++; S.ocrPages = {}; S.ocrBoxes = {}; S.ocrSize = {};
-        S.editMode = 'none'; window.tzPdfEditing = false; S.modified = false;
+        S.editMode = 'none'; window.tzPdfEditing = false; S.savedEdits = '';
         clearFindHighlights();
         showBand('read', null); showBand('arrive', null);
         const host = document.getElementById('pdfView');
@@ -359,7 +359,7 @@
                 if (url === S.url && window.tzPdfPending() === '1') {
                     await commitEdits();            // a drawing is in the PDF only once its tool is put down
                     if (seq !== S.seq) return;
-                    if (S.modified || S.editedCopy) keepBytes = await S.doc.saveDocument();
+                    if (editedSinceSaved()) keepBytes = await S.doc.saveDocument();
                 }
             } catch (e) { window.tzLogException('keeping the PDF\'s unsaved changes', e); keepBytes = null; }
             if (seq !== S.seq) return;
@@ -912,13 +912,19 @@
         if (!m.length || !window.Highlight || !CSS.highlights) return null;
         const all = [];
         let current = null;
-        for (let i = 0; i < m.length; i++) {
-            const p = pageOf(m[i].start);
-            const base = S.pageStarts[p];
-            const r = rangeOnPage(p, m[i].start - base, m[i].end - base);
-            if (!r) continue;
-            if (i === idx) current = r; else all.push(r);
-        }
+        // The matches of the pages that are drawn, not all there are: a common word in a long PDF has tens of thousands,
+        // and they were gone through for every page that came by (2026-12-29).
+        document.querySelectorAll('#pdfView .page[data-page-number]').forEach((page) => {
+            if (!page.querySelector('.textLayer, .tzOcrLayer')) return;
+            const p = page.dataset.pageNumber - 1, base = S.pageStarts[p], end = p + 1 < S.pageStarts.length ? S.pageStarts[p + 1] : Infinity;
+            let i = 0;
+            for (let hi = m.length; i < hi;) { const mid = (i + hi) >> 1; if (m[mid].start < base) i = mid + 1; else hi = mid; }
+            for (; i < m.length && m[i].start < end; i++) {
+                const r = rangeOnPage(p, m[i].start - base, m[i].end - base);
+                if (!r) continue;
+                if (i === idx) current = r; else all.push(r);
+            }
+        });
         if (all.length) CSS.highlights.set('typozen-find', new Highlight(...all));
         if (current) CSS.highlights.set('typozen-find-current', new Highlight(current));
         return current;
@@ -1583,8 +1589,7 @@
                     applyOcr(p, data, vp.width, vp.height);
                     rebuildHaystack();
                     refreshStats();
-                    if (findState.query)
-                        runFind(findState.query, true, { navigate: false });
+                    searchAgainSoon();                     // once for the pages read together, not for each
                 } catch (e) {
                     if (!alive()) return;                  // closed while it was being read
                     failed++;
@@ -1615,10 +1620,38 @@
     function watchEdits(doc) {
         // Unsaved changes: the host marks the tab and guards closing it.
         // (AnnotationStorage keeps its own flag private, so the page keeps one too.)
-        doc.annotationStorage.onSetModified = () => { if (S.doc === doc) S.modified = true; postMsg('pdf_modified:1'); };
+        // It says so only the first time, and not of a mark moved or deleted after a save: those were lost (2026-12-29).
+        S.savedEdits = editsNow(doc);
+        const storage = doc.annotationStorage, set = storage.setValue;
+        let drawing = false;
+        storage.onSetModified = () => { if (S.doc === doc && !drawing) postMsg('pdf_modified:1'); };
+        // Drawing a page's radio buttons writes down which is chosen, and the file was "changed" by being scrolled through. What is
+        // written with no key or pointer in hand is PDF.js's own, and no edit.
+        storage.setValue = function (key, value) {
+            const own = !window.event && !String(key).startsWith('pdfjs_internal_editor_') && S.doc === doc && editsNow(doc) === S.savedEdits;
+            drawing = own;
+            try { set.call(storage, key, value); } finally { drawing = false; }
+            if (own) S.savedEdits = editsNow(doc);
+        };
         // Not onResetModified: PDF.js calls it whenever it writes the PDF, and a copy kept for a change of tab is not a
         // save. The text box just kept was thrown away as no change (2026-12-27). tzPdfSaved says when it is one.
     }
+
+    /** Everything written on the PDF, as one value: the same again when nothing has changed. */
+    function editsNow(doc) {
+        const now = doc.annotationStorage.serializable;
+        (now.transfer || []).forEach((t) => { if (t && t.close) t.close(); });       // its own copy of each picture placed
+        return now.hash || '';
+    }
+    function editedSinceSaved() { return !!S.editedCopy || editsNow(S.doc) !== S.savedEdits; }
+
+    // A mark moved, deleted or written: said when the hand or the key is lifted, once PDF.js has it.
+    ['pointerup', 'keyup'].forEach((type) => document.addEventListener(type, (e) => {
+        if (!S.active || !S.doc) return;            // anywhere: with the mark deleted, the key is lifted outside it
+        if (S.editMode === 'none' && !(e.target.closest && e.target.closest('.annotationLayer'))) return;
+        const doc = S.doc;
+        setTimeout(() => { if (S.doc === doc && editedSinceSaved()) postMsg('pdf_modified:1'); }, 0);
+    }, true));
 
     /** Edit > Annotate PDF: "highlight", "text", "draw", "picture", or "none" to read again. */
     window.tzPdfEditMode = function (name) {
@@ -1652,12 +1685,14 @@
         try {
             if (!S.active || !S.doc) throw new Error('the PDF is not open');
             await commitEdits();
+            S.writtenEdits = editsNow(S.doc);
+            const changed = editedSinceSaved();
             const bytes = await S.doc.saveDocument();
             const res = await fetch(url, { method: 'POST', body: bytes.buffer.byteLength === bytes.length ? bytes.buffer : bytes.slice().buffer });
             if (!res.ok) throw new Error('the host refused it (' + res.status + ')');
             // "ok-clean": written, but nothing had changed after all (a tool picked up and
             // put down) -- the host need not keep it as unsaved work.
-            window.__tzPdfSave = (S.modified || S.editedCopy) ? 'ok' : 'ok-clean';
+            window.__tzPdfSave = changed ? 'ok' : 'ok-clean';
         } catch (e) {
             window.__tzPdfSave = 'error:' + (e && e.message ? e.message : e);
         }
@@ -1688,7 +1723,7 @@
      */
     window.tzPdfPending = function () {
         if (!S.active || !S.doc) return '0';
-        return (S.modified || S.editedCopy || S.editMode !== 'none') ? '1' : '0';
+        return (editedSinceSaved() || S.editMode !== 'none') ? '1' : '0';
     };
 
     // A stroke drawn is a change straight away, though PDF.js only commits the drawing when
@@ -1702,7 +1737,8 @@
     /** Saved to a file: the PDF on screen is now that file, with nothing unsaved. */
     window.tzPdfSaved = function (url) {
         if (url) S.url = url;
-        S.editedCopy = S.modified = false;
+        S.editedCopy = false;
+        S.savedEdits = S.writtenEdits;
         if (S.doc) S.doc.annotationStorage.resetModified();
     };
 
@@ -1950,7 +1986,11 @@
         let task = null, doc = null;
         try {
             if (!S.active || !url) throw new Error('the PDF is no longer open');
-            task = openDocument({ url, password: password || undefined });
+            // What is written on it and not saved yet is on its pages too.
+            await commitEdits();
+            if (state.cancelled || S.url !== url) throw new Error('the PDF is no longer open');
+            const data = editedSinceSaved() ? await S.doc.saveDocument() : null;
+            task = openDocument(data ? { data, password: password || undefined } : { url, password: password || undefined });
             doc = await task.promise;
             const jpeg = job.format === 'jpeg';
             let jpegs = null;

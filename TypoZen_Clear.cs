@@ -44,6 +44,7 @@ namespace TypoZen
             {
                 ExtensionInstaller.Purge(TabSessionBodiesDir(), true);
                 PurgeRecovery();
+                foreach (var t in _tabs) t.RecoveryText = null;
                 // Images pasted into unsaved documents belong with their unsaved text: an open one keeps its own.
                 string pasted = PendingImagesDir(false);
                 if (Directory.Exists(pasted) && SyncActiveTabFromEditor())
@@ -231,6 +232,15 @@ namespace TypoZen
             catch (Exception fault) { Fault.Report(fault); }
         }
 
+        private HashSet<string> OpenBookFolders()
+        {
+            var open = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var t in _tabs)
+                if (t.Kind == DocKind.Book && !string.IsNullOrEmpty(t.FilePath))
+                    try { open.Add(EpubReader.CacheKeyFor(t.FilePath)); } catch (Exception fault) { Fault.Report(fault); }
+            return open;
+        }
+
         /// <summary>
         /// Deletes the extracted book folders, but never a book that is open. Gives what was removed;
         /// `left` says what was not.
@@ -238,10 +248,7 @@ namespace TypoZen
         private string ClearExtractedBooks(out string left)
         {
             int removed = 0, kept = 0;
-            var open = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            foreach (var t in _tabs)
-                if (t.Kind == DocKind.Book && !string.IsNullOrEmpty(t.FilePath))
-                    try { open.Add(EpubReader.CacheKeyFor(t.FilePath)); } catch (Exception fault) { Fault.Report(fault); }
+            var open = OpenBookFolders();
             try
             {
                 string root = EpubReader.CacheRoot(CacheDir());
@@ -328,7 +335,7 @@ namespace TypoZen
         {
             var lines = new List<string>();
             foreach (var kv in d) lines.Add(kv.Key + "=" + (kv.Value ? "1" : "0"));
-            try { SafeFile.Write(ClearChoicesPath(), string.Join("\r\n", lines) + "\r\n"); } catch (Exception fault) { Fault.Report(fault); }
+            try { WriteKept(ClearChoicesPath(), string.Join("\r\n", lines) + "\r\n"); } catch (Exception fault) { Fault.Report(fault); }
         }
     }
 }

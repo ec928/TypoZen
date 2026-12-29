@@ -156,7 +156,6 @@
             keyboardToText();
             if (range && range.startContainer && range.startContainer.isConnected) {
                 selectRange(range);
-                rememberSelection(true);
             }
         }
 
@@ -372,7 +371,8 @@
                 const node = nodes[i];
                 const text = node.nodeValue;
                 // A book's text as htmlFragmentToText gives it: any run of space is one, and a new line or cell is one.
-                if (book && i && spaceBetween(nodes[i - 1], node) && !/\s$/.test(parts[parts.length - 1] || ' ')) {
+                // In a document too: "one<br>two" in a cell was found as "onetwo" (2026-12-29).
+                if (i && (book || !lines) && spaceBetween(nodes[i - 1], node) && !/\s$/.test(parts[parts.length - 1] || ' ')) {
                     map.push({ node: node, offset: 0, boundary: true });
                     parts.push(' ');
                 }
@@ -845,7 +845,16 @@
                 const localMatches = findAllIndices(local.haystack, q, opts);
                 if (!localMatches.length) return;
                 const built = rangesFromWysiwygMatches(localMatches, local.map);
-                if (idx === curBlock && built.length && (currentRange < 0 || curOrdinal >= before)) {
+                if (idx === curBlock && !book && !word) {
+                    // By its place: a link's address is a match too, and is not on screen. By number, the next word was marked
+                    // as the one, and Replace changed the address (2026-12-29). One that is not shown has no mark.
+                    const raw = rawOf(idx), from = curMatch.start - starts[idx], runs = visibleRunsOfRaw(raw, idx);
+                    const run = runs.find(function (r) { return from >= r.from && from < r.to; });
+                    const at = run ? (run.at ? run.at.indexOf(from) : from - run.from) : -1;
+                    const p = at >= 0 ? pointForOffset(el, run.shown + at + 1) : null;
+                    const k = p ? built.findIndex(function (r) { return r.comparePoint(p.node, p.offset) === 0; }) : -1;
+                    if (k >= 0) currentRange = ranges.length + k;
+                } else if (idx === curBlock && built.length && (currentRange < 0 || curOrdinal >= before)) {
                     currentRange = ranges.length + Math.min(curOrdinal - before, built.length - 1);
                     before += built.length;
                 }
@@ -900,7 +909,6 @@
                 // on blue".
                 if (navigate && isFindBarOpen() && !findBarHasFocus()) {
                     selectRange(active);
-                    rememberSelection(true);
                 }
                 return true;
             }
@@ -933,7 +941,7 @@
             // Again when the page turn has mounted the right range, and once only: a spray of
             // timeouts stacked with resume and external_find retries, and the pages thrashed.
             // A picture's height often arrives late, and moves it.
-            requestAnimationFrame(function () {
+            laterHere(function () {
                 // Unless another match, or another search, has come since: it brought this one back.
                 if (!image) setTimeout(function () { if (match === findState.matches[findState.index]) paint(); }, 120);
                 else if (!isPaginatedLayout()) ensureModelBlockVisible(blockIdx, { topPad: 48 });
@@ -1139,7 +1147,6 @@
                 if (navigate && findState.index >= 0 && findState.ranges[findState.index]) {
                     scrollRangeIntoMain(findState.ranges[findState.index]);
                     selectRange(findState.ranges[findState.index]);
-                    rememberSelection(true);
                 }
             }
             updateFindCount();
@@ -1303,7 +1310,6 @@
             if (!r) return null;
             revealVisualRange(r);
             selectRange(r);
-            rememberSelection(true);
             return r;
         }
 

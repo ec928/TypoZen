@@ -242,13 +242,13 @@ namespace TypoZen
         private bool ChangeThemes(List<ThemeInfo> themes, int at, Window over)
         {
             string file = Path.Combine(CacheDir(), ThemesFile);
-            if (_unread.Contains(file))
+            if (CouldNotRead(file))
                 return ThemeRefused(over, "Your themes could not be read when TypoZen started, so they are not written over. Close TypoZen and open it again.");
             var was = _themesList;
             try
             {
                 _themesList = themes;
-                SafeFile.Write(file, ThemesJson(false));
+                WriteKept(file, ThemesJson(false));
             }
             catch (Exception ex)
             {

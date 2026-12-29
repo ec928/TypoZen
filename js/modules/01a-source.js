@@ -80,31 +80,25 @@
                 { tag: t.quote, class: 'tzmd-quote' },
                 { tag: [t.processingInstruction, t.contentSeparator], class: 'tzmd-mark' }
             ]);
-                                    const indentFold = CM.foldService.of((state, lineStart, lineEnd) => {
-                const line = state.doc.lineAt(lineStart);
-                const indent = (text) => { let m = text.match(/^[ \t]*/); return m ? m[0].length : 0; };
-                const myIndent = indent(line.text);
-                if (line.text.trim() === '') return null;
-                
-                let endPos = null;
-                let nextLineNum = line.number + 1;
-                let foundLarger = false;
-                while (nextLineNum <= state.doc.lines) {
-                    const next = state.doc.line(nextLineNum);
-                    if (next.text.trim() !== '') {
-                        if (indent(next.text) > myIndent) {
-                            foundLarger = true;
-                            endPos = next.to;
-                        } else {
-                            break;
-                        }
-                    } else if (foundLarger) {
-                        endPos = next.to;
+            // The arrow beside each line on screen asks at every key whether there is a part to fold: the next line with words says
+            // so. Where the part ends is looked for when it is folded: read each time, typing in a long indented file took up to a
+            // second a letter (2026-12-29).
+            const indentFold = CM.foldService.of((state, lineStart) => {
+                const line = state.doc.lineAt(lineStart), indent = (text) => text.match(/^[ \t]*/)[0].length;
+                const mine = indent(line.text), worded = (n) => {
+                    while (n <= state.doc.lines && !state.doc.line(n).text.trim()) n++;
+                    return n <= state.doc.lines ? state.doc.line(n) : null;
+                };
+                const next = line.text.trim() ? worded(line.number + 1) : null;
+                if (!next || indent(next.text) <= mine) return null;
+                return {
+                    from: line.to,
+                    get to() {
+                        let at = next;
+                        while (at && indent(at.text) > mine) at = worded(at.number + 1);
+                        return state.doc.line(at ? at.number - 1 : state.doc.lines).to;        // blank lines after it go too
                     }
-                    nextLineNum++;
-                }
-                if (foundLarger && endPos) return {from: line.to, to: endPos};
-                return null;
+                };
             });
             const braceFold = CM.foldService.of((state, lineStart, lineEnd) => {
                 const line = state.doc.lineAt(lineStart);
@@ -181,7 +175,7 @@
                         const lang = info && typeof window.codeLanguageForFence === 'function'
                             ? window.codeLanguageForFence(doc.sliceString(info.from, info.to)) : null;
                         const open = doc.lineAt(node.from).number, close = doc.lineAt(node.to).number;
-                        const closed = close > open && /^\s*(```|~~~)/.test(doc.line(close).text);
+                        const closed = close > open && tzFenceClose(doc.line(close).text);
                         const vFirst = Math.max(open, first), vLast = Math.min(close, last);
                         // The fence lines themselves: tinted, not lexed.
                         if (vFirst === open) b.add(doc.line(open).from, doc.line(open).from, fenceLine);
@@ -606,6 +600,8 @@
                 },
                 setSelectionRange(a, b, dir) { selectRange(a, b == null ? a : b, dir); },
                 select() { selectRange(0, view.state.doc.length); },
+                /** The caret where the pointer is. */
+                caretToPoint(x, y) { const at = view.posAtCoords({ x: x, y: y }, false); selectRange(at, at); },
                 /** The DOM's setRangeText, including its selectMode rules. */
                 setRangeText(replacement, start, end, mode) {
                     const r = view.state.selection.main;

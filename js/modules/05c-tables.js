@@ -265,8 +265,8 @@
             const lines = Array.prototype.filter.call(all.getClientRects(), function (r) { return r.height > 0; });
             const line = lines[down ? 0 : lines.length - 1], box = target.getBoundingClientRect();
             const hit = line && document.caretRangeFromPoint(Math.max(box.left + 1, Math.min(x, box.right - 1)), line.top + line.height / 2);
-            if (hit && tableCellFromNode(hit.startContainer) === target) sel.collapse(hit.startContainer, hit.startOffset);
-            else sel.collapse(target, down ? 0 : target.childNodes.length);
+            if (hit && tableCellFromNode(hit.startContainer) === target) selectPoint(hit.startContainer, hit.startOffset);
+            else selectPoint(target, down ? 0 : target.childNodes.length);
         }
 
         function takeStrayAroundTable(block) {
@@ -276,8 +276,12 @@
             let text = '';
             function absorb(node) {
                 if (!node || !node.parentNode) return;
-                if (node.nodeType === 3) text += node.nodeValue || '';
-                else text += node.textContent || '';
+                if (node.nodeType === 3) {
+                    // The line break the table is drawn with stays: places in it are counted with it (renderMarkdownTable).
+                    const said = node.nodeValue || '';
+                    text += said;
+                    if (said.indexOf('\n') >= 0) { if (said !== '\n') node.nodeValue = '\n'; return; }
+                } else text += node.textContent || '';
                 node.parentNode.removeChild(node);
             }
             function walkStray(parent) {
@@ -351,7 +355,7 @@
                 const block = beside(e);
                 if (!block) return;
                 const box = block.getBoundingClientRect(), down = e.clientY >= box.top + box.height / 2;
-                setTimeout(function () { if (window.getSelection().isCollapsed) leaveTable(block, down); }, 0);
+                laterHere(function () { if (window.getSelection().isCollapsed) leaveTable(block, down); }, 0);
             }, true);
         })();
 
@@ -540,16 +544,13 @@
 
         /** Cells of a rendered table block, in order: { row, col, start, len, el }. Row 0 is the header. */
         function tableCellMap(el) {
-            const out = [];
-            const rows = el.querySelectorAll('tr');
-            for (let r = 0; r < rows.length; r++) {
-                const cells = rows[r].querySelectorAll('th, td');
-                for (let c = 0; c < cells.length; c++) {
-                    const pre = document.createRange();
-                    pre.selectNodeContents(el);
-                    pre.setEnd(cells[c], 0);
-                    out.push({ row: r, col: c, start: pre.toString().length, len: (cells[c].textContent || '').length, el: cells[c] });
-                }
+            const out = [], walk = document.createTreeWalker(el, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT);
+            // One count from start to end: from the start for every cell, a table of 2,000 rows took 0.7 s, and 4,000 four times that.
+            let row = -1, col = 0, at = 0;
+            for (let n; (n = walk.nextNode());) {
+                if (n.nodeType === 3) at += n.nodeValue.length;
+                else if (n.tagName === 'TR') { row++; col = 0; }
+                else if (/^T[DH]$/.test(n.tagName)) out.push({ row: row, col: col++, start: at, len: (n.textContent || '').length, el: n });
             }
             return out;
         }

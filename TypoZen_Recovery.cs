@@ -78,7 +78,7 @@ namespace TypoZen
         /// </summary>
         private void NoteRecoveryMessage(string msg)
         {
-            if (!RecoveryOn()) return;     // about the tab on screen, a tab changing or not (AboutShown): the page sends it once
+            if (_recoveryClosed || Program.DocumentStateSuspect) return;     // about the tab on screen, a tab changing or not (AboutShown): the page sends it once
             var tab = ActiveTab();
             if (tab == null) return;
             if (tab == _awaitingPageTab) return;
@@ -89,8 +89,10 @@ namespace TypoZen
         private void WriteRecovery(DocTab tab, string text)
         {
             text = text ?? "";
-            if (_recoveryKeys.Contains(tab.Key) && string.Equals(tab.RecoveryText, text, StringComparison.Ordinal)) return;
+            bool same = string.Equals(tab.RecoveryText, text, StringComparison.Ordinal);
+            // In Privacy Mode it is kept here only: with nothing here, typing was lost when the page died (2026-12-29).
             tab.RecoveryText = text;
+            if (!RecoveryOn() || (same && _recoveryKeys.Contains(tab.Key))) return;
             _recoveryKeys.Add(tab.Key);
             QueueRecovery(tab.Key, new RecoveryJob { Head = RecoveryHead(tab), Text = text });
         }
@@ -112,13 +114,18 @@ namespace TypoZen
         /// </summary>
         private void ReconcileRecovery()
         {
-            if (!RecoveryOn() || _restoringTabs) return;
+            if (_recoveryClosed || Program.DocumentStateSuspect || _restoringTabs) return;     // in Privacy Mode too: kept in memory
             var keep = new HashSet<string>(StringComparer.Ordinal);
             for (int i = 0; i < _tabs.Count; i++)
             {
                 var tab = _tabs[i];
                 if (!CanHaveRecovery(tab)) continue;
-                if (i == _activeTabIndex) { keep.Add(tab.Key); continue; }
+                if (i == _activeTabIndex)
+                {
+                    keep.Add(tab.Key);
+                    if (tab.RecoveryText != null) WriteRecovery(tab, tab.RecoveryText);      // Privacy Mode is over: the page says it once
+                    continue;
+                }
                 if (!tab.IsDirty) { tab.RecoveryText = null; continue; }
                 keep.Add(tab.Key);
                 WriteRecovery(tab, tab.Content);
@@ -231,7 +238,6 @@ namespace TypoZen
                 catch (Exception fault) { Fault.Report(fault); }
             }
             _recoveryKeys.Clear();
-            foreach (var t in _tabs) t.RecoveryText = null;
         }
 
         /// <summary>
@@ -394,7 +400,8 @@ namespace TypoZen
             if (path == null && string.IsNullOrWhiteSpace(text)) return null;
             // The file has gone, or is one TypoZen would not write text to: untitled, so the
             // text is not lost and Save asks where to put it.
-            bool gone = path != null && (!File.Exists(path) || IsBookPath(path) || IsPdfPath(path)
+            bool away = path != null && !Folders.DriveThere(path, 4000);       // not gone: it is still that file's text
+            bool gone = path != null && ((!away && !File.Exists(path)) || IsBookPath(path) || IsPdfPath(path)
                 || (IsNativePath(path) && !IsHtmlPath(path)));
 
             DocTab tab = _tabs.Find(t => t.Key == key
@@ -407,7 +414,7 @@ namespace TypoZen
             // HTML may have been written down as the page before it was opened in Source.
             if (tab != null && IsReadOnlyTab(tab) && !(IsNativeTab(tab) && IsHtmlPath(tab.FilePath))) tab = null;
 
-            if (path != null && !gone)
+            if (path != null && !gone && !away)
             {
                 // Saved, then stopped before the copy could be deleted: nothing to recover.
                 var disk = new DocTab { FilePath = path };

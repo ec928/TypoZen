@@ -145,7 +145,7 @@ namespace TypoZen
 
                 using (var zip = ZipFile.OpenRead(epubPath))
                 {
-                    ExtractIfStale(zip, dir);
+                    ExtractIfStale(zip, dir, new FileInfo(epubPath));
 
                     // Reuse only when the stamp is the one the payload was built from, so a
                     // re-extract (a changed book) always rebuilds it.
@@ -167,7 +167,7 @@ namespace TypoZen
 
                     string opfPath = FindOpfPath(zip);
                     if (opfPath == null) return null;
-                    string opfXml = ReadEntry(zip, opfPath);
+                    string opfXml = ReadXml(zip, opfPath);
                     if (opfXml == null) return null;
 
                     string opfDir = DirOf(opfPath);
@@ -208,7 +208,7 @@ namespace TypoZen
                         key + "/" + opfDir, css, cssDirs, toc, landmarks, docs, "");
                     // Cache beside the assets so the next open of this book is a file read.
                     // Best effort: a failure here costs the next open its rebuild, nothing more.
-                    try { File.WriteAllText(payloadPath, payload, new UTF8Encoding(false)); } catch (Exception fault) { Fault.Report(fault); }
+                    try { WritePayload(payloadPath, payload); } catch (Exception fault) { Fault.Report(fault); }
                     return payload;
                 }
             }
@@ -217,6 +217,12 @@ namespace TypoZen
                 Fault.Report(fault);
                 return null;
             }
+        }
+
+        /// <summary>Whole or not at all: half of one, cut off by a crash, was the book from then on.</summary>
+        internal static void WritePayload(string path, string payload)
+        {
+            SafeFile.Make(path, tmp => { File.WriteAllText(tmp, payload, new UTF8Encoding(false)); return true; }, flush: false);
         }
 
         /// <summary>What the page reads (loadBookPayload, 06-render-epub.js), for a book or a Word document.</summary>
@@ -237,11 +243,11 @@ namespace TypoZen
 
         private static string FindOpfPath(ZipArchive zip)
         {
-            string container = ReadEntry(zip, "META-INF/container.xml");
+            string container = ReadXml(zip, "META-INF/container.xml");
             if (container != null)
             {
-                var m = Regex.Match(container, "full-path\\s*=\\s*\"([^\"]+)\"", RegexOptions.IgnoreCase);
-                if (m.Success) return Uri.UnescapeDataString(m.Groups[1].Value);
+                string at = Attr(container, "full-path");
+                if (!string.IsNullOrEmpty(at)) return Uri.UnescapeDataString(at);
             }
             // Some books ship a broken container but a findable OPF; a reader that refuses
             // them is worse than one that looks.
@@ -312,7 +318,7 @@ namespace TypoZen
             // lists included -- as a chapter.
             if (navHref != null)
             {
-                string nav = ReadEntry(zip, Join(opfDir, navHref)) ?? ReadEntry(zip, navHref);
+                string nav = ReadXml(zip, Join(opfDir, navHref)) ?? ReadXml(zip, navHref);
                 if (nav != null)
                 {
                     string navDir = DirOf(Join(opfDir, navHref));
@@ -331,7 +337,7 @@ namespace TypoZen
 
             if (ncxHref != null)
             {
-                string ncx = ReadEntry(zip, Join(opfDir, ncxHref)) ?? ReadEntry(zip, ncxHref);
+                string ncx = ReadXml(zip, Join(opfDir, ncxHref)) ?? ReadXml(zip, ncxHref);
                 if (ncx != null)
                 {
                     string ncxDir = DirOf(Join(opfDir, ncxHref));
@@ -372,7 +378,7 @@ namespace TypoZen
                 string props = Attr(m.Value, "properties") ?? "";
                 string navHref = Attr(m.Value, "href");
                 if (navHref == null || props.IndexOf("nav", StringComparison.OrdinalIgnoreCase) < 0) continue;
-                string nav = ReadEntry(zip, Join(opfDir, navHref)) ?? ReadEntry(zip, navHref);
+                string nav = ReadXml(zip, Join(opfDir, navHref)) ?? ReadXml(zip, navHref);
                 if (nav == null) break;
                 string navDir = DirOf(Join(opfDir, navHref));
                 var lm = Regex.Match(nav, "<nav\\b[^>]*epub:type\\s*=\\s*\"[^\"]*landmarks[^\"]*\"[^>]*>([\\s\\S]*?)</nav>", RegexOptions.IgnoreCase);
@@ -418,32 +424,39 @@ namespace TypoZen
         /// Unpack once. Reopening a book should be instant, not another 5 MB of inflate.
         /// A stamp file records which archive and size the directory holds.
         /// </summary>
-        private static void ExtractIfStale(ZipArchive zip, string dir)
+        private static void ExtractIfStale(ZipArchive zip, string dir, FileInfo file)
         {
             string stamp = Path.Combine(dir, ".typozen-stamp");
             // "f2:" -- the extraction also unscrambles obfuscated fonts (RestoreObfuscatedFonts), and "&amp;" in a
             // file's name is read, and a contents link keeps its "#id". A cache stamped before that must not match.
-            string want = "f3:" + zip.Entries.Count + ":" + zip.Entries.Sum(e => (long)e.Length);
+            // And the file's own size and time: a word put right for one as long kept the old text on screen (2026-12-29).
+            string want = "f5:" + zip.Entries.Count + ":" + file.Length + ":" + file.LastWriteTimeUtc.Ticks;
             if (File.Exists(stamp))
             {
                 try { if (File.ReadAllText(stamp) == want) return; } catch (Exception fault) { Fault.Report(fault); }
             }
             Folders.MakeEmpty(dir);
 
+            bool all = true;
             foreach (var e in zip.Entries)
             {
                 if (e.FullName.EndsWith("/")) continue;
-                string dest = InsideDir(dir, e.FullName);
-                if (dest == null) continue;
                 try
                 {
+                    string dest = InsideDir(dir, e.FullName);       // fails on a name Windows cannot have: one file, not the book
+                    if (dest == null) continue;
                     Directory.CreateDirectory(Path.GetDirectoryName(dest));
                     e.ExtractToFile(dest, true);
                 }
-                catch (Exception fault) { Fault.Report(fault); }
+                catch (Exception fault)
+                {
+                    if (fault is IOException && !(fault is PathTooLongException)) all = false;       // may work next time; the rest never will
+                    Fault.Report(fault);
+                }
             }
             try { RestoreObfuscatedFonts(zip, dir); } catch (Exception fault) { Fault.Report(fault); }
-            try { File.WriteAllText(stamp, want); } catch (Exception fault) { Fault.Report(fault); }
+            // With a file missing (a full disk) it is not stamped, and unpacked again next time.
+            if (all) try { File.WriteAllText(stamp, want); } catch (Exception fault) { Fault.Report(fault); }
         }
 
         /// <summary>
@@ -463,10 +476,10 @@ namespace TypoZen
         /// </summary>
         private static void RestoreObfuscatedFonts(ZipArchive zip, string dir)
         {
-            string enc = ReadEntry(zip, "META-INF/encryption.xml");
+            string enc = ReadXml(zip, "META-INF/encryption.xml");
             if (enc == null) return;
             string opfPath = FindOpfPath(zip);
-            string opf = opfPath != null ? ReadEntry(zip, opfPath) : null;
+            string opf = opfPath != null ? ReadXml(zip, opfPath) : null;
             if (opf == null) return;
 
             // The unique identifier: <package unique-identifier="X"> names a dc:identifier.
@@ -541,13 +554,17 @@ namespace TypoZen
             }
         }
 
+        /// <summary>The folders of the books in the tabs (CacheKeyFor), which stay: their pictures come from there.</summary>
+        internal static volatile HashSet<string> OpenBooks = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
         /// <summary>Keep the cache from growing without limit; books are large.</summary>
         internal static void PruneOldBooks(string root, int keep = 8)
         {
             try
             {
+                var open = OpenBooks;
                 var dirs = new DirectoryInfo(root).GetDirectories()
-                    .OrderByDescending(d => d.LastWriteTimeUtc).Skip(keep);
+                    .OrderByDescending(d => d.LastWriteTimeUtc).Skip(keep).Where(d => !open.Contains(d.Name)).ToList();
                 foreach (var d in dirs) { Folders.DeleteFolder(d.FullName); }
             }
             catch (Exception fault) { Fault.Report(fault); }
@@ -596,19 +613,45 @@ namespace TypoZen
             if (e == null) return null;
             try
             {
+                byte[] bytes;
                 using (var s = e.Open())
-                using (var r = new StreamReader(s, Encoding.UTF8, true))
-                {
-                    return r.ReadToEnd();
-                }
+                using (var all = new MemoryStream()) { s.CopyTo(all); bytes = all.ToArray(); }
+                // An old book may be in another alphabet's encoding, and says so on its first line.
+                var says = Regex.Match(Encoding.ASCII.GetString(bytes, 0, Math.Min(200, bytes.Length)), "^\\s*<\\?xml[^>]*encoding\\s*=\\s*[\"']([\\w.-]+)");
+                Encoding written = Encoding.UTF8;
+                if (says.Success && !IsUtf8(bytes)) try { written = Encoding.GetEncoding(says.Groups[1].Value); } catch (Exception fine) { Fault.Expected("an encoding Windows does not know", fine); }
+                if (written.GetByteCount("<") != 1) written = Encoding.UTF8;        // it says UTF-16, and was just read as plain bytes
+                using (var r = new StreamReader(new MemoryStream(bytes), written, true)) return r.ReadToEnd();
             }
             catch (Exception fault) { Fault.Report(fault); return null; }
         }
 
+        /// <summary>Accents and all, valid UTF-8: text in another encoding hardly ever is, whatever its first line says.</summary>
+        private static bool IsUtf8(byte[] bytes)
+        {
+            if (!Array.Exists(bytes, b => b >= 0x80)) return false;
+            try { new UTF8Encoding(false, true).GetCharCount(bytes); return true; }
+            catch (DecoderFallbackException fine) { Fault.Expected("not UTF-8", fine); return false; }
+        }
+
+        /// <summary>
+        /// One of the book's own lists (its package, contents, encryption), written one way: no comments, no prefix on a tag
+        /// but dc:, double quotes. "opf:item" and href='x' are as good, and those books opened without contents, or not at all.
+        /// </summary>
+        private static string ReadXml(ZipArchive zip, string path)
+        {
+            string xml = ReadEntry(zip, path);
+            if (xml == null) return null;
+            xml = Regex.Replace(xml, "<!--[\\s\\S]*?-->", "");
+            return Regex.Replace(xml, "<(/?)(?:(?!dc:)[\\w.-]+:)?([\\w.-]+)((?:\\s+[\\w:.-]+(?:\\s*=\\s*(?:\"[^\"]*\"|'[^']*'))?)*\\s*/?)>", tag =>
+                "<" + tag.Groups[1].Value + tag.Groups[2].Value + Regex.Replace(tag.Groups[3].Value, "\"[^\"]*\"|'([^']*)'", v =>
+                    v.Value[0] == '"' ? v.Value : "\"" + v.Groups[1].Value.Replace("\"", "&quot;") + "\"") + ">");
+        }
+
         private static string Attr(string tag, string name)
         {
-            var m = Regex.Match(tag, "\\b" + name + "\\s*=\\s*\"([^\"]*)\"", RegexOptions.IgnoreCase);
-            return m.Success ? System.Net.WebUtility.HtmlDecode(m.Groups[1].Value) : null;      // "&amp;" in a file's name
+            var m = Regex.Match(tag, "\\b" + name + "\\s*=\\s*(?:\"([^\"]*)\"|'([^']*)')", RegexOptions.IgnoreCase);
+            return m.Success ? System.Net.WebUtility.HtmlDecode(m.Groups[1].Value + m.Groups[2].Value) : null;      // "&amp;" in a file's name
         }
 
         private static string MetaOf(string opfXml, string tag)

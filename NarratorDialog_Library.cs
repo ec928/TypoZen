@@ -401,7 +401,7 @@ namespace TypoZen
             };
         }
 
-        private void DoEditVoice()
+        private async void DoEditVoice()
         {
             var v = _libList.SelectedItem as VoiceItem;
             if (!Removable(v)) return;
@@ -423,22 +423,23 @@ namespace TypoZen
                 var meta = QwenNarrator.ReadJson(metaPath);
                 meta["name"] = newName;
                 meta["description"] = newDesc;
-                SafeFile.Write(metaPath, Json.Text(meta), System.Text.Encoding.UTF8);
+                TypoZenWindow.WriteKept(metaPath, Json.Text(meta));
 
                 bool told = _side.Engine.Ready();
                 if (told)
                 {
                     try
                     {
-                        _side.Engine.Call("POST", "/voices/update", Json.Text(
-                            new Dictionary<string, object> { { "id", v.Id }, { "name", newName }, { "description", newDesc } }), 10000);
+                        string change = Json.Text(new Dictionary<string, object> { { "id", v.Id }, { "name", newName }, { "description", newDesc } });
+                        var engine = _side.Engine;
+                        await System.Threading.Tasks.Task.Run(() => engine.Call("POST", "/voices/update", change, 10000));      // it may be rendering
                     }
                     catch (Exception fault) { Fault.Report(fault); told = false; }
                 }
 
                 // Its own list would have the old name.
                 string keptId = v.Id;
-                if (told) LoadVoices();
+                if (told) await System.Threading.Tasks.Task.Run(() => LoadVoices());
                 else { v.Name = newName; v.Description = newDesc; FillVoices(); }
                 SelectVoice(keptId);
                 Say(told ? "Updated voice \"" + newName + "\"." : "Saved \"" + newName + "\". " + _side.Engine.Name + " uses it from its next start.");

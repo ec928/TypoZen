@@ -106,7 +106,9 @@ Every kind of document (text, Markdown, book, Word, PDF, picture, HTML) is opene
 | `documentLeaving()`, `fetchDocument()` | `03-shell.js` | The page's side: the document before is cleared once, whatever comes next |
 | `mountBook(at)` | `06-render-epub.js` | A book on the page, on opening and after a change of layout |
 | `openDocument(what)` | `10-pdf.js` | A PDF read by PDF.js, for the page, the thumbnails and print |
-| `currentReadingBlock()` | `02-layout.js` | Where the reader is, in every mode and layout |
+| `lineBeingRead()` | `02-layout.js` | Where the reader is, in every mode and layout. `topLineOnScreen()` is only for what is said about the screen: progress, chapter, marks |
+| `laterHere(fn, ms, how)`, `stillHere(how)` | `03-shell.js` | Anything put off that knows a place in this document: not done once another is on the page |
+| `selectRange(range)`, `selectPoint(node, offset)`, `drawSelection(a, f)` | `04d-selection.js` | Select something, and record it: one step |
 | `goToModelBlock(i, { line, noFocus, search })` | `06-render-epub.js` | The one way to go to a place: outline, search, marks, links, Return from Jump, ZenSeek |
 
 - **A new kind of file adds a case to `LoadTabFromDisk` and `ShowTab`**, not a way to open.

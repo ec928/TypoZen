@@ -21,10 +21,10 @@ export function sawFault(text) {
 process.on('exit', () => { if (faults.size && !process.exitCode) process.exitCode = 1; });
 
 /** The faults in the real app's log, the window's and the page's (app-harness.mjs calls this as it closes). */
-export function readFaultLog(file) {
+export function readFaultLog(file, expected) {
     let log = '';
     try { log = fs.readFileSync(file, 'utf8'); } catch (e) { return; }      // none written
-    log.split(/\r?\n/).filter(l => l.includes('] FAULT ')).forEach(l => sawFault(l.replace(/^\[[^\]]*\] FAULT /, '')));
+    log.split(/\r?\n/).filter(l => l.includes('] FAULT ') && !(expected && expected.test(l))).forEach(l => sawFault(l.replace(/^\[[^\]]*\] FAULT /, '')));
 }
 
 const suite = process.argv[1] || '';

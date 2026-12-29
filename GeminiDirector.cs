@@ -251,7 +251,7 @@ namespace TypoZen
   ""endpoint"": ""https://generativelanguage.googleapis.com/v1beta/models/{0}:generateContent""
 }
 ";
-                    SafeFile.Write(path, defaultJson, Encoding.UTF8);
+                    TypoZenWindow.WriteKept(path, defaultJson, Encoding.UTF8);
                 }
             }
             catch (Exception fault) { Fault.Report(fault); }
@@ -264,9 +264,9 @@ namespace TypoZen
             try
             {
                 string path = ConfigFilePath();
-                if (File.Exists(path))
+                string json = TypoZenWindow.ReadIfThere(path);
+                if (json != null)
                 {
-                    string json = File.ReadAllText(path, Encoding.UTF8);
                     var dict = Json.Read(json);
                     if (dict != null)
                     {
@@ -353,7 +353,7 @@ namespace TypoZen
                 sb.AppendLine("  ],");
                 sb.AppendLine(string.Format("  \"endpoint\": \"{0}\"", Json.Escape(string.IsNullOrWhiteSpace(config.endpoint) ? "https://generativelanguage.googleapis.com/v1beta/models/{0}:generateContent" : config.endpoint)));
                 sb.AppendLine("}");
-                SafeFile.Write(path, sb.ToString(), Encoding.UTF8);
+                TypoZenWindow.WriteKept(path, sb.ToString(), Encoding.UTF8);
             }
             catch (Exception fault) { Fault.Report(fault); }
         }

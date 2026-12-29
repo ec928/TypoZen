@@ -66,7 +66,7 @@ namespace TypoZen
                 {
                     { "favourites", data.Favourites }, { "roles", data.Roles }, { "recent", data.Recent }
                 };
-                SafeFile.Write(path, QwenNarrator.FormatJson(Json.Text(d)), Encoding.UTF8);
+                TypoZenWindow.WriteKept(path, QwenNarrator.FormatJson(Json.Text(d)), Encoding.UTF8);
             }
             catch (Exception fault) { Fault.Report(fault); }
         }

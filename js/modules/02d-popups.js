@@ -257,9 +257,8 @@
             const re = new RegExp('\\b' + word.replace(/[.*+?^${}()|[\]\\]/g,
                 function (ch) { return '\\' + ch; }) + '\\b', 'giu');
             if (pdfText != null) { const m = pdfText.match(re); return m ? m.length : 0; }
-            const blocks = DocumentModel.blocks;
-            for (let i = 0; i < blocks.length; i++) {
-                const m = String(blocks[i].raw || '').match(re);
+            for (let i = 0; i < DocumentModel.blocks.length; i++) {
+                const m = DocumentModel.blockText(i).match(re);
                 if (m) n += m.length;
             }
             return n;

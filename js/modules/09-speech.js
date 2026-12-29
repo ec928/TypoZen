@@ -243,7 +243,7 @@ function whatToRead(onScreen) {
     const first = firstVisibleTextPosition();
     if (first && first.block >= 0)
         return { list: list, at: first.block, why: 'first on screen', text: textFromWordAt(lineOnPage(first.block), first.node, first.offset) };
-    let at = currentReadingBlock();
+    let at = topLineOnScreen();
     if (!(at >= 0)) at = Math.max(0, _readingAnchor);
     return { list: list, at: Math.min(at, list.length - 1), text: null, why: 'first on screen' };
 }
@@ -618,6 +618,7 @@ function startReadingChunks(chunks, list) {
     if (!chunks.length) return false;
 
     silence();                                  // another reading, a word or a sample
+    if (isKokoroVoice(_kokoroVoice) && !_isKokoroReady) setupKokoro(true);     // it stopped once: only choosing the voice again brought it back
     _ttsRunNo++;
     _readOnAt = null;
     _readingList = list || null;
@@ -782,12 +783,19 @@ let _ttsRunNo = 0;
 
 /** Say this in the chunk's voice, or the one chosen. The end of it comes back to playNextChunk. */
 function sendTTSPlay(text, chunk) {
+    const voice = (chunk && chunk.voice) || _kokoroVoice, kokoro = _isKokoroReady && isKokoroVoice(voice);
+    // Windows takes this much at a time: the rest of a longer paragraph is the next thing read, not left out.
+    if (!kokoro && text.length > 30000) {
+        const head = text.slice(0, 30000), space = head.lastIndexOf(' ');
+        const at = space > 15000 ? space : /[\uD800-\uDBFF]$/.test(head) ? 29999 : 30000;       // no spaces in Chinese; not inside a character
+        _ttsChunks.unshift(Object.assign(partOf(chunk.para || chunk, text.slice(at)), { line: chunk.line, voice: chunk.voice }));
+        text = text.slice(0, at);
+    }
     tellMonitorSpoken(text);
-    const voice = (chunk && chunk.voice) || _kokoroVoice;
     text = applyTTSOverrides(text);
-    if (_isKokoroReady && isKokoroVoice(voice)) { playKokoroChunk(text, voice, chunk); return; }
+    if (kokoro) { playKokoroChunk(text, voice, chunk); return; }
     _ttsAwaitingNative = true;
-    postMsg('host_tts_play:' + JSON.stringify({ text: text.substring(0, 30000) }));
+    postMsg('host_tts_play:' + JSON.stringify({ text: text }));
 }
 
 /** The monitor's line for a voice that is not the narrator: what it is given, and what changed. */
@@ -892,6 +900,7 @@ window.setKokoroVoice = function(voiceId, friendlyName) {
         && !(isQwenVoice(was) && isQwenVoice(voiceId) && (isPlaying || !_narrationPending))) restartReadingAt();
 
     if (isKokoroVoice(voiceId) && !_isKokoroReady) {
+        _kokoroFailed = false;
         setupKokoro(readBarLive(), "Kokoro is ready. Voice set to " + displayName + ".");
         if (readBarLive()) readCaption('start', { text: 'Starting Kokoro', busy: true });
     } else if (readBarLive()) {

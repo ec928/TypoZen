@@ -450,7 +450,10 @@
                     }
                     if (before) first.insertBefore(ph, before); else first.appendChild(ph);
                 });
-                for (let i = 0; i < idx && rows[i].querySelector(':scope > th'); i++) t2.appendChild(rows[i].cloneNode(true));
+                // Headings that would fill half the next page are not repeated: nothing of the table would ever get past them.
+                let heads = 0, high = 0;
+                while (heads < idx && rows[heads].querySelector(':scope > th')) high += rows[heads++].getBoundingClientRect().height;
+                if (high < (pm.h - pm.mt - pm.mb) * PX / 2) for (let i = 0; i < heads; i++) t2.appendChild(rows[i].cloneNode(true));
                 if (rest) t2.appendChild(rest);
                 for (let i = rest ? idx + 1 : idx; i < rows.length; i++) t2.appendChild(rows[i]);
                 const w2 = w.cloneNode(false);
@@ -463,10 +466,11 @@
              * A table row that runs past limitY, cut across the page as Word does unless the row
              * is marked "can't split": in each cell what fits stays, the rest -- to the line --
              * goes to a copy of the row, which is returned. Null to move the row whole. With
-             * force (a break Word recorded), no widow and orphan rule: Word has already decided.
+             * force (a break Word recorded), no widow and orphan rule: Word has already decided. 'page': taller than a page
+             * of its own, even a row that is not to be split is, as in Word.
              */
             function splitRow(tr, limitY, force) {
-                if (tr.classList.contains('w-cs')) return null;
+                if (tr.classList.contains('w-cs') && force !== 'page') return null;
                 const cells = Array.prototype.slice.call(tr.children);
                 for (let c = 0; c < cells.length; c++) if ((cells[c].rowSpan || 1) > 1) return null;
                 const tr2 = tr.cloneNode(false);
@@ -512,8 +516,8 @@
                 return tr2;
             }
 
-            /** w overflows body: cut it where the page ends. Returns the rest, or null to move it whole. */
-            function cutForPage(w, body, contentH) {
+            /** w overflows body: cut it where the page ends. Returns the rest, or null to move it whole (to run over, when it is `alone`). */
+            function cutForPage(w, body, contentH, alone) {
                 const top = w.firstElementChild;
                 if (!top) return null;
                 const limitY = body.getBoundingClientRect().top + contentH;
@@ -523,7 +527,14 @@
                         if (rows[i].getBoundingClientRect().bottom <= limitY + 0.5) continue;
                         const rest = splitRow(rows[i], limitY);
                         if (rest) return splitTableAt(w, rows[i], rest);
-                        return i > 0 ? splitTableAt(w, rows[i]) : null;
+                        // With only headings above it, which are repeated, it would be no better off on the next page: a row taller
+                        // than a page made a thousand pages of headings, and it and all after it were lost (2026-12-29).
+                        let heads = 0;
+                        while (heads < i && rows[heads].querySelector(':scope > th')) heads++;
+                        if (i > heads) return splitTableAt(w, rows[i]);
+                        if (!alone) return null;
+                        const tall = splitRow(rows[i], limitY, 'page');
+                        return tall ? splitTableAt(w, rows[i], tall) : rows[i + 1] ? splitTableAt(w, rows[i + 1]) : null;
                     }
                     return null;
                 }
@@ -681,6 +692,12 @@
                 let natural = false;      // the current page began at a natural break
                 let scrolled = false, putAt = 0;
                 let t0 = performance.now();
+                // Keep the window answering on a long document, or a long table in one.
+                const breathe = async function () {
+                    if (performance.now() - t0 <= 40) return;
+                    await new Promise(function (res) { setTimeout(res, 0); });
+                    t0 = performance.now();
+                };
                 const n = DocumentModel.blocks.length;
 
                 // At a natural break, the room the page before still had: blank lines above the
@@ -754,8 +771,9 @@
                     if (fc && fc.classList.contains('w-pbb') && page.body.childElementCount) startPage(false);
                     // The block, and the pieces it is cut into, in order.
                     const queue = [first];
-                    let guard = 0;
-                    while (queue.length && guard++ < 1000) {
+                    while (queue.length) {
+                        await breathe();
+                        if (my !== seq) return;
                         const w = queue.shift();
                         let m = null;
                         if (useMarks) {
@@ -790,7 +808,7 @@
                         if (bottomOf(w, page.body) <= contentH + 1) continue;
                         // It runs past the bottom of the page.
                         const lonely = page.body.childElementCount === 1;
-                        const cut = cutForPage(w, page.body, contentH);
+                        const cut = cutForPage(w, page.body, contentH, lonely);
                         if (cut) {
                             startPage(true);
                             queue.unshift(cut);
@@ -815,12 +833,6 @@
                         scrolled = true;
                         scrollToBlock(anchor);   // at zoom 1 for now (layingOut)
                         putAt = root.scrollTop;  // short of it, when the pages below are not there yet
-                    }
-                    // Keep the window answering on a long document.
-                    if (performance.now() - t0 > 40) {
-                        await new Promise(function (res) { setTimeout(res, 0); });
-                        if (my !== seq) return;
-                        t0 = performance.now();
                     }
                 }
                 finishPages();

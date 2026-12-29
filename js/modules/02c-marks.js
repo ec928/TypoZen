@@ -413,10 +413,9 @@
         /** Source reads the whole text into lines again at every letter: once it rests, the marks follow it. */
         function rereadMarksSoon() {
             if (!_marks.length || pdfMarks()) return;
-            const gen = window.__shownGen;
             clearTimeout(_marksReread);
-            _marksReread = setTimeout(function () {
-                if (gen !== window.__shownGen || state.mode !== 'source') return;
+            _marksReread = laterHere(function () {
+                if (state.mode !== 'source') return;
                 if (typeof syncModelFromSourceIfDirty === 'function') syncModelFromSourceIfDirty();
                 invalidateMarkCaches();
                 resolveMarksAfterDocumentLoad();
@@ -445,6 +444,7 @@
         /** Another document is on its way to the page: the marks here are still the last one's. */
         function marksNewDocument() {
             _marksNewDocument = true;
+            _pinnedMarkBlock = -1;
             _marksRedrawn = -1;
             _marks.forEach(function (m) { m.was = null; });
         }
@@ -487,9 +487,36 @@
         }
 
         function settleMarksSoon() {
-            const gen = window.__shownGen;
             clearTimeout(_marksDue);
-            _marksDue = setTimeout(function () { if (gen === window.__shownGen) settleMarks(); }, 300);
+            _marksDue = laterHere(settleMarks, 300);
+        }
+
+        /** How much of `a` a line `b` still says at its two ends: 0 none, 1 all. */
+        function sharedEnds(a, b) {
+            const most = Math.min(a.length, b.length);
+            let head = 0, tail = 0;
+            while (head < most && a[head] === b[head]) head++;
+            while (tail < most - head && a[a.length - 1 - tail] === b[b.length - 1 - tail]) tail++;
+            return a.length ? (head + tail) / a.length : 0;
+        }
+        /**
+         * Of the lines just written, the one mark `m` belongs on now, or -1 when that is still its own. Lines pasted in front of
+         * its words were written over the marked line and its words one down, a little longer: the mark stayed on the pasted
+         * line (2026-12-29). A highlight goes where its words are. A bookmark stays where its line still begins, so a line
+         * split with Enter keeps it on the first half.
+         */
+        function likestLine(m, raws) {
+            const was = m.was, own = String(raws[m.block] || ''), words = m.e > m.s ? drawnTextOfLine(was, m.block).slice(m.s, m.e) : '';
+            const has = function (i) { return drawnTextOfLine(String(raws[i] || ''), i).indexOf(words) >= 0; };
+            if (words ? has(m.block) && !/^\s*$/.test(own) : own.trim() && was.indexOf(own.trim()) === was.search(/\S/)) return -1;
+            const near = Array.from(_linesTouched).filter(function (i) { return i !== m.block && Math.abs(i - m.block) <= 200; });
+            const holding = words ? near.filter(has) : [];
+            let best = -1, most = holding.length ? 0 : Math.max(0.5, sharedEnds(was, own));
+            (holding.length ? holding : near).forEach(function (i) {
+                const same = sharedEnds(was, String(raws[i] || ''));
+                if (same > most || (holding.length && best < 0)) { most = same; best = i; }
+            });
+            return best;
         }
 
         function settleMarks() {
@@ -505,7 +532,8 @@
                 const nowKey = markKey(markFingerprint(raws[m.block]));
                 if (nowKey !== key) {
                     const next = nearestOccurrence((idx.byFp[key] || []).filter(function (i) { return _linesTouched.has(i); }), m.block);
-                    if (next >= 0) m.block = next;
+                    const like = next >= 0 ? next : likestLine(m, raws);
+                    if (like >= 0) m.block = like;
                     else if (nowKey && _marks.some(function (o) { return o !== m && o.block < 0 && markKey(o.fp) === nowKey; })) {
                         // This line was deleted and another unlinked mark's line shifted into its slot:
                         // release the slot instead of stealing it and shrinking the highlight span.
@@ -521,7 +549,7 @@
                 const back = m.had.find(function (h) { return h.raw === now; });
                 if (back) { m.s = back.s; m.e = back.e; if (!m.named) m.name = back.name; }
                 else if (m.e > m.s) {
-                    const a = shownTextOfLine(m.was), b = shownTextOfLine(now), s = m.s, e = m.e;
+                    const a = drawnTextOfLine(m.was, m.block), b = drawnTextOfLine(now, m.block), s = m.s, e = m.e;
                     // What is put in right before or right after the words is not highlighted.
                     m.s = b.endsWith(a.slice(s)) ? b.length - a.length + s : formatCaretMapOffset(a, b, s);
                     m.e = b.startsWith(a.slice(0, e)) ? e : formatCaretMapOffset(a, b, e);
@@ -732,7 +760,7 @@
                 el = lineOnPage(bi);
                 if (!el) {
                     // Still mounting (virt window, page turn, book remount).
-                    if (++tries < 12) setTimeout(apply, 90);
+                    if (++tries < 12) laterHere(apply, 90);
                     return;
                 }
                 paint(el);
@@ -746,7 +774,7 @@
                 }, MARK_FLASH_MS);
                 // One confirm: a remount between here and there can replace the element
                 // and take the class with it. Does not restart the clock.
-                setTimeout(function () {
+                laterHere(function () {
                     if (gen !== _markFocusGen) return;
                     const live = lineOnPage(bi);
                     if (live && !live.classList.contains('tz-mark-focus')) paint(live);
@@ -761,14 +789,13 @@
          */
         function pinStatusLineAfterJump(line1Based) {
             const line = Math.max(1, line1Based | 0);
-            rememberStickyLine(line);
-            _lastCaretLine = line;
-            updateStatsNow({ forceCaretLine: line });
-            setTimeout(function () {
+            const pin = function () {
                 rememberStickyLine(line);
                 _lastCaretLine = line;
                 updateStatsNow({ forceCaretLine: line });
-            }, 180);
+            };
+            pin();
+            laterHere(pin, 180);
         }
 
         /**
@@ -778,7 +805,7 @@
          *
          * The single source of truth for both the action and every control that describes
          * it. They were computed separately at first -- the button asked whether
-         * currentReadingBlock() was marked, while the toggle acted on that block *snapped
+         * topLineOnScreen() was marked, while the toggle acted on that block *snapped
          * to one with ink* -- and where the top of the viewport was a blank line the two
          * answered about different blocks. The button then described one thing and did
          * another.
@@ -788,7 +815,7 @@
             if (typeof syncModelFromSourceIfDirty === 'function') syncModelFromSourceIfDirty();
             let here = -1;
             here = cursorBlock();
-            if (!(here >= 0)) here = top >= 0 ? top : currentReadingBlock();
+            if (!(here >= 0)) here = top >= 0 ? top : topLineOnScreen();
             if (!(here >= 0)) return -1;
             return markSnapToInk(here, markBlockRaws());
         }
@@ -914,7 +941,7 @@
                 // The chapter label goes by the top of the view, which marks need too when the
                 // cursor is not on screen: one scan of the mounted blocks for both.
                 let top = -1;
-                top = pdfMarks() ? window.tzPdfReadStart(true) : currentReadingBlock();
+                top = pdfMarks() ? window.tzPdfReadStart(true) : topLineOnScreen();
                 const here = markTargetBlock(top);
                 postChapterLabel(top);
                 // And the line in the status bar. A book and a PDF show no line.
@@ -940,7 +967,7 @@
             // and every list change, and the ticks only need to be right once per frame.
             schedulePaintScrubberTicks();
             const list = document.getElementById('marks-list');
-            if (!list) return;
+            if (!list || list.querySelector('[contenteditable]')) return;       // a name is being written there: drawn when it is done
             const count = document.getElementById('marksCount');
             if (count) count.textContent = _marks.length + (_marks.length === 1 ? ' mark' : ' marks');
 
@@ -1116,6 +1143,8 @@
                         renderMarks();
                         return;
                     }
+                    // The second click of a double-click, or one in the name being written: drawn again, the row went from under it.
+                    if (e.detail > 1 || row.querySelector('[contenteditable]')) return;
                     const bi = _marks[i].block;
                     if (!(bi >= 0)) return;   // unresolved: nowhere to go
                     // Same courtesy search and the outline give: leave a breadcrumb so
@@ -1139,28 +1168,35 @@
                     // A highlight is named by the words it quotes, so renaming it
                     // would be rewriting the book. The second line -- the note -- is
                     // the part that is the reader's to write.
-                    const annot = _marks[i].e > _marks[i].s;
-                    const nameEl = annot
-                        ? (row.querySelector('.mark-where') || row.querySelector('.mark-name'))
-                        : row.querySelector('.mark-name');
+                    const mark = _marks[i], annot = mark.e > mark.s;
+                    let nameEl = row.querySelector(annot ? '.mark-where' : '.mark-name');
+                    if (!nameEl && annot) {
+                        nameEl = document.createElement('span');
+                        nameEl.className = 'mark-where';
+                        row.querySelector('.mark-body').appendChild(nameEl);
+                    }
                     if (!nameEl) return;
+                    // Without a note the second line says where it is: that is not the note's first words.
+                    if (annot) { nameEl.textContent = mark.note || ''; nameEl.style.minHeight = '1.4em'; }
                     nameEl.setAttribute('contenteditable', 'plaintext-only');
                     keyboardTo(nameEl);
                     const r = document.createRange();
                     r.selectNodeContents(nameEl);
                     selectRange(r);
+                    let done = false;
                     const commit = function (keep) {
+                        if (done) return;               // Escape, and then the blur of the row going
+                        done = true;
                         nameEl.removeAttribute('contenteditable');
                         if (keep) {
                             const v = (nameEl.textContent || '').replace(/\s+/g, ' ').trim();
                             // Emptying the name asks for the text back, rather than leaving
                             // a row with nothing written on it.
-                            if (annot) {
-                                _marks[i].note = v;
-                            } else if (v) { _marks[i].name = v; _marks[i].named = true; }
+                            if (annot) mark.note = v;
+                            else if (v) { mark.name = v; mark.named = true; }
                             else {
-                                _marks[i].name = markNameAt(_marks[i].block);
-                                _marks[i].named = false;
+                                mark.name = markNameAt(mark.block);
+                                mark.named = false;
                             }
                             persistMarks();
                         }
@@ -1226,6 +1262,14 @@
            wrapped round the words would become part of the document the moment
            anything serialised. A custom highlight paints over text without being in
            it. */
+
+        /** The text line `i` is drawn with when it says `raw`, a BR as one character: what the places of a highlight are counted in. */
+        function drawnTextOfLine(raw, i) {
+            const all = DocumentModel.blocks, across = all[i] ? boldAcrossAt(function (k) { return k === i ? raw : all[k].raw; }, all.length, i) : null;
+            let out = '';
+            (function walk(n) { if (n.nodeType === 3) out += n.nodeValue; else if (n.nodeName === 'BR') out += '\n'; else n.childNodes.forEach(walk); })(drawnOffPage(raw, -1, null, across));
+            return out;
+        }
 
         /** DOM point -> character offset within a block, counting a BR as one. */
         function blockOffsetOfPoint(blockEl, node, nodeOffset) {
@@ -1321,7 +1365,10 @@
             sortMarks(); persistMarks(); renderMarks();
             // To a caret, not to nothing: with none, the browser puts the next letter at the start of the lines drawn.
             const live = window.getSelection();
-            if (live.rangeCount) live.collapseToEnd();
+            if (live.rangeCount) {
+                const r = live.getRangeAt(0);
+                selectPoint(r.endContainer, r.endOffset);
+            }
             return true;
         }
 

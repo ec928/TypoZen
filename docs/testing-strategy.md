@@ -9,7 +9,7 @@ bugs, and could only end when a search found nothing.
 | | Command | Takes | What it does |
 | --- | --- | --- | --- |
 | **Release** | `node tests\run-gate.mjs --release`, run by `Build-Installer.ps1` | 3 min at most | Basic tests, the same every time, nothing random: the core checks; the real app opens a book, edits and saves a document; a huge file; odd encodings; Word, PDF, picture and web page; Privacy Mode; crash recovery |
-| **Hunt** | `node tests\run-gate.mjs --hunt` | about 30 min | Every random test. It never stops at a fault; all are listed at the end |
+| **Hunt** | `node tests\run-gate.mjs --hunt` | about 30 min | Every random test. It never stops at a fault; all are listed at the end. This is half of a hunt: agents reading the code are the other half (rule 4) |
 
 ### Quick installs: random testing by risk (Ed, 2026-12-27)
 
@@ -65,7 +65,15 @@ on screen); a loop that only moves about is not a test. Prove a new one on a bui
    0.41.0 broke this two days after it was written: five faults, fixed one at a time with a new run after each, took 2 hours 14 minutes.
 4. **Hunt for bugs between releases: find them, and do NOT stop to fix them. Then fix them in one go** (Ed, 2026-12-29). At least 7 of the 9 faults
    found around 0.41.0 were already in 0.40.0. When a batch of changes is finished:
-   - **Find.** `node tests\run-gate.mjs --hunt`. Every fault goes in `backlog.md` with its seed. No code changes until all of it has run.
+   - **Find, both ways at the same time.** `node tests\run-gate.mjs --hunt`, and agents that read the whole app for defects, old and new, one for
+     each area, fresh (not copies of the session that wrote the code), thinking high: opening, saving and recovery; page to Markdown; editing,
+     clipboard and undo; tabs and late actions; layout, place, Find and Source; Word, ePub, PDF and the Library; crashes, freezes and threads. Tell
+     them the past causes and what the random tests cannot reach (their documents had no bold over two lines, so no length of run would have
+     found that Copy took the wrong letters there). They only report. Every finding is tried out before it is believed; every fault goes in
+     `backlog.md`, with its seed if it has one. No code changes until all of it is in.
+   - **As many agents as the job needs, no more.** The whole app, one agent for each area: only for a hunt between releases. One agent: to check a
+     batch of fixes. None: for a small change, a search or a question. Each area has one agent, and one brief is shared by all, so nothing is read
+     or explained twice. Thinking levels are in `CLAUDE.md`.
    - **Fix.** Fix the cause of the whole class of defect, not the case that was found: group the list by cause, find every other place the
      same thing can happen, change the design so that it cannot, delete the old way, and have `one-path-selftest` refuse it. Then the reuse
      review (`node tests\reuse-review.mjs`), and the final tests once (rule 3).

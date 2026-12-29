@@ -7,10 +7,11 @@
 // allows; it used to stop at the first ")", so that picture never showed and that link went
 // to the wrong page (0.33.6). Shared by the drawing, the caret counting and the link dialog,
 // which must all see the same links.
-var TZ_MD_DEST = '\\(((?:[^()\\n]|\\([^()\\n]*\\))*|.*?)\\)';
-// The text ends at the first "](": looking past it finds nothing more, and on a long line of
-// unclosed links took seconds (2,000 of them, 5.6 s).
-var TZ_MD_TEXT = '\\[((?:(?!\\]\\().)*)\\]';
+// (Written so that it takes one step for each pair of brackets, not each character: an embedded picture of 8 MB is one address.)
+var TZ_MD_DEST = '\\(([^()\\n]*(?:\\([^()\\n]*\\)[^()\\n]*)*|.*?)\\)';
+// In the text too: "see [1] and [docs](x)" has one link, "docs". It took in everything from the first "[", and looked to
+// the end of the line from each one that began no link: 1.6 s for a paragraph of 200 KB with citations (2026-12-29).
+var TZ_MD_TEXT = '\\[((?:\\\\.|[^\\[\\]\\\\\\n]|\\[[^\\[\\]\\n]*\\])*)\\]';
 var TZ_MD_IMAGE = new RegExp('!' + TZ_MD_TEXT + TZ_MD_DEST, 'g');
 var TZ_MD_LINK = new RegExp(TZ_MD_TEXT + TZ_MD_DEST, 'g');
 
@@ -99,6 +100,21 @@ function tzDecodeUrl(s, otherwise) {
             return !!open && lines.length > 1 && tzFenceClose(lines[lines.length - 1], open.ticks);
         }
         /**
+         * THE way a code block's Markdown is put together: its opening line, the code, its closing line (null when it was never
+         * closed: there a closing line typed last closes it). A line of the code that would close it makes the fence longer. Pasting or typing a ``` line into code cut the
+         * block in two at the next opening, and what came after it turned into code (2026-12-29).
+         */
+        function tzCodeBlock(open, code, close) {
+            const ticks = tzFenceOpen(open).ticks, inside = code.split('\n');
+            if (close == null) inside.pop();
+            let most = ticks.length - 1;
+            inside.forEach(function (l) { if (tzFenceClose(l)) most = Math.max(most, l.trim().length); });
+            const fence = '`'.repeat(most + 1);
+            if (close == null) return open.replace(ticks, fence) + '\n' + code;
+            if (fence.length > ticks.length) close = tzFenceClose(close, fence) ? close : close.replace(/`+/, fence);
+            return open.replace(ticks, fence) + '\n' + code + '\n' + close;
+        }
+        /**
          * For each line of a text, whether it belongs to a code block, fence lines
          * included. What the Source line scanners need to leave code alone.
          */
@@ -148,21 +164,6 @@ function tzDecodeUrl(s, otherwise) {
         function tzStartsWithMarker(line) {
             return TZ_STARTS_WITH_MARKER_RE.test(String(line == null ? '' : line));
         }
-
-        /**
-         * Generated empty-editor hint, never authored. innerText includes ::before, so
-         * a flush of an empty block used to turn the CSS placeholder into document text
-         * (and a 10px gutter rail laid it out one glyph per line).
-         */
-        function isScratchHintText(s) {
-            const t = String(s == null ? '' : s).replace(/\s+/g, '');
-            if (!t) return false;
-            if (/^Starttypinghere\.\.\.?$/i.test(t)) return true;
-            if (/^Starttyping\.\.\.\(F1orHelpmenuformarkdownsyntax\)$/i.test(t)) return true;
-            if (/^#?UntitledDocument$/i.test(t)) return true;
-            return false;
-        }
-        window.isScratchHintText = isScratchHintText;
 
         // --- CORE APPLICATION STATE ---
         let state = {
@@ -307,9 +308,8 @@ function tzDecodeUrl(s, otherwise) {
                     // Where the reader is, before anything is drawn again. The switch to Reader turns
                     // Pages on by itself, so asking afterwards whether it changed said no, and a long
                     // scrolled document opened in Reader hundreds of lines back (2026-12-26).
-                    const readingAnchor = typeof lineBeingRead === 'function' ? lineBeingRead : currentReadingBlock;
                     const readingAt = state.pageAdvance !== wantAdvance && state.mode !== 'source' && DocumentModel.kind !== 'epub'
-                        ? readingAnchor() : -1;
+                        ? lineBeingRead() : -1;
                     // Preview -> Source goes straight there; toggling would pass through Reader
                     // (see mode_to_source in 03-shell.js). Other changes still step the cycle.
                     if (targetInternal === 'source' && state.mode === 'wysiwyg') handleCommand('mode_to_source');
@@ -327,8 +327,7 @@ function tzDecodeUrl(s, otherwise) {
                         // above has put the view and the caret in place. Measuring here read line 1
                         // off the hidden Preview and sent both to the top (2026-12-23).
                         if (state.mode !== 'source' && DocumentModel.kind !== 'epub') {
-                            anchorBlockIndex = readingAt >= 0 ? readingAt : readingAnchor();
-                            if (anchorBlockIndex < 0) anchorBlockIndex = _readingAnchor;
+                            anchorBlockIndex = readingAt >= 0 ? readingAt : lineBeingRead();
 
                             if (anchorBlockIndex >= 0) {
                                 anchorLineNumber = modelBlockStartLine(anchorBlockIndex);
@@ -338,16 +337,12 @@ function tzDecodeUrl(s, otherwise) {
                         setLayout({ pages: wantAdvance });
                         if (anchorBlockIndex >= 0) rememberStickyLine(anchorLineNumber);      // what a reload goes back to
                         syncPaginationClass();
-                        const paint = window.__tzPaintGen;
 
                         if (anchorBlockIndex >= 0) {
                             if (wantAdvance) {
                                 goToPageHoldingBlock(anchorBlockIndex);
                             } else if (!wantAdvance) {
-                                requestAnimationFrame(function() {
-                                    // Not in the next document, if one has come (a change of tab).
-                                    if (window.__tzPaintGen === paint) restoreStickyDocumentLine(anchorLineNumber, true, 0);
-                                });
+                                laterHere(function () { restoreStickyDocumentLine(anchorLineNumber, true, 0); }, null, 'drawn');
                             }
                         }
                     } else {

@@ -343,6 +343,38 @@ namespace TypoZen
             return null;
         }
 
+        /// <summary>Where a relationship's target is in the package: from the document's folder, or from the top ("/word/media/x.png").</summary>
+        private static string PartAt(ZipArchive zip, string target)
+        {
+            string t = (target ?? "").Replace('\\', '/');
+            var at = new List<string>();
+            foreach (string step in ((t.StartsWith("/", StringComparison.Ordinal) ? "" : "word/") + t).Split('/'))
+            {
+                if (step == "..") { if (at.Count > 0) at.RemoveAt(at.Count - 1); }
+                else if (step.Length > 0 && step != ".") at.Add(step);
+            }
+            string path = string.Join("/", at), plain = t.TrimStart('.', '/');
+            return FindEntry(zip, path) == null && FindEntry(zip, plain) != null ? plain : path;     // "word/media/x.png", as some write it
+        }
+
+        /// <summary>The document's part of a kind, by its relationship: styles2.xml in some files.</summary>
+        private static string PartOf(ParseContext ctx, string kind)
+        {
+            foreach (var r in ctx.Rels.Values)
+                if (!r.External && r.Type.EndsWith("/" + kind, StringComparison.Ordinal))
+                {
+                    string at = PartAt(ctx.Zip, r.Target);
+                    if (FindEntry(ctx.Zip, at) != null) return at;
+                }
+            return "word/" + (kind == "theme" ? "theme/theme1" : kind) + ".xml";
+        }
+
+        private static string RelsOf(string part)
+        {
+            int cut = part.LastIndexOf('/') + 1;
+            return part.Substring(0, cut) + "_rels/" + part.Substring(cut) + ".rels";
+        }
+
         private static void WritePrintLayout(string docxPath, string dir, string dest, string stamp)
         {
             using (var zip = OpenZip(docxPath))
@@ -431,14 +463,14 @@ namespace TypoZen
         /// <summary>The document's styles, numbering, notes and body, into ctx.Sections.</summary>
         private static void ParseBody(ZipArchive zip, ZipArchiveEntry docEntry, ParseContext ctx)
         {
-            ReadRels(zip, "word/_rels/" + docEntry.Name + ".rels", ctx.Rels);
+            ReadRels(zip, RelsOf(docEntry.FullName), ctx.Rels);
             ReadThemeFonts(zip, ctx);
             ReadStyles(zip, ctx);
             ResolveStyleInheritance(ctx);
             ReadNumbering(zip, ctx);
             ctx.NoFloat++;
-            ReadNotesPart(zip, "word/footnotes.xml", "word/_rels/footnotes.xml.rels", "footnote", ctx, ctx.FootnoteHtml);
-            ReadNotesPart(zip, "word/endnotes.xml", "word/_rels/endnotes.xml.rels", "endnote", ctx, ctx.EndnoteHtml);
+            ReadNotesPart(zip, PartOf(ctx, "footnotes"), "footnote", ctx, ctx.FootnoteHtml);
+            ReadNotesPart(zip, PartOf(ctx, "endnotes"), "endnote", ctx, ctx.EndnoteHtml);
             ctx.NoFloat--;
 
             StartNewSection(ctx);
@@ -462,7 +494,7 @@ namespace TypoZen
                 assetDir = dir;
 
                 var fi = new FileInfo(docxPath);
-                string wantStamp = "docx23:" + fi.Length + ":" + fi.LastWriteTimeUtc.Ticks;
+                string wantStamp = "docx24:" + fi.Length + ":" + fi.LastWriteTimeUtc.Ticks;
                 string stampPath = Path.Combine(dir, StampFile);
                 string payloadPath = Path.Combine(dir, ".typozen-payload.json");
 
@@ -520,7 +552,7 @@ namespace TypoZen
                     string payload = EpubReader.Payload(PayloadFormat, title, author, key + "/",
                         new List<string> { Json.Quote(DocxCss) }, new List<string> { "\"\"" }, none, none, docs,
                         ",\"source\":\"docx\",\"print\":{\"src\":" + Json.Quote(PrintDocsFile) + "}");
-                    try { File.WriteAllText(payloadPath, payload, new UTF8Encoding(false)); } catch (Exception fault) { Fault.Report(fault); }
+                    try { EpubReader.WritePayload(payloadPath, payload); } catch (Exception fault) { Fault.Report(fault); }
                     if (ctx.PendingMeta.Count > 0)
                     {
                         try { File.WriteAllLines(Path.Combine(dir, PendingMediaFile), ctx.PendingMeta.ToArray()); } catch (Exception fault) { Fault.Report(fault); }
@@ -587,7 +619,7 @@ namespace TypoZen
 
         private static void ReadStyles(ZipArchive zip, ParseContext ctx)
         {
-            ReadPart(zip, "word/styles.xml", 16, xr =>
+            ReadPart(zip, PartOf(ctx, "styles"), 16, xr =>
             {
                 foreach (string ln in Inside(xr))
                 {
@@ -689,7 +721,10 @@ namespace TypoZen
 
         private static void ReadNumbering(ZipArchive zip, ParseContext ctx)
         {
-            ReadPart(zip, "word/numbering.xml", 16, xr =>
+            // A list made by a list style has its levels in another one: this names the style, and that one says it is the style's.
+            var levelsIn = new Dictionary<string, string>();
+            var ofStyle = new Dictionary<string, string>();
+            ReadPart(zip, PartOf(ctx, "numbering"), 16, xr =>
             {
                 foreach (string ln in Inside(xr))
                 {
@@ -703,6 +738,8 @@ namespace TypoZen
                         {
                             int iv = part == "lvl" ? WInt(xr, "ilvl", -1) : -1;
                             if (iv >= 0) lvls[iv] = ReadNumLevel(xr);
+                            else if (part == "numStyleLink") levelsIn[aid] = GetWAttr(xr, "val") ?? "";
+                            else if (part == "styleLink") ofStyle[GetWAttr(xr, "val") ?? ""] = aid;
                         }
                         ctx.AbstractNums[aid] = lvls;
                     }
@@ -723,6 +760,11 @@ namespace TypoZen
                     }
                 }
             });
+            string own;
+            Dictionary<int, NumLevel> mine, styles;       // either may be missing, in a list Word itself could not finish reading
+            foreach (var link in levelsIn)
+                if (ofStyle.TryGetValue(link.Value, out own) && ctx.AbstractNums.TryGetValue(own, out styles)
+                    && !(ctx.AbstractNums.TryGetValue(link.Key, out mine) && mine.Count > 0)) ctx.AbstractNums[link.Key] = styles;
         }
 
         private static NumLevel ReadNumLevel(XmlReader xr)
@@ -741,11 +783,11 @@ namespace TypoZen
             return nl;
         }
 
-        private static void ReadNotesPart(ZipArchive zip, string xmlPath, string relsPath, string noteTag,
+        private static void ReadNotesPart(ZipArchive zip, string xmlPath, string noteTag,
             ParseContext ctx, Dictionary<string, string> dest)
         {
             var noteRels = new Dictionary<string, RelInfo>(StringComparer.OrdinalIgnoreCase);
-            ReadRels(zip, relsPath, noteRels);
+            ReadRels(zip, RelsOf(xmlPath), noteRels);
             ReadPart(zip, xmlPath, 16, xr =>
             {
                 foreach (string ln in Inside(xr))
@@ -2240,7 +2282,7 @@ namespace TypoZen
 
         private static void ReadThemeFonts(ZipArchive zip, ParseContext ctx)
         {
-            ReadPart(zip, "word/theme/theme1.xml", 8, xr =>
+            ReadPart(zip, PartOf(ctx, "theme"), 8, xr =>
             {
                 string which = null;
                 foreach (string ln in Inside(xr))
@@ -2902,11 +2944,9 @@ namespace TypoZen
         {
             RelInfo rel;
             if (string.IsNullOrEmpty(relId) || !ctx.Rels.TryGetValue(relId, out rel) || rel.External) return "";
-            string target = rel.Target.Replace('\\', '/').TrimStart('/');
-            string partPath = target.StartsWith("word/", StringComparison.OrdinalIgnoreCase) ? target : "word/" + target;
-            string fileName = partPath.Substring(partPath.LastIndexOf('/') + 1);
+            string partPath = PartAt(ctx.Zip, rel.Target);
             var partRels = new Dictionary<string, RelInfo>(StringComparer.OrdinalIgnoreCase);
-            ReadRels(ctx.Zip, "word/_rels/" + fileName + ".rels", partRels);
+            ReadRels(ctx.Zip, RelsOf(partPath), partRels);
             var buf = new StringBuilder();
             ctx.FieldMode = true;
             ctx.Fields.Clear();
@@ -2925,10 +2965,10 @@ namespace TypoZen
         /// footers a document carries are not used. (WS16 has them, unused, and Print Layout
         /// blanked the footer of every even page.)
         /// </summary>
-        private static bool EvenAndOddHeaders(ZipArchive zip)
+        private static bool EvenAndOddHeaders(ParseContext ctx)
         {
             bool on = false;
-            ReadPart(zip, "word/settings.xml", 4, xr =>
+            ReadPart(ctx.Zip, PartOf(ctx, "settings"), 4, xr =>
             {
                 foreach (string ln in Inside(xr))
                     if (ln == "evenAndOddHeaders") { on = IsWOn(xr); break; }
@@ -3027,7 +3067,7 @@ namespace TypoZen
             }
             sb.Append(']')
               .Append(",\"titlePg\":").Append(p.TitlePg ? "true" : "false")
-              .Append(",\"eo\":").Append(EvenAndOddHeaders(ctx.Zip) ? "true" : "false")
+              .Append(",\"eo\":").Append(EvenAndOddHeaders(ctx) ? "true" : "false")
               .Append(",\"lrpb\":").Append(ctx.HasRenderedBreaks ? "true" : "false")
               .Append(",\"css\":").Append(Json.Quote(css.ToString()))
               .Append(",\"fonts\":[").Append(fonts).Append(']')
@@ -3055,9 +3095,7 @@ namespace TypoZen
             RelInfo rel;
             if (!rels.TryGetValue(rId, out rel) || rel.External || string.IsNullOrEmpty(rel.Target)) return null;
 
-            string entryPath = rel.Target.Replace('\\', '/').TrimStart('/');
-            if (!entryPath.StartsWith("word/", StringComparison.OrdinalIgnoreCase))
-                entryPath = "word/" + entryPath.TrimStart('.', '/');
+            string entryPath = PartAt(ctx.Zip, rel.Target);
 
             string cached;
             if (ctx.ExtractedMedia.TryGetValue(entryPath, out cached)) return cached;

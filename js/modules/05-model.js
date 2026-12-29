@@ -113,6 +113,9 @@
             state.lastSavedContent = markDirty ? '\0__session_unsaved__' : _hostText;
             if (state.mode === 'source' && sourceEditor) {
                 sourceEditor.value = content;
+                // What Source shows, spaces at the end of a line and all: the lines' text has none, and it opened as Unsaved.
+                _hostText = documentTextNow();
+                if (!markDirty) state.lastSavedContent = _hostText;
                 if (wantResume > 0 && wantResume < DocumentModel.blocks.length) {
                     _bookPosLast = wantResume;
                     goToModelBlock(wantResume, { resume: true, noFocus: false });
@@ -1015,8 +1018,7 @@
                 && DocumentModel.blocks
                 && DocumentModel.blocks.length <= 1) {
                 const r = DocumentModel.blocks[0] ? String(DocumentModel.blocks[0].raw || '') : '';
-                empty = !String(r).trim()
-                    && !isScratchHintText(r);
+                empty = !String(r).trim();
             }
             wrap.classList.toggle('scratch-empty', empty);
         }
@@ -1273,14 +1275,10 @@
             function startPaint() {
                 if (stickyWanted) {
                     const paintMode = state.mode;
-                    const paintCaretGen = window.__tzCaretGen || 0;
                     // Delay slightly to let browser layout update parent scroll bounds before scrolling
-                    setTimeout(function() {
-                        // Not if another document has loaded, view mode changed, or user placed caret since.
-                        if (window.__tzPaintGen !== paintGen || state.mode !== paintMode) return;
-                        if (stickyCaret == null && (window.__tzCaretGen || 0) !== paintCaretGen) return;
-                        restoreStickyDocumentLine(stickyWanted, false, stickyPad, stickyExact, stickyCaret);
-                    }, 20);
+                    laterHere(function () {
+                        if (state.mode === paintMode) restoreStickyDocumentLine(stickyWanted, false, stickyPad, stickyExact, stickyCaret);
+                    }, 20, stickyCaret == null ? 'caret' : 'drawn');
                 }
                 if (progressive) {
                     if (resumeTarget && state.mode !== 'source') {

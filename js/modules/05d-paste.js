@@ -6,7 +6,8 @@
 
         /** Hand a pasted/dropped image to the host, which stores it beside the document. */
         function sendImageToHost(file) {
-            if (!file) return false;
+            if (!file || !mayEdit()) return false;
+            const tell = tellAboutThis();       // another document may be on the page once it is read
             const reader = new FileReader();
             reader.onload = function () {
                 const res = String(reader.result || '');
@@ -16,7 +17,7 @@
                 let ext = (file.type || 'image/png').split('/')[1] || 'png';
                 ext = ext.replace(/[^a-z0-9]/gi, '').toLowerCase() || 'png';
                 if (ext === 'jpeg') ext = 'jpg';
-                postMsg('image_paste:' + ext + ':' + b64);
+                tell('image_paste:' + ext + ':' + b64);
             };
             reader.readAsDataURL(file);
             return true;
@@ -43,15 +44,15 @@
             return null;
         }
 
-        /** Paste and drop, in Preview and in Source. A picture wins over the text beside it. */
+        /** Paste and drop, in Preview and in Source. Words win over the picture beside them: Excel's cells come as both. */
         [editor, sourceEditor].forEach(function (into) {
             const mine = function () { return (state.mode === 'source') === (into === sourceEditor); };
             into.addEventListener('paste', function (e) {
                 if (!mine()) return;
                 e.preventDefault();
-                const img = firstImageFile(e.clipboardData);
+                const plain = e.clipboardData.getData('text/plain'), img = !plain.trim() && firstImageFile(e.clipboardData);
                 if (img) sendImageToHost(img);
-                else pasteLikeCtrlV(e.clipboardData.getData('text/html'), e.clipboardData.getData('text/plain'));
+                else pasteLikeCtrlV(e.clipboardData.getData('text/html'), plain);
             });
             into.addEventListener('drop', function (e) {
                 const files = Array.from(e.dataTransfer.files), preview = into === editor;
@@ -59,7 +60,8 @@
                 e.preventDefault();
                 const at = preview && document.caretRangeFromPoint(e.clientX, e.clientY);
                 keyboardToText();
-                if (at && editor.contains(at.startContainer)) { selectRange(at); rememberSelection(true); }
+                if (!preview) sourceEditor.caretToPoint(e.clientX, e.clientY);
+                else if (at && editor.contains(at.startContainer)) selectRange(at);
                 // Left to the browser, text made lines inside the line, and all but the first went at the next save.
                 if (files.length) files.forEach(sendImageToHost);
                 else pasteLikeCtrlV(e.dataTransfer.getData('text/html'), e.dataTransfer.getData('text/plain'));
@@ -105,13 +107,23 @@
                 if (words) replaceInTextBox(box, words);
                 return;
             }
-            // TypoZen's own copy is marked, and its text keeps the Markdown.
-            const rich = !plainOnly && html && html.indexOf('data-source="typozen"') < 0 && takesMarkdownFormatting();
-            const text = rich ? htmlToMarkdownForPaste(html, plain) : '';
+            if (!mayEdit()) return;
+            // TypoZen's own copy is marked, and its text keeps the Markdown. In code, marks would be letters.
+            const rich = !plainOnly && html && html.indexOf('data-source="typozen"') < 0 && takesMarkdownFormatting() && !(plain && caretInCode());
+            let text = rich ? htmlToMarkdownForPaste(html, plain) : '';
+            // A cell holds words, not headings, lists or code.
+            if (plain && text.indexOf('\n') >= 0 && state.mode !== 'source' && whereIs({}).cell) text = '';
             if (state.mode !== 'source' && selectionHoldsPicture()) return;
             insertPastedPlainText(text || plain, !!text);
         }
         window.pasteLikeCtrlV = pasteLikeCtrlV;
+
+        /** Is the caret in a code block? */
+        function caretInCode() {
+            if (state.mode === 'source') return tzFenceAt(sourceEditor.value, sourceEditor.selectionStart);
+            const k = whereIs({});
+            return !!k.block && !!k.block.querySelector('pre');
+        }
 
         function insertPastedPlainText(text, fromHtml) {
             text = cleanPastedText(text == null ? '' : String(text), fromHtml);
@@ -175,8 +187,8 @@
         function putCaretInCellBefore(k) {
             const cells = Array.prototype.slice.call(k.block.querySelectorAll('td, th'));
             const n = cells.filter(function (c) { return k.range.comparePoint(c, 0) < 0; }).length - 1;
-            k.sel.selectAllChildren(cells[Math.max(0, n)]);
-            if (n < 0) k.sel.collapseToStart(); else k.sel.collapseToEnd();
+            const cell = cells[Math.max(0, n)];
+            selectPoint(cell, n < 0 ? 0 : cell.childNodes.length);
         }
 
         function markAround(node, marks) {
@@ -201,10 +213,9 @@
             rest.setStart(k.range.endContainer, k.range.endOffset);
             const caret = { line: i, tail: rest.toString().length, tailPics: rest.cloneContents().querySelectorAll('img').length };
             const marked = markAround(k.sel.anchorNode, 'strong, b, em, i, del, s, strike, code, a');
-            // Markdown keeps its own marks rather than taking the caret's. By offsets, which cannot say
-            // which side of a picture the caret is on; inside a mark it has to.
-            const next = /[*_`~\[]/.test(text) && (marked || !k.block.querySelector('img'))
-                ? insertMarkdownIntoLine(raw, at.start, text, at.end) : null;
+            // Markdown keeps its own marks rather than taking the caret's.
+            const next = /[*_`~\[]/.test(text)
+                ? insertMarkdownIntoLine(raw, at.start, text, at.end, i, at.pics) : null;
             if (next) { applyEdit({ from: i, to: i, lines: [next.raw], caret: caret }); return; }
             // Plain words take the caret's marks, as typing does: the browser puts them in, and the line
             // is drawn again, so Markdown in them shows as what it is.
@@ -262,73 +273,6 @@
         }
 
         /**
-         * Ctrl+A of a web page selects chrome as well as the article. The first
-         * *visible* sentence is often not markdown block 0 (a title or skip-link
-         * sits above it), and Firefox / the site then repeat that sentence at the
-         * end. Comparing only first-block == last-block missed it.
-         */
-        function stripClipboardLeadRepeat(md) {
-            const t = String(md == null ? '' : md).trim();
-            if (!t) return t;
-            const blocks = t.split(/\n{2,}/);
-            if (blocks.length < 2) return t;
-
-            function norm(s) {
-                return String(s || '')
-                    .replace(/[#*_`~\[\]()>]/g, '')
-                    .replace(/!\[[^\]]*\]\([^)]*\)/g, '')
-                    .replace(/\s+/g, ' ')
-                    .trim()
-                    .toLowerCase();
-            }
-            function leadKeys(block) {
-                const out = [];
-                const n = norm(block);
-                if (n.length >= 24) out.push(n);
-                const raw = String(block || '').trim();
-                const sent = raw.match(/^([\s\S]{24,}?[.!?])(?:\s|$)/);
-                if (sent) {
-                    const sn = norm(sent[1]);
-                    if (sn.length >= 24) out.push(sn);
-                }
-                return out;
-            }
-            function matchesLead(text, keys) {
-                const n = norm(text);
-                if (n.length < 24) return false;
-                for (let i = 0; i < keys.length; i++) {
-                    const k = keys[i];
-                    if (n === k) return true;
-                    if (k.length >= 40 && (n.startsWith(k) || k.startsWith(n))) return true;
-                }
-                return false;
-            }
-
-            // Only the opening, never the tail: in a short paste, "first 8
-            // blocks" is the whole document, so popping the duplicate made
-            // the unique middle the new last -- and then that matched itself.
-            const leadLimit = Math.min(4, Math.max(1, blocks.length - 2));
-            const keys = [];
-            for (let i = 0; i < leadLimit; i++) {
-                const ks = leadKeys(blocks[i]);
-                for (let j = 0; j < ks.length; j++) keys.push(ks[j]);
-            }
-            if (!keys.length) return t;
-
-            while (blocks.length >= 2 && matchesLead(blocks[blocks.length - 1], keys)) {
-                blocks.pop();
-            }
-            if (blocks.length >= 1) {
-                const last = blocks[blocks.length - 1].trim();
-                const chopped = last.match(/^([\s\S]*[.!?]["']?)\s+(.{24,})$/);
-                if (chopped && matchesLead(chopped[2], keys)) {
-                    blocks[blocks.length - 1] = chopped[1].trim();
-                }
-            }
-            return blocks.join('\n\n');
-        }
-
-        /**
          * Convert HTML to markdown for rich-paste from browsers.
          * Handles headings, bold, italic, code, tables, lists, links, blockquotes.
          */
@@ -374,7 +318,7 @@
                             const pre = (parent.ownerDocument || document).createElement('pre');
                             // Trailing whitespace only: leading whitespace is the indentation,
                             // which is the part of a code block people notice losing.
-                            pre.textContent = run.map(el => el.textContent.replace(/\s+$/, '')).join('\n');
+                            pre.textContent = run.map(el => el.nodeName === 'BR' ? '' : codeText(el).replace(/\s+$/, '')).join('\n').replace(/\n+$/, '');
                             parent.insertBefore(pre, run[0]);
                             for (const el of run) el.remove();
                         }
@@ -384,14 +328,29 @@
                         const tag = child.tagName.toLowerCase();
                         const isLeafBlock = BLOCKISH.test(tag) &&
                             !child.querySelector('div, p, li, section, article, pre, table');
-                        if (isLeafBlock && isMonospaceStyled(child)) run.push(child);
+                        // Between lines of code a <br> is a blank one.
+                        if ((isLeafBlock || (tag === 'br' && run.length)) && isMonospaceStyled(child)) run.push(child);
                         else flush();
                     }
                     flush();
                 }
             }
 
-            let divsAreLines = false;
+            /** The text of code as it is on screen: a <br> is a line's end, and so is each block of its own (VS Code: a <div> a line). */
+            function codeText(el) {
+                let out = '';
+                (function walk(n) {
+                    if (n.nodeType === 3) { out += n.nodeValue; return; }
+                    if (n.nodeName === 'BR') { out += '\n'; return; }
+                    const own = n !== el && /^(DIV|P|LI|TR)$/.test(n.nodeName);
+                    if (own && out && !/\n$/.test(out)) out += '\n';
+                    n.childNodes.forEach(walk);
+                    if (own && !/\n$/.test(out)) out += '\n';
+                })(el);
+                return out.replace(/\r\n?/g, '\n');
+            }
+
+            let divsAreLines = false, inCell = false;
             const LINE_BLOCKS = /^(P|DIV|SECTION|ARTICLE|MAIN|HEADER|FOOTER|ASIDE|FIGURE|FIGCAPTION|DL|DT|DD|ADDRESS|FORM|FIELDSET|BLOCKQUOTE)$/;
             {
                 const doc = new DOMParser().parseFromString(extractClipboardHtmlFragment(html), 'text/html');
@@ -401,8 +360,18 @@
                 divsAreLines = Array.prototype.some.call(doc.body.querySelectorAll('div > br:only-child'),
                     function (b) { return !b.parentElement.textContent.trim(); });
                 const md = walkNode(doc.body).trim();
-                // Collapse runs of 3+ newlines to 2
-                return stripClipboardLeadRepeat(md.replace(/\n{3,}/g, '\n\n'));
+                // One blank line between things is enough, but not in code, where each is a line of it.
+                const lines = md.split('\n');
+                // In a list in a list a code block is too far in to be one: three spaces at the most, for all its lines.
+                for (let i = 0, out = 0, ticks = ''; i < lines.length; i++) {
+                    const deep = ticks ? null : /^( {4,})(`{3,})[^`]*$/.exec(lines[i]);
+                    if (deep) { out = deep[1].length - 3; ticks = deep[2]; }
+                    if (!ticks) { if (tzFenceOpen(lines[i])) { ticks = tzFenceOpen(lines[i]).ticks; out = 0; } continue; }
+                    lines[i] = lines[i].replace(new RegExp('^ {0,' + out + '}'), '');
+                    if (!deep && tzFenceClose(lines[i], ticks)) ticks = '';
+                }
+                const code = tzFenceLineStates(lines);
+                return lines.filter(function (l, i) { return code[i] || l || !i || lines[i - 1] || code[i - 1]; }).join('\n');
             }
 
             /**
@@ -496,7 +465,7 @@
                 texts.forEach(function (n) {
                     for (let a = n.parentElement; a; a = a.parentElement) {
                         if (/^(pre|textarea)$/i.test(a.tagName)) return;
-                        const ws = a.style && a.style.whiteSpace;
+                        const ws = a.style && (a.style.whiteSpace || a.style.whiteSpaceCollapse);
                         if (ws) { if (/^pre/.test(ws)) return; break; }
                     }
                     let t = n.nodeValue.replace(/[ \t\r\n\f]+/g, ' ');
@@ -547,6 +516,9 @@
                 if (/^(banner|navigation|search|complementary)$/i.test(role)) return '';
                 if (node.style && String(node.style.display).toLowerCase() === 'none') return '';
                 if (node.style && String(node.style.visibility).toLowerCase() === 'hidden') return '';
+                // These read their own rows and items: once here too, and again in each one inside another, was twice the work a level.
+                if (tag === 'table') return '\n' + walkTable(node) + '\n\n';
+                if (tag === 'ul' || tag === 'ol') return '\n' + walkList(node, tag === 'ol') + '\n\n';
                 let kids = walkKids(node);
 
                 // Emphasis carried by CSS rather than by <em>/<strong>.
@@ -560,7 +532,7 @@
                 // Applied here, before the tag switch, so it composes with whatever the tag
                 // itself contributes. Skipped for tags that already carry the meaning, or
                 // that would put marks around a heading's own text.
-                if (kids.trim() && !/^(em|i|strong|b|code|pre|h[1-6]|a|del|s)$/.test(tag)) {
+                if (kids.trim() && !/^(em|i|strong|b|code|pre|h[1-6]|a|del|s)$/.test(tag) && !node.querySelector('pre')) {
                     // ...and not INSIDE one either. A heading is already bold, a <strong>
                     // is already strong: marking a styled span within them yields
                     // "## **Quarterly** Results" from a heading whose own weight is simply
@@ -612,24 +584,24 @@
                     case 'h6': return '\n###### ' + kids.trim() + '\n\n';
                     case 'p': return kids.trim() + '\n\n';
                     case 'br': return '\n';
-                    case 'strong': case 'b': return inMarks(kids, '**');
-                    case 'em': case 'i': return inMarks(kids, '*');
+                    case 'strong': case 'b': case 'em': case 'i':
+                        return node.querySelector('pre') ? kids : inMarks(kids, /^[sb]/.test(tag) ? '**' : '*');
                     case 'input':
                         return node.getAttribute('type') === 'checkbox' && node.closest('li')
                             ? (node.hasAttribute('checked') ? '[x] ' : '[ ] ') : '';
                     case 'code':
                         // If inside <pre>, don't wrap in backticks (walkNode for <pre> handles it)
                         if (node.parentElement && node.parentElement.tagName === 'PRE') return kids;
-                        return '`' + kids + '`';
+                        return kids.trim() ? markWords(codeText(node).replace(/\s+/g, ' '), '`') : kids;     // a highlighter's bold is no mark here
                     case 'pre': {
-                        let codeEl = node.querySelector('code');
-                        let content = codeEl ? codeEl.textContent : node.textContent;
+                        const codeEl = node.querySelector('code'), content = codeText(node);
                         const named = [codeEl, node, node.parentElement].map(function (el) {
                             const m = el && /(?:^|\s)(?:language-|lang-|highlight-source-)([\w+#.-]+)/.exec(el.getAttribute('class') || '');
                             return m ? m[1] : '';
                         }).filter(Boolean)[0] || '';
-                        const fence = /^\s*```/m.test(content) ? '````' : '```';
-                        return '\n' + fence + named + '\n' + content.replace(/\n$/, '') + '\n' + fence + '\n\n';
+                        // A cell is one line: its code is inline code, a <br> between the lines.
+                        if (inCell) return content.replace(/\n+$/, '').split('\n').map(function (l) { return l.trim() ? markWords(l, '`') : ''; }).join('<br>');
+                        return '\n' + tzCodeBlock('```' + named, content.replace(/\n$/, ''), '```') + '\n\n';
                     }
                     case 'a': {
                         let href = node.getAttribute('href') || '';
@@ -644,12 +616,8 @@
                     }
                     case 'blockquote':
                         return kids.trim().split('\n').map(function(l) { return '> ' + l; }).join('\n') + '\n\n';
-                    case 'ul': return '\n' + walkList(node, false) + '\n\n';
-                    case 'ol': return '\n' + walkList(node, true) + '\n\n';
                     case 'li': return kids.trim();
-                    case 'table': return '\n' + walkTable(node) + '\n\n';
-                    case 'thead': case 'tbody': case 'tfoot': case 'colgroup': case 'col': return kids;
-                    case 'tr': case 'th': case 'td': return ''; // handled by walkTable
+                    case 'td': case 'th': return kids.trim() + '\n\n';     // of a table that only lays out a page (walkTable)
                     case 'img': {
                         let alt = node.getAttribute('alt') || '';
                         let src = node.getAttribute('src') || '';
@@ -674,58 +642,45 @@
             }
 
             function walkList(ul, ordered) {
-                let items = [];
-                for (let c = ul.firstElementChild; c; c = c.nextElementSibling) {
-                    if (c.tagName === 'LI') items.push(c);
-                }
                 const lines = [], first = ordered ? parseInt(ul.getAttribute('start'), 10) : 1;
-                for (let i = 0; i < items.length; i++) {
-                    let prefix = ordered ? ((first >= 0 ? first : 1) + lines.length) + '. ' : '- ';
-                    // A nested list straight under its item, and in as far as the item's words.
-                    let content = walkNode(items[i]).trim().replace(/^(\[[ x]\])\s+/, '$1 ').replace(/\n+(?=\s*([-*+]|\d+\.) )/g, '\n')
-                        .replace(/\n(?=.)/g, '\n' + ' '.repeat(prefix.length));
-                    if (!content) continue;
-                    lines.push(prefix + content);
-                }
+                let n = first >= 0 ? first : 1;
+                ul.childNodes.forEach(function (c) {
+                    let content = walkNode(c).trim();
+                    if (!content) return;
+                    if (c.nodeName !== 'LI') { lines.push(content); return; }        // words or a list straight in a list are kept too
+                    const prefix = ordered ? n++ + '. ' : '- ';
+                    if (tzFenceOpen(content.split('\n')[0])) content = '\n' + content;       // code begins on a line of its own
+                    // A nested list straight under its item, and in as far as the item's words. Lines of code stay as they are.
+                    const rows = content.replace(/^(\[[ x]\])\s+/, '$1 ').split('\n'), code = tzFenceLineStates(rows);
+                    lines.push(prefix + rows.filter(function (l, i) {
+                        const next = rows.findIndex(function (r, j) { return j > i && r.trim(); });
+                        return code[i] || l.trim() || !i || !(next > 0 && !code[next] && /^\s*([-*+]|\d+\.) /.test(rows[next]));
+                    }).map(function (l, i) { return i && l ? ' '.repeat(prefix.length) + l : l; }).join('\n'));
+                });
                 return lines.join('\n');
             }
 
             function walkTable(table) {
-                let rows = table.querySelectorAll('tr');
-                if (!rows.length) return '';
-                let matrix = [];
-                let aligns = [];
-                for (let ri = 0; ri < rows.length; ri++) {
-                    let cells = rows[ri].querySelectorAll('th, td');
-                    let row = [];
-                    for (let ci = 0; ci < cells.length; ci++) {
-                        // Walk the cell's children, not the cell. walkNode() returns '' for
-                        // th/td (it defers to this function), so passing the cell itself made
-                        // every cell empty -- a table pasted from any source arrived as a
-                        // correctly shaped grid of blanks.
-                        let cellMd = Array.from(cells[ci].childNodes).map(walkNode).join('');
-                        row.push(cellMd.trim().replace(/\|/g, '\\|').replace(/\s*\n\s*/g, ' '));
+                // Its own rows and cells, not those of a table in a cell: those words came two and three times (2026-12-29).
+                const rows = Array.from(table.rows), title = table.caption ? walkKids(table.caption).trim() : '';
+                const above = title ? title + '\n\n' : '';
+                if (!rows.length) return title;
+                // One that holds another lays out a page or a mail: its cells are read one after the other.
+                if (!inCell && table.querySelector('table')) {
+                    return above + rows.map(function (tr) { return Array.from(tr.cells).map(walkNode).join(''); }).join('').trim();
+                }
+                const matrix = [], aligns = [], wasInCell = inCell;
+                inCell = true;
+                rows.forEach(function (tr, ri) {
+                    matrix.push(Array.from(tr.cells).map(function (cell, ci) {
                         if (ri === 0) {
-                            let a = '';
-                            const st = (cells[ci].style && cells[ci].style.textAlign) || '';
-                            const at = (cells[ci].getAttribute('align') || '').toLowerCase();
-                            const v = (st || at || '').toLowerCase();
-                            if (v === 'center' || v === 'right' || v === 'left') a = v;
-                            aligns[ci] = a;
+                            const v = ((cell.style && cell.style.textAlign) || cell.getAttribute('align') || '').toLowerCase();
+                            aligns[ci] = /^(center|right|left)$/.test(v) ? v : '';
                         }
-                    }
-                    matrix.push(row);
-                }
-                // Prefer alignment from stored markdown (DOM often has no align attrs).
-                {
-                    const blk = table.closest ? table.closest('.block') : null;
-                    const stored = blk
-                        ? parseTableMarkdown(blk.getAttribute('data-raw') || '')
-                        : null;
-                    if (stored && stored.align && stored.align.length) {
-                        aligns = stored.align.slice();
-                    }
-                }
+                        return walkKids(cell).trim().replace(/\|/g, '\\|').replace(/\s*\n\s*/g, ' ');
+                    }));
+                });
+                inCell = wasInCell;
                 let colCount = 0;
                 for (let r = 0; r < matrix.length; r++) {
                     if (matrix[r].length > colCount) colCount = matrix[r].length;
@@ -738,15 +693,11 @@
                 lines.push('| ' + matrix[0].join(' | ') + ' |');
                 lines.push('| ' + aligns.slice(0, colCount).map(function (a) {
                     return tableAlignToSep(a);
-                    if (a === 'center') return ':---:';
-                    if (a === 'right') return '---:';
-                    if (a === 'left') return ':---';
-                    return '---';
                 }).join(' | ') + ' |');
                 for (let r = 1; r < matrix.length; r++) {
                     lines.push('| ' + matrix[r].join(' | ') + ' |');
                 }
-                return lines.join('\n');
+                return above + lines.join('\n');
             }
         }
 

@@ -4,11 +4,43 @@
 // Bold, italic, strike, code and links in one line of Markdown. Text in, text out: nothing here
 // knows about the page, the caret or undo (05f-format.js does).
 
+        /** What takes no mark: spaces, and the character of no width TypoZen once wrote between two marks. That one is counted
+         *  like any other, as the page counts it: left out, Bold went to the letters one place on (2026-12-29). */
+        const TZ_NO_LETTER = /[\s\u200B]/;
+
         /** A line's block marker, its text, and a heading's closing #s. Marks go in the text only. */
         function lineParts(raw) {
             const pre = (String(raw).match(TZ_MARKER_PREFIX_RE) || [''])[0], text = String(raw).slice(pre.length);
             const close = /^#/.test(pre) ? (text.match(/\s+#+\s*$/) || [''])[0] : '';
             return { pre: pre, body: text.slice(0, text.length - close.length), post: close };
+        }
+
+        /**
+         * Strike, bold and italic, longest marker first, so that "2 * 3 and 4 * 5" stays as it is, and an underscore inside a word.
+         * The one list: Preview draws by it (parseInline), and the places of the letters are counted by it (plainRangeToRawOffsets).
+         * With a list each, "Name: ________ Date: today" was counted 6 letters short, and Bold went to the wrong word (2026-12-29).
+         * A mark ends the nearest one that could begin there, as in other programs: "2**3 is **eight**" has one bold word.
+         */
+        const TZ_MARK_RULES = [['strike', '~~', ['del']], ['bolditalic', '***', ['strong', 'em']], ['bolditalic', '___', ['strong', 'em']],
+            ['bold', '**', ['strong']], ['bold', '__', ['strong']], ['italic', '*', ['em']], ['italic', '_', ['em']]].map(function (r) {
+            const mark = r[1].replace(/\*/g, '\\*'), under = r[1][0] === '_';
+            return {
+                kind: r[0], marker: r[1],
+                re: new RegExp((under ? '(^|[^\\w])' : '()') + mark + '(?=\\S)((?:(?!\\s' + mark + '[^\\s*_~]).)*?\\S)' + mark + (under ? '(?!\\w)' : ''), 'g'),
+                // "u", not "_": a literal underscore here fed the rules after it.
+                open: r[2].map(function (t) { return '<' + t + (under ? ' data-mark="u"' : '') + '>'; }).join(''),
+                close: r[2].slice().reverse().map(function (t) { return '</' + t + '>'; }).join('')
+            };
+        });
+        /**
+         * `text` with each pair of marks in it replaced by what `make` returns (rule, what is before, what is between, where).
+         * A run of markers with nothing between them is text: a line of asterisks or "Signature: ______" (real notes, 2026-12-08).
+         */
+        function replaceMarks(text, make) {
+            for (const rule of TZ_MARK_RULES) {
+                text = text.replace(rule.re, function (m, lead, inner, offset) { return /^[\s*_~]*$/.test(inner) ? m : make(rule, lead, inner, offset); });
+            }
+            return text;
         }
 
         /**
@@ -73,28 +105,12 @@
                 return '\uE000' + label + '\uE000'.repeat(closeEnd - closeStart);
             });
 
-            // 4. Strike & emphasis in parseInline's exact order.
-            const rules = [
-                { kind: 'strike', marker: '~~', re: /~~(?=\S)(.*?\S)~~/g, hasLead: false },
-                { kind: 'bolditalic', marker: '***', re: /\*\*\*(?=\S)(.*?\S)\*\*\*/g, hasLead: false },
-                { kind: 'bolditalic', marker: '___', re: /(^|[^\w])___(?=\S)(.*?\S)___(?!\w)/g, hasLead: true },
-                { kind: 'bold', marker: '**', re: /\*\*(?=\S)(.*?\S)\*\*/g, hasLead: false },
-                { kind: 'bold', marker: '__', re: /(^|[^\w])__(?=\S)(.*?\S)__(?!\w)/g, hasLead: true },
-                { kind: 'italic', marker: '*', re: /\*(?=\S)(.*?\S)\*/g, hasLead: false },
-                { kind: 'italic', marker: '_', re: /(^|[^\w])_(?=\S)(.*?\S)_(?!\w)/g, hasLead: true }
-            ];
-            for (let ri = 0; ri < rules.length; ri++) {
-                const rule = rules[ri];
-                mask = mask.replace(rule.re, function () {
-                    const offset = arguments[arguments.length - 2];
-                    const lead = rule.hasLead ? arguments[1] : '';
-                    const inner = rule.hasLead ? arguments[2] : arguments[1];
-                    const mLen = rule.marker.length;
-                    const openEnd = offset + lead.length + mLen, closeStart = openEnd + inner.length;
-                    markedSpan(rule.kind, rule.marker, openEnd - mLen, openEnd, closeStart, closeStart + mLen);
-                    return lead + '\uE000'.repeat(mLen) + inner + '\uE000'.repeat(mLen);
-                });
-            }
+            // 4. Strike & emphasis.
+            const left = replaceMarks(mask, function (rule, lead, inner, offset) {       // what no pair of marks takes
+                const mLen = rule.marker.length, openEnd = offset + lead.length + mLen, closeStart = openEnd + inner.length;
+                markedSpan(rule.kind, rule.marker, openEnd - mLen, openEnd, closeStart, closeStart + mLen);
+                return lead + '\uE000'.repeat(mLen) + inner + '\uE000'.repeat(mLen);
+            });
 
             const plainToRaw = [];
             for (let k = 0; k < n; k++) {
@@ -111,7 +127,7 @@
                 r0 = plainToRaw[ps];
                 r1 = plainToRaw[pe - 1] + 1;
             }
-            return { r0: r0, r1: r1, plainLength: plainLength, spans: spans, plainToRaw: plainToRaw };
+            return { r0: r0, r1: r1, plainLength: plainLength, spans: spans, plainToRaw: plainToRaw, left: left };
         }
 
         /**
@@ -132,7 +148,6 @@
                         const t = String(node.nodeValue || '');
                         for (let i = 0; i < t.length; i++) {
                             const ch = t.charAt(i);
-                            if (ch === '​') continue;
                             plainChars.push(ch);
                             marks.push({
                                 bold: !!st.bold,
@@ -155,7 +170,7 @@
                 walk(div, { bold: false, italic: false, strike: false });
                 const plainJoined = plainChars.join('');
                 for (let i = 0; i < plainJoined.length; i++) {
-                    if (/\s/.test(plainJoined.charAt(i))) {
+                    if (TZ_NO_LETTER.test(plainJoined.charAt(i))) {
                         marks[i] = { bold: false, italic: false, strike: false };
                     }
                 }
@@ -291,7 +306,7 @@
                 // Only non-space characters participate (spaces never carry marks).
                 const idxs = [];
                 for (let i = a; i < b; i++) {
-                    if (i < pm.plain.length && !/\s/.test(pm.plain.charAt(i))) idxs.push(i);
+                    if (i < pm.plain.length && !TZ_NO_LETTER.test(pm.plain.charAt(i))) idxs.push(i);
                 }
                 let allOn = idxs.length > 0;
                 for (let i = 0; i < idxs.length; i++) {
@@ -305,7 +320,7 @@
                 }
                 // Whitespace cannot carry emphasis through parseInline — drop flags on spaces.
                 for (let i = 0; i < pm.plain.length; i++) {
-                    if (/\s/.test(pm.plain.charAt(i))) {
+                    if (TZ_NO_LETTER.test(pm.plain.charAt(i))) {
                         pm.marks[i] = { bold: false, italic: false, strike: false };
                     }
                 }
@@ -456,7 +471,7 @@
             raw = String(raw == null ? '' : raw);
             // "~~~" here is the scene break, a rule, not a fence.
             return isMultilineBlockRaw(raw) || tzFenceOpen(raw.split('\n')[0])
-                || /^\s*(?:~~~|\||(?:---+|\*\*\*+|___+)\s*$|>\s*\[![A-Za-z]+\]|!\[[^\]]*\]\((?:[^()]|\([^()]*\))*\)\s*$)/i.test(raw);
+                || /^\s*(?:~~~|\||(?:---+|\*\*\*+|___+)\s*$|>\s*\[![A-Za-z]+\]|!\[[^\]]*\]\([^()]*(?:\([^()]*\)[^()]*)*\)\s*$)/i.test(raw);
         }
 
         /**
@@ -474,7 +489,7 @@
             const m = type === 'bold' ? '**' : type === 'italic' ? '*' : '~~';
             const before = plainAndMarksFromMarkdown(body);
             const n = before.plain.length;
-            const sp = function (c) { return /\s/.test(before.plain.charAt(c)); };
+            const sp = function (c) { return TZ_NO_LETTER.test(before.plain.charAt(c)); };
             const on = function (pm, c, t) { return !!(pm.marks[c] && pm.marks[c][t || type]); };
             a = Math.max(0, Math.min(a | 0, n)); b = Math.max(a, Math.min(b | 0, n));
             if (turnOn) {
@@ -596,7 +611,7 @@
             const before = plainAndMarksFromMarkdown(core);
             const nonSpace = function (pm) {
                 const ix = [];
-                for (let i = 0; i < pm.plain.length; i++) if (!/\s/.test(pm.plain.charAt(i))) ix.push(i);
+                for (let i = 0; i < pm.plain.length; i++) if (!TZ_NO_LETTER.test(pm.plain.charAt(i))) ix.push(i);
                 return ix;
             };
             const allOn = function (pm) {
@@ -634,7 +649,7 @@
 
         /** Has every word in a..b of a line's text this mark? */
         function rangeIsMarked(body, a, b, type) {
-            const pm = plainAndMarksFromMarkdown(body), word = function (c) { return /\S/.test(pm.plain.charAt(c)); };
+            const pm = plainAndMarksFromMarkdown(body), word = function (c) { return c < pm.plain.length && !TZ_NO_LETTER.test(pm.plain.charAt(c)); };
             while (a < b && !word(a)) a++;
             while (b > a && !word(b - 1)) b--;
             if (a >= b || type === 'link') return false;

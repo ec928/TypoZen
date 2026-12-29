@@ -135,6 +135,43 @@ group('What a real file keeps', { seconds: 150, width: 1100, height: 800, host: 
         if (/A lone/.test(raw) && (strong || shown.indexOf('**') < 0)) fail('hard-wrapped bold', 'lone', 'a lone ** must stay as written: ' + JSON.stringify(shown));
     }
 
+    // 1c. An edit in a line whose bold began on the line before, or ends on the next: only what was edited changes. The first (last)
+    // ** left on the line was taken for the one drawn for the screen, and another word lost its bold (2026-12-29).
+    const acrossEdits = await page.evaluate(async () => {
+        const line = async function (text, i, edit) {
+            loadMarkdownContent(text);
+            await new Promise(r => setTimeout(r, 100));
+            const b = [...document.querySelectorAll('#editor .block')][i];
+            return edit(b, b.querySelector('strong'));
+        };
+        const cutAt = (n) => (b, bold) => { const r = document.createRange(); r.setStart(bold.firstChild, n); r.collapse(true); const c = cutLine(b, r); return c.head + '|' + c.tail; };
+        const without = (which) => (b) => { const all = b.querySelectorAll('strong'); all[which < 0 ? all.length - 1 : which].remove(); return blockHtmlToMarkdown(b); };
+        const load = async (text) => { loadMarkdownContent(text); await new Promise(r => setTimeout(r, 100)); editor.focus(); };
+        const select = (i, a, j, b) => drawSelection({ index: i, offset: a }, { index: j, offset: b });
+        const type = (text) => document.execCommand('insertText', false, text);
+        const doc = () => { DocumentModel.syncMountedToModel(); return DocumentModel.blocks.map(b => b.raw).join('|'); };
+        const copied = async (text, i, a, j, b) => { await load(text); select(i, a, j, b); return selectionToPlainText().replace(/\n/g, '|'); };
+        const typed = async (text, i, a, b, erase) => { await load(text); select(i, a, i, b); if (erase) { document.execCommand('delete'); await new Promise(r => setTimeout(r, 50)); } type('word'); await new Promise(r => setTimeout(r, 100)); return doc(); };
+        const joined = async (text, i, a, j, b) => { await load(text); select(i, a, j, b); return joinAcrossLines(documentLines(), multiLineSelection()).lines.join('|'); };
+        const pasted = (raw, i, at) => load(raw).then(() => { const r = insertMarkdownIntoLine(documentLines()[i], at, '*x*', at, i); return r ? r.raw : 'refused'; });
+        return [
+            // Off the page the line was drawn without the bold it is in, two letters longer: Copy took the wrong ones.
+            ['copied after it', await copied('A **bold\nruns on** and more', 1, 12, 1, 16), 'more'],
+            ['copied from inside it', await copied('A **bold\nruns on** and more', 0, 4, 1, 4), '**ld|runs**'],
+            ['deleted from inside it', await joined('A **bold\nruns on** and more', 0, 4, 1, 4), 'A **bo on** and more'],
+            ['pasted after it', await pasted('A **bold\nruns on** and more', 1, 12), 'runs on** and *x*more'],
+            ['other bold inside it', await (async () => { await load('**see __init__\nfor more** end'); select(0, 0, 0, 0); type('Q'); return doc(); })(), '**Qsee __init__|for more** end'],
+            ['typed over all of it', await typed('text **bold\nruns on** end', 0, 5, 9, false), 'text **word|runs on** end'],
+            ['typed after deleting it', await typed('text **bold\nruns on** end', 0, 5, 9, true), 'text **word**|**runs on** end'],
+            ['its bold deleted', await line('A **bold\nruns on** and **x** end', 1, without(0)), ' and **x** end'],
+            ['its bold deleted, at the end', await line('A **x** and **bold\nruns on** end', 0, without(-1)), 'A **x** and '],
+            ['cut inside it', await line('A **bold\nruns on** and *x* end', 1, cutAt(4)), 'runs**| **on** and *x* end'],
+            ['cut inside it, before its end', await line('A *x* **bold\nruns on** end', 0, cutAt(2)), 'A *x* **bo**|**ld'],
+            ['cut after its last word', await line('A **bold\nruns on** and more', 1, cutAt(7)), 'runs on**| and more'],
+        ].map(([what, got, want]) => [what, got.replace(/\u00a0/g, ' '), want]);
+    });
+    for (const [what, got, want] of acrossEdits) if (got.trim() !== want.trim()) fail('hard-wrapped bold', what, JSON.stringify(got) + ', not ' + JSON.stringify(want));
+
     // 2. Read Aloud: known lines exactly, then every real line for leftover markup.
     await page.evaluate(() => { handleCommand('view_set:mode:preview'); loadMarkdownContent('x'); });
     for (const [line, want] of SPEECH) {
@@ -147,7 +184,7 @@ group('What a real file keeps', { seconds: 150, width: 1100, height: 800, host: 
             const out = []; let n = 0;
             for (const raw of splitMarkdownToBlockRaws(text)) {
                 // Code is said as written, and a literal marker in a sentence is the author's.
-                if (!raw.trim() || raw.indexOf('\n') >= 0 || /`|\\/.test(raw)) continue;
+                if (!raw.trim() || raw.indexOf('\n') >= 0 || /`|\\|\*{4}/.test(raw)) continue;      // "****" has no words to be bold: it is said and shown
                 n++;
                 const said = new ReadingParagraph('markdown', 0, raw).text;
                 // An indented # is not a heading, so only a line's own marker counts.

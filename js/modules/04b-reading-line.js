@@ -20,7 +20,7 @@
                 sourceEditor.scrollLeft = sl;
             }
             pin();
-            requestAnimationFrame(pin);
+            laterHere(pin);
             return result;
         }
 
@@ -314,7 +314,7 @@
         function hardLineFromPreviewViewport() {
             if (!DocumentModel.blocks
                 || !DocumentModel.blocks.length) return 1;
-            const at = currentReadingBlock(), mi = at >= 0 ? at : _readingAnchor;
+            const mi = lineBeingRead();
             if (!(mi >= 0)) return Math.max(1, _stickyLineCache | 0);
             return modelBlockStartLine(mi);
         }

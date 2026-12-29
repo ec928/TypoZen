@@ -6,22 +6,81 @@ defects live in `known-issues.md`; this file is what is still to do.
 Open: a place lost once in Source and back, resuming Read Aloud, two checks on the main PC (Fast Start, below), and one day deleting `ux-tour`. Everything else is built or decided,
 kept so it is not redone.
 
-## The causes behind the 0.41 defects (Ed, 2026-12-29) -- **next, before any new feature**
+## The causes behind the 0.41 defects (Ed, 2026-12-29) -- **1 to 4 changed in the code**; what the hunt found is below
 
 Each is a class of defect: fixed everywhere, the old way deleted, and refused by `one-path-selftest`. The nine cases are in
 `postmortem-0.41.0-0.41.1-fuzz-defects-2026-12-29.md`; 0.41.1 fixed those cases, not the causes.
 
-1. **The selection moves and the app's own record of it does not.** `selectRange` and `rememberSelection` are two calls, and 8 callers make only the
-   first (`02-layout`, `02c-marks`, `03-shell`, `04a-lines`, `04d-selection`, `05-blocks`, `05c-tables`, `09-speech`). One function should do both.
-2. **Something left for later runs after another document has come.** About 115 timers and frame callbacks in the page, and several counters
-   (`__tzPaintGen`, `__docGen`, `_gotoBlockGen` and others) that each must remember to check. One way to say "later, if this document is still here".
-   The 120 ms in `suppressCaretPageTurn` belongs here: it waits out a race, and does not remove it.
-3. **Two answers to "where is the reader?"**: `lineBeingRead()` and `currentReadingBlock()`, and each caller has to choose. One, with the other inside it.
-4. **Marks drawn only for the screen get into the text** (`data-md-bold-pre`, split bold). What is drawn and what is saved should not share a path.
+1. **The selection moved and the app's own record of it did not.** They were two calls. `selectRange` and `selectPoint` now do both.
+2. **Something left for later ran after another document had come.** `laterHere` is the one way to say "later, if this document is still here".
+   The 120 ms wait before a page could turn is gone: a caret the page put there itself is known as such.
+3. **Two answers to "where is the reader?"** `lineBeingRead` is the answer. `topLineOnScreen` is only for what is said about the screen.
+4. **Marks drawn only for the screen got into the text.** Bold that runs on over lines says so on the bold words, and no ** is added and taken off.
+   Deleting one bold phrase on such a line took another word's mark in 0.41.1.
 
 **The plan to a stable app:** (1) no new features; (2) fix these four causes; (3) hunt without stopping, then fix what it found by cause, in one go;
 (4) repeat 3 until a full hunt finds nothing that loses text or freezes the app; (5) Ed uses that exact build for a day or two; (6) release it, basic
 tests only. Then features again, in small batches, each followed by its own hunt.
+
+## The first two full hunts (2026-12-29) -- **fixed**, 0.41.2; there was no third (Ed: the cost)
+
+**Where this stands:** hunt 1 found 51 defects, hunt 2 about 54 (50 by seven agents reading, 4 by the random tests), nearly all old. Two agents
+then checked the fixes of hunt 2 and found 20 more points, some of them made by the fixes; those are fixed too, and that last batch was tested and not read again. Next: Ed
+uses this build for a day or two. **Two hunts found as much each, so the app is better and not yet proven stable:** the next hunt is still to be done.
+
+What hunt 2 and its check added to the causes below:
+- **A place in a line is characters and pictures.** Characters cannot say which side of a picture it is, and pasting after one took it. `pointForOffset` takes both.
+- **"Not there" is not "gone".** A file on a drive that is away kept neither its path nor its text. `Folders.DriveThere` is asked first; a slow drive is waited for (`WhenAwake`).
+- **What is noted about a document says which one** (`stillHere`). The view kept over a change of window size took the next document to the last one's line.
+
+Left from hunt 2, none known to lose text: reading progress in the Library is kept by exact path, so a moved book starts again; the marks on a PDF are
+dropped at a change of theme if they could not be written; Next pressed just as a sentence ends; Pause just as a Windows voice ends;
+`SweepAbandonedLoadDirs` may delete the folder of another running copy left idle for an hour. Twice in a random run a page did not answer for some
+minutes (seed 689683); the same run passed on both tries after, once under the same load. The cause is not known; `app-chaos-fuzz` now says which page and after what.
+
+Left from it, none known to lose text:
+- Slow file reads still on the window's thread, felt with a drive away or a file only in OneDrive: `LoadTabFromDisk`, `ConfirmOverwriteLoss`,
+  `StampTabDiskFromPath`, `EngineDiskTextChanged`. `OffThread` does it, but not while the session is restored (a tab could come up in between).
+- If the page is stuck and answers late, can `tzHoldTyping(true)` arrive after `busy:0` and stop typing until the next change of tab? Needs a try.
+- Word print layout pauses; repaint near a big table; Word content shown as nothing (form fields, equations, SmartArt).
+
+
+The random tests passed for 27 minutes. Seven agents reading the code reported 51 different defects, one of them not so, nearly all old ones. "Real" means tried out or
+traced again in the code; the others are still to be tried. **Each cause is fixed as a class: the design changed, every place moved to it, the old
+way deleted, and `one-path-selftest` refusing it.** Those that lose text or freeze the app come first.
+
+1. **A position counted in one drawing of a line and used in another.** Replace changes a hidden link address and not the word marked (real). Bold lands on
+   the wrong word after `________` (real). After the caret has left a table, cut, delete and bold hit another cell (real). Copy in bold that runs on
+   (real). *Class: one map between the text and what is shown, made from the drawing itself; nothing else counts.*
+2. **Drawing and saving have two sets of rules for the same Markdown.** Typing in an empty code block loses its closing fence. Deleting all the words of
+   a bold that runs on, or Enter at its end, leaves `**` (real). `_italic_` touching a letter is lost (real). A `[` earlier in the line is taken into a link.
+   "Untitled Document" is saved as nothing (real). Enter dead at the end of an unclosed fence (real). Source's outline has its own fence rule (real).
+   *Class: a rule is written once and asked by both; an edit whose result does not draw as what is on screen is refused or put right.*
+3. **Clean-up of pasted text that does not know what it is cleaning, or where it goes.** The last paragraph dropped when it begins like an early one (real).
+   Code run together, blank lines lost, marks in it (real). ``` put into a code block (real). Excel cells as a picture.
+   *Class: ask where the caret is first; code is never cleaned; the repeat rule goes.*
+4. **One fact kept in two places.** Unsaved PDF marks not counted after a first save. Reading progress wiped, and a private book written down, after Privacy
+   Mode (real). No crash copy after Privacy Mode on and off (real). Text typed in Privacy Mode not kept in memory if the page dies (real). Old text shown as
+   Saved over a newer file at start (real). Copy gives Word the lines drawn, not those selected: 142 of 2,995 (real). Source says Unsaved for spaces at
+   the end (real). Pictures of an open book deleted (real). *Class: one owner for each; the others ask it.*
+5. **Something late reaches another document.** A pasted picture goes into the document shown by then (real). Letters typed while the next one loads are lost (real). Print
+   prints another tab. *Class: every message from the page that acts on a document names it, unless listed as not about one; a document on its way out
+   takes no keys.*
+6. **A file written over without looking.** A PDF another program changed. A list that could not be read is taken for empty and written over. A book of the
+   same size shows its old text (real). A moved Library folder loses titles and covers. *Class: one way to read and write TypoZen's own lists
+   (`ReadIfThere`/`WriteKept`), and the disk check for every kind of file that is saved.*
+7. **Something died or failed, and nothing noticed.** The PDF page (real), the Library page, WebView2 itself. A voice that fails races to the end of the book.
+   Kokoro and text not in Latin letters (real); Kokoro after one failure; a paragraph cut at 30,000 characters (real). Signing out loses the last seconds.
+   *Class: one handler for every page; a voice that fails stops the reading and says so.*
+8. **Work that grows with the square of the document, or waits on the window's thread.** Tables of thousands of rows (real), page turns in one long
+   paragraph: 2.7 s by the 24th (real), many `[` in a line (real), a large table in Word's print layout, redrawing all near a big table, `File.Exists` for
+   every tab at each change of tab (real), a book read or downloaded. (A very large text saved or left was reported too, and is not so: 4 MB takes 0.2 s.)
+   *Class: a running total or a search by halves in place of measuring from the start; no disk on the window's thread.*
+9. **A command that goes round the check.** Ctrl+Z, and perhaps paste, change the text in Reader (real). *Class: the check is in the one place every edit
+   goes through, not in the menu.*
+
+Also: Word and ePub content dropped without a word (form fields, equations: 1/2 shown as 12, SmartArt, notes under other names; a paragraph round one inner
+box (real)). *Class: what is not known is said to be left out.* Undo can bring back half a Japanese word.
 
 ## Middle-click on a tab sometimes did nothing (Ed, 2026-12-27) -- **built** (0.40.2)
 

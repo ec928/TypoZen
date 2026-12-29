@@ -326,7 +326,7 @@
                 const noteView = function () {
                     _noteTimer = null;
                     _heldView = isPaginatedLayout() ? null : scrollingBlockAtTop();
-                    if (_heldView) _heldView.at = Date.now();
+                    if (_heldView) { _heldView.at = Date.now(); _heldView.here = stillHere('drawn'); }
                 };
                 const noteViewSoon = function () {
                     if (_noteTimer) clearTimeout(_noteTimer);
@@ -346,6 +346,8 @@
                 const holdView = function () {
                     _holdPending = false;
                     if (!_heldView || state.mode === 'source' || isPaginatedLayout()) return;
+                    // Of the document before, or before Source: a window changing size just after a change of tab took the next one there.
+                    if (!_heldView.here()) { _heldView = null; noteViewSoon(); return; }
                     if (window.getProgScrollUntil && window.getProgScrollUntil() > _heldView.at + 800) return;   // a jump since
                     holdScrollingBlock(_heldView);
                     noteViewSoon();
@@ -741,6 +743,7 @@
         function documentArrived() {
             window.__tzPaintGen = (window.__tzPaintGen || 0) + 1;
             window.__shownGen = window.__docGen || 0;
+            window._isFetching = false;             // one still being read was given up for this: its keys were held for good
             // Its look is put on before it is, and starts corrections to the last document's place (applySpacing).
             forgetReadingAnchor();
             tzForgetImages();
@@ -748,12 +751,38 @@
             if (!document.getElementById('linkModal').hidden) closeLinkModal();
             if (document.getElementById('tableModal').style.display === 'flex') closeTableModal();
             marksNewDocument();
+            _jumpedHeadingBi = -1;
             recoveryDocumentLoaded();
             _lastProgressPosted = '';
             _lastChapterPosted = null;
         }
 
+        /**
+         * Is it still the document that is on the page now? Asked later, by anything put off that knows a place in this one.
+         * how: 'drawn', and not drawn again or changed view since; 'caret', and the caret not moved by the user either.
+         * The one way to ask: each timer compared numbers of its own, and those that did not reached the next document.
+         */
+        function stillHere(how) {
+            const now = function () { return [window.__shownGen, how ? window.__tzPaintGen : 0, how === 'caret' ? window.__tzCaretGen : 0].join(); };
+            const then = now();
+            return function () { return now() === then; };
+        }
+        /** Something about this document for later: in `ms`, or at the next frame. Not done if stillHere says no by then. */
+        function laterHere(fn, ms, how) {
+            const still = stillHere(how), run = function () { if (still()) fn(); };
+            return ms == null ? requestAnimationFrame(run) : setTimeout(run, ms);
+        }
+
+        /**
+         * Another document is on its way: the window has read this one's text for the last time (busy:1, or in that same
+         * reading), or the next is being fetched. What was typed here meanwhile was lost.
+         */
+        let _held = false;
+        window.tzHoldTyping = function (on) { _held = on; };
+        function documentOnItsWay() { return _held || !!window._isFetching; }
+        ['keydown', 'beforeinput', 'paste', 'cut', 'drop', 'pointerdown', 'click'].forEach(function (type) { window.addEventListener(type, holdTyping, true); });
         function holdTyping(e) {
+            if (!documentOnItsWay()) return;
             if (/^(pointer|click)/.test(e.type) && !(e.target.closest && e.target.closest('#pdfView'))) return;      // a form's boxes
             if (e.type === 'keydown' && (e.ctrlKey || e.metaKey || e.altKey || /^F\d/.test(e.key))) return;     // the window's
             e.preventDefault();
@@ -763,6 +792,12 @@
         /** Tell the host something about the document on the page. It drops what is about the last one (AboutShown). */
         function postAboutDocument(msg, gen) {
             postMsg(msg + '|gen=' + (gen == null ? window.__shownGen || 0 : gen));
+        }
+
+        /** The same for something not ready yet: it is about the document on the page now, whichever is there by then. */
+        function tellAboutThis() {
+            const gen = window.__shownGen || 0;
+            return function (msg) { postAboutDocument(msg, gen); };
         }
 
         /** "<url>|at=12|dirty=1" as { url, at, dirty }: the address, and what goes with it, as text. */
@@ -1013,12 +1048,8 @@
                 pasteLikeCtrlV(p.html || '', p.text || '', false);
             },
             'busy:': function (text) {
-                // The first PDF is starting: its tab is chosen, and this document is only still on screen. What was
-                // typed in it was lost.
-                ['keydown', 'beforeinput', 'paste', 'cut', 'drop', 'pointerdown', 'click'].forEach(function (type) {
-                    if (text === '1') window.addEventListener(type, holdTyping, true);
-                    else window.removeEventListener(type, holdTyping, true);
-                });
+                // The next tab is chosen, and this document is only still on screen; or a PDF is being written.
+                tzHoldTyping(text === '1');
             },
             'new_document': function () {
                 // Empty on purpose. Fake "Untitled Document" / "Start typing here..."
@@ -1927,17 +1958,7 @@
             'set_column_mode:': function (cmd) {
                 const twoCol = cmd.substring(16) === "2";
                 
-                let stickyLine = 1;
-                let idx = Math.max(0, currentReadingBlock());
-                stickyLine = modelBlockStartLine(idx);
-
-                // Use the reading anchor if we have one. Only fall back to measuring the
-                // current view when there is none -- measuring it on every switch is what
-                // made the anchor decay to the top of whatever page we had just landed on.
-                let _anchorBlock = isPaginatedLayout() ? lineBeingRead() : -1;
-                if (!(_anchorBlock >= 0)) {
-                    _anchorBlock = modelLocationFromDocumentLine(Math.max(1, stickyLine | 0)).blockIndex;
-                }
+                const _anchorBlock = Math.max(0, lineBeingRead()), stickyLine = modelBlockStartLine(_anchorBlock);
                 _readingAnchor = _anchorBlock;
 
                 // Remember where the layout being left was sitting, and decide whether the
@@ -1985,10 +2006,7 @@
                                 : { deferPaint: true, stickyLine: stickyLine });
                             HistoryManager.isRestoring = restoreHistory;
                         } else if (!_pagedTarget) {
-                            const paint = window.__tzPaintGen;
-                            requestAnimationFrame(function () {
-                                if (window.__tzPaintGen === paint) restoreStickyDocumentLine(stickyLine);
-                            });
+                            laterHere(function () { restoreStickyDocumentLine(stickyLine); }, null, 'drawn');
                         }
                     }
                 }
@@ -2077,16 +2095,12 @@
                     updateOutline();
                     // Restore immediately (not only next frame) so status/scroll match Source.
                     restoreStickyDocumentLine(stickyLine);
-                    const genToSource = window.__tzPaintGen;   // see genToPreview below
-                    const caretGenToSource = window.__tzCaretGen || 0;
                     const srcSel0 = sourceEditor ? [sourceEditor.selectionStart, sourceEditor.selectionEnd] : null;
-                    requestAnimationFrame(function () {
-                        resizeSourceEditor();
-                        if (window.__tzPaintGen !== genToSource || state.mode !== 'source') return;
-                        if ((window.__tzCaretGen || 0) !== caretGenToSource) return;
+                    requestAnimationFrame(resizeSourceEditor);
+                    laterHere(function () {
                         if (srcSel0 && sourceEditor && (sourceEditor.selectionStart !== srcSel0[0] || sourceEditor.selectionEnd !== srcSel0[1])) return;
                         restoreStickyDocumentLine(stickyLine);
-                    });
+                    }, null, 'caret');
                 } else {
                     setEditorEditable(true);
                     editor.classList.remove('reader-mode');
@@ -2132,13 +2146,8 @@
                     // late restores then scrolled the NEW document to the old one's line --
                     // Source at 3904 of one file opened the other tab at 3904 (2026-09-27).
                     restoreStickyDocumentLine(stickyToPreview, false, 0);
-                    const genToPreview = window.__tzPaintGen;
-                    const caretGenToPreview = window.__tzCaretGen || 0;
-                    function restorePreviewSticky() {
-                        if (window.__tzPaintGen !== genToPreview || state.mode === 'source') return;
-                        if ((window.__tzCaretGen || 0) !== caretGenToPreview) return;
-                        restoreStickyDocumentLine(stickyToPreview, false, 0);
-                    }
+                    const still = stillHere('caret');
+                    const restorePreviewSticky = function () { if (still()) restoreStickyDocumentLine(stickyToPreview, false, 0); };
                     requestAnimationFrame(function () {
                         restorePreviewSticky();
                         requestAnimationFrame(function () {

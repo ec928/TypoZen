@@ -49,7 +49,8 @@
                 const c = caretForHistory();
                 if (!c) return { mode: 'wysiwyg', blockIndex: 0, offset: 0 };
                 if (c.mode === 'source') return { mode: 'source', start: c.start, end: c.end };
-                return { mode: 'wysiwyg', blockIndex: c.anchorIndex, offset: c.pts ? Math.min(c.pts.a.offset, c.pts.f.offset) : c.offset };
+                return { mode: 'wysiwyg', blockIndex: c.anchorIndex, offset: c.pts ? Math.min(c.pts.a.offset, c.pts.f.offset) : c.offset,
+                    pts: c.pts && c.pts.f.index === c.pts.a.index ? [c.pts.a, c.pts.f].sort(function (p, q) { return spotBefore(p, q) ? -1 : 1; }).slice(0, 1).map(function (p) { return { a: p, f: p }; })[0] : undefined };
             },
 
             _capture() { return this._stateFromContent(getMarkdownContent()); },
@@ -139,7 +140,10 @@
             snapshot() {
                 if (this.isRestoring) return;
                 this._flushTimer();
-                this.timer = setTimeout(() => { if (!this.isRestoring) this.catchUp(); }, 350);
+                this.timer = setTimeout(() => {
+                    // Not with a word half made (Japanese, Chinese): it is a step when it is whole.
+                    if (window.isComposing) this.snapshot(); else if (!this.isRestoring) this.catchUp();
+                }, 350);
             },
 
             canUndo() { return this.undoStack.length > 1; },
@@ -148,6 +152,7 @@
             /** Undo's caret goes where the change was: the older state's own caret is, for the first one,
              *  wherever the file opened. */
             undo() {
+                if (!mayEdit()) return;
                 if (!this.isRestoring) this.catchUp();
                 this._extendTop = false;
                 if (!this.canUndo()) return;
@@ -157,6 +162,7 @@
             },
 
             redo() {
+                if (!mayEdit()) return;
                 if (!this.isRestoring) this.catchUp();
                 this._extendTop = false;
                 if (!this.canRedo()) return;
@@ -191,7 +197,8 @@
              *  _restoreCaret's. */
             _caretAtChange(i, was) {
                 const block = was == null || state.mode === 'source' ? null : lineOnPage(i | 0);
-                if (block && block.textContent !== was) setCaretAtOffset(block, this._endOfChange(block.textContent, was));
+                const s = currentSelection(), pics = s && s.f.index === (i | 0) ? s.f.pics : 0;      // which side of a picture
+                if (block && block.textContent !== was) placeCaretAtJoin(block, { offset: this._endOfChange(block.textContent, was), pics: pics });
             },
 
             /** The document as it was in `st`, in the view that is open now, with the edited line at the
@@ -203,7 +210,7 @@
                 const va = inSource ? null : editViewAnchor([seen.anchorIndex != null ? seen.anchorIndex : line]);
                 const keepTop = va ? va.top : null;
                 const el = inSource || caret.mode === 'source' ? null : lineOnPage(line), before = el ? el.textContent : null;
-                if (!inSource) applyEdit({ lines: splitMarkdownToBlockRaws(st.content).concat(st.end), reload: true });
+                if (!inSource) applyEdit({ lines: splitMarkdownToBlockRaws(st.content).concat(st.end), reload: true, exact: true });
                 else {
                     loadMarkdownContent(st.content);
                     sourceEditor.value = st.content;
@@ -229,10 +236,7 @@
                 };
                 put();
                 // Once more when the page is drawn, unless something moved the caret or drew it again.
-                const gen = window.__tzPaintGen, caretGen = window.__tzCaretGen;
-                requestAnimationFrame(function () {
-                    if (window.__tzPaintGen === gen && window.__tzCaretGen === caretGen && (state.mode === 'source') === inSource) put();
-                });
+                laterHere(put, null, 'caret');
             },
 
             _convertCaretForMode(caret, content, targetMode) {
@@ -381,7 +385,6 @@
                 if (!block) return;
                 currentActiveBlock = block;
                 focusBlock(block, caret.endOfBlock ? block.textContent.length : caret.offset | 0);
-                rememberSelection(true);
                 if (caret.pts) placeSelection(caret.pts.a, caret.pts.f);
                 if (!DocumentModel.virtEnabled) block.scrollIntoView({ block: 'nearest', behavior: 'auto' });
                 // ensureModelBlockVisible works from estimated heights: close the gap it leaves.

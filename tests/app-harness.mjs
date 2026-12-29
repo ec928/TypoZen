@@ -26,7 +26,7 @@
  * options.env is merged into the child environment (TYPOZEN_PROFILE_DIR still wins).
  * Used by disk-conflict-app.mjs for TYPOZEN_DISK_PROMPT=Yes|No|Cancel.
  *
- * A fault in the app's log fails the suite, unless options.faultsExpected.
+ * A fault in the app's log fails the suite, unless options.faultsExpected (true, or the ones expected).
  */
 import { spawn, execSync, execFileSync } from 'child_process';
 import { readFaultLog } from './fault-watch.mjs';
@@ -457,7 +457,7 @@ async function launchAppOnce(options) {
         }
     }
 
-    const checkLog = () => { if (!options.faultsExpected) readFaultLog(profileFile('debug.log')); };
+    const checkLog = () => { if (options.faultsExpected !== true) readFaultLog(profileFile('debug.log'), options.faultsExpected); };
     return {
         pid: child.pid,
         get page() { return current; },

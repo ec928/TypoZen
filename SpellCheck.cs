@@ -119,9 +119,9 @@ namespace TypoZen
             _userWordsPath = path;
             try
             {
-                if (!string.IsNullOrEmpty(path) && File.Exists(path))
+                if (!string.IsNullOrEmpty(path))
                 {
-                    foreach (string line in File.ReadAllLines(path, Encoding.UTF8))
+                    foreach (string line in TypoZenWindow.LinesIfThere(path))
                     {
                         string w = (line ?? "").Trim();
                         if (w.Length >= 2 && w[0] != '#') _userWords.Add(w);
@@ -290,7 +290,7 @@ namespace TypoZen
                 var sb = new StringBuilder();
                 sb.AppendLine("#LID 1033");
                 foreach (string w in _userWords) sb.AppendLine(w);
-                File.WriteAllText(_lexPath, sb.ToString(), Encoding.UTF8);
+                TypoZenWindow.WriteKept(_lexPath, sb.ToString(), Encoding.UTF8);
                 var dicts = SpellCheck.GetCustomDictionaries(_box);
                 dicts.Clear();
                 dicts.Add(new Uri(_lexPath));

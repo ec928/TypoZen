@@ -68,7 +68,10 @@ window.setKokoroExtension = function (payload) {
 };
 
 let _isKokoroInitializing = false;
+let _kokoroFailed = false;      // it loaded and could not speak: not again until it is asked for by name
 async function setupKokoro(silent = false, successMsg = "Kokoro is ready. Pick a voice from File > Read Aloud.") {
+    if (silent && _kokoroFailed) return;        // a Windows voice reads, as said: reloaded, Kokoro stopped every reading
+    _kokoroFailed = false;
     if (_isKokoroReady) {
         if (!silent) {
             showSpeechNotice("Kokoro is ready.", 2000);
@@ -140,6 +143,9 @@ async function setupKokoro(silent = false, successMsg = "Kokoro is ready. Pick a
             };
             worker.onerror = function(err) {
                 reject(err);
+                const waiting = pendingGenerate;        // it died later: nothing asked of it will come
+                pendingGenerate = {};
+                Object.keys(waiting).forEach(id => waiting[id].reject(new Error(err.message || 'the voice stopped')));
             };
             worker.postMessage({ type: 'init', ext: _kokoroExt });
         });
@@ -243,6 +249,8 @@ window.playKokoroSample = async function (text, voice, speed = 1.0) {
 };
 
 function sayKokoroFailed(e) {
+    unloadKokoro();         // started afresh when its voice is next chosen: once failed, it stayed so until TypoZen closed
+    _kokoroFailed = true;
     showSpeechNotice("Kokoro stopped: " + (e && e.message || e) + ". A Windows voice will still read, and File > Settings > Extensions has Kokoro's other version.", 12000);
 }
 
@@ -348,12 +356,12 @@ function buildSentenceGroups(text, quick) {
             piece = (piece + ' ' + head).trim();
             if (head.length < s.length) sentences.unshift(s.slice(head.length).trim());
         }
-        if (/[a-zA-Z0-9]/.test(piece)) groups.push(piece);
+        if (hasWords(piece)) groups.push(piece);
         limit = Math.max(limit + 20, Math.round(piece.length * 1.8));
     }
     for (let i = 0; i < sentences.length; i++) {
         const s = sentences[i].trim();
-        if (s.length === 0 || !/[a-zA-Z0-9]/.test(s)) continue;
+        if (!hasWords(s)) continue;
         // Group sentences together up to ~250 chars (approx 40-50 words) to give the AI context,
         // while staying safely below the 125-word hard limit and keeping generation latency low.
         if (currentGroup.length + s.length > 250) {

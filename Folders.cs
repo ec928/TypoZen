@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
+using System.Threading.Tasks;
 using System.Windows;
 
 namespace TypoZen
@@ -31,6 +32,40 @@ namespace TypoZen
             }
             catch (Exception fault) { Fault.Report(fault); }
         }
+
+        private sealed class DriveAsk { public DateTime At; public Task<bool> Answer; public bool Slow; }
+        private static readonly Dictionary<string, DriveAsk> _drives = new Dictionary<string, DriveAsk>(StringComparer.OrdinalIgnoreCase);
+
+        /// <summary>
+        /// Does the drive (or the network share) of a path answer? A network drive that is away takes many seconds to say so, for
+        /// each file asked about: it is asked once, off this thread, and waited for once, `ms` at most.
+        /// </summary>
+        internal static bool DriveThere(string path, int ms = 1000)
+        {
+            string root;
+            try { root = Path.GetPathRoot(path); } catch (Exception fine) { Fault.Expected("not a path", fine); return true; }
+            if (string.IsNullOrEmpty(root)) return true;
+            DriveAsk ask;
+            lock (_drives)
+            {
+                if (!_drives.TryGetValue(root, out ask) || (ask.Answer.IsCompleted && (DateTime.UtcNow - ask.At).TotalSeconds > 5))
+                    _drives[root] = ask = new DriveAsk { At = DateTime.UtcNow, Answer = Task.Run(() => Directory.Exists(root)) };
+            }
+            if (!ask.Answer.IsCompleted && !ask.Slow) ask.Slow = !ask.Answer.Wait(ms);
+            return ask.Answer.IsCompleted && ask.Answer.Result;
+        }
+
+        /// <summary>A drive that has not answered yet is asleep, not gone: `then` is done once it answers that it is there. False if it has answered.</summary>
+        internal static bool WhenAwake(string path, Action then)
+        {
+            DriveAsk ask;
+            lock (_drives) if (!_drives.TryGetValue(Path.GetPathRoot(path) ?? "", out ask) || ask.Answer.IsCompleted) return false;
+            ask.Answer.ContinueWith(answer => { if (answer.Status == TaskStatus.RanToCompletion && answer.Result) then(); });
+            return true;
+        }
+
+        internal static bool FileThere(string path) { return DriveThere(path) && File.Exists(path); }
+        internal static bool FolderThere(string path) { return DriveThere(path) && Directory.Exists(path); }
 
         /// <summary>File Explorer with a file selected, or at a folder. For a file that has gone, its folder.</summary>
         public static void Show(string path)

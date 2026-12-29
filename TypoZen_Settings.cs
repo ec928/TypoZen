@@ -129,7 +129,7 @@ namespace TypoZen
             var saving = SettingsGroup(win, left, "Saving and history");
             SettingsSwitch(win, saving, "Autosave", "Saves a moment after you stop typing. Only documents that already have a file.",
                 () => _prefs.Autosave, SetAutosave, true);
-            SettingsSwitch(win, saving, "Remember unsaved documents", "Text you have not saved is still there the next time TypoZen opens.",
+            SettingsSwitch(win, saving, "Remember unsaved documents", "Text you have not saved is still there the next time TypoZen opens. A copy of it is kept on this PC.",
                 () => _prefs.SessionBodies, SetSessionRestoreContent, true);
             SettingsSwitch(win, saving, "Keep a recent files list", "Turning this off also forgets the list. Favourites stay.",
                 () => _prefs.RecentFiles, SetRecentFilesEnabled, true);

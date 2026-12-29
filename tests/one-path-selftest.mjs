@@ -32,8 +32,14 @@ const OWNERS = [
     [page, 'writes a line\'s text', /DocumentModel\.setBlockRaw\(|\bwriteBlockRaw\(/,
         ['05a-edit.js', '05-blocks.js', '03-shell.js' /* image links after a save */, '06-render-epub.js' /* reading the page into the model */]],
     [page, 'listens for editing keys', /\beditor\.addEventListener\('(?:keydown|keypress|beforeinput)'/, ['05b-keys.js']],
-    [page, 'sets the browser\'s selection', /\.(?:addRange|setBaseAndExtent)\(/,
-        ['04d-selection.js', '04-lists.js' /* selectionIntoLines */, '05b-keys.js' /* a picture, a tab */]],
+    [page, 'sets the browser\'s selection', /\.(?:addRange|setBaseAndExtent|selectAllChildren|collapseTo(?:Start|End))\(|\.collapse\([^,()]*,/,
+        ['04d-selection.js', '04-lists.js' /* selectionIntoLines */]],
+    [page, 'says which document, drawing or caret a thing is of', /__(?:shownGen|tzPaintGen|tzCaretGen)\b/,
+        ['03-shell.js', '05-model.js' /* the drawing */, '02c-marks.js' /* whose marks they are */, '04e-view-caret.js' /* the caret carried over */,
+            '04-lists.js', '04b-reading-line.js', '04d-selection.js' /* these three only count */]],
+    [page, 'asks what the first line on screen is (where the reader is: lineBeingRead)', /\btopLineOnScreen\(/,
+        ['02-layout.js', '02c-marks.js', '07-stats-host.js', '09-speech.js']],
+    [page, 'draws bold that runs on over lines', /setAttribute\('data-md-(?:opened-before|closed-after)'/, ['06-render-epub.js', '05a-edit.js' /* cut in two */]],
     [page, 'finds a line\'s element on the page', /querySelector\('[^']*\.block\[data-model-index="'/, ['02-layout.js']],
     // The keyboard and the layout (docs/architecture.md, "The keyboard and the layout: one owner each")
     [page, 'gives or takes the keyboard', /\.(?:focus|blur)\(/, ['04f-keyboard.js', '01a-source.js' /* Source's own editor */]],
@@ -53,15 +59,24 @@ const OWNERS = [
     [shell, 'chooses the tab in front', /\b_activeTabIndex = /,
         ['TypoZen_Documents.cs', 'TypoZen_App.cs' /* restoring the session */, 'TypoZen_TabStrip.cs' /* the same tab, dragged elsewhere */, 'TypoZen_Recovery.cs']],
     [shell, 'puts a view on screen', /\b_pdfSurfaceVisible = /, ['TypoZen_Surfaces.cs', 'TypoZen_Library.cs' /* the tab under the Library */]],
+    [shell, 'writes a list or setting of TypoZen\'s own (WriteKept: not over one that could not be read)', /SafeFile\.Write\(/,
+        ['TypoZen_Prefs.cs', 'TypoZen_App.cs' /* documents, the session */, 'TypoZen_Recovery.cs', 'GeminiDirector.cs' /* the key, nothing read back into it */]],
+    [shell, 'hears that a page has died', /\.ProcessFailed \+=/, ['TypoZen_Surfaces.cs', 'TypoZen_App.cs' /* the editor's, and the browser under all */]],
+    [page.filter(f => /^09/.test(f.name)), 'says whether there are words to read (hasWords: any alphabet)', /\\p\{L\}\\p\{N\}\]\/u?\.|a-zA-Z0-9\]|A-Za-z0-9\]/, ['09-speech.js']],
     [page, 'opens a PDF', /\bgetDocument\(/, ['10-pdf.js']],
     [page, 'reads a book', /\bloadBookPayload\(/, ['06-render-epub.js', '03-shell.js' /* the message that asks for it */]],
+    [page, 'writes a code block (tzCodeBlock: a fence longer than any in the code)', /\+\s*'\\n```/, []],
+    [page, 'takes the title out of a heading (headingTitle)', /replace\(\/\[\*`_\]\/g/, []],
+    [shell, 'asks whether a drive answers (Folders.DriveThere: one that is away takes many seconds)', /Directory\.Exists\(Path\.GetPathRoot/, []],
+    [shell, 'reads the book\'s own lists (ReadXml: "opf:item" and href=\'x\' are as good)', /ReadEntry\(zip, (?!path\)|href|kv\.|Join\(opfDir, (?:href|kv\.))/, []],
+    [shell, 'names a part of a Word file (PartOf: the document says where it is)', /ReadPart\((?:ctx\.Z|z)ip, "word/, []],
     [page, 'clears the page for another document', /\bdocumentLeaving\(/, ['03-shell.js']],
 ];
 for (const [files, what, re, allowed] of OWNERS) {
     const found = files.filter(f => re.test(f.text.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, ''))).map(f => f.name);
     const extra = found.filter(f => !allowed.includes(f));
-    if (extra.length) fail(`only ${allowed[0]} ${what}: also ${extra.join(', ')}. Call the one there is.`);
-    else if (!found.includes(allowed[0])) fail(`${allowed[0]} no longer ${what}: correct this list`);
+    if (extra.length) fail(`only ${allowed[0] || 'its owner'} ${what}: also ${extra.join(', ')}. Call the one there is.`);
+    else if (allowed.length && !found.includes(allowed[0])) fail(`${allowed[0]} no longer ${what}: correct this list`);
 }
 // One place in the whole app, the page and the layout file included: two in one file pass the list above. The tab bar was 30 high, and 36
 // after leaving full screen, set by three places (2026-12-27).
@@ -76,7 +91,24 @@ for (const [what, re] of SET_ONCE) {
     if (found.length !== 1) fail(`${what} is set in ${found.length} places, not one: ${found.join(', ')}`);
 }
 
+// ---- Later -------------------------------------------------------------------------------------
+// What is put off and knows a place in the document goes through laterHere: by then it may be another document. 02-layout.js has
+// its own: a jump to a page still settling, which documentLeaving stops.
+for (const f of page.filter(f => f.name !== '02-layout.js')) {
+    const text = f.text.replace(/\/\*[\s\S]*?\*\//g, m => m.replace(/[^\n]/g, ' ')).replace(/^\s*\/\/.*$/gm, '');
+    for (const m of text.matchAll(/\b(?:setTimeout|requestAnimationFrame|requestIdleCallback)\(/g)) {
+        let end = m.index + m[0].length;
+        for (let depth = 1; depth && end < text.length; end++) depth += text[end] === '(' ? 1 : text[end] === ')' ? -1 : 0;
+        const place = /\b(restoreStickyDocumentLine|rememberStickyLine|goToModelBlock|goToPageHoldingBlock|ensureModelBlockVisible|lineOnPage|placeCaret|leaveTable)\(/.exec(text.slice(m.index, end));
+        if (place) fail(`${f.name}:${text.slice(0, m.index).split('\n').length} puts off ${place[1]}, which may reach the next document. Use laterHere.`);
+    }
+}
+
 // ---- Copies ------------------------------------------------------------------------------------
+// Every page is watched: only the editor's was, and a PDF whose page had died never opened again (2026-12-29).
+const made = shell.flatMap(f => f.text.match(/\.EnsureCoreWebView2Async\(/g) || []).length, watched = shell.flatMap(f => f.text.match(/(?<!void )\bWatchPage\(|\+= EditorPageFailed/g) || []).length;
+if (made !== watched) fail(`${made} pages are made and ${watched} watched for dying (WatchPage)`);
+
 /** The code as tokens, its text and numbers made alike: [token, line]. */
 function tokens(text) {
     const re = /\/\*[\s\S]*?\*\/|\/\/[^\n]*|@"(?:[^"]|"")*"|"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'|`(?:[^`\\]|\\.)*`|[A-Za-z_$][\w$]*|\d[\w.]*|\n|[^\s]/g;

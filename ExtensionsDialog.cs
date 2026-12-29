@@ -103,7 +103,12 @@ namespace TypoZen
             _win.Content = all;
 
             RefreshAll();
-            _win.Closing += (s, e) => { foreach (var c in _cards) if (c.Cancel != null) c.Cancel(); };
+            _win.Closing += (s, e) =>
+            {
+                // Open again, it would let a narrator be installed into the folder still being deleted.
+                if (_deleting) { e.Cancel = true; return; }
+                foreach (var c in _cards) if (c.Cancel != null) c.Cancel();
+            };
         }
 
         // ---- The cards --------------------------------------------------------------------
@@ -291,8 +296,25 @@ namespace TypoZen
 
         // ---- What a card does --------------------------------------------------------------
 
+        private bool _deleting;
+
+        /// <summary>Measuring or deleting a folder of gigabytes, with the window alive; then `done`, on its thread.</summary>
+        private void Off(string status, Action work, Action done)
+        {
+            _deleting = true;
+            _status.Text = status;
+            var worker = new Thread(() =>
+            {
+                try { work(); } catch (Exception fault) { Fault.Report(fault); }
+                _win.Dispatcher.BeginInvoke((Action)(() => { _deleting = false; _status.Text = ""; done(); }));
+            });
+            worker.IsBackground = true;
+            worker.Start();
+        }
+
         private void Pressed(Card c)
         {
+            if (_deleting) return;
             var now = c.Now();
             if (c.Cancel != null) { _status.Text = "Stopping..."; c.Cancel(); }
             else if (now.Installed && now.MissingBytes() == 0) Remove(c, now);
@@ -306,14 +328,21 @@ namespace TypoZen
 
         private void ClearAudio(Card c)
         {
+            if (_deleting) return;
             string dir = c.Narrator.AudioDir(_cacheDir);
-            if (!Agreed("Delete the narration audio? " + Dialogs.Size(Folders.Size(dir)) + " will be deleted, and anything narrated again will render again.")) return;
-            // The narrator writes into this folder; stopped first so nothing is
-            // half-written into it while it goes. It starts again on the next Narrate.
-            c.Narrator.Stop();
-            ExtensionInstaller.Purge(dir, true);
-            Changed(c);
-            _status.Text = Folders.Size(dir) > 0 ? "Some narration audio could not be deleted." : "Narration audio deleted.";
+            long size = 0;
+            Off("Looking how much there is...", () => size = Folders.Size(dir), () =>
+            {
+                if (!Agreed("Delete the narration audio? " + Dialogs.Size(size) + " will be deleted, and anything narrated again will render again.")) return;
+                // The narrator writes into this folder; stopped first so nothing is
+                // half-written into it while it goes. It starts again on the next Narrate.
+                c.Narrator.Stop();
+                Off("Deleting...", () => { ExtensionInstaller.Purge(dir, true); size = Folders.Size(dir); }, () =>
+                {
+                    Changed(c);
+                    _status.Text = size > 0 ? "Some narration audio could not be deleted." : "Narration audio deleted.";
+                });
+            });
         }
 
         private void Remove(Card c, ExtensionInfo now)
@@ -326,7 +355,11 @@ namespace TypoZen
             if (c.Narrator == null) parts.Add(now.Dir);
             else foreach (string part in c.Narrator.RemovableParts) parts.Add(Path.Combine(now.Dir, part));
             long goes = 0;
-            foreach (string part in parts) goes += Folders.Size(part);
+            Off("Looking how much there is...", () => { foreach (string part in parts) goes += Folders.Size(part); }, () => RemoveParts(c, now, parts, goes));
+        }
+
+        private void RemoveParts(Card c, ExtensionInfo now, List<string> parts, long goes)
+        {
             if (!Agreed("Remove " + now.Title + "? " + (c.Narrator == null ? Dialogs.Size(goes) + " will be deleted."
                 : "The program and its models, " + Dialogs.Size(goes) + ", will be deleted. "
                   + "Your voices, casts and narrator settings are kept, and are there again if it is set up again."))) return;
@@ -336,12 +369,14 @@ namespace TypoZen
             // The narrator runs out of this folder; a running python.exe would
             // hold its own files and most of the folder would stay behind.
             if (c.Narrator != null) c.Narrator.Stop();
-            foreach (string part in parts) ExtensionInstaller.Purge(part, true);
-            Changed(c);
-            _changed();
-            _status.Text = now.Installed
-                ? "Some of " + now.Title + " could not be removed -- close TypoZen and delete the folder by hand."
-                : now.Title + " removed.";
+            Off("Removing " + now.Title + "...", () => { foreach (string part in parts) ExtensionInstaller.Purge(part, true); }, () =>
+            {
+                Changed(c);
+                _changed();
+                _status.Text = now.Installed
+                    ? "Some of " + now.Title + " could not be removed -- close TypoZen and delete the folder by hand."
+                    : now.Title + " removed.";
+            });
         }
 
         private void Changed(Card c)

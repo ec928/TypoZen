@@ -30,6 +30,7 @@ namespace TypoZen
         public string index;         // series number as written ("1", "2.5"), or null
         public string cover;         // file name in library_covers, or null (generated cover)
         public bool cloud;           // OneDrive placeholder: never opened by the scan
+        internal LibraryBook At(string where) { var b = (LibraryBook)MemberwiseClone(); b.path = where; return b; }
         public bool read;            // the ePub itself was opened, so a missing cover is final
     }
 
@@ -75,9 +76,9 @@ namespace TypoZen
         {
             try
             {
-                string p = CatalogPath(cacheDir);
-                if (!File.Exists(p)) return new LibraryCatalogFile();
-                var f = NewSerializer().Deserialize<LibraryCatalogFile>(File.ReadAllText(p, Encoding.UTF8));
+                string text = TypoZenWindow.ReadIfThere(CatalogPath(cacheDir));
+                if (text == null) return new LibraryCatalogFile();
+                var f = NewSerializer().Deserialize<LibraryCatalogFile>(text);
                 if (f == null) return new LibraryCatalogFile();
                 if (f.books == null) f.books = new List<LibraryBook>();
                 if (f.elsewhere == null) f.elsewhere = new List<LibraryBook>();
@@ -88,7 +89,7 @@ namespace TypoZen
 
         public static void Save(string cacheDir, LibraryCatalogFile f)
         {
-            SafeFile.Write(CatalogPath(cacheDir), ToJson(f));
+            TypoZenWindow.WriteKept(CatalogPath(cacheDir), ToJson(f));
         }
 
         // ---- Scan ---------------------------------------------------------------------
@@ -110,6 +111,11 @@ namespace TypoZen
             var byPath = new Dictionary<string, LibraryBook>(StringComparer.OrdinalIgnoreCase);
             if (known != null)
                 foreach (var b in known) if (b != null && b.path != null) byPath[b.path] = b;
+            // The folder was moved or renamed: the same file, name, size and time, is the same book. What was read from one that
+            // is online-only now cannot be read again, and went with its cover (2026-12-29).
+            Func<string, long, long, string> asFile = (path, size, time) => Path.GetFileName(path).ToLowerInvariant() + "|" + size + "|" + time;
+            var byFile = new Dictionary<string, LibraryBook>();
+            foreach (var b in byPath.Values) if (b.mtime != 0) byFile[asFile(b.path, b.size, b.mtime)] = b;
 
             var result = new List<LibraryBook>(files.Count);
             var batch = new List<LibraryBook>();
@@ -122,6 +128,8 @@ namespace TypoZen
                 if (ct.IsCancellationRequested) return null;
                 LibraryBook b;
                 bool cloud = IsCloudOnly(fi);
+                if (!byPath.ContainsKey(fi.FullName) && byFile.TryGetValue(asFile(fi.FullName, fi.Length, fi.LastWriteTimeUtc.Ticks), out b))
+                    byPath[fi.FullName] = b.At(fi.FullName);
                 // Online-only now: whatever was read before is all there is, so it is kept, even
                 // with its cover missing. A book that has been downloaded since is read properly.
                 if (byPath.TryGetValue(fi.FullName, out b) && b.size == fi.Length

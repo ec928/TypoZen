@@ -104,11 +104,9 @@
             try {
                 // Always tree-walk (blockHtmlToMarkdown). Joining child innerText used to
                 // strip nested ** / * / ~~ after toolbar or contenteditable splits.
-                const md = coerceBlockRaw(blockHtmlToMarkdown(block));
-                return isScratchHintText(md) ? '' : md;
+                return coerceBlockRaw(blockHtmlToMarkdown(block));
             } catch (e) { window.tzLogException('reading a line back', e);
-                const fb = coerceBlockRaw(block.getAttribute('data-raw') || block.innerText || '');
-                return isScratchHintText(fb) ? '' : fb;
+                return coerceBlockRaw(block.getAttribute('data-raw') || block.textContent || '');
             }
         }
 
@@ -159,19 +157,11 @@
                 return normalizeBlockRaw(serializeBlockDomToRaw(block));
             }
             if (raw != null && raw !== '') return normalizeBlockRaw(raw);
-            // data-raw="" is a real empty block. Do not fall through to innerText:
-            // Chromium includes CSS ::before, and the old scratch hint lived on
-            // .block::before (the 10px gutter), so a tab switch saved that sentence
-            // as the document.
-            if (raw != null) return '';
-            if (focusedHere) {
-                const live = normalizeBlockRaw(serializeBlockDomToRaw(block));
-                return isScratchHintText(live) ? '' : live;
-            }
-            const fromDom = String(block.innerText || '').replace(/\u00a0/g, ' ');
-            if (isScratchHintText(fromDom)) return '';
-            if (fromDom.trim()) return normalizeBlockRaw(fromDom);
-            return '';
+            if (raw != null) return '';                    // a real empty line
+            if (focusedHere) return normalizeBlockRaw(serializeBlockDomToRaw(block));
+            // textContent, never innerText: that has the hint the page draws in an empty document (CSS ::before).
+            const fromDom = String(block.textContent || '').replace(/\u00a0/g, ' ');
+            return fromDom.trim() ? normalizeBlockRaw(fromDom) : '';
         }
 
         function writeBlockRaw(block, raw) {
@@ -234,6 +224,9 @@
                     } else {
                         currentOffset += len;
                     }
+                } else if (node.nodeName === 'IMG') {
+                    // The start of a line is before its picture: after it, Enter and then Backspace took the picture away (2026-12-29).
+                    if (currentOffset >= targetOffset) hit = { node: node, offset: 0, before: true };
                 } else if (node.nodeName === 'BR') {
                     // No character of its own: neither textContent nor a range's text, which offsets are counted in, has one.
                     if (currentOffset >= targetOffset) hit = { node: node, offset: 0, before: true };
@@ -254,10 +247,8 @@
             if (hit) {
                 if (hit.before) range.setStartBefore(hit.node); else range.setStart(hit.node, hit.offset);
             } else {
-                // No text to land in: an empty line, or a picture, whose start is before it.
-                const pic = targetOffset === 0 && !/\S/.test(el.textContent || '') ? el.querySelector('img') : null;
-                range.selectNodeContents((pic && pic.closest('p, li, blockquote, h1, h2, h3, h4, h5, h6')) || el);
-                range.collapse(!!pic);
+                range.selectNodeContents(el);       // no text to land in: an empty line
+                range.collapse(false);
             }
             selectRange(range);
         }
@@ -377,12 +368,8 @@
             return after;
         }
 
-        /** The line from the screen, without the markers boldAcrossLines drew it with. */
+        /** The line from the screen. */
         function blockDomToMarkdown(block) {
-            return blockDomRebuild(block);
-        }
-
-        function blockDomRebuild(block) {
             // Nest level is not in the DOM list structure — keep it from the block attribute / prior data-raw
             let indentLevel = 0;
             const attr = block && block.getAttribute('data-list-indent');
@@ -418,6 +405,7 @@
                 return coerceBlockRaw('#'.repeat(level) + (m ? m[1] : ' ') + afterMarker(body) + (drawn ? drawn.getAttribute('data-md-close') : ''));
             };
 
+            noteNewBold(block);
             let clone = block.cloneNode(true);
             mergeAdjacentInline(clone, /^(STRONG|B|EM|I|DEL|S|STRIKE)$/);
             // Tree walk preserves nested marks. The old order (em → strong → del) used
@@ -449,8 +437,13 @@
                 // Only a space left in it, after Space over a whole bold word: "****" went into the file.
                 if (/^(?:del|s|strike|strong|b|em|i)$/.test(tag) && !inner.trim()) return inner;
                 if (tag === 'del' || tag === 's' || tag === 'strike') return markWords(inner, '~~');
-                const under = node.getAttribute && node.getAttribute('data-mark') === 'u';
-                if (tag === 'strong' || tag === 'b') return markWords(inner, under ? '__' : '**');
+                // Beside a letter an underscore is only an underscore.
+                const beside = function (n, re) { return !!n && re.test(n.textContent || ''); };
+                const under = node.getAttribute('data-mark') === 'u' && !beside(node.previousSibling, /\w$/) && !beside(node.nextSibling, /^\w/);
+                if (tag === 'strong' || tag === 'b') {
+                    const mark = under ? '__' : '**';           // one that is on another line is not this line's (boldAcross)
+                    return markWords(inner, node.hasAttribute('data-md-opened-before') ? '' : mark, node.hasAttribute('data-md-closed-after') ? '' : mark);
+                }
                 if (tag === 'em' || tag === 'i') return markWords(inner, under ? '_' : '*');
                 if (tag === 'code') {
                     if (node.parentElement && (node.parentElement.tagName || '').toLowerCase() === 'pre') {
@@ -555,10 +548,11 @@
                 // into the <pre> next to it, and reading <code> alone saved none of it.
                 const preEl = clone.querySelector('pre');
                 const code = (preEl && preEl.contains(codeEl) ? preEl.textContent : '') || codeEl.textContent || codeEl.innerText || '';
+                // With no line of code in it, and none on screen, it is as written: else the first letter typed was put into the
+                // closing fence, and everything after the block became code (2026-12-29).
+                if (!code && was.length === (wasClosed ? 2 : 1)) return was.join('\n');
                 // A fence the author never closed stays open: it runs to the end of the file.
-                if (tzFenceOpen(was[0]) && !wasClosed) return open + '\n' + code;
-                const close = wasClosed ? lastWas : '```';
-                return open + '\n' + code + '\n' + close;
+                return tzCodeBlock(open, code, wasClosed ? lastWas : tzFenceOpen(was[0]) ? null : '```');
             }
 
             // Callout header line ("> [!NOTE] Optional title"). Its body lines are ordinary
@@ -601,22 +595,10 @@
                 return null;
             }
 
-            const unbold = function (s) {
-                if (!block || !block.hasAttribute || typeof s !== 'string') return s;
-                if (block.hasAttribute('data-md-bold-pre')) {
-                    const at = s.indexOf('**');
-                    if (at >= 0) s = s.slice(0, at) + s.slice(at + 2);
-                }
-                if (block.hasAttribute('data-md-bold-post')) {
-                    const at = s.lastIndexOf('**');
-                    if (at >= 0) s = s.slice(0, at) + s.slice(at + 2);
-                }
-                return s;
-            };
             const first = firstMeaningfulChild(clone);
             // Prefer mark-preserving serialize for bodies (headings, paragraphs, list items).
             const inlineBody = first ? childInlineMd(first) : childInlineMd(clone);
-            const plain = unbold(inlineBody || childText(clone));
+            const plain = inlineBody || childText(clone);
 
             if (first) {
                 const tag = first.tagName.toLowerCase();
@@ -630,7 +612,7 @@
                     const mark = cb && cb.checked ? 'x' : ' ';
                     const bodyEl = clone.querySelector('.task-text');
                     let body = bodyEl
-                        ? unbold(childInlineMd(bodyEl) || childText(bodyEl))
+                        ? childInlineMd(bodyEl) || childText(bodyEl)
                         : plain.replace(/^\[[ xX]?\]\s*/, '');
                     const t = wasRaw.match(/\[([ xX])\](\s?)/);
                     const boxMark = t && (t[1] !== ' ') === (mark === 'x') ? t[1] : mark;
@@ -638,12 +620,12 @@
                 }
                 if (tag === 'ul') {
                     const li = first.querySelector('li') || first;
-                    return coerceBlockRaw(pad + bullet + bulletGap + afterMarker(unbold(childInlineMd(li) || childText(li))));
+                    return coerceBlockRaw(pad + bullet + bulletGap + afterMarker(childInlineMd(li) || childText(li)));
                 }
                 if (tag === 'ol') {
                     const start = first.getAttribute('start') || '1';
                     const li = first.querySelector('li') || first;
-                    const olBody = unbold(childInlineMd(li) || childText(li));
+                    const olBody = childInlineMd(li) || childText(li);
                     return coerceBlockRaw(pad + start + '.' + olGap + afterMarker(olBody));
                 }
                 if (tag === 'hr') return isThematicBreakLine(wasRaw) ? wasRaw : '---';

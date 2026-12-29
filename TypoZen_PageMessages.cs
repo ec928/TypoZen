@@ -70,7 +70,7 @@ namespace TypoZen
                     { "view_flags:", MsgViewFlags },
                     { "image_data_req:", MsgImageDataReq },
                     { "paste_plain", MsgPastePlain },
-                    { "image_paste:", MsgImagePaste },
+                    { "image_paste:", AboutShown(MsgImagePaste) },
                     { "export_html_content:", AboutShown(MsgExportHtmlContent) },
                     { "menu_access:", MsgMenuAccess },
                     { "book_position:", AboutShown(MsgBookPosition) },
@@ -407,7 +407,7 @@ namespace TypoZen
             {
                 InvalidateEnginePageLoad();         // nothing is on it, whatever was there before
                 SendMsg("restore_prefs:" + prefs.ToJson());
-                if (SurfaceOf(ActiveTab()) == Surface.Editor) Later(() => ShowTab(ActiveTab()));
+                Later(() => ShowTab(ActiveTab()));       // a picture's too: its page went with the browser
                 return;
             }
 

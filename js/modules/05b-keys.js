@@ -10,7 +10,7 @@
 
         const EDIT_KEYS = [
             typeOverPicture, editOverLines, erasePicture, eraseAtLineStart, eraseAtLineEnd,
-            enterInCode, enterInTable, enterInLine, moveInTable, tabKey, typeOnRule, overwriteNext,
+            enterInCode, enterInTable, enterCompletesBlock, enterInLine, moveInTable, tabKey, typeOnRule, overwriteNext,
             toFileEdge, toLineEdge, arrowOffPicture, arrowOffPage
         ];
         /** What the browser calls a key when the edit does not come from one (a menu, an IME). */
@@ -51,7 +51,7 @@
             if (/^(insertReplacementText|format|historyUndo|historyRedo)/.test(e.inputType)) { e.preventDefault(); return; }
             const k = keyPress(e);
             if (!k) return;
-            if (!k.input && /^(Arrow|Home|End|Page)/.test(k.key)) suppressCaretPageTurn(0);
+            _quietCaret = null;             // the user's now
             noteCaretDirection(k);
             for (let i = 0; i < EDIT_KEYS.length; i++) {
                 const done = EDIT_KEYS[i](k);
@@ -68,8 +68,19 @@
 
         // ---- Selections ----------------------------------------------------------------
 
-        /** A selected picture is not typed over: it went with no sign of it. */
-        function typeOverPicture(k) { return k.typed && selectionHoldsPicture(); }
+        /** A selected picture is not typed over: it went with no sign of it. Enter adds a line after it. */
+        function typeOverPicture(k) {
+            if (k.key === 'Enter' && leavePicture()) whereIs(k);
+            return k.typed && selectionHoldsPicture();
+        }
+
+        /** From a selected picture to right after it. */
+        function leavePicture() {
+            if (!selectionHoldsPicture()) return false;
+            const at = window.getSelection().getRangeAt(0);
+            selectPoint(at.endContainer, at.endOffset);
+            return true;
+        }
 
         /**
          * Is a picture (or other embed) selected? A clicked picture is a selection, and
@@ -95,7 +106,10 @@
             const img = state.mode !== 'source' && e.target.closest ? e.target.closest('#editor img') : null;
             if (!img) return;
             const at = Array.prototype.indexOf.call(img.parentNode.childNodes, img);
-            window.getSelection().setBaseAndExtent(img.parentNode, at, img.parentNode, at + 1);
+            const range = document.createRange();
+            range.setStart(img.parentNode, at);
+            range.setEnd(img.parentNode, at + 1);
+            selectRange(range);
             currentActiveBlock = getAncestorBlock(img) || currentActiveBlock;
             e.preventDefault();
         }, true);
@@ -129,7 +143,7 @@
         /** A picture beside the caret, or in the selection with the words selected with it. */
         function erasePicture(k) {
             const back = k.key === 'Backspace';
-            if (!k.block || !(back || k.key === 'Delete')) return false;
+            if (!k.block || !(back || (k.key === 'Delete' && !k.shift))) return false;       // Shift+Delete is Cut
             const img = k.caret ? imageBesideCaret(k.range, back)
                 : Array.prototype.find.call(k.block.querySelectorAll('img'), function (p) { return k.range.intersectsNode(p); });
             if (!img) return false;
@@ -174,7 +188,7 @@
         }
 
         function eraseAtLineEnd(k) {
-            if (k.key !== 'Delete' || !k.caret || !k.block || !atLineEdge(k.block, true, k.sel.anchorNode, k.sel.anchorOffset)) return false;
+            if (k.key !== 'Delete' || k.shift || !k.caret || !k.block || !atLineEdge(k.block, true, k.sel.anchorNode, k.sel.anchorOffset)) return false;
             return joinLines(documentLines(), k.line, false);
         }
 
@@ -211,11 +225,40 @@
             return true;
         }
 
+        /**
+         * Enter at the end of a typed line that completes a code block (its closing ```) or a table (the line under its header,
+         * or one more row): those lines are drawn as one from then on. They stayed loose lines until the file was opened again,
+         * and Enter, bold and lists worked in the code as in words (2026-12-29).
+         */
+        function enterCompletesBlock(k) {
+            if (k.key !== 'Enter' || !k.caret || !k.block || k.cell || !atLineEdge(k.block, true, k.sel.anchorNode, k.sel.anchorOffset)) return false;
+            const blocks = DocumentModel.blocks, row = /^\s*\|/, end = k.block.getAttribute('data-raw') || '';
+            const raw = function (i) { return coerceBlockRaw(blocks[i].raw); };
+            let from = k.line;
+            if (end.indexOf('\n') >= 0) return false;
+            if (row.test(end)) while (from > 0 && row.test(raw(from - 1))) from--;
+            else if (tzFenceClose(end)) {
+                // The opening one: of the single lines above, the last that no other has closed.
+                let first = k.line, open = null;
+                while (first > 0 && raw(first - 1).indexOf('\n') < 0) first--;
+                for (let i = first; i < k.line; i++) {
+                    const line = raw(i);
+                    if (open) { if (tzFenceClose(line, open.ticks)) open = null; } else if ((open = tzFenceOpen(line))) from = i;
+                }
+                if (!open || !tzFenceClose(end, open.ticks)) return false;
+            }
+            if (from === k.line) return false;
+            const lines = documentLines().slice(from, k.line + 1).join('\n');
+            if (splitMarkdownToBlockRaws(lines).length !== 1) return false;
+            applyEdit({ from: from, to: k.line, lines: [lines, ''], caret: { line: from + 1, offset: 0 } });
+            return true;
+        }
+
         /** A code block's code, where a range is in it, and the block's Markdown for other code. */
         function codeAt(block, range) {
             const code = block.querySelector('pre code') || block.querySelector('pre');
             const raw = documentLines()[DocumentModel.modelIndexOfEl(block)], lines = raw.split('\n');
-            const close = tzFenceRawClosed(raw) ? '\n' + lines[lines.length - 1] : '';
+            const close = tzFenceRawClosed(raw) ? lines[lines.length - 1] : null;
             const before = document.createRange();
             before.selectNodeContents(code);
             const inside = code.contains(range.startContainer);
@@ -223,14 +266,16 @@
             const start = before.toString().length;
             return {
                 text: code.textContent, start: start, end: inside ? start + range.toString().length : start,
-                rawOf: function (text) { return lines[0] + '\n' + text + close; }
+                rawOf: function (text) { return tzCodeBlock(lines[0], text, close); }
             };
         }
 
         function insertInCode(block, range, text) {
-            const at = codeAt(block, range), i = DocumentModel.modelIndexOfEl(block);
+            const at = codeAt(block, range), i = DocumentModel.modelIndexOfEl(block), code = at.text.slice(0, at.start) + text + at.text.slice(at.end);
+            // An empty last line needs the closing fence after it: an open block lost it, and Enter did nothing.
+            const open = /\n$/.test(code) && !tzFenceRawClosed(documentLines()[i]) && tzFenceOpen(documentLines()[i].split('\n')[0]);
             return applyEdit({
-                from: i, to: i, lines: [at.rawOf(at.text.slice(0, at.start) + text + at.text.slice(at.end))],
+                from: i, to: i, lines: [at.rawOf(code) + (open ? '\n' + open.ticks : '')],
                 caret: { line: i, offset: at.start + text.length }
             });
         }
@@ -332,7 +377,10 @@
             if (!block || block !== getAncestorBlock(sel.focusNode) || selectionHoldsPicture()) return false;
             if (!back) return document.execCommand('insertText', false, '\t');
             if (!sel.isCollapsed || n.nodeType !== 3 || n.nodeValue.charAt(o - 1) !== '\t') return false;
-            sel.setBaseAndExtent(n, o - 1, n, o);
+            const range = document.createRange();
+            range.setStart(n, o - 1);
+            range.setEnd(n, o);
+            selectRange(range);
             return document.execCommand('delete');
         }
 
@@ -346,7 +394,7 @@
         function overwriteNext(k) {
             if (!k.typed || !window.tzOverwrite || !k.caret || !k.block || atLineEdge(k.block, true, k.sel.anchorNode, k.sel.anchorOffset)) return false;
             k.sel.modify('extend', 'forward', 'character');
-            if (getAncestorBlock(k.sel.focusNode) !== k.block || /\n/.test(k.sel.toString())) k.sel.collapseToStart();
+            if (getAncestorBlock(k.sel.focusNode) !== k.block || /\n/.test(k.sel.toString())) selectPoint(k.sel.anchorNode, k.sel.anchorOffset);
             return 'type';
         }
 
@@ -388,7 +436,7 @@
             if (imgs.length) {
                 const img = imgs[end ? imgs.length - 1 : 0];
                 const at = Array.prototype.indexOf.call(img.parentNode.childNodes, img) + (end ? 1 : 0);
-                k.sel[k.shift ? 'extend' : 'collapse'](img.parentNode, at);
+                if (k.shift) k.sel.extend(img.parentNode, at); else selectPoint(img.parentNode, at);
                 return true;
             }
             if (k.shift || !k.caret) return false;
@@ -396,7 +444,7 @@
             k.sel.modify('move', end ? 'forward' : 'backward', 'lineboundary');
             if (getAncestorBlock(k.sel.anchorNode) !== k.block) {
                 k.sel.modify('move', end ? 'backward' : 'forward', 'character');
-                if (getAncestorBlock(k.sel.anchorNode) !== k.block) k.sel.collapse(from.startContainer, from.startOffset);
+                if (getAncestorBlock(k.sel.anchorNode) !== k.block) selectPoint(from.startContainer, from.startOffset);
             }
             return true;
         }
@@ -416,7 +464,7 @@
             const there = hit && to.contains(hit.startContainer) ? hit : null;
             if (k.shift) k.sel.extend(there ? there.startContainer : to, there ? there.startOffset : 0);
             else {
-                if (there) k.sel.collapse(there.startContainer, there.startOffset); else putCaretInLine(to, { end: true });
+                if (there) selectPoint(there.startContainer, there.startOffset); else putCaretInLine(to, { end: true });
                 ensureCaretVisible(to);
             }
             return true;
@@ -475,6 +523,7 @@
         editor.addEventListener('compositionstart', function () {
             if (editor.isContentEditable && !window.isComposing) {
                 bringCaretBack();
+                leavePicture();
                 const edit = selectionEdit();
                 if (edit) { edit.typing = true; applyEdit(edit); }
             }
@@ -516,6 +565,10 @@
         }
         editor.addEventListener('copy', onCopyOrCut);
         editor.addEventListener('cut', onCopyOrCut);
+        // With nothing selected CodeMirror takes the whole line: Ctrl+X removed one unasked (2026-12-29).
+        ['copy', 'cut'].forEach(function (type) {
+            sourceEditor.addEventListener(type, function (e) { if (sourceEditor.selectionStart === sourceEditor.selectionEnd) e.preventDefault(); });
+        });
 
         // Dragging text about moved elements between lines behind the document's back. Files can be dropped.
         editor.addEventListener('dragstart', function (e) { if (state.mode !== 'source') e.preventDefault(); });

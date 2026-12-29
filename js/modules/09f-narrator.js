@@ -17,6 +17,7 @@ function playRenderedChunk(url, chunk) {
         _renderedAudio = a;
         const began = performance.now();
         a.onplaying = () => {
+            _narrUnplayed = 0;
             (window.__narrLog = window.__narrLog || []).push(['play', performance.now()]);
             tellMonitor(chunk);
             narrLog('play ' + name + ' (' + (isFinite(a.duration) ? a.duration.toFixed(1) + 's' : '?s') +
@@ -31,6 +32,8 @@ function playRenderedChunk(url, chunk) {
         a.onerror = () => {
             narrLog('audio ERROR on ' + name + ': code ' + (a.error ? a.error.code + ' ' + (a.error.message || '') : '?'));
             _renderedAudio = null;
+            // One that will not play is passed over; three together, and it is not the one: it ran on through the book in silence.
+            if (++_narrUnplayed >= 3) { narrationFailed(new Error('its sound could not be played'), 'in playing'); return; }
             showSpeechNotice('Narration audio could not be played.', 4000);
             if (isPlaying && !_ttsPaused) playNextChunk();
         };
@@ -46,6 +49,7 @@ function playRenderedChunk(url, chunk) {
     }
 }
 
+let _narrUnplayed = 0;
 let _narrationReading = 0;
 let _narrationBase = '';
 
@@ -279,14 +283,30 @@ function cancelRender(reading) {
 }
 
 let _catchUpTimer = 0;
-let _narrFault = null;          // what ended the rendering, said once what was already rendered has been heard
+let _narrFault = null;          // what ended the rendering, { err, goOn }, told once what was already rendered has been heard
+let _narrRestarted = 0;
 /**
  * The queue is empty. Narration renders behind the voice, so that can mean "the next group is
  * still coming" rather than "the reading is over": true, and playNextChunk looks again soon.
  */
 function narratorCatchingUp() {
     if (!_narrationPending) {
-        if (_narrFault) { narrationFailed(_narrFault, 'partway'); return true; }
+        if (_narrFault) {
+            const from = _narrFault.goOn;
+            // It ends itself after 15 idle minutes, a long pause: started again, it goes on from there. Once a minute at most.
+            if (from && Date.now() - _narrRestarted > 60000) {
+                narrLog('the narrator has gone: starting it again to go on from paragraph ' + from.at);
+                _narrRestarted = Date.now();
+                _narrFault = null;
+                _toNarrate = from;
+                _narrStarting = true;
+                narrWait('is starting again', 0, 'Starting again', false);
+                postMsg('host_qwen_narrate');
+                return true;
+            }
+            narrationFailed(_narrFault.err, 'partway');
+            return true;
+        }
         if (_narrActive) narrLog('queue empty and nothing still rendering: reading ends');
         return false;
     }
@@ -389,8 +409,9 @@ async function startQwenNarration(base) {
         return;
     }
 
+    let n = next;
     try {
-        let n = next, more = queue.nextFrom;
+        let more = queue.nextFrom;
         for (;; n++) {
             // The end of this window: plan the next one from where it stopped, so a reading
             // goes on to the end of the document, not 120 pieces (2026-10-10).
@@ -434,7 +455,12 @@ async function startQwenNarration(base) {
         if (n >= queue.length) narrLog('render-behind finished: all ' + (queue.length - 1) + ' later batches requested');
     } catch (err) {
         narrLog('render-behind FAILED: ' + (err && err.message || err));
-        if (reading === _narrationReading) _narrFault = err;
+        if (reading === _narrationReading) {
+            const at = queue[n] ? queue[n][0].n : -1, rest = what.lines && at >= 0 ? what.lines.slice(at) : null;
+            // No answer at all, rather than one that says no: it is not there.
+            const gone = err instanceof TypeError && at >= 0;
+            _narrFault = { err: err, goOn: gone ? { list: rest || what.list, at: rest ? 0 : at, lines: rest || undefined, text: null, why: 'the narrator had gone' } : null };
+        }
     } finally {
         if (reading === _narrationReading) _narrationPending = false;
     }
@@ -469,7 +495,7 @@ async function prefetchNarration() {
     const what = whatToRead(true);
     if (!what.list.length || !(what.at >= 0)) return;
     // Cut exactly as Narrate cuts from here, so starting here finds it all in the cache.
-    const todo = narrationBatches(what.list, what.at, 2, true, what.text, nearbyParagraphs(what.list, what.at));
+    const todo = narrationBatches(what.list, what.at, 2, true, what.text, nearbyParagraphs(what.list, what.at)).slice(0, 2);
     if (!todo.length) return;
     cancelNarrationPrefetch();
     const reading = _prefetchReading = PREFETCH_READING_BASE + (++_prefetchCount);
@@ -607,7 +633,7 @@ window.narrationTrial = async function (json) {
         const o = typeof json === 'string' ? JSON.parse(json) : json;
         if (isPlaying) stopReading();
         const pieces = [];
-        String(o.text || '').split(/\r?\n/).map(l => l.trim()).filter(l => /[A-Za-z0-9]/.test(l)).forEach(line => {
+        String(o.text || '').split(/\r?\n/).map(l => l.trim()).filter(hasWords).forEach(line => {
             readingPieces(oneNotation(speakNumbers(line)), null, null, 0, true).forEach(p => pieces.push(p));
         });
         if (!pieces.length) throw new Error('there is no text to read');

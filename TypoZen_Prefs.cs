@@ -231,21 +231,21 @@ namespace TypoZen
         /// One that still could not be read is not written over (WriteKept): read as empty, the next change to a setting or a
         /// mark wrote every other one away.
         /// </summary>
-        private static string ReadIfThere(string path)
+        internal static string ReadIfThere(string path)
         {
             for (int tries = 1; ; tries++)
             {
                 try
                 {
                     string text = File.Exists(path) ? File.ReadAllText(path, Encoding.UTF8) : null;
-                    _unread.Remove(path);
+                    lock (_unread) _unread.Remove(path);
                     return text;
                 }
                 catch (Exception fault)
                 {
                     if (tries < 5) { System.Threading.Thread.Sleep(40); continue; }
                     Fault.Report(fault);
-                    _unread.Add(path);
+                    lock (_unread) _unread.Add(path);
                     return null;
                 }
             }
@@ -253,9 +253,13 @@ namespace TypoZen
 
         private static readonly HashSet<string> _unread = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
-        private static void WriteKept(string path, string text) { if (!_unread.Contains(path)) SafeFile.Write(path, text); }
+        /// <summary>It is there and could not be read: what is in memory is not all of it.</summary>
+        internal static bool CouldNotRead(string path) { lock (_unread) return _unread.Contains(path); }
 
-        private static string[] LinesIfThere(string path)
+        /// <summary>The one way a list or setting of TypoZen's own is written. Read it with ReadIfThere.</summary>
+        internal static void WriteKept(string path, string text, Encoding encoding = null) { if (!CouldNotRead(path)) SafeFile.Write(path, text, encoding); }
+
+        internal static string[] LinesIfThere(string path)
         {
             return (ReadIfThere(path) ?? "").Split(new[] { "\r\n", "\n" }, StringSplitOptions.RemoveEmptyEntries);
         }

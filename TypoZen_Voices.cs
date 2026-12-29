@@ -163,6 +163,13 @@ namespace TypoZen
         }
 
         /// <summary>An online voice could not be reached in the middle of a reading.</summary>
+        private void WindowsVoiceFailed(string why)
+        {
+            SendToAllPages("cmd:read_aloud_stop");
+            ThemedPrompt.Show("The voice could not read this: " + why + "\n\nChoose another one in File > Read Aloud.", "Read Aloud",
+                WinForms.MessageBoxButtons.OK, WinForms.MessageBoxIcon.Warning);
+        }
+
         private void OnlineVoiceFailed()
         {
             var local = LocalVoiceLike(_ttsVoiceId);

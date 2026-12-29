@@ -410,15 +410,10 @@
             // onto a later paragraph before the click landed, and the replacement
             // then deleted that whole stretch. A selection that is no longer the
             // word is left alone.
-            const sameWord = function (text) {
-                const tw = String(text || '').match(/(\s+)$/);
-                const core = tw ? String(text).slice(0, String(text).length - tw[1].length) : String(text || '');
-                return core === word;
-            };
-            // A double-click selects the space after the word too: it stays.
-            const selected = currentSelectionText();
-            if (!sameWord(selected)) return;
-            const put = replacement + /\s*$/.exec(selected)[0];
+            // The spaces round it, and the 's selectedWord left out, stay.
+            const selected = currentSelectionText(), parts = /^(\s*)(\S*?)([’']s)?(\s*)$/u.exec(selected);
+            if (!parts || (parts[2] !== word && parts[2] + (parts[3] || '') !== word)) return;
+            const put = parts[1] + replacement + (parts[2] === word ? parts[3] || '' : '') + parts[4];
             if (state.mode === 'source') sourceEdit(sourceEditor.selectionStart, sourceEditor.selectionEnd, put);
             else editInPlace(getAncestorBlock(window.getSelection().anchorNode), function () { document.execCommand('insertText', false, put); });
             scheduleSpellCheck();

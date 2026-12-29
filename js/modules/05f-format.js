@@ -29,10 +29,10 @@
                 a = s.a;
                 f = s.f;
             }
-            const back = f.index < a.index || (f.index === a.index && f.offset < a.offset), lo = back ? f : a, hi = back ? a : f;
+            const back = spotBefore(f, a), lo = back ? f : a, hi = back ? a : f;
             // A selection that only reaches the start of a line does not take that line (a triple-click does).
             const last = hi.index > lo.index && hi.offset === 0 ? hi.index - 1 : hi.index;
-            return { lines: lines, a: a, f: f, lo: lo, hi: hi, first: lo.index, last: last, caret: a.index === f.index && a.offset === f.offset && (a.pics | 0) === (f.pics | 0) };
+            return { lines: lines, a: a, f: f, lo: lo, hi: hi, first: lo.index, last: last, caret: sameSpot(a, f) };
         }
 
         /**
@@ -147,8 +147,9 @@
             const end = p.b + p2r.length - p.len, past = type === 'link' && (at.caret || parts.length > 1);
             const place = function (n, atEnd) {
                 if (!source) {
+                    const pics = at.caret || p.i !== (atEnd ? at.hi : at.lo).index ? null : (atEnd ? at.hi : at.lo).pics;
                     const shown = p.table ? tableCellMap(lineOnPage(p.i)).find(function (c) { return c.start + c.len >= at.lo.offset; }).start : 0;
-                    return { index: p.i, offset: shown + (p.table ? shownInCell(p.body, p2r.slice(0, n)).length : n), text: null };
+                    return { index: p.i, offset: shown + (p.table ? shownInCell(p.body, p2r.slice(0, n)).length : n), pics: pics, text: null };
                 }
                 let c = atEnd ? (n ? p2r[n - 1] + 1 : 0) : n < p2r.length ? p2r[n] : p.body.length;
                 if (past) c = p.body.indexOf(')', c) + 1;
@@ -165,8 +166,8 @@
             const sel = window.getSelection(), n = sel.anchorNode, a = n && (n.nodeType === 1 ? n : n.parentElement).closest('a');
             if (!a) return;
             const next = a.nextSibling;
-            if (next && next.nodeType === 3) sel.collapse(next, 0);
-            else sel.collapse(a.parentNode, Array.prototype.indexOf.call(a.parentNode.childNodes, a) + 1);
+            if (next && next.nodeType === 3) selectPoint(next, 0);
+            else selectPoint(a.parentNode, Array.prototype.indexOf.call(a.parentNode.childNodes, a) + 1);
         }
 
         /** Tab and Shift+Tab on list items: the selected ones move in or out a level. False when none is one. */
@@ -391,7 +392,7 @@
                 placeCaret({ line: line, offset: 0 });
                 // To the end of the link, not where the dialog's fields had left it.
                 const made = block.querySelectorAll('a:not([data-md-img])')[idx];
-                if (made) { window.getSelection().selectAllChildren(made); window.getSelection().collapseToEnd(); rememberSelection(true); }
+                if (made) selectPoint(made, made.childNodes.length);
             });
             return true;
         }
@@ -419,8 +420,7 @@
          * and the keyboard is not in a text field such as the sidebar's search.
          */
         function formattingMayEdit() {
-            if (window.tzPdfActive) return false;
-            if (DocumentModel.kind === 'epub') return false;
+            if (!mayEdit()) return false;
             // The Link dialog's own Enter (applyLinkAdd sets _pendingLink) is let through: in
             // Source its field still has the keyboard when the link is made, and refusing it
             // made Add Link do nothing there (0.21.4-0.21.13; the Preview-only check missed it).
@@ -428,8 +428,7 @@
             const a = document.activeElement;
             if (!fromLinkDialog && a && (a.tagName === 'INPUT' || (a.tagName === 'TEXTAREA'
                 && !isSourceNode(a)))) return false;
-            if (state.mode === 'source') return true;
-            return !!(editor && editor.isContentEditable);
+            return true;
         }
 
         /**

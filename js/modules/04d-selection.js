@@ -33,7 +33,7 @@
 
         /** One end of a line that may not be on the page. */
         function lineEndPoint(index, end) {
-            const text = visibleTextOfModelLine(index), el = lineOnPage(index), n = el ? el.querySelectorAll('img').length : 0;
+            const text = visibleTextOfModelLine(index), el = lineOnPage(index) || drawnOffPage(DocumentModel.blocks[index].raw, index), n = el.querySelectorAll('img').length;
             return { index: index, offset: end ? text.length : 0, text: text, pics: end ? n : 0, allPics: n, cell: -1 };
         }
 
@@ -41,13 +41,34 @@
             return p === q || (!!p && !!q && p.index === q.index && p.offset === q.offset && (p.pics | 0) === (q.pics | 0));
         }
 
-        /** Range point for an offset (-1: the end), falling back to the block's own edges when the
-         *  text walk finds nothing: a picture or an empty line has no text node to land in. */
-        function pointForOffset(el, offset) {
+        /** Is place p before place q? */
+        function spotBefore(p, q) {
+            return p.index !== q.index ? p.index < q.index : p.offset !== q.offset ? p.offset < q.offset : (p.pics | 0) < (q.pics | 0);
+        }
+
+        /**
+         * Range point for an offset (-1: the end), falling back to the block's own edges when the
+         * text walk finds nothing: a picture or an empty line has no text node to land in.
+         * pics: how many of the line's pictures are before it. Characters cannot say which side of a picture a place is on: pass it
+         * wherever it is known. Pasting over the words after a picture took the picture (2026-12-29).
+         */
+        function pointForOffset(el, offset, pics) {
             if (!el) return null;
             if (offset < 0) return { node: el, offset: el.childNodes.length };
+            if (pics != null) {
+                const imgs = el.querySelectorAll('img');
+                const beside = function (img, after) {
+                    if (!img) return null;
+                    const before = document.createRange();
+                    before.setStart(el, 0);
+                    before.setEndBefore(img);
+                    return before.toString().length === offset ? { node: img.parentNode, offset: Array.prototype.indexOf.call(img.parentNode.childNodes, img) + after } : null;
+                };
+                const at = beside(imgs[pics - 1], 1) || beside(imgs[pics], 0);
+                if (at) return at;
+            }
             const hit = locateOffsetInBlock(el, offset);
-            if (hit) return hit.before ? { node: hit.node.parentNode, offset: 0 } : hit;
+            if (hit) return hit.before ? { node: hit.node.parentNode, offset: Array.prototype.indexOf.call(hit.node.parentNode.childNodes, hit.node) } : hit;
             return { node: el, offset: offset > 0 ? el.childNodes.length : 0 };
         }
 
@@ -60,9 +81,8 @@
                 return p.index < DocumentModel.modelIndexOfEl(first) ? { node: first, offset: 0 } : { node: last, offset: last.childNodes.length };
             }
             const cell = p.cell >= 0 ? tableCellMap(el)[p.cell] : null;
-            const img = p.pics && !/\S/.test(el.textContent) ? el.querySelectorAll('img')[p.pics - 1] : null;
-            const at = img ? { node: img.parentNode, offset: Array.prototype.indexOf.call(img.parentNode.childNodes, img) + 1 }
-                : cell ? pointForOffset(cell.el, Math.max(0, p.offset - cell.start)) : pointForOffset(el, p.offset);
+            const above = cell ? Array.prototype.filter.call(el.querySelectorAll('img'), function (i) { return i.compareDocumentPosition(cell.el) & 4; }).length : 0;
+            const at = pointForOffset(cell ? cell.el : el, cell ? Math.max(0, p.offset - cell.start) : p.offset, p.pics == null ? null : Math.max(0, p.pics - above));
             return { node: at.node, offset: at.offset, mounted: true };
         }
 
@@ -71,18 +91,25 @@
             const el = lineOnPage(index);
             if (el) return el.textContent || '';
             DocumentModel.syncMountedToModel();
-            const block = DocumentModel.blocks[index], line = document.createElement('div');
-            if (!block) return '';
-            line.className = 'block';
-            renderBlockPreview(line, block.raw);
-            return line.textContent || '';
+            const block = DocumentModel.blocks[index];
+            return block ? drawnOffPage(block.raw, index).textContent || '' : '';
         }
 
-        /** Every selection the page makes for itself is made here, or in drawSelection. */
+        /**
+         * Every selection the page makes for itself is made here, or in drawSelection, and recorded as it is made. They were
+         * two calls, and callers that made only the first left the record at the old place (2026-12-29).
+         */
         function selectRange(range) {
             const live = window.getSelection();
             live.removeAllRanges();
             live.addRange(range);
+            rememberSelection(true);
+        }
+        /** The caret there. */
+        function selectPoint(node, offset) {
+            const range = document.createRange();
+            range.setStart(node, offset);
+            selectRange(range);
         }
 
         // ---- The record ---------------------------------------------------------------
@@ -164,8 +191,8 @@
             const lines = DocumentModel.blocks.length;
             if (!(a.index >= 0 && a.index < lines && f.index >= 0 && f.index < lines)) return false;
             const full = function (p) {
-                const text = visibleTextOfModelLine(p.index);
-                return Object.assign({ pics: 0, allPics: 0, cell: -1 }, p, { text: text, offset: p.offset < 0 ? text.length : Math.min(p.offset, text.length) });
+                const end = lineEndPoint(p.index, true);
+                return p.offset < 0 ? end : Object.assign({ cell: -1 }, p, { text: end.text, allPics: end.allPics, offset: Math.min(p.offset, end.offset) });
             };
             const from = full(a), to = sameSpot(a, f) ? from : full(f), live = window.getSelection();
             const la = livePoint(from), lf = to === from ? la : livePoint(to), one = la && la.mounted, two = lf && lf.mounted;
@@ -204,9 +231,16 @@
          * anyone chose, so a change of tab or view does not carry it (startCaretStands).
          */
         let _startCaret = null;
-        let _suppressCaretPageTurnUntil = 0;
-        function suppressCaretPageTurn(ms) {
-            _suppressCaretPageTurnUntil = ms > 0 ? Math.max(_suppressCaretPageTurnUntil, Date.now() + ms) : 0;
+        /**
+         * A caret the page put there, not the user: no page is turned to it, until it moves. The browser says a moment later
+         * that the selection changed, and that turned the page. Two attempts waited 120 ms instead (2026-12-29).
+         */
+        let _quietCaret = null;
+        function caretIsQuiet() {
+            const q = _quietCaret;
+            if (q && _sel && _sel.doc === q.doc && sameSpot(_sel.a, q.a) && sameSpot(_sel.f, q.f)) return true;
+            _quietCaret = null;
+            return false;
         }
         function startCaretStands() { return !!_startCaret && !!_sel && _sel.doc === _caretDocGen && isCaret(_sel) && sameSpot(_sel.a, _startCaret); }
         function startCaret() {
@@ -220,9 +254,8 @@
             if (!browsers && (currentSelection() ? !startCaretStands() || viewCaretIsShown() : !caretIsLost())) return;
             const range = startOfTextInView();
             if (!range) return;
-            suppressCaretPageTurn(120);
             selectRange(range);
-            rememberSelection(true);
+            _quietCaret = _sel;
             _startCaret = _sel && _sel.a;
             updateActiveBlock();
         }
@@ -232,22 +265,22 @@
             const s = currentSelection(), i = DocumentModel.modelIndexOfEl(block);
             if (!s || s.a.index !== i || s.f.index !== i) return null;
             const start = Math.min(s.a.offset, s.f.offset), end = Math.max(s.a.offset, s.f.offset);
-            return { start: start, end: end, text: s.a.text.slice(start, end) };
+            const lo = spotBefore(s.f, s.a) ? s.f : s.a, hi = lo === s.a ? s.f : s.a;
+            return { start: start, end: end, text: s.a.text.slice(start, end), pics: { from: lo.pics | 0, to: hi.pics | 0 } };
         }
 
         /**
          * A selection of more than one line, or null: its first and last line, the words of the first before
-         * it and of the last after it. For a line that is only a picture, headPic and tailPic say whether the
-         * picture is outside it (null: the line has words). startCell and endCell: the table cells it starts and ends in.
+         * it and of the last after it, and how many pictures of each line are before where it starts (headPics) and
+         * ends (tailPics). startCell and endCell: the table cells it starts and ends in.
          */
         function multiLineSelection() {
             const s = currentSelection();
             if (!s || s.a.index === s.f.index) return null;
             const lo = s.a.index < s.f.index ? s.a : s.f, hi = lo === s.a ? s.f : s.a;
-            const only = function (p) { return p.allPics && !/\S/.test(p.text); };
             return {
                 fromIdx: lo.index, toIdx: hi.index, prefix: lo.text.slice(0, lo.offset), suffix: hi.text.slice(hi.offset),
-                headPic: only(lo) ? lo.pics > 0 : null, tailPic: only(hi) ? hi.pics < hi.allPics : null, startCell: lo.cell, endCell: hi.cell
+                headPics: lo.pics | 0, tailPics: hi.pics | 0, startCell: lo.cell, endCell: hi.cell
             };
         }
 
@@ -256,14 +289,21 @@
             const live = window.getSelection();
             const s = live && live.rangeCount && currentSelection();
             if (!s || isCaret(s)) return '';
-            const back = s.f.index < s.a.index || (s.f.index === s.a.index && (s.f.offset < s.a.offset || s.f.pics < s.a.pics));
+            const back = spotBefore(s.f, s.a);
             const lo = back ? s.f : s.a, hi = back ? s.a : s.f, lines = documentLines();
             return lines.slice(lo.index, hi.index + 1).map(function (raw, n) {
                 const i = lo.index + n, from = i === lo.index ? lo : null, to = i === hi.index ? hi : null;
                 const start = from ? from.offset : 0, before = from ? from.pics : 0;
-                if (!start && !before && (!to || (to.offset >= to.text.length && to.pics >= to.allPics))) return raw;
+                const opened = !from && !(i === lo.index + 1 && lo.offset >= lo.text.length), closed = !to && !(i === hi.index - 1 && !hi.offset);
+                if (!start && !before && (!to || (to.offset >= to.text.length && to.pics >= to.allPics))) {
+                    if (DocumentModel.isBook()) return DocumentModel.blockText(i);
+                    const bold = boldAcrossAt(function (k) { return lines[k]; }, lines.length, i);
+                    if (bold.pre && !opened) raw = boldBegun(raw);
+                    return bold.post && !closed ? boldEnded(raw) : raw;
+                }
                 const text = (from || to).text, all = (from || to).allPics, end = to ? to.offset : text.length;
-                const md = partialLineMarkdown(raw, start, end, all ? { from: before, to: to ? to.pics : all } : null);
+                const md = partialLineMarkdown(raw, start, end, all ? { from: before, to: to ? to.pics : all } : null,
+                    { index: i, opened: opened, closed: closed });
                 // Part of a code block keeps its lines; anywhere else a line break inside a line is the browser's.
                 return md != null ? md : text.slice(start, end).replace(tzFenceRaw(raw) ? /\r/g : /[\r\n]+/g, tzFenceRaw(raw) ? '' : ' ');
             }).join('\n');
@@ -313,12 +353,13 @@
             rememberSelection();
             const sel = window.getSelection();
             if (source ? !isSourceFocused() : !editor.contains(sel && sel.anchorNode)) { updateStats(false); return; }
+            const quiet = caretIsQuiet();
             updateActiveBlock();
             // In paginated Preview, moving the caret across a page break (arrows, Home/End,
             // Shift+Arrow) must turn cleanly to the caret's page instead of letting Chromium
             // peek a sliver of the next column on the right.
             if (!source && isPaginatedLayout() && editor.isContentEditable && !_mouseDown
-                && !_pageSelectBusy && !_gotoPending && !isRestoring && Date.now() >= _suppressCaretPageTurnUntil) {
+                && !_pageSelectBusy && !_gotoPending && !isRestoring && !quiet) {
                 const ae = document.activeElement;
                 if (ae === editor || editor.contains(ae)) {
                     const focusBlock = sel && sel.focusNode && editor.contains(sel.focusNode)
@@ -470,6 +511,7 @@
             };
             const beforeKey = viewKey();
             _pageSelectBusy = true;
+            const sameDocument = stillHere();
             if (paged) PageMap.step(dir);
             else if (main) main.scrollBy(0, dir * Math.max(120, (main.clientHeight || 400) - 48));
             rememberStickyFromPreviewScroll();
@@ -487,6 +529,7 @@
             const land = function () {
                 _finishPageMove = null;
                 _pageSelectBusy = false;
+                if (!sameDocument()) return;
                 // The lines now on screen may not be mounted yet.
                 if (!paged) mountVirtWindow(false);
                 const s = window.getSelection();
@@ -523,8 +566,7 @@
                 }
                 if (select && s.rangeCount && s.anchorNode) s.extend(node, off);
                 else {
-                    s.collapse(node, off);
-                    rememberSelection(true);
+                    selectPoint(node, off);
                 }
             };
             _finishPageMove = land;

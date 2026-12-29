@@ -32,9 +32,16 @@ namespace TypoZen
 
         private void BeginTabOp() { _tabOps++; }
 
+        /// <summary>The page was told to take no more typing, in the same script that read its text (FetchDocumentStateBlocking).</summary>
+        private bool _typingHeld;
+
         private void EndTabOp()
         {
-            _tabOps--;
+            if (--_tabOps == 0 && _typingHeld)
+            {
+                _typingHeld = false;
+                if (_pdfWriteJobs.Count == 0) SendToAllPages("busy:0");      // else when it is written (WriteActivePdfTo)
+            }
             NextTabOp();
         }
 
@@ -196,7 +203,10 @@ namespace TypoZen
         private bool TakeActiveTab(int timeoutMs)
         {
             SnapshotActiveTabView();        // first: what is typed during this wait is in the text read next
-            return SyncActiveTabFromEditor(allowStaleIfClean: true, timeoutMs: timeoutMs);
+            _typingHeld = _tabOps > 0;      // and what comes after that is in nobody's: the page takes no more until the tab has changed
+            if (!SyncActiveTabFromEditor(allowStaleIfClean: true, timeoutMs: timeoutMs)) return false;
+            if (ActiveTab() != null && ActiveTab().IsDirty) ArmAutosave();      // it may not have said so itself yet
+            return true;
         }
 
         private void SwitchToTab(int index)
@@ -371,7 +381,8 @@ namespace TypoZen
                 CloseLibrary(disposeWebView: false);
                 return;
             }
-            bool unsaved = open != null && !IsReadOnlyTab(open) && (open.IsDirty || (onScreen && _isDirty));
+            Func<bool> isUnsaved = () => open != null && !IsReadOnlyTab(open) && (open.IsDirty || (onScreen && _isDirty));
+            bool unsaved = isUnsaved();
 
             DocKind kind = ClassifyDocKind(path);
             // A web page as its markup: asked for (Mode, Source), or open with unsaved edits,
@@ -382,8 +393,11 @@ namespace TypoZen
             string text = null, encoding = null, book = null;
             if (kind == DocKind.Engine)
             {
-                text = ReadTextFileDetect(path, out encoding);
+                text = OffThread(() => { string enc; string got = ReadTextFileDetect(path, out enc); encoding = enc; return got; });
                 if (!OpenDespiteNulls(path, text)) return;
+                // Typed in while it was read, or just before: asked of the page, which is then held until this is done.
+                if (onScreen && !TakeActiveTab(LeaveTimeoutMs)) { NotifyEditorSyncFailedForTabOp(); return; }
+                unsaved = isUnsaved();
             }
             else if (onScreen && open.Kind == kind)
                 return;                                 // it is what is being looked at
@@ -543,6 +557,8 @@ namespace TypoZen
             if (tab == null) return;
             if (tab == _awaitingPageTab) _awaitingPageTab = null;
             BeginTabOp();
+            _typingHeld = true;                 // until it is up (EndTabOp): what is typed meanwhile is for a document not there yet
+            SendToAllPages("busy:1");
             try
             {
                 IDocSurfaceHost host = HostOf(tab);
@@ -587,6 +603,7 @@ namespace TypoZen
                 else
                 {
                     string cachedUrl = book == null ? TryGetCachedStagedBookUrl(tab) : null;
+                    if (cachedUrl == null && book == null) BumpDocGen();        // read with the window alive: what the page says meanwhile is of the last one
                     if (cachedUrl != null) ShowBook(tab, null, moved, cachedUrl);
                     else if ((book = book ?? ReadBook(tab.FilePath)) != null) ShowBook(tab, book, moved, null);
                     else ShowNothingFor(tab);
@@ -655,14 +672,34 @@ namespace TypoZen
             SendMsg("caret_at:" + tab.Caret);      // none yet: the page starts one in the text on screen
         }
 
+        /// <summary>
+        /// Something slow (a big book, a file OneDrive has to fetch), waited for with the window alive. Within a tab operation,
+        /// so that no other tab comes up meanwhile.
+        /// </summary>
+        private T OffThread<T>(Func<T> work)
+        {
+            var job = Task.Run(work);
+            if (!job.IsCompleted)
+            {
+                var frame = new DispatcherFrame();
+                job.ContinueWith(t => Dispatcher.BeginInvoke(new Action(() => frame.Continue = false), DispatcherPriority.Send), TaskScheduler.Default);
+                Dispatcher.PushFrame(frame);
+            }
+            return job.GetAwaiter().GetResult();
+        }
+
         /// <summary>A book's payload, or null when it cannot be read, and the reader has been told.</summary>
         private string ReadBook(string path)
         {
             Program.PerfMark("open book: begin");
             bool docx = IsDocxPath(path);
-            string assets;
-            string payload = docx ? DocxReader.ReadToPayload(path, CacheDir(), out assets)
-                                  : EpubReader.ReadToPayload(path, CacheDir(), out assets);
+            string cache = CacheDir();
+            EpubReader.OpenBooks = OpenBookFolders();
+            string payload = OffThread(() =>
+            {
+                string assets;
+                return docx ? DocxReader.ReadToPayload(path, cache, out assets) : EpubReader.ReadToPayload(path, cache, out assets);
+            });
             Program.PerfMark("open book: payload read");
             if (payload == null)
             {
@@ -784,12 +821,8 @@ namespace TypoZen
             // it here, before this open is counted, so the sixth open is the slow one
             // and is open 1 of the next five. A theme redraw never reaches this method.
             if (_pdfOpens >= PdfRendererRefreshOpens) RetirePdfSurface();
-            bool up;
             BumpDocGen();                       // what it says from here is not about this tab
-            SendToAllPages("busy:1");           // the last document is still on screen, and no longer to be typed in
-            try { up = await EnsurePdfSurfaceAsync(); }
-            finally { SendToAllPages("busy:0"); }
-            if (!up)
+            if (!await EnsurePdfSurfaceAsync())
             {
                 ShowSurface(Surface.Editor);
                 ShowNothingFor(tab);

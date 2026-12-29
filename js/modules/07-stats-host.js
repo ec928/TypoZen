@@ -425,7 +425,7 @@
                         if (DocumentModel.kind === 'epub') return;
 
                         // Flash the target once it is on screen, whichever path got it there.
-                        setTimeout(function () {
+                        laterHere(function () {
                             const el = lineOnPage(idx);
                             if (!el) return;
                             // The flash goes through the same door as everything else, so
@@ -451,7 +451,7 @@
          * alone rather than jumping somewhere arbitrary.
          */
         function goToHeadingAnchor(hash) {
-            const want = String(hash || '').replace(/^#/, '').trim().toLowerCase();
+            const want = tzDecodeUrl(String(hash || '').replace(/^#/, '')).trim().toLowerCase();
             if (!want) return false;
             // The slug rule Markdown renderers use: lower-case, drop punctuation, and turn
             // EACH remaining space into its own hyphen.
@@ -695,6 +695,12 @@
             return null;
         }
 
+        /** A heading's words as Preview shows them: "## my_file [notes](x) ##" is "my_file notes". */
+        function headingTitle(raw) {
+            const words = lineParts(raw).body.trim();
+            return /[*`_~\[\]\\&]/.test(words) ? shownTextOfLine(raw).trim() || words.replace(TZ_MD_IMAGE, '$1').trim() || words : words;
+        }
+
         function buildOutline() {
             _outlineSig = outlineSignature();
             // A PDF on screen shows its own outline (10-pdf.js).
@@ -713,16 +719,15 @@
                 const text = sourceEditor.value || '';
                 const lines = text.split(/\r?\n/);
                 const kind = sourceOutlineKind();
-                let inFence = false;
+                const inCode = kind === 'markdown' ? tzFenceLineStates(lines) : [];
                 for (let i = 0; i < lines.length; i++) {
                     const lineStr = lines[i];
                     const trimmed = lineStr.trim();
                     if (!trimmed) continue;
                     let entry = null;
                     if (kind === 'markdown') {
-                        if (/^(?:`{3,}|~{3,})/.test(trimmed)) { inFence = !inFence; continue; }
-                        const m = !inFence ? lineStr.match(/^(#{1,6})\s+(.+)/) : null;
-                        if (m) entry = { title: m[2].replace(/[*`_]/g, ''), level: m[1].length };
+                        const m = !inCode[i] ? lineStr.match(/^(#{1,6})\s+(.+)/) : null;
+                        if (m) entry = { title: headingTitle(lineStr), level: m[1].length };
                     } else {
                         entry = matchSourceSymbol(lineStr, trimmed, kind);
                     }
@@ -774,10 +779,7 @@
                     return { level: parseInt(m[1], 10), title: title };
                 }
                 if (!/^#{1,6}\s/.test(r)) return null;
-                return {
-                    level: r.match(/^#+/)[0].length,
-                    title: r.replace(/^#+\s*/, '').replace(/[*`_]/g, '')
-                };
+                return { level: r.match(/^#+/)[0].length, title: headingTitle(r) };
             }
 
             function addHeading(idx, raw) {
@@ -866,7 +868,7 @@
                 if (pos && pos.unit) bi = pos.unit.start;
             }
             if (!(bi >= 0) && atBlock >= 0) bi = atBlock;
-            if (!(bi >= 0)) bi = currentReadingBlock();
+            if (!(bi >= 0)) bi = topLineOnScreen();
             if (!(bi >= 0) && typeof _readingAnchor === 'number' && _readingAnchor >= 0) {
                 bi = _readingAnchor;
             }

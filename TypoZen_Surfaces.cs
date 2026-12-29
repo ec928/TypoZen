@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
@@ -7,6 +8,7 @@ using System.Windows.Input;
 using System.Windows.Threading;
 using Microsoft.Web.WebView2.Core;
 using Microsoft.Web.WebView2.WinForms;
+using WinForms = System.Windows.Forms;
 
 namespace TypoZen
 {
@@ -213,6 +215,101 @@ namespace TypoZen
             if (tcs != null) tcs.TrySetResult(false);
             try { if (_pdfWebView != null && _pdfWebView.CoreWebView2 != null) _pdfCoreDying = _pdfWebView.CoreWebView2; } catch (Exception fault) { Fault.Report(fault); }
             DiscardView(ref _pdfWebView);
+        }
+
+        // ---- A page that died ------------------------------------------------------------
+
+        private readonly Dictionary<string, DateTime> _pageDied = new Dictionary<string, DateTime>();
+
+        /// <summary>This page has died before within the minute: not brought back by itself once more.</summary>
+        private bool DiedAgain(string page)
+        {
+            DateTime last;
+            bool again = _pageDied.TryGetValue(page, out last) && (DateTime.UtcNow - last).TotalSeconds < 60;
+            _pageDied[page] = DateTime.UtcNow;
+            return again;
+        }
+
+        /// <summary>
+        /// Every page besides the editor's (EditorPageFailed, which also hears of the browser process) is watched with this. Only
+        /// the editor's was: after its page died a PDF never opened again (2026-12-29). <paramref name="died"/>: whether it died
+        /// within the minute before too.
+        /// </summary>
+        private void WatchPage(CoreWebView2 core, string page, Action<bool> died)
+        {
+            core.ProcessFailed += (s, e) =>
+            {
+                if (e.ProcessFailedKind != CoreWebView2ProcessFailedKind.RenderProcessExited) return;
+                LogFault(page + " page: " + e.ProcessFailedKind, null);
+                bool again = DiedAgain(page);
+                Later(() => died(again));
+            };
+        }
+
+        /// <summary>The browser process ended, and all pages with it. The tabs are kept; LoadDeadPageAgain makes the editor anew.</summary>
+        private void DiscardEveryPage()
+        {
+            NotePdfEditsLost();
+            DiscardPdfView();
+            _pdfOpens = 0;
+            if (_librarySurfaceVisible) HideLibrarySurface();
+            DiscardLibrarySurface();
+            DiscardNativeView();
+            DiscardView(ref _webView);
+            _mappedDocFolder = null;
+            _envTask = StartWebView2Environment();
+        }
+
+        private void DiscardNativeView()
+        {
+            _nativeSurfaceVisible = false;
+            _mappedNativeFolder = null;
+            DiscardView(ref _nativeWebView);
+        }
+
+        private void NativePageDied(bool again)
+        {
+            if (_nativeWebView == null) return;
+            bool shown = _nativeSurfaceVisible && !_librarySurfaceVisible;
+            var tab = ActiveTab();
+            _mappedNativeFolder = null;
+            DiscardView(ref _nativeWebView);
+            if (!shown || tab == null) return;
+            if (again) TellOpenFailed(TabDisplayName(tab) + " stopped twice within a minute.");
+            else ShowAgain(tab);
+        }
+
+        private void PdfPageDied(bool again)
+        {
+            if (_pdfWebView == null) return;
+            var tab = ActiveTab();
+            bool shown = _pdfSurfaceVisible;
+            NotePdfEditsLost();
+            DiscardPdfView();
+            _pdfOpens = 0;
+            if (!shown || tab == null) return;
+            if (!again) { ShowAgain(tab); return; }
+            ShowSurface(Surface.Editor);
+            ShowNothingFor(tab);
+            TellOpenFailed("The PDF reader stopped twice within a minute on " + TabDisplayName(tab) + ".");
+        }
+
+        /// <summary>What was written on the PDF on screen since its copy was made (StashActivePdf) went with its page.</summary>
+        private void NotePdfEditsLost()
+        {
+            var tab = ActiveTab();
+            if (tab == null || !IsPdfTab(tab) || !tab.PdfEdited) return;
+            bool kept = !string.IsNullOrEmpty(tab.PdfStashPath) && File.Exists(tab.PdfStashPath);
+            if (kept && !_pdfStashStale) return;
+            if (!kept) tab.PdfEdited = false;
+            Later(() => ThemedPrompt.Show("The PDF reader stopped. What you wrote on " + TabDisplayName(tab) + (kept ? " last" : "") + " could not be kept.",
+                "PDF", WinForms.MessageBoxButtons.OK, WinForms.MessageBoxIcon.Warning));
+        }
+
+        private void ShowAgain(DocTab tab)
+        {
+            if (WaitsItsTurn(Tuple.Create("again", tab), () => ShowAgain(tab))) return;
+            if (tab == ActiveTab()) ShowTab(tab);
         }
 
         /// <summary>A view taken out of the window, and its renderer ended.</summary>

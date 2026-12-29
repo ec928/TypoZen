@@ -203,8 +203,8 @@ namespace TypoZen
         {
             try
             {
-                if (File.Exists(path))
-                    return Json.Read(File.ReadAllText(path, Encoding.UTF8)) ?? new Dictionary<string, object>();
+                string text = TypoZenWindow.ReadIfThere(path);
+                if (text != null) return Json.Read(text) ?? new Dictionary<string, object>();
             }
             catch (Exception fault) { Fault.Report(fault); }
             return new Dictionary<string, object>();
@@ -344,7 +344,7 @@ namespace TypoZen
             {
                 { "voice", s.Voice ?? "" }, { "breezeVoice", s.BreezeVoice ?? "" }, { "breezeStrength", s.BreezeStrength }, { "monitor", s.Monitor }, { "sampleText", s.SampleText ?? "" }, { "sampleInstruction", s.SampleInstruction ?? "" }, { "instruction", s.Instruction ?? "" }, { "cue", s.Cue ?? "" }, { "direct", s.Direct }, { "autoSmartCast", s.AutoSmartCast }
             };
-            SafeFile.Write(SettingsPath(cacheDir), FormatJson(Json.Text(d)), Encoding.UTF8);
+            TypoZenWindow.WriteKept(SettingsPath(cacheDir), FormatJson(Json.Text(d)), Encoding.UTF8);
         }
 
         private static string PresetsPath(string cacheDir) { return Path.Combine(RootDir(cacheDir), "presets.json"); }
@@ -361,7 +361,7 @@ namespace TypoZen
         {
             var map = new Dictionary<string, object>();
             foreach (var kv in presets) map[kv.Key] = kv.Value;
-            SafeFile.Write(PresetsPath(cacheDir), FormatJson(Json.Text(new Dictionary<string, object> { { "presets", map } })), Encoding.UTF8);
+            TypoZenWindow.WriteKept(PresetsPath(cacheDir), FormatJson(Json.Text(new Dictionary<string, object> { { "presets", map } })), Encoding.UTF8);
         }
 
         /// <summary>
@@ -441,7 +441,7 @@ namespace TypoZen
                 { "cues", c.QuoteCues },
                 { "aliases", c.Aliases }
             };
-            SafeFile.Write(path, FormatJson(Json.Text(d)), Encoding.UTF8);
+            TypoZenWindow.WriteKept(path, FormatJson(Json.Text(d)), Encoding.UTF8);
         }
 
         /// <summary>The built-in voice's id and name, as the narrator lists it.</summary>

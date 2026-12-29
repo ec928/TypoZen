@@ -147,7 +147,7 @@
         function bookProgress() {
             const pos = bookPagePosition();
             if (pos ? pos.atEnd : window.tzPrintLayout && window.tzPrintLayout.active && window.tzPrintLayout.atEnd()) return 1;
-            const bi = currentReadingBlock();
+            const bi = topLineOnScreen();
             return bookProgressOfBlock(bi >= 0 ? bi : 0);
         }
 
@@ -1251,7 +1251,7 @@
         }
 
         /**
-         * The line to come back to. In Pages, the one gone to on this page: its top line is another at every window size, so a
+         * Where the reader is: the one answer, for keeping a place, a change of view, a jump and Return from it. In Pages, the one gone to on this page: its top line is another at every window size, so a
          * tab left and shown at several sizes slid away from its place, a page at a time (2026-12-27). Else the top one.
          * A document just opened and not yet back at its place: that place.
          */
@@ -1268,12 +1268,13 @@
                     if (r && host && r.right > host.left + 1 && r.left < host.right - 1) return _readingAnchor;
                 }
             }
-            return currentReadingBlock();
+            const top = topLineOnScreen();
+            return top >= 0 ? top : _readingAnchor;       // nothing drawn at this moment
         }
 
         /**
-         * The block the reader is looking at: the one answer, for remembering a position, a
-         * change of view, Return from Jump and the status bar. -1 when nothing is on screen.
+         * The first line on the screen, for what is said about the screen itself: progress, the chapter, what a mark would go
+         * on. Not where the reader is: that is lineBeingRead, above, which asks this. -1 when nothing is on screen.
          *
          * Paginated, that is the top-left block of the spread. Scrolling, it is the first
          * block at or below the top of the *viewport* -- and the viewport is
@@ -1284,7 +1285,7 @@
          * for one sitting at 558. Storing that and restoring it walks backwards through the
          * document a screenful at a time, every time the tab is reopened.
          */
-        function currentReadingBlock() {
+        function topLineOnScreen() {
             if (!editor) return -1;
             // A Word document's pages lie over the Reader and scroll on their own.
             if (window.tzPrintLayout && window.tzPrintLayout.active) return window.tzPrintLayout.readingBlock();
@@ -1350,7 +1351,15 @@
                     whole.selectNodeContents(n);
                     if (!any(whole.getClientRects())) continue;
                     const r = document.createRange();
-                    for (let i = 0; i < v.length; i++) {
+                    // By halves to the first letter with something on screen up to it: letter by letter, a long paragraph took 2 s.
+                    let lo = 0, hi = v.length - 1;
+                    r.setStart(n, 0);
+                    while (lo < hi) {
+                        const mid = (lo + hi) >> 1;
+                        r.setEnd(n, mid + 1);
+                        if (any(r.getClientRects())) hi = mid; else lo = mid + 1;
+                    }
+                    for (let i = lo; i < v.length; i++) {
                         r.setStart(n, i);
                         r.setEnd(n, i + 1);
                         if (on(r.getClientRects()[0])) {

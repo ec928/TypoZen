@@ -71,7 +71,7 @@ namespace TypoZen
                     // The page decides when the reading is over: a paragraph's end is only told to it, and the
                     // Library may be over it.
                     _ = TypoZen_TTS.PlayAsync(SettingsFile.Text(arg, "text"), _ttsVoiceId, _ttsSpeed,
-                                              () => Later(() => SendToAllPages("tts_finished")), () => Later(OnlineVoiceFailed));
+                                              () => Later(() => SendToAllPages("tts_finished")), () => Later(OnlineVoiceFailed), why => Later(() => WindowsVoiceFailed(why)));
                     return true;
                 case "host_tts_pause": TypoZen_TTS.Pause(); return true;
                 case "host_tts_resume": TypoZen_TTS.Resume(); return true;

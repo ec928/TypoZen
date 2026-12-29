@@ -220,7 +220,7 @@ The legacy 155-suite / 41,066-line suite was archived at git tag `archive/legacy
 node tests\version-smoke.mjs                   # 20s build smoke (exe version, one-path, roundtrip, key-smoke, core-smoke-app)
 node tests\run-gate.mjs                        # lean core checks (~25 s, no window)
 node tests\run-gate.mjs --release              # basic tests that prove it works, 3 min at most (Build-Installer.ps1 runs it)
-node tests\run-gate.mjs --hunt                 # between releases: every random test, ~30 min, never stopping at a fault
+node tests\run-gate.mjs --hunt                 # between releases: every random test, ~30 min, never stopping at a fault. Half of a hunt: agents reading the code are the other half
 ```
 
 - **A new bug becomes a new move in random editing (`edit-fuzz-mixed.mjs` / `selection-attack.mjs`) or a step in `app-chaos-fuzz.mjs`, never a new file.** Fix the design/owner first (and enforce in `one-path-selftest.mjs` when possible).

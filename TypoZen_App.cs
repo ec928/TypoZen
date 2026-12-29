@@ -45,7 +45,7 @@ namespace TypoZen
         /// with it when the template is prepared for navigation, so a bump here reaches
         /// the file properties and the UI together. Nothing else may hold a copy.
         /// </remarks>
-        internal const string AppVersion = "0.41.1";
+        internal const string AppVersion = "0.41.2";
 
         /// <summary>
         /// Where "Report a problem or suggest a feature" in About goes.
@@ -813,6 +813,7 @@ namespace TypoZen
             public string PdfStashPath;
             /// <summary>A PDF this tab saved this session: Save goes straight back to it.</summary>
             public string PdfSavedPath;
+            public string PdfSavedStamp;        // that file as it was saved: another program's change is not saved over unasked
             /// <summary>
             /// An epub's own title, from its metadata, shown on the tab instead of the file
             /// name as e-readers do ("Dune", not "7-Dune - Frank Herbert.epub"). Empty for
@@ -846,7 +847,6 @@ namespace TypoZen
         private StackPanel _tabStrip;
         private bool _restoringTabs = false; // block PersistTabSession while restoring
         private bool _diskCheckBusy;
-        private DateTime _ignoreDiskWatchUntil = DateTime.MinValue;
         private readonly Dictionary<string, FileSystemWatcher> _diskWatchers =
             new Dictionary<string, FileSystemWatcher>(StringComparer.OrdinalIgnoreCase);
         private readonly HashSet<string> _pendingDiskChecks =
@@ -2459,7 +2459,8 @@ namespace TypoZen
 
             // Ctrl held? (GetKeyState high bit)
             bool ctrl = (WinForms.Control.ModifierKeys & WinForms.Keys.Control) == WinForms.Keys.Control;
-            if (!ctrl) return;
+            // Not with Alt: Ctrl+Alt is AltGr, which types letters (AltGr+Z is a letter in Polish, and was Undo here) and the euro sign.
+            if (!ctrl || (WinForms.Control.ModifierKeys & WinForms.Keys.Alt) == WinForms.Keys.Alt) return;
             bool shift = (WinForms.Control.ModifierKeys & WinForms.Keys.Shift) == WinForms.Keys.Shift;
 
             int vk = msg.wParam.ToInt32() & 0xFFFF;
@@ -2472,10 +2473,7 @@ namespace TypoZen
             else if (vk == 0x4B) cmd = "fmt:link";                           // K
             else if (vk == 0x54) cmd = "fmt:table";                          // T
             else if (vk == 0x58 && shift) cmd = "fmt:strike";                // Ctrl+Shift+X
-            // Ctrl+1..6: headings. Not with Alt: Ctrl+Alt is AltGr on many layouts, and
-            // AltGr+4 types the euro sign on a UK keyboard.
-            else if (vk >= 0x31 && vk <= 0x36 && !shift
-                     && (WinForms.Control.ModifierKeys & WinForms.Keys.Alt) != WinForms.Keys.Alt)
+            else if (vk >= 0x31 && vk <= 0x36 && !shift)                     // 1..6: headings
                 cmd = "fmt:h" + (vk - 0x30);
             // Ctrl+W / Ctrl+Tab: page JS posts tab:close|next|prev when the editor has
             // focus (05-model.js). Do not also handle Ctrl+Tab here — double-fire made
@@ -2710,6 +2708,8 @@ namespace TypoZen
                     synced = TakeActiveTab(5000);      // with its place and its caret, for next time
                 }
                 catch (Exception fault) { Fault.Report(fault); synced = false; }
+                // Windows can end TypoZen while it asks (signing out): what was typed last is in the crash copy first.
+                if (synced && ActiveTab() != null && ActiveTab().IsDirty && CanHaveRecovery(ActiveTab())) WriteRecovery(ActiveTab(), ActiveTab().Content);
 
                 if (!synced && !ActiveTabLooksClean())
                 {
@@ -2795,7 +2795,7 @@ namespace TypoZen
                 _unsavedTextSettled = true;   // the only way out that has asked about all of it
                 SaveWindowState();
                 TakePagePrefs(null);
-                PersistTabSession();
+                PersistTabSession(now: true);
                 _tabOpsAsked.Clear();
                 Program.PerfMark("close: Closing handler done, session saved");
             }
@@ -3076,6 +3076,7 @@ namespace TypoZen
 
             string summary;
             if (!WouldLoseContent(oldText, newText, out summary)) return true;
+            if (_autosaving && tab != ActiveTab()) return false;        // not asked about one that is not on screen
 
             WinForms.DialogResult res;
             if (!TryDiskPromptStub(out res)) res = ThemedPrompt.Show(
@@ -3094,7 +3095,7 @@ namespace TypoZen
         /// </summary>
         private bool ConfirmRecoveredSave(DocTab tab, string newText)
         {
-            if (tab == null || tab.SourceEncoding != RecoveredUtf8 || string.IsNullOrEmpty(newText)) return true;
+            if (tab == null || !IsRecovered(tab.SourceEncoding) || string.IsNullOrEmpty(newText)) return true;
             int lost = 0;
             foreach (char c in newText) if (c == '�') lost++;
             if (lost == 0) return true;
@@ -3113,7 +3114,7 @@ namespace TypoZen
         /// <summary>The encoding of a file that is not plain UTF-8, from its label; otherwise null.</summary>
         private static Encoding OtherEncoding(string name)
         {
-            switch (name ?? "")
+            switch (PlainFormat(name))
             {
                 case "UTF-8 (BOM)": return new UTF8Encoding(true);
                 case "UTF-16 LE": return new UnicodeEncoding(false, true);
@@ -3162,13 +3163,13 @@ namespace TypoZen
                 string name = TabDisplayName(tab);
                 res = canKeep
                     ? ThemedPrompt.ShowChoices(
-                        name + " is not plain UTF-8. Its format is " + tab.SourceEncoding + ".\n\n" +
+                        name + " is not plain UTF-8. Its format is " + PlainFormat(tab.SourceEncoding) + ".\n\n" +
                         "Convert it and TypoZen will not ask again. Your text stays the same. Keep the original format only if another program needs it.",
                         "Save as UTF-8?",
                         "Save as UTF-8", "Keep original format", "Cancel",
                         WinForms.MessageBoxDefaultButton.Button1)
                     : ThemedPrompt.ShowChoices(
-                        name + " now has characters that its format, " + tab.SourceEncoding + ", cannot hold.\n\n" +
+                        name + " now has characters that its format, " + PlainFormat(tab.SourceEncoding) + ", cannot hold.\n\n" +
                         "It can only be saved as UTF-8.",
                         "Save as UTF-8?",
                         "Save as UTF-8", null, "Cancel",
@@ -3256,6 +3257,7 @@ namespace TypoZen
             }
 
             // Never leave two tabs on the same path (Save As collision → silent overwrite).
+            DocTab replaced = null;
             int otherIdx = IndexOfTabPath(path);
             if (otherIdx >= 0 && _tabs[otherIdx] != tab)
             {
@@ -3271,8 +3273,8 @@ namespace TypoZen
                         MessageBoxImage.Warning);
                     return false;
                 }
-                // Clean duplicate tab: drop it so this tab becomes the sole owner.
-                RemoveTab(other, tab);
+                // Clean duplicate tab: dropped once this one is written, so this tab becomes the sole owner.
+                replaced = other;
             }
 
             // A read-only file stays read-only. The atomic write used to swap it aside and
@@ -3332,18 +3334,16 @@ namespace TypoZen
             // AdoptPendingImages. After every prompt, so nothing is copied for a save the
             // reader then cancels.
             var imgRewrites = new List<KeyValuePair<string, string>>();
-            var imgAdopted = new List<string>();
             string contentBeforeAdopt = tab.Content;
             try
             {
-                tab.Content = AdoptPendingImages(tab.Content, path, imgRewrites, imgAdopted);
+                tab.Content = AdoptPendingImages(tab.Content, path, imgRewrites);
                 if (imgRewrites.Count > 0) outText = ComposeFileText(tab);
             }
             catch (Exception ex) { LogFault("adopt pending images", ex); }
 
             try
             {
-                _ignoreDiskWatchUntil = DateTime.UtcNow.AddSeconds(2);
                 byte[] asRead = keepFormat ? EncodeAsRead(tab.SourceEncoding, outText) : null;
                 if (asRead != null) SafeFile.Write(path, asRead);
                 else SafeFile.Write(path, outText);
@@ -3365,12 +3365,13 @@ namespace TypoZen
                 return false;
             }
 
+            if (replaced != null) RemoveTab(replaced, tab);
             CarryBookmarksTo(tab, path);
             tab.FilePath = path;
             tab.IsDirty = false;
-            // Written as UTF-8: what is on disk now reads back as plain UTF-8.
-            if (!keepFormat && (tab.SourceEncoding == RecoveredUtf8 || OtherEncoding(tab.SourceEncoding) != null))
-                tab.SourceEncoding = "UTF-8";
+            // Written as UTF-8, what is on disk now reads back as plain UTF-8; and all of it reads back.
+            if (keepFormat || IsRecovered(tab.SourceEncoding) || OtherEncoding(tab.SourceEncoding) != null)
+                tab.SourceEncoding = keepFormat ? PlainFormat(tab.SourceEncoding) : "UTF-8";
             StampTabDisk(tab, path, outText);
             DropRecovery(tab);
             try { SyncDiskWatchers(); } catch (Exception fault) { Fault.Report(fault); }
@@ -3383,7 +3384,7 @@ namespace TypoZen
             // The page's own copy of the text still has the pending links; rewrite them
             // before save_success records it as clean, or the next save writes them back.
             // An inactive tab reloads from tab.Content, which is already rewritten.
-            FinishAdoptingPendingImages(imgRewrites, imgAdopted, isActive);
+            if (isActive) RewriteImageLinks(imgRewrites);
             if (isActive)
             {
                 _currentFilePath = path;
@@ -4053,7 +4054,7 @@ namespace TypoZen
             if (tab == null) return;
             if (IsPdfTab(tab)) { DiscardPdfEdits(tab); return; }
             DropRecovery(tab);
-            if (!string.IsNullOrEmpty(tab.FilePath) && File.Exists(tab.FilePath))
+            if (!string.IsNullOrEmpty(tab.FilePath) && Folders.FileThere(tab.FilePath))
             {
                 try
                 {
@@ -4064,6 +4065,9 @@ namespace TypoZen
             }
             tab.Content = "";
             tab.IsDirty = false;
+            // Not the file's text, which could not be read: read when it can be, and never taken for it.
+            tab.DiskFingerprint = 0;
+            tab.DiskLength = -1;
         }
 
         /// <summary>
@@ -4152,9 +4156,9 @@ namespace TypoZen
             try { fi = new FileInfo(path); }
             catch (Exception fine) { Fault.Expected("the file may be gone or in use", fine); return false; }
             if (DiskStampMatches(tab, fi)) return false;
+            string encoding;
             try
             {
-                string encoding;
                 diskText = ReadTextFileDetect(path, out encoding);
             }
             catch (Exception fine) { Fault.Expected("the file may be gone or in use", fine); return false; }
@@ -4162,6 +4166,7 @@ namespace TypoZen
             {
                 tab.DiskWriteTimeUtc = fi.LastWriteTimeUtc;     // from before it was read: a change since is still to be seen
                 tab.DiskLength = fi.Length;
+                tab.SourceEncoding = encoding;
                 return false;
             }
             return true;
@@ -4237,40 +4242,29 @@ namespace TypoZen
             if (tab == null) return;
             if (TabsHeld || _diskCheckBusy) return;
             if (!IsEngineDiskTab(tab)) return;
-            if (DateTime.UtcNow < _ignoreDiskWatchUntil) return;
 
             string path = tab.FilePath;
             string diskText;
-            if (!EngineDiskTextChanged(tab, path, out diskText)) return;
+            if (!Folders.DriveThere(path) || !EngineDiskTextChanged(tab, path, out diskText)) return;
 
             bool active = (ActiveTab() != null
                 && ActiveTab() == tab);
             bool looksClean = !tab.IsDirty && !(active && _isDirty);
 
             // Host dirty flags lag the page (stats 150 ms; typing ping is best-effort).
-            // Silent-reload of the active tab without a live pull can throw away a
-            // keystroke if disk also changed in that window. Same reason close reads
-            // getDocumentStateTagged instead of trusting the flag.
-            if (looksClean && active)
+            // So the page is asked, and takes no more typing until the file's text is there: a
+            // letter typed in between was lost (2026-12-29).
+            _diskCheckBusy = true;
+            BeginTabOp();           // no close, and no other tab, meanwhile or behind the question
+            try
             {
-                _diskCheckBusy = true;
-                try
-                {
-                    bool synced = SyncActiveTabFromEditor(allowStaleIfClean: false, timeoutMs: 3000);
-                    if (!synced || tab.IsDirty || _isDirty)
-                        looksClean = false;
-                }
-                finally { _diskCheckBusy = false; }
+                if (looksClean && active) looksClean = TakeActiveTab(LeaveTimeoutMs) && !tab.IsDirty && !_isDirty;
+                if (looksClean) { ReloadEngineTabFromDisk(tab); return; }
             }
-
-            if (looksClean)
-            {
-                ReloadEngineTabFromDisk(tab);
-                return;
-            }
+            finally { _diskCheckBusy = false; EndTabOp(); }
 
             if (!canPrompt) return;
-            BeginTabOp();           // no close, and no other tab, behind the question
+            BeginTabOp();
             try { PromptDiskNewer(tab, diskText); }
             finally { EndTabOp(); }
         }
@@ -4311,7 +4305,6 @@ namespace TypoZen
         private void QueueDiskPathCheck(string path)
         {
             if (string.IsNullOrEmpty(path)) return;
-            if (DateTime.UtcNow < _ignoreDiskWatchUntil) return;
             try { path = Path.GetFullPath(path); } catch (Exception fault) { Fault.Report(fault); return; }
             _pendingDiskChecks.Add(path);
             if (_diskDebounceTimer == null)
@@ -4350,7 +4343,7 @@ namespace TypoZen
             for (int i = 0; i < _tabs.Count; i++)
             {
                 var tab = _tabs[i];
-                if (!IsEngineDiskTab(tab) || !File.Exists(tab.FilePath)) continue;
+                if (!IsEngineDiskTab(tab)) continue;
                 try
                 {
                     string dir = Path.GetDirectoryName(Path.GetFullPath(tab.FilePath));
@@ -4365,47 +4358,64 @@ namespace TypoZen
             }
             for (int i = 0; i < drop.Count; i++)
             {
-                try { _diskWatchers[drop[i]].Dispose(); } catch (Exception fine) { Fault.Expected("it may have ended already", fine); }
+                try { if (_diskWatchers[drop[i]] != null) _diskWatchers[drop[i]].Dispose(); } catch (Exception fine) { Fault.Expected("it may have ended already", fine); }
                 _diskWatchers.Remove(drop[i]);
             }
             foreach (string dir in want)
             {
                 if (_diskWatchers.ContainsKey(dir)) continue;
-                if (!Directory.Exists(dir)) continue;
-                try
+                _diskWatchers[dir] = null;          // being made: with its drive away that takes seconds
+                string at = dir;
+                Task.Run(() =>
                 {
-                    var w = new FileSystemWatcher(dir);
-                    w.NotifyFilter = NotifyFilters.LastWrite | NotifyFilters.Size | NotifyFilters.FileName;
-                    w.IncludeSubdirectories = false;
-                    FileSystemEventHandler onEvt = (s, e) =>
+                    var made = WatchFolder(at);
+                    Later(() =>
                     {
-                        string full = e.FullPath;
-                        try
-                        {
-                            Dispatcher.BeginInvoke(new Action(() => QueueDiskPathCheck(full)),
-                                DispatcherPriority.Background);
-                        }
-                        catch (Exception fault) { Fault.Report(fault); }
-                    };
-                    w.Changed += onEvt;
-                    w.Created += onEvt;
-                    w.Renamed += (s, e) =>
-                    {
-                        try
-                        {
-                            Dispatcher.BeginInvoke(new Action(() =>
-                            {
-                                QueueDiskPathCheck(e.FullPath);
-                                QueueDiskPathCheck(e.OldFullPath);
-                            }), DispatcherPriority.Background);
-                        }
-                        catch (Exception fault) { Fault.Report(fault); }
-                    };
-                    w.EnableRaisingEvents = true;
-                    _diskWatchers[dir] = w;
-                }
-                catch (Exception fault) { Fault.Report(fault); }
+                        FileSystemWatcher there;
+                        if (!_diskWatchers.TryGetValue(at, out there) || there != null) { if (made != null) made.Dispose(); }     // no longer wanted
+                        else if (made != null) _diskWatchers[at] = made;
+                        else _diskWatchers.Remove(at);          // tried again with the next change of tabs
+                    });
+                });
             }
+        }
+
+        private FileSystemWatcher WatchFolder(string dir)
+        {
+            if (!Directory.Exists(dir)) return null;
+            try
+            {
+                var w = new FileSystemWatcher(dir);
+                w.NotifyFilter = NotifyFilters.LastWrite | NotifyFilters.Size | NotifyFilters.FileName;
+                w.IncludeSubdirectories = false;
+                FileSystemEventHandler onEvt = (s, e) =>
+                {
+                    string full = e.FullPath;
+                    try
+                    {
+                        Dispatcher.BeginInvoke(new Action(() => QueueDiskPathCheck(full)),
+                            DispatcherPriority.Background);
+                    }
+                    catch (Exception fault) { Fault.Report(fault); }
+                };
+                w.Changed += onEvt;
+                w.Created += onEvt;
+                w.Renamed += (s, e) =>
+                {
+                    try
+                    {
+                        Dispatcher.BeginInvoke(new Action(() =>
+                        {
+                            QueueDiskPathCheck(e.FullPath);
+                            QueueDiskPathCheck(e.OldFullPath);
+                        }), DispatcherPriority.Background);
+                    }
+                    catch (Exception fault) { Fault.Report(fault); }
+                };
+                w.EnableRaisingEvents = true;
+                return w;
+            }
+            catch (Exception fault) { Fault.Report(fault); return null; }
         }
 
         private void DisposeDiskWatchers()
@@ -4413,7 +4423,7 @@ namespace TypoZen
             try { if (_diskDebounceTimer != null) _diskDebounceTimer.Stop(); } catch (Exception fault) { Fault.Report(fault); }
             foreach (var kv in _diskWatchers)
             {
-                try { kv.Value.Dispose(); } catch (Exception fine) { Fault.Expected("it may have ended already", fine); }
+                try { if (kv.Value != null) kv.Value.Dispose(); } catch (Exception fine) { Fault.Expected("it may have ended already", fine); }
             }
             _diskWatchers.Clear();
             _pendingDiskChecks.Clear();
@@ -4430,20 +4440,23 @@ namespace TypoZen
         {
             public string BodyName;
             public string Content;
+            public string OnlyWithout;      // needed only while this file is not there
         }
 
         private readonly object _sessionWriteLock = new object();
 
-        private void PersistTabSession(bool runAsync = false)
+        private int _sessionWrites;
+
+        /// <summary>Written in the background, except on the way out (<paramref name="now"/>).</summary>
+        private void PersistTabSession(bool now = false)
         {
             if (_restoringTabs) return;
             if (Program.DocumentStateSuspect) return;
             
             if (SuppressDocumentTraces())
             {
-                Action deleteAct = () => { lock(_sessionWriteLock) { SafeFile.Delete(TabSessionPath()); } };
-                if (runAsync) System.Threading.Tasks.Task.Run(deleteAct);
-                else deleteAct();
+                Interlocked.Increment(ref _sessionWrites);      // one still waiting to be written is not, after this
+                lock (_sessionWriteLock) SafeFile.Delete(TabSessionPath());
                 return;
             }
 
@@ -4491,15 +4504,17 @@ namespace TypoZen
                     sb.AppendLine("cols=" + tab.Columns);
                     sb.AppendLine("scroll=" + (tab.Scroll ?? ""));
                     sb.AppendLine("mode=" + (tab.ViewMode ?? ""));
+                    // What its file held, to know next time whether another program has changed it.
+                    if (IsEngineDiskTab(tab) && tab.DiskLength >= 0) sb.AppendLine("disk=" + tab.DiskFingerprint);
+                    if (!string.IsNullOrEmpty(tab.SourceEncoding)) sb.AppendLine("enc=" + tab.SourceEncoding);
+                    bool neverRead = !dirty && path.Length > 0 && tab.DiskLength < 0 && string.IsNullOrEmpty(tab.Content);      // DiscardTabEdits: the text here is not the file's
 
-                    bool needBody = dirty || string.IsNullOrEmpty(path) || !File.Exists(path);
-                    if (IsReadOnlyTab(tab)) needBody = false;
-
-                    if (restoreContent && needBody)
+                    if (restoreContent && !IsReadOnlyTab(tab) && !neverRead)
                     {
+                        // Is the file still there? Asked where it is written, not here: with a drive away each tab waited seconds.
                         string bodyName = "t" + i + ".md";
-                        writes.Add(new TabBodyWriteInfo { BodyName = bodyName, Content = tab.Content ?? "" });
-                        keepBodies.Add(bodyName);
+                        bool needBody = dirty || string.IsNullOrEmpty(path);
+                        writes.Add(new TabBodyWriteInfo { BodyName = bodyName, Content = tab.Content ?? "", OnlyWithout = needBody ? null : path });
                         sb.AppendLine("body=" + bodyName);
                     }
                     else
@@ -4512,14 +4527,22 @@ namespace TypoZen
                 for (int i = 0; i < _awayTabs.Count; i++) sb.AppendLine("[tab " + (n + i) + "]").AppendLine(_awayTabs[i].Value);
                 string indexText = sb.ToString();
 
+                int turn = Interlocked.Increment(ref _sessionWrites);
                 Action writeAct = () =>
                 {
                     lock (_sessionWriteLock)
                     {
-                        if (_unread.Contains(sessionPath)) return;      // the texts it names go with it
+                        if (turn != Thread.VolatileRead(ref _sessionWrites)) return;      // a newer one has been asked for, and writes it all
+                        if (CouldNotRead(sessionPath)) return;      // the texts it names go with it
                         try
                         {
                             if (!Directory.Exists(cache)) Directory.CreateDirectory(cache);
+                            foreach (var w in writes.ToArray())
+                            {
+                                if (w.OnlyWithout == null || !Folders.FileThere(w.OnlyWithout)) { keepBodies.Add(w.BodyName); continue; }
+                                writes.Remove(w);
+                                indexText = indexText.Replace("body=" + w.BodyName + "\r\n", "body=\r\n");
+                            }
 
                             if (!restoreContent)
                             {
@@ -4573,8 +4596,8 @@ namespace TypoZen
                     }
                 };
 
-                if (runAsync) System.Threading.Tasks.Task.Run(writeAct);
-                else writeAct();
+                if (now) writeAct();
+                else Task.Run(writeAct);
             }
             catch (Exception ex)
             {
@@ -4676,6 +4699,9 @@ namespace TypoZen
                     string scrollTok = "";
                     string bookTitle = "";
                     string tabKey = "";
+                    int disk = 0;
+                    bool diskKnown = false;
+                    string enc = "";
                     var asWritten = new StringBuilder();
                     for (int i = start; i < lines.Length; i++)
                     {
@@ -4695,11 +4721,14 @@ namespace TypoZen
                         else if (line.StartsWith("body=", StringComparison.Ordinal)) bodyName = line.Substring(5);
                         else if (line.StartsWith("title=", StringComparison.Ordinal)) bookTitle = line.Substring(6).Trim();
                         else if (line.StartsWith("key=", StringComparison.Ordinal)) tabKey = line.Substring(4).Trim();
+                        else if (line.StartsWith("disk=", StringComparison.Ordinal)) diskKnown = int.TryParse(line.Substring(5), out disk);
+                        else if (line.StartsWith("enc=", StringComparison.Ordinal)) enc = line.Substring(4).Trim();
                     }
 
                     // On a drive that is not there now, or held by another program: kept in the list for the next start.
                     Action away = () => _awayTabs.Add(new KeyValuePair<string, string>(tabPath, asWritten.ToString()));
-                    if (bodyName.Length == 0 && Path.IsPathRooted(tabPath) && !Directory.Exists(Path.GetPathRoot(tabPath)))
+                    bool driveAway = tabPath.Length > 0 && !Folders.DriveThere(tabPath, 4000);
+                    if (bodyName.Length == 0 && driveAway)
                     {
                         away();
                         continue;
@@ -4775,22 +4804,41 @@ namespace TypoZen
                         }
                     }
 
+                    // As it was saved, and the file is there again: the file, which may be newer.
+                    bool fileThere = !string.IsNullOrEmpty(tab.FilePath) && !driveAway && File.Exists(tab.FilePath);
+                    if (body == null && driveAway) { away(); continue; }
+                    if (!dirty && fileThere) body = null;
                     if (body != null)
                     {
                         tab.Content = body.Replace("\r\n", "\n");
                         // Untitled with body, or dirty path with body
                         if (string.IsNullOrEmpty(tab.FilePath))
                             tab.IsDirty = body.Length > 0; // unsaved buffer
-                        else if (!File.Exists(tab.FilePath))
+                        else if (driveAway)
+                        {
+                            // It is still that file's text: compared with the file when the drive is there again.
+                            tab.DiskFingerprint = disk;
+                            tab.DiskLength = 0;
+                            tab.SourceEncoding = enc.Length > 0 ? enc : null;
+                        }
+                        else if (!fileThere)
                         {
                             // Path gone — keep buffer as untitled so work is not lost
                             tab.FilePath = null;
                             tab.IsDirty = true;
                         }
                         else
+                        {
                             StampTabDiskFromPath(tab, tab.FilePath);
+                            // Changed since by another program, or on another computer: asked about, not written over (2026-12-29).
+                            if (diskKnown && disk != tab.DiskFingerprint)
+                            {
+                                tab.DiskFingerprint = disk;
+                                tab.DiskWriteTimeUtc = DateTime.MinValue;
+                            }
+                        }
                     }
-                    else if (!string.IsNullOrEmpty(tab.FilePath) && File.Exists(tab.FilePath))
+                    else if (fileThere)
                     {
                         try
                         {
@@ -6074,11 +6122,15 @@ namespace TypoZen
             var border = (Border)FindElement("webViewContainer");
             if (border == null) return;
 
-            InitMainSurfaceHost(border);
-            // One WinForms panel holds editor + native reader WebViews (same bounds; one visible).
-            _webViewPanel = new SolidPanel();
-            _webViewPanel.Dock = WinForms.DockStyle.Fill;
-            _webViewPanel.BackColor = _currentThemeBg;
+            bool first = _webViewPanel == null;     // else the browser process ended, and every page with it (EditorPageFailed)
+            if (first)
+            {
+                InitMainSurfaceHost(border);
+                // One WinForms panel holds editor + native reader WebViews (same bounds; one visible).
+                _webViewPanel = new SolidPanel();
+                _webViewPanel.Dock = WinForms.DockStyle.Fill;
+                _webViewPanel.BackColor = _currentThemeBg;
+            }
 
             _webView = new WebView2();
             _webView.BackColor = _currentThemeBg;
@@ -6086,7 +6138,7 @@ namespace TypoZen
             _webView.Dock = WinForms.DockStyle.Fill;
             _webViewPanel.Controls.Add(_webView);
 
-            _mainHost.Surface.HostSlot.Controls.Add(_webViewPanel);
+            if (first) _mainHost.Surface.HostSlot.Controls.Add(_webViewPanel);
 
             string userDataDir = CacheDir();
             if (!Directory.Exists(userDataDir)) Directory.CreateDirectory(userDataDir);
@@ -6171,13 +6223,12 @@ namespace TypoZen
                 }
                 catch (Exception ex) { LogFault("map extensions host", ex); }
                 MapBookHosts();
-                SweepAbandonedLoadDirs();
-                SweepPendingImages();
+                if (first) { SweepAbandonedLoadDirs(); SweepPendingImages(); }
                 // At launch, which is what both sweeps' comments always claimed but only
                 // the load one did: the book sweep ran on privacy-off and on clean exit,
                 // so a copy that is repeatedly killed rather than closed never cleared
                 // anything -- the one case a sweep exists for.
-                try { EpubReader.SweepAbandonedPrivateSessions(); } catch (Exception fault) { Fault.Report(fault); }
+                if (first) try { EpubReader.SweepAbandonedPrivateSessions(); } catch (Exception fault) { Fault.Report(fault); }
                 MapLoadHosts();
                 MapFolderOf(_currentFilePath, _webView, "docfolder", ref _mappedDocFolder);
                 AttachNavigationGuards(_webView.CoreWebView2, EditorPages, false, true);
@@ -6314,7 +6365,6 @@ namespace TypoZen
             }
         }
 
-        private DateTime _pageLoadedAgain;
         private bool _editorPageLoading;    // on its way back: a tab shown meanwhile waits for MsgReady
         private bool _editorPageDead;       // died behind a PDF, a picture or the Library: loaded when next shown (ShowSurface)
 
@@ -6327,9 +6377,9 @@ namespace TypoZen
         {
             if (_waiting) { LeaveWaiting(); return; }
             LogFault("editor page: " + e.ProcessFailedKind, null);
-            if (e.ProcessFailedKind != CoreWebView2ProcessFailedKind.RenderProcessExited) return;
-            bool again = (DateTime.UtcNow - _pageLoadedAgain).TotalSeconds < 60;
-            _pageLoadedAgain = DateTime.UtcNow;
+            bool browser = e.ProcessFailedKind == CoreWebView2ProcessFailedKind.BrowserProcessExited;
+            if (!browser && e.ProcessFailedKind != CoreWebView2ProcessFailedKind.RenderProcessExited) return;
+            bool again = DiedAgain("editor");
             Later(() =>
             {
                 EndReading();
@@ -6341,7 +6391,8 @@ namespace TypoZen
                     _awaitingPageTab = tab;         // the tab's text is the only copy until the page has it
                 }
                 _editorPageDead = true;
-                if (_pdfSurfaceVisible || _nativeSurfaceVisible || _librarySurfaceVisible) return;
+                if (browser) DiscardEveryPage();
+                else if (_pdfSurfaceVisible || _nativeSurfaceVisible || _librarySurfaceVisible) return;
                 if (again && ThemedPrompt.ShowChoices("The editor stopped twice within a minute. Your text is kept.\n\nLoad the editor again?",
                     "The editor stopped", "Load again", "Not now", null, WinForms.MessageBoxDefaultButton.Button1) != WinForms.DialogResult.Yes) return;
                 LoadDeadPageAgain();
@@ -6353,7 +6404,7 @@ namespace TypoZen
             if (!_editorPageDead) return;
             _editorPageDead = false;
             _editorPageLoading = true;
-            _webView.CoreWebView2.Navigate(_editorPageUrl);
+            if (_webView == null) InitializeWebViewAsync(); else _webView.CoreWebView2.Navigate(_editorPageUrl);
         }
 
         private void CoreWebView2_WebMessageReceived(object sender, CoreWebView2WebMessageReceivedEventArgs e)
@@ -6985,12 +7036,11 @@ namespace TypoZen
 
         /// <summary>
         /// At a document's first save: copy each pending image the text references into the
-        /// document's image folder and rewrite its link. Copies, not moves: the pending files
-        /// are deleted only once the save has succeeded (FinishAdoptingPendingImages), so a
-        /// failed save leaves everything as it was.
+        /// document's image folder and rewrite its link. Copies, not moves: a failed save leaves
+        /// everything as it was, and another tab, an undo or the clipboard may have the same
+        /// picture (deleted here, it was gone from there: 2026-12-29). SweepPendingImages clears up.
         /// </summary>
-        private string AdoptPendingImages(string text, string docPath,
-                                          List<KeyValuePair<string, string>> rewrites, List<string> adopted)
+        private string AdoptPendingImages(string text, string docPath, List<KeyValuePair<string, string>> rewrites)
         {
             if (string.IsNullOrEmpty(text) || text.IndexOf(PendingPrefix, StringComparison.Ordinal) < 0) return text;
             string docDir = Path.GetDirectoryName(Path.GetFullPath(docPath));
@@ -7010,26 +7060,22 @@ namespace TypoZen
                 string rel = assetDirName + "/" + name;
                 done[m.Value] = rel;
                 rewrites.Add(new KeyValuePair<string, string>(m.Value, rel));
-                adopted.Add(src);
             }
             foreach (var kv in done) text = text.Replace(kv.Key, kv.Value);
             return text;
         }
 
-        private void FinishAdoptingPendingImages(List<KeyValuePair<string, string>> rewrites, List<string> adopted, bool tellPage)
+        private void RewriteImageLinks(List<KeyValuePair<string, string>> rewrites)
         {
-            foreach (string f in adopted) { SafeFile.Delete(f); }
-            if (tellPage && rewrites.Count > 0)
-            {
-                var sb = new StringBuilder("rewrite_image_links:");
-                foreach (var kv in rewrites) sb.Append(kv.Key).Append('\t').Append(kv.Value).Append('\n');
-                SendMsg(sb.ToString());
-            }
+            if (rewrites.Count == 0) return;
+            var sb = new StringBuilder("rewrite_image_links:");
+            foreach (var kv in rewrites) sb.Append(kv.Key).Append('\t').Append(kv.Value).Append('\n');
+            SendMsg(sb.ToString());
         }
 
         /// <summary>
         /// Pending images nothing will come back for: folders untouched for 30 days (a tab
-        /// closed unsaved, a session not kept). Run at launch.
+        /// closed unsaved, a session not kept) that no text kept from last time has. Run at launch.
         /// </summary>
         private void SweepPendingImages()
         {
@@ -7037,8 +7083,13 @@ namespace TypoZen
             {
                 var root = new DirectoryInfo(PendingImagesDir(false));
                 if (!root.Exists) return;
-                foreach (var d in root.GetDirectories())
-                    if ((DateTime.UtcNow - d.LastWriteTimeUtc).TotalDays > 30) { Folders.DeleteFolder(d.FullName); }
+                var old = new List<DirectoryInfo>(root.GetDirectories()).FindAll(d => (DateTime.UtcNow - d.LastWriteTimeUtc).TotalDays > 30);
+                if (old.Count == 0) return;
+                var wanted = new HashSet<string>();
+                foreach (string kept in new[] { TabSessionBodiesDir(), RecoveryDir() })
+                    if (Directory.Exists(kept)) foreach (string f in Directory.GetFiles(kept))
+                        foreach (Match m in PendingImageLink.Matches(File.ReadAllText(f))) wanted.Add(m.Groups[1].Value);
+                foreach (var d in old) if (!wanted.Contains(d.Name)) Folders.DeleteFolder(d.FullName);
             }
             catch (Exception fault) { Fault.Report(fault); }
         }
@@ -8149,7 +8200,7 @@ namespace TypoZen
                     pdfTab ? "Nothing changed in this PDF yet" : why);
                 LockWithTip("mSaveAs", native || (book && !pdfTab), why);
                 LockWithTip("mExportHtml", native, why);
-                LockWithTip("mOpenExternal", string.IsNullOrEmpty(_currentFilePath) || !File.Exists(_currentFilePath),
+                LockWithTip("mOpenExternal", string.IsNullOrEmpty(_currentFilePath),
                     "This document has not been saved to a file yet");
                 // Go to Page needs page numbers: a PDF's, or a document's in Pages. In Scroll and
                 // in a book it did nothing at all (a book moves by its Outline and scrubber).
@@ -8633,10 +8684,16 @@ namespace TypoZen
             if (!_applyingRestoredSettings) SaveWindowState();
         }
 
-        /// <summary>Restart the idle clock. Typing pushes the save out, it does not stack.</summary>
+        private readonly HashSet<DocTab> _toAutosave = new HashSet<DocTab>();
+
+        /// <summary>
+        /// The tab on screen is to be saved in a moment. Restarts the idle clock: typing pushes the save out, it does not stack.
+        /// A tab left before then is saved too (2026-12-29).
+        /// </summary>
         private void ArmAutosave()
         {
             if (!_prefs.Autosave) return;
+            if (ActiveTab() != null) _toAutosave.Add(ActiveTab());
             if (_autosaveTimer == null)
             {
                 _autosaveTimer = new DispatcherTimer
@@ -8657,16 +8714,23 @@ namespace TypoZen
             // Never autosave over a real file after an unhandled fault -- see
             // Program.DocumentStateSuspect. From here the reader saves deliberately.
             if (Program.DocumentStateSuspect) return;
-            if (_tabOpInProgress || _scriptBlockDepth > 0) { ArmAutosave(); return; }
-            var tab = ActiveTab();
-            if (tab == null) return;
-            if (tab == null || !tab.IsDirty) return;
+            if (TabsHeld) { ArmAutosave(); return; }
+            var due = new List<DocTab>(_toAutosave);
+            _toAutosave.Clear();
+            foreach (var tab in due) if (_tabs.Contains(tab)) AutosaveTab(tab);
+        }
+
+        private void AutosaveTab(DocTab tab)
+        {
+            bool shown = tab == ActiveTab();
+            if (!tab.IsDirty) return;
             if (string.IsNullOrEmpty(tab.FilePath)) return;      // never prompt for a path
             if (IsReadOnlyTab(tab)) return;                      // book / native never written
-            if (tab.SourceEncoding == RecoveredUtf8) return;     // asks before its first save; not unattended
+            if (IsRecovered(tab.SourceEncoding)) return;         // asks before its first save; not unattended
+            if (!Folders.DriveThere(tab.FilePath)) return;       // its drive is away: still unsaved, and in the recovery copy
             // The buffer must be current, or autosave would write a stale copy over the
-            // file it is meant to be protecting. A failed pull means try again later.
-            if (!SyncActiveTabFromEditor()) { ArmAutosave(); return; }
+            // file it is meant to be protecting. A failed pull means try again later. One that was left has told its text.
+            if (shown && !SyncActiveTabFromEditor()) { ArmAutosave(); return; }
             if (!tab.IsDirty) return;
             // Saving refuses a read-only file with a message; autosave must not raise it
             // every few seconds. Ctrl+S still explains.
@@ -8674,8 +8738,8 @@ namespace TypoZen
             string ignored;
             if (EngineDiskTextChanged(tab, tab.FilePath, out ignored))
             {
-                // Never unattended-overwrite an external edit. Prompt if we can.
-                CheckEngineTabDisk(tab, true);
+                // Never unattended-overwrite an external edit. Prompt if we can: else when it is next on screen.
+                if (shown) CheckEngineTabDisk(tab, true);
                 return;
             }
             BeginTabOp();       // saving may ask something: no other tab comes up behind the question
@@ -8757,7 +8821,7 @@ namespace TypoZen
             if (on && _autosaveTimer != null) _autosaveTimer.Stop();
             // The one stored thing the switch does delete: unsaved text kept against a crash is
             // the app's own copy, and the text itself is still in the window.
-            if (on) PurgeRecovery();
+            if (on) PurgeRecovery(); else ReconcileRecovery();
 
             // Extraction goes somewhere disposable while this is on.
             //
@@ -9268,7 +9332,24 @@ namespace TypoZen
             try
             {
                 KeyboardToPage();
-                if (!plain)
+                string text = null;
+                try
+                {
+                    if (Clipboard.ContainsText())
+                        text = Clipboard.GetText(TextDataFormat.UnicodeText);
+                }
+                catch (Exception fine) { Fault.Expected("another program can hold the clipboard", fine); }
+                if (string.IsNullOrEmpty(text))
+                {
+                    try
+                    {
+                        if (WinForms.Clipboard.ContainsText())
+                            text = WinForms.Clipboard.GetText();
+                    }
+                    catch (Exception fine) { Fault.Expected("another program can hold the clipboard", fine); }
+                }
+                // Words win over the picture beside them, as in the page: Excel's cells come as both.
+                if (!plain && string.IsNullOrWhiteSpace(text))
                 {
                     byte[] png = null;
                     try
@@ -9295,22 +9376,6 @@ namespace TypoZen
                         }
                         return;
                     }
-                }
-                string text = null;
-                try
-                {
-                    if (Clipboard.ContainsText())
-                        text = Clipboard.GetText(TextDataFormat.UnicodeText);
-                }
-                catch (Exception fine) { Fault.Expected("another program can hold the clipboard", fine); }
-                if (string.IsNullOrEmpty(text))
-                {
-                    try
-                    {
-                        if (WinForms.Clipboard.ContainsText())
-                            text = WinForms.Clipboard.GetText();
-                    }
-                    catch (Exception fine) { Fault.Expected("another program can hold the clipboard", fine); }
                 }
                 string html = null;
                 if (!plain)
@@ -9347,7 +9412,7 @@ namespace TypoZen
                 if (core == null || (cut && !IsDocumentEditable())) return;
                 KeyboardToPage();
                 string raw = await core.ExecuteScriptAsync(
-                    "typeof tzMenuCopyOrCut === 'function' ? JSON.stringify(tzMenuCopyOrCut(" + (cut ? "true" : "false") + ")) : ''");
+                    "typeof tzMenuCopyOrCut === 'function' ? JSON.stringify(tzMenuCopyOrCut(false)) : ''");
                 if (string.IsNullOrEmpty(raw)) return;
                 string json = Json.Read<string>(raw);
                 if (string.IsNullOrEmpty(json)) return;
@@ -9356,7 +9421,11 @@ namespace TypoZen
                 string text = dict.ContainsKey("text") && dict["text"] != null ? dict["text"].ToString() : "";
                 string html = dict.ContainsKey("html") && dict["html"] != null ? dict["html"].ToString() : "";
                 if (string.IsNullOrEmpty(text)) return;
-                SetClipboardPayload(text, html);
+                // Taken out of the document only when the clipboard has it.
+                if (!SetClipboardPayload(text, html))
+                    ThemedPrompt.Show(ActiveHostWindow(), "Another program is using the clipboard. Nothing was " + (cut ? "cut" : "copied") + "; try again in a moment.",
+                        cut ? "Cut" : "Copy", MessageBoxButton.OK, MessageBoxImage.Information);
+                else if (cut) await core.ExecuteScriptAsync("tzMenuCopyOrCut(true)");
             }
             catch (Exception fault) { Fault.Report(fault); }
         }
@@ -9374,9 +9443,8 @@ namespace TypoZen
             return string.Format(headerFmt, startHtml, endHtml, startFrag, endFrag) + pre + (fragment ?? "") + post;
         }
 
-        private static void SetClipboardPayload(string text, string html)
+        private static bool SetClipboardPayload(string text, string html)
         {
-            if (string.IsNullOrEmpty(text)) return;
             for (int attempt = 0; attempt < 8; attempt++)
             {
                 try
@@ -9388,10 +9456,10 @@ namespace TypoZen
                         data.SetData(DataFormats.Text, text);
                         data.SetText(BuildCfHtml(html), TextDataFormat.Html);
                         Clipboard.SetDataObject(data, true);
-                        return;
+                        return true;
                     }
                     Clipboard.SetText(text, TextDataFormat.UnicodeText);
-                    return;
+                    return true;
                 }
                 catch (Exception fine)
                 {
@@ -9399,7 +9467,8 @@ namespace TypoZen
                     if (attempt < 7) System.Threading.Thread.Sleep(25);
                 }
             }
-            try { WinForms.Clipboard.SetText(text); } catch (Exception fine) { Fault.Expected("another program can hold the clipboard", fine); }
+            try { WinForms.Clipboard.SetText(text); return true; }
+            catch (Exception fine) { Fault.Expected("another program can hold the clipboard", fine); return false; }
         }
 
         /// <summary>Save a pasted picture beside the document (or pending, if untitled) and insert it.</summary>
@@ -9534,14 +9603,15 @@ namespace TypoZen
                 if (_webView == null || _webView.CoreWebView2 == null) return null;
                 if (timeoutMs > 15000) timeoutMs = 15000;
 
+                string hold = _typingHeld ? "tzHoldTyping(true); " : "";
                 // Fast path: all of it in one shot.
                 string tagged = ExecuteScriptBlocking(
-                    PageScript(UnlessOnPage() + "return getDocumentStateTagged();", "null"), timeoutMs);
+                    PageScript(UnlessOnPage() + "var all = getDocumentStateTagged(); " + hold + "return all;", "null"), timeoutMs);
                 if (tagged != null) return tagged;
 
                 // Chunked fallback with tight budget (save path only typically).
                 string meta = ExecuteScriptBlocking(
-                    PageScript(UnlessOnPage() + "return prepareDocumentStateForHost();", "null"),
+                    PageScript(UnlessOnPage() + "var all = prepareDocumentStateForHost(); " + hold + "return all;", "null"),
                     Math.Min(timeoutMs, 5000));
                 if (meta == NotOnPage) return meta;
                 if (meta == null || meta.Length < 3
@@ -9618,7 +9688,7 @@ namespace TypoZen
             if (IsPdfTab(activeTab) && activeTab != _awaitingPageTab && _scriptBlockDepth == 0)
             {
                 bool pending = (activeTab.PdfEdited && _pdfStashStale)
-                    || ExecuteScriptBlocking(PageScript("return window.tzPdfPending ? window.tzPdfPending() : '0';", "'0'"), 1500, PdfScriptCore()) == "1";
+                    || PdfPending();
                 // Not kept, and perhaps not reported yet either: marked, so that closing asks about it (2026-12-27).
                 if (pending && !StashActivePdf(activeTab)) { activeTab.PdfEdited = true; return false; }
             }
@@ -9651,7 +9721,9 @@ namespace TypoZen
             try
             {
                 string flag = ExecuteScriptBlocking(
-                    PageScript(UnlessOnPage() + "return typeof getDocumentDirtyFlag === 'function' ? getDocumentDirtyFlag() : '1';", "'1'"),
+                    PageScript(UnlessOnPage() + "const f = typeof getDocumentDirtyFlag === 'function' ? getDocumentDirtyFlag() : '1'; "
+                        // Nothing to fetch then, and no more is typed in it: a big book took a moment to come, and it was lost.
+                        + (_typingHeld ? "if (f === '0') tzHoldTyping(true); " : "") + "return f;", "'1'"),
                     allowStaleIfClean && ActiveTabLooksClean() ? timeoutMs : Math.Min(Math.Max(timeoutMs, 200), 800));
                 if (flag == null && allowStaleIfClean && ActiveTabLooksClean()) return true;
                 if (flag == NotOnPage) return true;      // the tab's own text is the only copy
@@ -9831,8 +9903,6 @@ namespace TypoZen
                     "    var b = lineBeingRead();" +
                     "    if (b >= 0) return String(b);" +       // the top is a place too
                     "  }" +
-                    "  if (typeof _readingAnchor === 'number' && _readingAnchor >= 0)" +
-                    "    return String(_readingAnchor|0);" +
                     "  if (typeof _stickyLineCache === 'number' && _stickyLineCache > 1" +
                     "      && typeof modelLocationFromDocumentLine === 'function') {" +
                     "    try {" +
@@ -10036,39 +10106,54 @@ namespace TypoZen
 
         private static string DecodeText(byte[] bytes, out string encodingName)
         {
+            int mark;
+            Encoding read = EncodingOf(bytes, out encodingName, out mark);
+            string text = read.GetString(bytes, mark, bytes.Length - mark);
+            // Written again it is not what was there: some of it could not be read. Every format, not UTF-8 only (2026-12-29).
+            byte[] back = read.GetBytes(text);
+            bool same = back.Length == bytes.Length - mark;
+            for (int i = 0; same && i < back.Length; i++) same = back[i] == bytes[mark + i];
+            if (!same) encodingName += Recovered;
+            return text;
+        }
+
+        /// <summary>What a text file is written in: its byte order mark, `mark` bytes long, or what its bytes look like.</summary>
+        private static Encoding EncodingOf(byte[] bytes, out string encodingName, out int mark)
+        {
             encodingName = "UTF-8";
-            if (bytes.Length == 0) return "";
+            mark = 0;
 
             if (bytes.Length >= 4 && bytes[0] == 0xFF && bytes[1] == 0xFE && bytes[2] == 0x00 && bytes[3] == 0x00)
             {
-                encodingName = "UTF-32 LE";
-                return new UTF32Encoding(false, true).GetString(bytes, 4, bytes.Length - 4);
+                encodingName = "UTF-32 LE"; mark = 4;
+                return new UTF32Encoding(false, true);
             }
             if (bytes.Length >= 4 && bytes[0] == 0x00 && bytes[1] == 0x00 && bytes[2] == 0xFE && bytes[3] == 0xFF)
             {
-                encodingName = "UTF-32 BE";
-                return new UTF32Encoding(true, true).GetString(bytes, 4, bytes.Length - 4);
+                encodingName = "UTF-32 BE"; mark = 4;
+                return new UTF32Encoding(true, true);
             }
             if (bytes.Length >= 3 && bytes[0] == 0xEF && bytes[1] == 0xBB && bytes[2] == 0xBF)
             {
-                encodingName = "UTF-8 (BOM)";
-                return new UTF8Encoding(false).GetString(bytes, 3, bytes.Length - 3);
+                encodingName = "UTF-8 (BOM)"; mark = 3;
+                return new UTF8Encoding(false);
             }
             if (bytes.Length >= 2 && bytes[0] == 0xFF && bytes[1] == 0xFE)
             {
-                encodingName = "UTF-16 LE";
-                return Encoding.Unicode.GetString(bytes, 2, bytes.Length - 2);
+                encodingName = "UTF-16 LE"; mark = 2;
+                return Encoding.Unicode;
             }
             if (bytes.Length >= 2 && bytes[0] == 0xFE && bytes[1] == 0xFF)
             {
-                encodingName = "UTF-16 BE";
-                return Encoding.BigEndianUnicode.GetString(bytes, 2, bytes.Length - 2);
+                encodingName = "UTF-16 BE"; mark = 2;
+                return Encoding.BigEndianUnicode;
             }
 
             // No BOM: strict UTF-8 first (also covers plain ASCII).
             try
             {
-                return new UTF8Encoding(false, true).GetString(bytes);
+                new UTF8Encoding(false, true).GetCharCount(bytes);
+                return new UTF8Encoding(false);
             }
             catch (DecoderFallbackException)
             {
@@ -10080,19 +10165,17 @@ namespace TypoZen
                 // "caf\uFFFD", and the first save wrote that over the original.
                 int good, bad;
                 CountUtf8Sequences(bytes, out good, out bad);
-                if (good > bad && (bad < 10 || bad < bytes.Length * 0.001))
-                {
-                    encodingName = RecoveredUtf8;
-                    return new UTF8Encoding(false, false).GetString(bytes);
-                }
+                if (good > bad && (bad < 10 || bad < bytes.Length * 0.001)) return new UTF8Encoding(false);
 
                 encodingName = "ANSI (codepage " + Encoding.Default.CodePage + ")";
-                return Encoding.Default.GetString(bytes);
+                return Encoding.Default;
             }
         }
 
-        /// <summary>Encoding name for UTF-8 read with damaged bytes replaced by U+FFFD.</summary>
-        private const string RecoveredUtf8 = "UTF-8 (Recovered)";
+        /// <summary>After an encoding's name: some bytes could not be read, and show as U+FFFD.</summary>
+        private const string Recovered = " (Recovered)";
+        private static bool IsRecovered(string encodingName) { return (encodingName ?? "").EndsWith(Recovered, StringComparison.Ordinal); }
+        private static string PlainFormat(string encodingName) { return (encodingName ?? "").Replace(Recovered, ""); }
 
         /// <summary>Well-formed multi-byte UTF-8 sequences in `bytes`, and bytes that start none.</summary>
         private static void CountUtf8Sequences(byte[] bytes, out int good, out int bad)
@@ -10302,6 +10385,7 @@ namespace TypoZen
                 {
                     PumpFor(80);
                     string st = ExecuteScriptBlocking("String(window.__tzPdfSave || '')", 2000, PdfScriptCore()) ?? "";
+                    if (!PdfPageUp) { error = "the PDF page stopped"; return false; }
                     if (st == "ok") return true;
                     if (st == "ok-clean") { clean = true; return true; }
                     if (st.StartsWith("error:", StringComparison.Ordinal)) { error = st.Substring(6); return false; }
@@ -10309,7 +10393,7 @@ namespace TypoZen
                 error = "it took longer than " + (timeoutMs / 1000) + " seconds";
                 return false;
             }
-            finally { _pdfWriteJobs.Remove(job); SendToAllPages("busy:0"); }
+            finally { _pdfWriteJobs.Remove(job); if (!_typingHeld) SendToAllPages("busy:0"); }
         }
 
         /// <summary>A PDF the page is handing over for a save or a stash: written atomically.</summary>
@@ -10409,6 +10493,12 @@ namespace TypoZen
             return true;
         }
 
+        /// <summary>Has the PDF on screen changes that are in no file? Asked of the page, which compares it with what was saved.</summary>
+        private bool PdfPending()
+        {
+            return ExecuteScriptBlocking(PageScript("return window.tzPdfPending ? window.tzPdfPending() : '0';", "'0'"), 1500, PdfScriptCore()) == "1";
+        }
+
         private void DiscardPdfEdits(DocTab tab)
         {
             if (tab == null) return;
@@ -10427,6 +10517,7 @@ namespace TypoZen
         {
             if (tab == null || string.IsNullOrEmpty(tab.FilePath)) return false;
             bool active = tab == ActiveTab() && tab != _awaitingPageTab;        // not on the page yet: what is kept is the copy
+            if (active && !tab.PdfEdited && PdfPending()) tab.PdfEdited = true;      // not reported yet
             if (!tab.PdfEdited && !saveAs) return true;               // nothing to write
             if (!active && tab.PdfEdited && (string.IsNullOrEmpty(tab.PdfStashPath) || !File.Exists(tab.PdfStashPath)))
             {
@@ -10438,6 +10529,14 @@ namespace TypoZen
             if (!saveAs && !string.IsNullOrEmpty(tab.PdfSavedPath)
                 && string.Equals(tab.PdfSavedPath, tab.FilePath, StringComparison.OrdinalIgnoreCase))
                 target = tab.FilePath;
+            if (target != null && tab.PdfSavedStamp != null && File.Exists(target) && PdfStamp(target) != tab.PdfSavedStamp)
+            {
+                var choice = ThemedPrompt.ShowChoices(
+                    Path.GetFileName(target) + " was changed by another program since you saved it.\n\nSaving over it loses that change.",
+                    "File changed", "Save as another file", "Save over it", "Cancel", WinForms.MessageBoxDefaultButton.Button1);
+                if (choice == WinForms.DialogResult.Cancel) return false;
+                if (choice == WinForms.DialogResult.Yes) target = null;
+            }
             if (target == null)
             {
                 using (var dlg = new WinForms.SaveFileDialog())
@@ -10463,6 +10562,12 @@ namespace TypoZen
             return SavePdfTabTo(tab, target, tab == ActiveTab() && tab != _awaitingPageTab);     // as it is now: a file opened from Explorer comes up behind the dialog
         }
 
+        private static string PdfStamp(string path)
+        {
+            try { var fi = new FileInfo(path); return fi.Length + ":" + fi.LastWriteTimeUtc.Ticks; }
+            catch (Exception fine) { Fault.Expected("the file may be gone or in use", fine); return null; }
+        }
+
         private bool SavePdfTabTo(DocTab tab, string target, bool active)
         {
             string error;
@@ -10485,6 +10590,7 @@ namespace TypoZen
             CarryBookmarksTo(tab, target);
             tab.FilePath = target;
             tab.PdfSavedPath = target;
+            tab.PdfSavedStamp = PdfStamp(target);
             DiscardPdfEdits(tab);
             if (tab == ActiveTab()) _currentFilePath = target;
             if (active) SendMsg("pdf_saved:" + PdfUrlFor(target));
@@ -10889,6 +10995,7 @@ namespace TypoZen
                 try { core.Settings.AreBrowserAcceleratorKeysEnabled = false; } catch (Exception fault) { Fault.Report(fault); }
                 await core.AddScriptToExecuteOnDocumentCreatedAsync("window.__tzPdfSurface=true;");
                 if (gen != _pdfGen || _pdfWebView == null) return false;
+                WatchPage(core, "pdf", PdfPageDied);
                 MapPdfSurfaceHosts(core);
                 try { AttachNavigationGuards(core, EditorPages, false, true); } catch (Exception fault) { Fault.Report(fault); }
                 core.WebMessageReceived += CoreWebView2_WebMessageReceived;
@@ -10984,10 +11091,13 @@ namespace TypoZen
             if (_lblReadingTime != null) _lblReadingTime.ToolTip = null;
         }
 
+        private bool _nativeStarting;
+
         private async void EnsureNativeWebViewAsync()
         {
             if (_nativeWebView != null && _nativeWebView.CoreWebView2 != null) return;
-            if (_webViewPanel == null || _webView == null) return;
+            if (_webViewPanel == null || _webView == null || _nativeStarting) return;
+            _nativeStarting = true;
             try
             {
                 if (_nativeWebView == null)
@@ -11005,6 +11115,7 @@ namespace TypoZen
                     envTask = CoreWebView2Environment.CreateAsync(null, userDataDir, BuildWebView2Options());
                 var env = await envTask;
                 await _nativeWebView.EnsureCoreWebView2Async(env);
+                WatchPage(_nativeWebView.CoreWebView2, "reader", NativePageDied);
                 try { _nativeWebView.CoreWebView2.Settings.AreDefaultContextMenusEnabled = true; } catch (Exception fault) { Fault.Report(fault); }
                 try { _nativeWebView.CoreWebView2.Settings.AreBrowserAcceleratorKeysEnabled = true; } catch (Exception fault) { Fault.Report(fault); }
                 try { _nativeWebView.ZoomFactorChanged += WebView_ZoomFactorChanged; } catch (Exception fault) { Fault.Report(fault); }
@@ -11045,6 +11156,7 @@ namespace TypoZen
             {
                 System.Diagnostics.Debug.WriteLine("Native WebView init: " + ex.Message);
             }
+            finally { _nativeStarting = false; }
         }
 
         /// <summary>
@@ -11094,7 +11206,7 @@ namespace TypoZen
             {
                 if (view == null || view.CoreWebView2 == null || string.IsNullOrEmpty(filePath)) return;
                 string dir = Path.GetDirectoryName(Path.GetFullPath(filePath));
-                if (string.IsNullOrEmpty(dir) || !Directory.Exists(dir)) return;
+                if (string.IsNullOrEmpty(dir) || !Folders.FolderThere(dir)) return;
                 if (string.Equals(dir, mapped, StringComparison.OrdinalIgnoreCase)) return;
                 try { view.CoreWebView2.ClearVirtualHostNameToFolderMapping(host); } catch (Exception fault) { Fault.Report(fault); }
                 view.CoreWebView2.SetVirtualHostNameToFolderMapping(host, dir, CoreWebView2HostResourceAccessKind.DenyCors);
@@ -11125,7 +11237,9 @@ namespace TypoZen
                             "Open", WinForms.MessageBoxButtons.OK, WinForms.MessageBoxIcon.Warning);
                         return;
                     }
-                    if (tab != ActiveTab()) return;     // the reader has gone to another
+                    // The reader has gone to another, or to this one's Source.
+                    Func<bool> gone = () => tab != ActiveTab() || tab.Kind != DocKind.Native;
+                    if (gone()) return;
                     MapFolderOf(path, _nativeWebView, "localview", ref _mappedNativeFolder);
                     string name = Path.GetFileName(path);
                     // Virtual host is the file's directory; URL is just the file name.
@@ -11179,7 +11293,7 @@ namespace TypoZen
                         _nativeWebView.CoreWebView2.NavigateToString(
                             BuildNativeMediaShellHtml(fileUrl, name, bg, fg, isVideo: false));
                     }
-                    if (_librarySurfaceVisible || tab != ActiveTab()) return;
+                    if (_librarySurfaceVisible || gone()) return;
                     ShowSurface(Surface.Native);
                     KeyboardToPageWhenFree();
                 }
@@ -11414,7 +11528,7 @@ namespace TypoZen
         /// out of sight, and printed from there with the Windows print dialog. The PDF the
         /// reader is looking at is `_pdfWebView`, not this one.
         /// </summary>
-        private async void PrintOriginalPdf(string path)
+        private async Task PrintOriginalPdf(string path)
         {
             try
             {
@@ -11447,7 +11561,7 @@ namespace TypoZen
             try
             {
                 string p = _currentFilePath;
-                if (string.IsNullOrEmpty(p) || !File.Exists(p)) return;
+                if (string.IsNullOrEmpty(p)) return;
                 Process.Start(new ProcessStartInfo(p) { UseShellExecute = true });
             }
             catch (Exception ex)
@@ -11457,18 +11571,25 @@ namespace TypoZen
             }
         }
 
-        private void ExportPdf()
+        /// <summary>Print. It waits several times while the window goes on, so the tab is held: another tab's document was printed.</summary>
+        private async void ExportPdf()
+        {
+            if (WaitsItsTurn("print", ExportPdf)) return;
+            BeginTabOp();
+            try { await PrintShown(); }
+            catch (Exception fault) { LogFault("print", fault); }
+            finally { EndTabOp(); }
+        }
+
+        private async Task PrintShown()
         {
             if (_librarySurfaceVisible)
                 return;   // nothing to print: the Library is not a document
             if (ActiveTab() != null && IsPdfTab(ActiveTab()))
             {
-                if (TabsHeld) return;
                 var pdf = ActiveTab();
-                BeginTabOp();               // it is written while the window goes on: no other tab meanwhile
-                try { if (!SyncActiveTabFromEditor()) return; }         // what is written on it, kept in a file, is what is printed
-                finally { EndTabOp(); }
-                PrintOriginalPdf(pdf.PdfEdited && !string.IsNullOrEmpty(pdf.PdfStashPath) ? pdf.PdfStashPath : pdf.FilePath);
+                if (!SyncActiveTabFromEditor()) return;         // what is written on it, kept in a file, is what is printed
+                await PrintOriginalPdf(pdf.PdfEdited && !string.IsNullOrEmpty(pdf.PdfStashPath) ? pdf.PdfStashPath : pdf.FilePath);
                 return;
             }
             try
@@ -11554,7 +11675,7 @@ namespace TypoZen
                 {
                     // A copy left by an earlier print whose afterprint never came would print
                     // in place of this document; clear it.
-                    try { _webView.CoreWebView2.ExecuteScriptAsync("window.tzEndPrintCopy && window.tzEndPrintCopy();"); } catch (Exception fault) { Fault.Report(fault); }
+                    try { _ = _webView.CoreWebView2.ExecuteScriptAsync("window.tzEndPrintCopy && window.tzEndPrintCopy();"); } catch (Exception fault) { Fault.Report(fault); }
                 }
                 // The page title is what the PDF is named and headed with; the template's
                 // "TypoZen Editor" said nothing about the document. Use the file's own name.
@@ -11562,7 +11683,7 @@ namespace TypoZen
                 {
                     string title = string.IsNullOrEmpty(_currentFilePath)
                         ? "Untitled" : Path.GetFileNameWithoutExtension(_currentFilePath);
-                    _webView.CoreWebView2.ExecuteScriptAsync("document.title = " +
+                    _ = _webView.CoreWebView2.ExecuteScriptAsync("document.title = " +
                         Json.Text(title) + ";");
                 }
                 catch (Exception fault) { Fault.Report(fault); }

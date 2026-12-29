@@ -128,14 +128,14 @@ function directedPieces(text, quotes, from, para, noCast) {
         }
         // A lead-in cut off by a voiced quote ends there: 'Anna whispered,' left the model talking on.
         // The next stretch may be empty (only a bracket), so look past it to the next with words.
-        const next = merged.slice(i + 1).find(n => n.voice || /[A-Za-z0-9]/.test(blankBrackets(text.slice(n.lo, n.hi))));
+        const next = merged.slice(i + 1).find(n => n.voice || hasWords(blankBrackets(text.slice(n.lo, n.hi))));
         if (!it.voice && next && next.voice) {
             spoken = spoken.replace(/,\s*$/, '.');
-            if (/[A-Za-z0-9]$/.test(spoken)) spoken += '.';
+            if (/[\p{L}\p{N}]$/u.test(spoken)) spoken += '.';
         }
         // Words to say. A bracket that is not a mood is the book's text in an ePub, and read.
         const words = spoken.replace(/\[([^\[\]\n]+)\]/g, (m, inner) => isModelTag(inner) ? ' ' : m);
-        if (!/[A-Za-z0-9]/.test(words)) return;
+        if (!hasWords(words)) return;
         const tag = splitSoft(it.tag), t = tag.text;
         const fromQuote = it.q && it.lo >= it.q.start && it.hi <= it.q.end;
         carrySpan(blockPieces(spoken)).forEach(p => out.push(it.voice ? {
@@ -202,7 +202,12 @@ function narrationBatches(all, from, maxBatches, graduated, firstText, near) {
                 out.length = 0;
                 trimmed.forEach(b => out.push(b));
                 out.nextFrom = n;
-            } else out.nextFrom = n + 1;
+            } else {
+                // All of it, however many batches that takes: the rest of a paragraph longer than a window was left out (2026-12-29).
+                out.length = 0;
+                graduatedBatches(pieces.filter(p => p.n === n), Infinity).forEach(b => out.push(b));
+                out.nextFrom = n + 1;
+            }
         }
         return out;
     }
@@ -232,7 +237,7 @@ function splitToCap(text, cap) {
         cur += u;
     }
     if (cur.trim()) out.push(cur.trim());
-    return out.filter(t => /[A-Za-z0-9]/.test(t));
+    return out.filter(hasWords);
 }
 
 /**

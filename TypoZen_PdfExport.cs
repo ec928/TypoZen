@@ -61,8 +61,15 @@ namespace TypoZen
 
         private void AskPdfExport(string kind)
         {
-            if (!ActiveIsPdf()) return;
-            SendMsg("pdf_export_ask:" + kind);
+            if (WaitsItsTurn("pdf export", () => AskPdfExport(kind)) || !ActiveIsPdf()) return;
+            BeginTabOp();
+            try
+            {
+                // What is written on it and not saved is kept in a file, which is what is read (StartDirectPictureExport).
+                if (!SyncActiveTabFromEditor()) { NotifyEditorSyncFailedForTabOp(); return; }
+                SendMsg("pdf_export_ask:" + kind);
+            }
+            finally { EndTabOp(); }
         }
 
         /// <summary>"1-5, 8" -> [1..5, 8] within 1..n, in order, each once; null if unreadable.</summary>
@@ -93,9 +100,17 @@ namespace TypoZen
             return list;
         }
 
+        /// <summary>The tab is held behind the questions: another one, opened from Explorer meanwhile, was exported instead.</summary>
         private void ShowPdfExportDialog(string json)
         {
-            if (!ActiveIsPdf()) return;
+            if (WaitsItsTurn("pdf export dialog", () => ShowPdfExportDialog(json)) || !ActiveIsPdf()) return;
+            BeginTabOp();
+            try { AskAndExportPdf(json); }
+            finally { EndTabOp(); }
+        }
+
+        private void AskAndExportPdf(string json)
+        {
             var info = Json.Read(json);
             var want = _pdfExport.Copy();
             want.Kind = Json.String(info, "kind") == "images" ? "images" : "pages";
@@ -349,7 +364,7 @@ namespace TypoZen
             {
                 if (job.Finished) return;
                 job.CancelRequested = true;                 // the host's part, if it is running
-                SendMsg("pdf_export_cancel:" + job.Id);
+                SendToAllPages("pdf_export_cancel:" + job.Id);      // another tab may be on screen by now
                 job.Label.Text = "Stopping after this page...";
                 job.Cancel.IsEnabled = false;
             };

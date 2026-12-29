@@ -222,16 +222,11 @@ function castKey(key, keys) {
 }
 
 
-function zoneBefore(text, index) {
-    const before = text.slice(0, index);
-    const parts = blankBrackets(before).split(/[.!?…]["'”’)\]]*\s/);
-    const last = parts[parts.length - 1] || '';
-    return { at: before.length - last.length, text: before.slice(before.length - last.length) };
+/** What there is so far of the sentence `head` ends in. */
+function sentenceBefore(head) {
+    const last = blankBrackets(head).split(/[.!?…]["'”’)\]]*\s/).pop() || '';
+    return head.slice(head.length - last.length);
 }
-
-
-
-
 
 /** The quotations in a paragraph, each with the name within eight words of it, if any. */
 function narrationQuotes(text) {
@@ -240,27 +235,28 @@ function narrationQuotes(text) {
     // Found with brackets blanked: quote marks inside one ([[say "hush" softly]]) are part of
     // the instruction, not a quotation. The words come from the text, brackets and all.
     const plain = blankBrackets(text);
+    // Only the narration counts: a name inside a quotation is someone spoken to or about.
+    // '"Really, Mr. Collins," cried Elizabeth, "you puzzle me."' gave its second half to Collins.
+    const outside = plain.replace(quoteRegex(plain), all => ' '.repeat(all.length));
     let m;
     while ((m = re.exec(plain))) {
+        // What is near it: the whole paragraph for each one took minutes in a book that is one paragraph (2026-12-29).
+        const NEAR = 1500, end = m.index + m[0].length, from = Math.max(0, m.index - NEAR);
+        const head = outside.slice(from, m.index), tail = outside.slice(end, end + NEAR);
         // Before the quote, only its own sentence: '"Late," Tom said. "I know," Anna replied.' is
         // Anna's -- the previous sentence's "Tom said" used to win, being nearer than "Anna replied".
-        // Only the narration counts: a name inside a quotation is someone spoken to or about.
-        // '"Really, Mr. Collins," cried Elizabeth, "you puzzle me."' gave its second half to Collins.
-        const bare = plain.replace(quoteRegex(plain), all => ' '.repeat(all.length));
-        const lead = zoneBefore(bare, m.index);
-        const before = quoteWords(bare.slice(lead.at, m.index));
-        const after = quoteWords(bare.slice(m.index + m[0].length));
+        const lead = sentenceBefore(head);
+        const before = quoteWords(lead), after = quoteWords(tail);
         let left = speakerBeside(before, true);
         let right = speakerBeside(after, false);
         // No speech verb: the action beat beside the quotation speaks, and its subject is the
         // speaker -- 'Tom turned to Anna. "We have to go."' is Tom, not the nearer Anna. A beat
         // whose names are all objects names nobody, and the narrator keeps the line.
-        const beatBefore = lastSentence(bare.slice(0, m.index));
-        const beatAfter = firstSentence(bare.slice(m.index + m[0].length));
+        const beatBefore = lastSentence(head), beatAfter = firstSentence(tail);
         if (left && !left.verb) {
             const s = sentenceSubject(beatBefore);
             left = s ? { who: s, dist: left.dist, verb: false } : null;
-        } else if (!left && !/[A-Za-z]/.test(bare.slice(lead.at, m.index))) {
+        } else if (!left && !/[A-Za-z]/.test(lead)) {
             // A quote that opens its sentence: the sentence before is its action beat.
             const s = sentenceSubject(beatBefore);
             if (s) left = { who: s, dist: 1, verb: false };
@@ -278,7 +274,7 @@ function narrationQuotes(text) {
         const who = pick ? pick.who : null;
         const inner = text.slice(m.index + 1, m.index + m[0].length - 1);
         let key = castKey(speakerKey(who), _narrCast);
-        let tag = quoteCueTag(text, m.index, m[0].length);
+        let tag = quoteCueTag(text.slice(from, end + NEAR), m.index - from, m[0].length);
         // Smart Cast's script by the quote's words alone yields to a speaking word in the text:
         // '"What?" said Paul.' stays Paul's, whoever Gemini heard say "What?" elsewhere.
         if (!(key && pick && pick.verb) && _narrCastScript && Object.keys(_narrCastScript).length) {

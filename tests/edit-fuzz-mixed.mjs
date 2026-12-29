@@ -100,8 +100,20 @@ try {
         for (let n = 0; n < 9; n++) {
             if (!v.a || !v.f) { log.push('no caret, click'); await clickSomewhere(); await settled(page); v = await read(); if (!v.a || !v.f) break; }
             const k = int(100), lo = Math.min(v.a.from, v.f.from), hi = Math.max(v.a.to, v.f.to);
-            let name, run, moves = false;
+            let name, run, moves = false, anywhere = false;
             if (k < 18) { const c = pick('abcxyz*_`#->|1.[]'.split('')); name = 'type ' + c; run = () => kb.type(c); }
+            else if (k < 21) {
+                // A word double-clicked, wherever it is, and marked, or cut and put back: a table cell took no mark (2026-12-29).
+                const key = pick(['b', 'b', 'i', 'x']); name = 'double-click, Ctrl+' + key; anywhere = true;
+                run = async () => {
+                    const pt = await pointSomewhere(); if (!pt) return;
+                    await page.mouse.click(pt.x, pt.y, { count: 2, delay: 15 });
+                    const on = await page.evaluate(() => { const s = getSelection(), b = s.anchorNode && getAncestorBlock(s.anchorNode); return b && !b.querySelector('pre') && !boldRunsOn(b) && /^\w+$/.test(String(s)) ? getMarkdownContent() : null; });
+                    await chord(['Control'], key);
+                    if (on != null && await page.evaluate(() => getMarkdownContent()) === on) problem('Ctrl+' + key + ' on a word did nothing', await page.evaluate(() => String(getSelection())));
+                    if (key === 'x') await chord(['Control'], 'v');
+                };
+            }
             else if (k < 25) { name = 'Space'; run = () => kb.press('Space'); }
             else if (k < 36) { name = 'Enter'; run = () => kb.press('Enter'); }
             else if (k < 48) { name = 'Backspace'; run = () => kb.press('Backspace'); }
@@ -109,7 +121,7 @@ try {
             else if (k < 61) { name = 'Tab'; run = () => kb.press('Tab'); }
             else if (k < 63) { name = 'Shift+Tab'; run = () => chord(['Shift'], 'Tab'); }
             else if (k < 67) { const c = pick(['b', 'i']); name = 'Ctrl+' + c; run = () => chord(['Control'], c); }
-            else if (k < 72) { const t = pick(['pasted', 'p1\np2', '- a\n- b', '**bold** x', '[site](https://example.com)', '| a | b |\n| --- | --- |\n| one<br>two three | x \\| y [z](u) |', '- [ ] task\n   * [x] done', '* * *', 'one **bold\nruns on** end']); name = 'paste ' + JSON.stringify(t); run = async () => { await page.evaluate(x => navigator.clipboard.writeText(x), t); await chord(['Control'], 'v'); }; }
+            else if (k < 72) { const t = pick(['pasted', 'p1\np2', '- a\n- b', '**bold** x', '[site](https://example.com)', '| a | b |\n| --- | --- |\n| one<br>two three | x \\| y [z](u) |', '- [ ] task\n   * [x] done', '* * *', 'one **bold\nruns on** end', 'one **bold\nruns on** end', 'call(**kwargs)', '2**3 is eight', 'src/**', 'f(**kwargs):\ntests/**', '5 ** 2 and __init__', '![pic](p.png) then words', '![pic](p.png)**bold** and', 'a\u200Bb **c**']); name = 'paste ' + JSON.stringify(t); run = async () => { await page.evaluate(x => navigator.clipboard.writeText(x), t); await chord(['Control'], 'v'); }; }
             else if (k < 82) { const key = pick(['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End']); name = key; run = () => kb.press(key); moves = true; }
             else if (k < 88) { const key = pick(['PageDown', 'PageUp']); name = key; run = async () => { await kb.press(key); await page.waitForFunction(() => !_pageSelectBusy, { timeout: 5000 }); await settled(page); }; moves = true; }     // the next key would end the page move first
             else if (k < 93) { const key = pick(['ArrowLeft', 'ArrowRight', 'ArrowDown', 'ArrowUp', 'End']), m = 1 + int(3); name = 'Shift+' + key + ' x' + m; run = async () => { for (let i = 0; i < m; i++) await chord(['Shift'], key); }; moves = true; }
@@ -144,7 +156,7 @@ try {
             else if (d && moves) problem(name + ' changed the document', JSON.stringify(was.slice(d[0], d[1])).slice(0, 200) + ' -> ' + JSON.stringify(now.slice(d[0], d[2])).slice(0, 200));
             // A numbered list renumbers below the caret; this document has none until one is typed.
             // One of several blank lines gone or added: which one cannot be told from the text.
-            else if (d && (d[0] < lo - 2 || d[1] > hi + 2) && !(d[0] <= hi + 8 && was.slice(d[0], d[1]).concat(now.slice(d[0], d[2]), was.slice(hi + 1, d[0])).every(l => !l.trim()))) problem(name + ' changed lines away from the caret (lines ' + lo + '-' + hi + ')', 'lines ' + d[0] + '-' + d[1] + ': ' + JSON.stringify(was.slice(d[0], d[1])).slice(0, 220) + ' -> ' + JSON.stringify(now.slice(d[0], d[2])).slice(0, 220));
+            else if (d && !anywhere && (d[0] < lo - 2 || d[1] > hi + 2) && !(d[0] <= hi + 8 && was.slice(d[0], d[1]).concat(now.slice(d[0], d[2]), was.slice(hi + 1, d[0])).every(l => !l.trim()))) problem(name + ' changed lines away from the caret (lines ' + lo + '-' + hi + ')', 'lines ' + d[0] + '-' + d[1] + ': ' + JSON.stringify(was.slice(d[0], d[1])).slice(0, 220) + ' -> ' + JSON.stringify(now.slice(d[0], d[2])).slice(0, 220));
             const junk = (x) => (x.match(/\*{4,}|~{4,}|(^|[^`])``(?!`)|\]\(\)|\[\]\([^)]/g) || []).length;
             // Not where asterisks typed by this test already stood three in a row.
             if (d && !/^type/.test(name) && !/\*{3}/.test(was.slice(d[0], d[1]).join('\n')) && junk(v.text.replace(/!\[\]/g, '')) > junk(was.join('\n').replace(/!\[\]/g, ''))) problem(name + ' left empty marks', JSON.stringify(now.slice(d[0], d[2])).slice(0, 300) + ' was ' + JSON.stringify(was.slice(d[0], d[1])).slice(0, 300));

@@ -290,8 +290,9 @@
             h.pts = { a: a, f: f };
             if (!noFocus && editor.isContentEditable) keyboardToText();
             // Off the page it is remembered, and the next key brings it back (onKeyAfterCaretScrolledAway).
-            if (!h.seen) suppressCaretPageTurn(120);
-            if (!drawSelection(a, f)) return 0;
+            const drawn = drawSelection(a, f);
+            if (!h.seen) _quietCaret = _sel;
+            if (!drawn) return 0;
             currentActiveBlock = null;
             updateActiveBlock();
             keepViewCaretShown(h, f.index);

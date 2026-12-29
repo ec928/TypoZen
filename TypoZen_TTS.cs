@@ -148,8 +148,9 @@ namespace TypoZen
             {
                 if (_playerGen != _generation) return;
                 SoundStopped();
-                Note("player failed: " + (e.ErrorException != null ? e.ErrorException.Message : "unknown"));
-                Finish();
+                string why = e.ErrorException != null ? e.ErrorException.Message : "unknown";
+                Note("player failed: " + why);
+                Broke(why);
             };
 
             _sapiSynth.SetOutputToDefaultAudioDevice();
@@ -172,7 +173,7 @@ namespace TypoZen
                 if (e.Cancelled) { Note("play #" + _sapiGen + " cancelled"); return; }
                 Note("play #" + _sapiGen + (e.Error != null ? " failed: " + e.Error.Message : " ended")
                     + " after " + _sapiClock.ElapsedMilliseconds + " ms");
-                Finish();
+                if (e.Error != null) Broke(e.Error.Message); else Finish();
             };
         }
 
@@ -190,6 +191,16 @@ namespace TypoZen
                     : "length unknown";
             }
             catch (Exception fault) { Fault.Report(fault); return "length unknown"; }
+        }
+
+        private static Action<string> _broken;
+
+        /// <summary>It could not be said. Taken as the end of the paragraph, the reading ran through the document in silence (2026-12-29).</summary>
+        private static void Broke(string why)
+        {
+            var tell = _broken;
+            if (tell == null) { Finish(); return; }
+            try { tell(why); } catch (Exception fault) { Fault.Report(fault); }
         }
 
         private static void Finish()
@@ -296,9 +307,10 @@ namespace TypoZen
             return "";
         }
 
-        public static async Task PlayAsync(string text, string voiceId, double speed, Action finished = null, Action failed = null)
+        public static async Task PlayAsync(string text, string voiceId, double speed, Action finished = null, Action failed = null, Action<string> broken = null)
         {
             Stop();
+            _broken = broken;
             _finished = finished;
             _failed = failed;
             _liveSapi = false;
@@ -452,7 +464,7 @@ namespace TypoZen
             catch (Exception ex)
             {
                 Note("play #" + gen + " failed: " + ex.GetType().Name + ": " + ex.Message);
-                if (gen == _generation) Finish();
+                if (gen == _generation) Broke(ex.Message);
             }
         }
 
@@ -497,7 +509,7 @@ namespace TypoZen
             string text = _liveText;
             string voice = _liveVoice;
             bool held = _held;
-            _ = PlayAsync(text, voice, speed, _finished, _failed);
+            _ = PlayAsync(text, voice, speed, _finished, _failed, _broken);
             if (held) Pause();
         }
 

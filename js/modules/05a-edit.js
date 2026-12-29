@@ -20,8 +20,18 @@
             const s = currentSelection();
             if (!s) return null;
             const at = { mode: 'wysiwyg', blockIndex: s.f.index, offset: s.f.offset, anchorIndex: s.a.index, exact: true };
-            if (!isCaret(s)) at.pts = { a: { index: s.a.index, offset: s.a.offset }, f: { index: s.f.index, offset: s.f.offset } };
+            const spot = function (p) { return { index: p.index, offset: p.offset, pics: p.pics }; };
+            if (!isCaret(s) || s.f.pics) at.pts = { a: spot(s.a), f: spot(s.f) };
             return at;
+        }
+
+        /**
+         * May the text be changed now? Not in Reader, a book or a PDF, nor while another document is on its way. Every edit asks here
+         * (editStep, undo, paste): each command had a check of its own, and Ctrl+Z in Reader had none (2026-12-29).
+         */
+        function mayEdit() {
+            if (window.tzPdfActive || DocumentModel.kind === 'epub' || documentOnItsWay()) return false;
+            return state.mode === 'source' ? !sourceEditor.readOnly : editor.getAttribute('contenteditable') !== 'false';
         }
 
         /**
@@ -32,6 +42,7 @@
          */
         function editStep(change, opts) {
             if (_editDepth) return change();
+            if (!HistoryManager.isRestoring && !mayEdit()) return false;
             const seen = opts && opts.at != null && state.mode !== 'source'
                 ? { mode: 'wysiwyg', blockIndex: opts.at, offset: 0, anchorIndex: opts.at, exact: true } : null;
             const before = seen || caretForHistory();
@@ -79,8 +90,17 @@
          * inside the line, an input method) or editInPlace did.
          */
         function readLineBack(block) {
-            const raw = serializeBlockDomToRaw(block);
+            const was = block.getAttribute('data-raw') || '', raw = serializeBlockDomToRaw(block);
             block.setAttribute('data-raw', raw);
+            // The words of a bold that runs on, or its mark, may have gone with the edit: the other line's mark too, then.
+            if (boldRunsOn(block) && (!raw.trim() || loneBoldMarks(raw).length !== loneBoldMarks(was).length)) {
+                const i = DocumentModel.modelIndexOfEl(block), all = documentLines();
+                all[i] = was;
+                const m = mendBold(all, i, 1, [raw]);
+                m.lines.forEach(function (line, k) { if (m.from + k !== i && line !== all[m.from + k]) writeLine(m.from + k, line); });
+                block.removeAttribute('data-md-bold-pre');
+                block.removeAttribute('data-md-bold-post');
+            }
             setBlockListIndentAttr(block, raw);
             DocumentModel.syncElToModel(block);
             _contentCache = null;
@@ -152,6 +172,7 @@
          *   caret   where the caret goes (placeCaret)
          *   select  or the selection to put back: { a, f } (placeSelection)
          *   reload  the change can alter what other lines are: read the text into lines again
+         *   exact   the lines are the document as it was (undo): nothing in them is put right
          *   typing  the letters typed next belong to the same undo step
          */
         const REDRAW_MOST = 60;          // more changed lines than this: the page is drawn again whole
@@ -168,13 +189,21 @@
                 old = all.slice();
                 from = 0;
             }
-            let head = 0, tail = 0;
-            const most = Math.min(old.length, now.length);
-            while (head < most && old[head] === now[head]) head++;
-            while (tail < most - head && old[old.length - 1 - tail] === now[now.length - 1 - tail]) tail++;
-            old = old.slice(head, old.length - tail);
-            now = now.slice(head, now.length - tail);
-            from += head;
+            const onlyChanged = function () {
+                let head = 0, tail = 0;
+                const most = Math.min(old.length, now.length);
+                while (head < most && old[head] === now[head]) head++;
+                while (tail < most - head && old[old.length - 1 - tail] === now[now.length - 1 - tail]) tail++;
+                old = old.slice(head, old.length - tail);
+                now = now.slice(head, now.length - tail);
+                from += head;
+            };
+            onlyChanged();
+            if (!source && !edit.exact && (old.length || now.length)) {
+                const m = mendBold(all, from, old.length, now);
+                from = m.from; old = all.slice(from, from + m.count); now = m.lines;
+                onlyChanged();
+            }
             const place = function () {
                 if (edit.caret) placeCaret(edit.caret);
                 else if (edit.select) placeSelection(edit.select.a, edit.select.f);
@@ -234,15 +263,14 @@
                 const b = at.anchor && lineOnPage(at.anchor.index) || showLine(at.line);
                 if (!b) return;
                 focusBlock(b);
-                if (at.anchor) drawSelection(at.anchor, { index: at.line, offset: at.offset | 0 });
+                if (at.anchor) drawSelection(at.anchor, { index: at.line, offset: at.offset | 0, pics: at.pics });
                 else putCaretInLine(b, at);
                 updateActiveBlock();
-                rememberSelection(true);
                 if (!at.anchor) ensureCaretVisible(b);
                 said = b.textContent;
             };
             put();
-            setTimeout(function () {
+            laterHere(function () {
                 const b = lineOnPage(at.line);
                 if (turn !== _caretTurn || (b && said !== b.textContent)) return;   // another key came first
                 const sel = window.getSelection();
@@ -330,12 +358,14 @@
          */
         function cutLine(block, range) {
             // Bold that runs on from or to another line, and no other mark to cut: the Markdown is cut as it is.
-            const p = boldRunsOn(block) && pointInLine(range.startContainer, range.startOffset);
+            const p = boldRunsOn(block) && !parseListLine(block.getAttribute('data-raw')) && pointInLine(range.startContainer, range.startOffset);
             if (p) {
                 const raw = documentLines()[p.index], runs = visibleRunsOfRaw(raw, p.index), q = pointInLine(range.endContainer, range.endOffset);
-                const head = raw.slice(0, rawOffsetOfVisible(runs, p.offset)), tail = raw.slice(rawOffsetOfVisible(runs, q.offset));
+                let head = raw.slice(0, rawOffsetOfVisible(runs, p.offset)), tail = raw.slice(rawOffsetOfVisible(runs, q.offset));
+                // Cut right after the bold's last word: its mark stays with it.
+                if (head.trim() && block.hasAttribute('data-md-bold-pre') && tail.indexOf('**') === 0) { head += '**'; tail = tail.slice(2); }
                 const cut = raw.slice(head.length, raw.length - tail.length);
-                if (cut.indexOf('*') < 0 && boldMarkersIn(raw) < 2 && !/[`~_[\]\\]|(?:^|[^*])\*(?!\*)/.test(raw)) return { whole: head + tail, head: head, tail: tail, at: { offset: p.offset, pics: p.pics } };
+                if (cut.indexOf('*') < 0 && (raw.match(/\*\*/g) || []).length < 2 && !/[`~_[\]\\]|(?:^|[^*])\*(?!\*)/.test(raw)) return { whole: head + tail, head: head, tail: tail, at: { offset: p.offset, pics: p.pics } };
             }
             const copy = block.cloneNode(true);
             copy._tzSaid = block._tzSaid;
@@ -355,7 +385,14 @@
             const rest = document.createRange();
             rest.selectNodeContents(copy);
             rest.setStart(r.startContainer, r.startOffset);
+            // Cut inside bold that runs on: each half has a mark of its own at the cut.
+            const at = r.startContainer, bold = (at.nodeType === 1 ? at : at.parentElement).closest('[data-md-opened-before], [data-md-closed-after]');
+            const inside = !!bold && !atLineEdge(bold, false, at, r.startOffset) && !atLineEdge(bold, true, at, r.startOffset);
+            const opened = inside && bold.hasAttribute('data-md-opened-before');
+            if (opened) bold.removeAttribute('data-md-opened-before');
             const tail = tailRangeToMarkdown(rest);
+            if (opened) bold.setAttribute('data-md-opened-before', '');
+            if (inside) bold.removeAttribute('data-md-closed-after');
             rest.deleteContents();
             dropEmptyMarks(copy);
             return { whole: whole, head: coerceBlockRaw(blockHtmlToMarkdown(copy)), tail: tail, at: endOfLinePoint(copy) };
@@ -389,7 +426,9 @@
             if (!text || !sel.rangeCount || sel.isCollapsed) return out;
             const range = sel.getRangeAt(0);
             // The HTML can only carry what is mounted: none rather than a part of the file.
+            const spec = multiLineSelection();
             if (selectionIsWholeEditor(range) && (DocumentModel.virtEnabled || pageWindowingActive())) return out;
+            if (spec) for (let i = spec.fromIdx; i <= spec.toIdx; i++) if (!lineOnPage(i)) return out;
             const holder = document.createElement('div');
             // TypoZen's own: paste takes the text, which keeps the Markdown.
             holder.setAttribute('data-source', 'typozen');
@@ -506,8 +545,8 @@
 
         /**
          * The selection from `a` to `f` (the caret when they are the same), in the view in use. Each is
-         * { index, offset, text }: a line, and a place counted in `text`, which is mapped into what the
-         * line shows now. Without text, a place in what it shows now.
+         * { index, offset, text, pics }: a line, and a place counted in `text`, which is mapped into what the
+         * line shows now, and the pictures before it. Without text, a place in what it shows now.
          */
         function placeSelection(a, f) {
             const source = state.mode === 'source', lines = source ? sourceEditor.value.split('\n') : null;
@@ -515,9 +554,9 @@
                 const now = source ? lines[p.index] : visibleTextOfModelLine(p.index);
                 return p.text == null ? Math.min(p.offset, now.length) : formatCaretMapOffset(p.text, now, p.offset);
             };
-            const from = at(a), to = at(f), one = a.index === f.index && from === to;
+            const from = at(a), to = at(f), one = a.index === f.index && from === to && (a.pics | 0) === (f.pics | 0);
             if (!source) {
-                placeCaret({ line: f.index, offset: to, anchor: one ? null : { index: a.index, offset: from } });
+                placeCaret({ line: f.index, offset: to, pics: f.pics, anchor: one ? null : { index: a.index, offset: from, pics: a.pics } });
                 return true;
             }
             const pos = function (p, offset) { return lineStart(lines, p.index) + offset; };

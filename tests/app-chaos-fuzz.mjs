@@ -143,17 +143,18 @@ async function randomUse() {
 
     const log = [], typed = [], widths = {}, counts = {};
     let at = null, full = false, moves = 0, bad = 0;
-    app = await launchApp({ file: note.path });
+    const faultsExpected = /pdf page: RenderProcessExited/;      // killed by us, below
+    app = await launchApp({ file: note.path, faultsExpected });
     let ed = await editorPage(app);
     const wrong = (what, detail) => { bad++; ok(false, what, (detail ? detail + '; ' : '') + 'after ' + log.slice(-12).join(' > ')); };
-    const place = () => ed.evaluate(() => currentReadingBlock());
+    const place = () => ed.evaluate(() => topLineOnScreen());
     const press = async (item) => { const m = await menuClick(app, item); return m && m.clicked === 'yes'; };
     // The tab's own text on the page (after several at once, the last one's is there for a second), laid out, and still.
     const still = async () => {
         const up = (last) => window.__shownGen === window.__docGen && !window._isFetching && !_resumeAtTimer && DocumentModel.blocks.slice(-3).some(b => b.raw.includes(last));
         if (!await until(() => ed.evaluate(up, at ? at.last : ''), 6000, 50)) wrong(at.name + ' did not come up');
         let was = '';
-        await until(async () => { const n = await ed.evaluate(() => [currentReadingBlock(), innerWidth, state.columns, editor.scrollWidth, DocumentModel.blocks.length].join()); const same = n === was; was = n; return same; }, 6000, 220);
+        await until(async () => { const n = await ed.evaluate(() => [topLineOnScreen(), innerWidth, state.columns, editor.scrollWidth, DocumentModel.blocks.length].join()); const same = n === was; was = n; return same; }, 6000, 220);
     };
     const area = () => ed.evaluate(() => [innerWidth, innerHeight].map(n => Math.round(n * devicePixelRatio)));
     /** The window has one size for code, one for one column and one for two; and full screen. */
@@ -175,7 +176,7 @@ async function randomUse() {
     }
     /** Is a line on screen, in whichever view? */
     const shows = (want) => ed.evaluate(w => {
-        const top = currentReadingBlock();
+        const top = topLineOnScreen();
         if (state.mode === 'source') return w >= top && w <= top + sourceEditor.clientHeight / 14;
         const pages = tzPrintLayout.active, box = (pages ? tzPrintLayout.box() : mainContainer).getBoundingClientRect();
         return top === w || [...(pages ? tzPrintLayout.lines() : editor.querySelectorAll('.block'))].some(b => {
@@ -194,7 +195,7 @@ async function randomUse() {
     /** Two pages hold more than Scroll: a cursor that was in view stays in view, so the lines above it may go, no more than it needs. */
     let caretSeen = false;
     const caretAtFoot = (want) => ed.evaluate(w => {
-        if (state.mode === 'source' || isPaginatedLayout() || !viewCaretIsShown() || currentReadingBlock() < w) return false;
+        if (state.mode === 'source' || isPaginatedLayout() || !viewCaretIsShown() || topLineOnScreen() < w) return false;
         const line = getAncestorBlock(getSelection().focusNode).getBoundingClientRect(), foot = mainContainer.getBoundingClientRect().bottom;
         return Math.abs(foot - 40 - line.bottom) < 40;
     }, want);
@@ -209,7 +210,7 @@ async function randomUse() {
         if (at.place != null) await checkPlace(at.place, at.name + ' did not come back at its place');
         if (at === note) await checkNote();
         if (at === draft) {
-            if (!draft.edited) { await ed.evaluate(() => { keyboardToText(); placeCaret({ line: Math.max(0, currentReadingBlock()), offset: 0 }); }); await ed.keyboard.type('unsaved '); draft.edited = true; await sleep(400); }
+            if (!draft.edited) { await ed.evaluate(() => { keyboardToText(); placeCaret({ line: Math.max(0, topLineOnScreen()), offset: 0 }); }); await ed.keyboard.type('unsaved '); draft.edited = true; await sleep(400); }
             // One look, at text and flag together, once the draft is up: another tab may still be passing through.
             await until(() => ed.evaluate(() => !window._isFetching && DocumentModel.blocks[0].raw.includes('Draft 0 ')), 2000);
             const now = await ed.evaluate(() => { const t = getMarkdownContent(); return { edited: getDocumentDirtyFlag(), mine: t.split('unsaved ').length === 2 && t.includes('Draft 1999'), what: [DocumentModel.kind, DocumentModel.blocks.length, window.__shownGen, window.__docGen, t.slice(0, 50), t.slice(-50)].join(' | ') }; });
@@ -233,9 +234,15 @@ async function randomUse() {
             for (let n = 2 + int(4); n > 0; n--) {
                 if (int(5) === 0) { log.push('at once full screen'); await ed.evaluate(() => postMsg('debug_menu:click:mFullscreen')); full = !full; }
                 const to = pick([...tabs, pdf].filter(t => t !== at && (n > 1 || t !== pdf)));
-                log.push('at once ' + to.name); await open(at = to); await sleep(int(500));
+                // Typed as the next one comes: it stays in the note, or nothing takes it. Never the next one.
+                const typing = at === note && int(2) === 0;
+                if (typing) await ed.evaluate(() => { keyboardToText(); placeCaret({ line: isPaginatedLayout() ? lineBeingRead() : Math.max(0, topLineOnScreen()) + 3, offset: 0 }); });      // a line in view, also once the page has settled: nothing moves
+                log.push('at once ' + to.name + (typing ? ', typing' : '')); await open(at = to);
+                if (typing) await ed.keyboard.type('stray ');
+                await sleep(int(500));
             }
             await arrived();
+            if (at !== note && await ed.evaluate(() => getMarkdownContent().includes('stray'))) wrong('typed in the note, it went into ' + at.name);
         },
         async reopen() {
             if (at === draft || !tabs.some(t => t !== at && t.place != null)) await MOVES.tab(pick([code, book, word]));   // closing the draft would ask
@@ -282,9 +289,9 @@ async function randomUse() {
             await press('mFullscreen'); full = !full; await sleep(400); await still(); await checkShown(was, 'full screen moved ' + at.name); await checkWindow();
         },
         async library() {
-            const was = await place(); log.push('Library');
+            const was = await kept(); log.push('Library');
             await ed.evaluate(() => postMsg('shortcut:library')); await sleep(350); await ed.evaluate(() => postMsg('shortcut:library')); await sleep(300); await still();
-            await checkPlace(was, 'the Library moved ' + at.name);
+            await checkShown(was, 'the Library moved ' + at.name);
         },
         async find() {
             log.push('Find ' + at.find);
@@ -303,7 +310,7 @@ async function randomUse() {
             if (at !== note) await MOVES.tab(note);
             const w = 'typed' + (typed.length + 1) + 'x'; log.push('type ' + w);
             if (int(3) === 0) { log.push('just saved'); await ed.evaluate(() => postMsg('debug_save')); await until(() => ed.evaluate(() => getDocumentDirtyFlag() === '0'), 3000, 30); }
-            await ed.evaluate(() => { keyboardToText(); placeCaret({ line: Math.max(0, currentReadingBlock()), offset: 0 }); });
+            await ed.evaluate(() => { keyboardToText(); placeCaret({ line: Math.max(0, topLineOnScreen()), offset: 0 }); });
             const text = () => ed.evaluate(() => getMarkdownContent());
             // Pasted now and then (an event of our own: the real clipboard is the reader's), and undone and redone.
             if (int(3) === 0) { log.push('pasted'); await ed.evaluate(s => { const d = new DataTransfer(); d.setData('text/plain', s); document.activeElement.dispatchEvent(new ClipboardEvent('paste', { clipboardData: d, bubbles: true, cancelable: true })); }, w + ' '); }
@@ -325,8 +332,14 @@ async function randomUse() {
             await leaving();
             log.push('PDF'); await open(pdf); at = null;
             let view = null;
-            const shown = async () => { for (const p of await ed.browser().pages()) if (await p.evaluate(() => !!(window.tzPdfActive && tzPdfStats() && tzPdfStats().pages)).catch(() => false)) return view = p; };
+            const shown = async () => { for (const p of await ed.browser().pages()) if (await Promise.race([p.evaluate(() => !!(window.tzPdfActive && tzPdfStats() && tzPdfStats().pages)).catch(() => false), sleep(1000)])) return view = p; };
             if (!await until(shown, 6000)) return wrong('the PDF did not open');
+            // Once: its page dies, and must come back by itself (2026-12-29: no PDF opened again until TypoZen was closed).
+            if (!pdf.died) {
+                pdf.died = true; log.push('its page dies'); const old = view; view = null;
+                (await old.createCDPSession()).send('Page.crash').catch(() => {}); await sleep(600);
+                if (!await until(shown, 9000)) return wrong('the PDF did not come back after its page died');
+            }
             const page = () => view.evaluate(() => (tzPdfStats() || {}).page);
             if (pdf.place && !await until(async () => await page() === pdf.place, 3000)) wrong('the PDF did not come back at its page', 'page ' + await page() + ', was ' + pdf.place);
             // A page turned to, and left before it has been reported.
@@ -339,7 +352,14 @@ async function randomUse() {
     const bag = ['tab', 'tab', 'tab', 'tab', 'move', 'move', 'move', 'layout', 'layout', 'fullscreen', 'find', 'type', 'library', 'pdf', 'rush', 'rush', 'rush', 'reopen', 'source', 'resize']
         .concat(changed.includes('window') ? ['layout', 'fullscreen', 'tab'] : [], changed.includes('find') ? ['find', 'find'] : [],
             changed.includes('type') ? ['type', 'type'] : [], changed.includes('library') ? ['library', 'library'] : [], changed.includes('pdf') ? ['pdf'] : []);
-    for (const end = Date.now() + seconds * 1000; Date.now() < end && bad < 4; moves++) { const m = pick(bag); counts[m] = (counts[m] || 0) + 1; await MOVES[m](); log[log.length - 1] += '@' + await place(); }
+    // A move that never ends is a page that does not answer: say which, and after what. It was only a timeout with no trail (2026-12-29).
+    const answered = async (m, move) => {
+        const late = Symbol('late');
+        if (await Promise.race([move, sleep(60000).then(() => late)]) !== late) return;
+        const pages = await Promise.all((await ed.browser().pages()).map(async p => p.url().slice(-40) + (p === ed ? ' (editor)' : '') + ': ' + await Promise.race([p.evaluate(() => 'answers').catch(e => e.message), sleep(3000).then(() => 'DOES NOT ANSWER')])));
+        throw new Error('"' + m + '" did not end in a minute. ' + pages.join('; ') + '\n  after: ' + log.slice(-12).join(' | '));
+    };
+    for (const end = Date.now() + seconds * 1000; Date.now() < end && bad < 4; moves++) { const m = pick(bag); counts[m] = (counts[m] || 0) + 1; await answered(m, (async () => { await MOVES[m](); log[log.length - 1] += '@' + await place(); })()); }
     info(Object.entries(counts).map(([m, n]) => m + ' ' + n).join(', '));
 
     // Closed and opened again: the tab, its place, and what was typed. The draft is saved first, or closing asks.
@@ -356,7 +376,7 @@ async function randomUse() {
     await ed.evaluate(() => { postMsg('debug_save'); setTimeout(() => { const t = Date.now(); while (Date.now() - t < 2000); }, 0); });
     if (!await app.closeGracefully(10000)) wrong('TypoZen did not close');
     app = null; await waitPortFree();
-    app = await launchApp({}); ed = await editorPage(app);
+    app = await launchApp({ faultsExpected }); ed = await editorPage(app);
     await still(); await checkPlace(was, 'the note did not reopen at its place'); await checkNote();
     if (!bad) ok(true, moves + ' random moves, ' + typed.length + ' words typed');
     if (!bad && !failed && seconds >= needed) fs.writeFileSync(RECORD, JSON.stringify(now, null, 2) + '\n');
