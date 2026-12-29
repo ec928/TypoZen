@@ -43,6 +43,14 @@ compatibility at once. Look first at whether a scenario can take the new check a
 3. **It breaks:** type without saving, end the app, start it again: the text is back, in its place, and can be saved.
 4. **Read:** open a book, go to a chapter, change layout and size, highlight, close, reopen: the same place and the same highlight.
 
+**A scenario is only worth having if** (Ed, 2026-12-29: there are useful ones and useless ones):
+
+- **It has failed on a build with a real fault.** Run it on an old version with a known one (0.41.2 loses spaces and highlights). One that passes there proves nothing: change it or drop it.
+- **It works like a person:** real keys and mouse, a long and untidy document, going back to change the middle, a wrong turn and an undo. Not one word typed at the end of an empty file.
+- **It checks what the user would see and keep:** the bytes in the file, the text on the screen, the cursor and the place, against what was worked out beforehand. Not "no error", and not the app's own word for it.
+- **It checks at every join** (after Source, after save, after reopening), so a failure says where. Everything not touched must be exactly as it was.
+- **The document and the order of the middle steps vary from run to run** outside the release gate, with a seed to repeat them. In the gate they are fixed.
+
 **Gap: parts of these are in `core-smoke-app` and `app-chaos-fuzz`, but none is there from beginning to end.** They say that something is broken, not always where, and take the usual path: unit tests find the place, and fuzz tests the unusual.
 
 These kinds overlap, and one test can serve several. It is a list to think with, not one to tick off: name the way the change could fail, and run what would show it.
