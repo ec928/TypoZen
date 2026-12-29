@@ -1,6 +1,7 @@
 /**
- * One real-app session covering what loses work or stops the app, plus a short randomized
- * multi-surface chaos loop (hidden desktop, ~1-2 min). Replaces ~60+ single-scenario *-app.mjs files.
+ * The real app, on a hidden desktop. Two runs, never both at once:
+ *   basic (no option): 1 to 5 below, the same each time. Part of the release check (run-gate.mjs --release)
+ *   --random:          6 alone. For the bug hunt between releases (run-gate.mjs --hunt) and for quick installs
  *
  * Covers:
  *   1. Huge file responsiveness (large-scroll-mixed.md: mode & layout switches stay responsive)
@@ -15,9 +16,7 @@
  * Any FAULT line written to debug.log fails the suite automatically (app-harness.mjs).
  *
  *   RUN_APP_E2E=1 node tests/app-chaos-fuzz.mjs [seed]
- *   RUN_APP_E2E=1 node tests/app-chaos-fuzz.mjs --random [seed]     random use alone, a minute or more. Build-Installer.ps1
- *                                                                   runs it on every build (Ed, 2026-12-27), most of it on
- *                                                                   what changed since it last passed
+ *   RUN_APP_E2E=1 node tests/app-chaos-fuzz.mjs --random [seed]     a minute or more, most of it on what changed since it last passed
  *   node tests/app-chaos-fuzz.mjs --check                           exit 1 when something that could lose text changed since
  */
 import crypto from 'crypto';
@@ -535,7 +534,7 @@ try {
     }
 
     // ------------------------------------------------------------------ 6. RANDOM USE
-    await randomUse();
+    if (randomOnly) await randomUse();
 
     const secs = Math.round((Date.now() - started) / 1000);
     console.log('\npassed=' + passed + ' failed=' + failed + '  (' + secs + 's)');

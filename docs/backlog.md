@@ -6,6 +6,23 @@ defects live in `known-issues.md`; this file is what is still to do.
 Open: a place lost once in Source and back, resuming Read Aloud, two checks on the main PC (Fast Start, below), and one day deleting `ux-tour`. Everything else is built or decided,
 kept so it is not redone.
 
+## The causes behind the 0.41 defects (Ed, 2026-12-29) -- **next, before any new feature**
+
+Each is a class of defect: fixed everywhere, the old way deleted, and refused by `one-path-selftest`. The nine cases are in
+`postmortem-0.41.0-0.41.1-fuzz-defects-2026-12-29.md`; 0.41.1 fixed those cases, not the causes.
+
+1. **The selection moves and the app's own record of it does not.** `selectRange` and `rememberSelection` are two calls, and 8 callers make only the
+   first (`02-layout`, `02c-marks`, `03-shell`, `04a-lines`, `04d-selection`, `05-blocks`, `05c-tables`, `09-speech`). One function should do both.
+2. **Something left for later runs after another document has come.** About 115 timers and frame callbacks in the page, and several counters
+   (`__tzPaintGen`, `__docGen`, `_gotoBlockGen` and others) that each must remember to check. One way to say "later, if this document is still here".
+   The 120 ms in `suppressCaretPageTurn` belongs here: it waits out a race, and does not remove it.
+3. **Two answers to "where is the reader?"**: `lineBeingRead()` and `currentReadingBlock()`, and each caller has to choose. One, with the other inside it.
+4. **Marks drawn only for the screen get into the text** (`data-md-bold-pre`, split bold). What is drawn and what is saved should not share a path.
+
+**The plan to a stable app:** (1) no new features; (2) fix these four causes; (3) hunt without stopping, then fix what it found by cause, in one go;
+(4) repeat 3 until a full hunt finds nothing that loses text or freezes the app; (5) Ed uses that exact build for a day or two; (6) release it, basic
+tests only. Then features again, in small batches, each followed by its own hunt.
+
 ## Middle-click on a tab sometimes did nothing (Ed, 2026-12-27) -- **built** (0.40.2)
 
 The strip of 5 above the tabs, the very top of a maximized screen included, is the title bar's, so a middle click there closed nothing: 0 of 20 with the

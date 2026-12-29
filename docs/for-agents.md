@@ -62,8 +62,8 @@ key through `EDIT_KEYS`; `one-path-selftest` fails a second path. Read "Design p
 This step was missing up to 0.33.6: each AI fixed the case in front of it, and nothing asked what already
 did the job. Two checks now stand behind it. `node tests/one-path-selftest.mjs` (every build, every commit)
 fails when a job in its list is done in a second file, or when the same code appears twice.
-`node tests/reuse-review.mjs` lists every function and listener added since the last release; the installer is
-not built until each has been reviewed in `docs/reuse-review.md`. When you put a job on one path, add its owner to the
+`node tests/reuse-review.mjs` lists every function and listener added since the last release: each is
+reviewed when the faults of a hunt are fixed, in `docs/reuse-review.md`. When you put a job on one path, add its owner to the
 list in `one-path-selftest.mjs`.
 
 **Two more rules for new code (Ed, 2026-12-26):**
@@ -214,17 +214,17 @@ Shell / host: `TypoZen_App.cs`, `TypoZen.xaml`, `EpubReader.cs`, `TypoZen_Launch
 
 ## Tests
 
-The legacy 155-suite / 41,066-line suite was archived at git tag `archive/legacy-tests-2026-12-27` (Ed, 2026-12-27). Release testing is hard-capped at **15 minutes**, with **5–10 minutes** reserved for adversarial fuzzing (`docs/testing-strategy.md`):
+The legacy 155-suite / 41,066-line suite was archived at git tag `archive/legacy-tests-2026-12-27` (Ed, 2026-12-27). A release runs basic tests only; bugs are hunted between releases, and the cause of the whole class of defect is fixed, not the case found (`docs/testing-strategy.md`):
 
 ```powershell
 node tests\version-smoke.mjs                   # 20s build smoke (exe version, one-path, roundtrip, key-smoke, core-smoke-app)
 node tests\run-gate.mjs                        # lean core checks (~25 s, no window)
-node tests\run-gate.mjs --release              # full release check (hard 15-min cap: core + fuzzing + app-chaos-fuzz)
-node tests\edit-fuzz-all.mjs                   # 5 min random editing standalone (required before Build-Installer.ps1)
+node tests\run-gate.mjs --release              # basic tests that prove it works, 3 min at most (Build-Installer.ps1 runs it)
+node tests\run-gate.mjs --hunt                 # between releases: every random test, ~30 min, never stopping at a fault
 ```
 
 - **A new bug becomes a new move in random editing (`edit-fuzz-mixed.mjs` / `selection-attack.mjs`) or a step in `app-chaos-fuzz.mjs`, never a new file.** Fix the design/owner first (and enforce in `one-path-selftest.mjs` when possible).
-- **If the release check goes over 15 minutes, something comes out** — never raise the cap.
+- **If the release check goes over 3 minutes, something comes out.** Never put random testing back in a release.
 - **The commit hook runs only quick checks**, never minutes of tests per commit.
 - **Every check fails on any logged fault** (`fault-watch.mjs`, `page-suite.mjs`, and `app-harness.mjs` reading `debug.log`).
 - **Never `await sleep(n)` for synchronisation** — poll for the condition (`settle.mjs`) or wait for page rest (`page-rest.mjs`).

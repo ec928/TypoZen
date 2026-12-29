@@ -1,6 +1,5 @@
 # The release build. Runs the lean core checks (design, syntax, roundtrip, smoke), compiles,
-# and stages to bin/. Random editing and the real-app session run via `node tests/run-gate.mjs --release`
-# within a hard 15-minute budget (docs/testing-strategy.md):
+# and stages to bin/. The release's basic tests run in tools\Build-Installer.ps1 (docs/testing-strategy.md):
 #   .\Build_TypoZen.ps1
 #   .\Build_TypoZen.ps1 -Also "docx"
 param([string]$Also = '')

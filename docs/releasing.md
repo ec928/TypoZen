@@ -20,9 +20,8 @@ One version number, one build, one deploy target. In order:
 | --- | --- | --- |
 | Bump | edit `AppVersion` in `TypoZen_App.cs` | the single authority; everything else derives from it |
 | Build | `.\Build_TypoZen.ps1` | runs the lean core checks (~25 s), compiles, stages assets to `bin/` |
-| Release check | `node tests\run-gate.mjs --release` | hard 15-min cap: core checks + 5-10 min adversarial fuzzing + real-app chaos session (`docs/testing-strategy.md`) |
 | Portable | `.\tools\Build-Portable.ps1` | assembles `dist/` |
-| Installer | `.\tools\Build-Installer.ps1` | writes `dist-installer\TypoZen-Setup-X.Y.Z.exe` |
+| Installer | `.\tools\Build-Installer.ps1` | runs the release check first (3 min at most, basic tests, nothing random), then writes `dist-installer\TypoZen-Setup-X.Y.Z.exe` |
 | Verify it | `.\tools\Test-Installer.ps1` | ~15s; installs, hash-checks, uninstalls |
 | Deploy | run the setup exe silently | see **Deploying a build** below |
 | Zip | `Compress-Archive -Path dist\* …` | archive it; shipped zips are never deleted |
@@ -35,7 +34,7 @@ it, look at the app itself in a narrow and a wide window, on a document, a book,
 switching between them -- that is where all of 0.33.0's faults were, behind a green gate. `Build-Msix.ps1`
 refuses unless `bin\` is the committed, tagged release.
 
-**Every build also runs `tests/version-smoke.mjs`:** `Build_TypoZen_NoTest.ps1` after compiling, `tools/hooks/pre-commit` when `AppVersion` changes, and `Build-Installer.ps1` before it packages. The exe's version, no job done in a second place (`one-path-selftest`), the real-files checks, the worst keys pressed for real, and the real app on a hidden desktop, all at once. 20 seconds, and going over is a failure: make it faster rather than raise the number.
+**Every build also runs `tests/version-smoke.mjs`:** `Build_TypoZen_NoTest.ps1` after compiling, and `tools/hooks/pre-commit` when `AppVersion` changes. The exe's version, no job done in a second place (`one-path-selftest`), the real-files checks, the worst keys pressed for real, and the real app on a hidden desktop, all at once. 20 seconds, and going over is a failure: make it faster rather than raise the number.
 On a laptop on battery Windows runs windowless programs at about a third of full speed, so
 `version-smoke` and `run-gate` start `tools/Full-Speed.ps1`, which asks for full speed for the
 run's own processes only and changes no setting.
@@ -59,13 +58,13 @@ Quality comes from the design (`architecture.md`, "Design principles"); these ch
 to the change, not everything every time (Ed, 2026-12-24). The full suite had passed 0.33.0 and 0.33.4 with their faults in them; looking at the
 app and random editing found those.
 
-**Every release — hard 15-minute cap** (`docs/testing-strategy.md`):
+**A release runs basic tests that prove it works, and nothing random** (Ed, 2026-12-29; `docs/testing-strategy.md`). Bugs are hunted, and the reuse
+review is done, between releases:
 
-1. `.\Build_TypoZen.ps1`: compiles, stages `bin/`, and runs the ~25 s core checks (syntax, module load, single-owner/copy/error checks, Word golden test, real-files roundtrip & properties, key smoke, visible controls).
-2. `node tests\run-gate.mjs --release`: one command with a hard 15-minute stop — quick checks (~25 s), **5–10 minutes of adversarial fuzzing** (`edit-fuzz-all.mjs` + `selection-attack.mjs`; skipped automatically if page code hasn't changed since last pass), and **one real-app session** (`core-smoke-app.mjs` + `app-chaos-fuzz.mjs`, ~2–3 min on hidden desktop). `Build-Installer.ps1` runs random testing itself, for as long as the change calls for (`docs/testing-strategy.md`, "By risk"), and builds nothing if it fails.
-3. Look at the app (~1 min): narrow and wide window; a document, a book, a PDF and an image; switch between them.
-4. `core-smoke-app` on the installed copy (~15 s) and `Test-Installer.ps1` (~15 s); `Test-Packaged.ps1` + `packaged-smoke-app.mjs` before Microsoft Store submission.
-5. **Review the code for reuse** (Ed, 2026-12-25). `node tests\reuse-review.mjs` lists every function and listener new since the last release; write up findings in `docs/reuse-review.md` (`Build-Installer.ps1` refuses without `reuse-review.mjs --check`).
+1. `.\Build_TypoZen.ps1`: compiles, stages `bin/`, and runs the core checks.
+2. `.\tools\Build-Installer.ps1`: runs `node tests\run-gate.mjs --release`, and builds nothing if it fails. If it fails, something basic is broken: fix it and run it again.
+   It says when random editing last passed and whether the code changed since, for information only.
+3. `Test-Installer.ps1` and `core-smoke-app` on the installed copy (~15 s each); `Test-Packaged.ps1` + `packaged-smoke-app.mjs` before Microsoft Store submission.
 
 **The legacy 155-suite / 41,066-line suite is archived at git tag `archive/legacy-tests-2026-12-27`** and `-Full` has been removed from `Build_TypoZen.ps1` (Ed, 2026-12-27). New bugs become a new move in random editing or a step in `app-chaos-fuzz.mjs`, never a new file.
 
@@ -142,7 +141,7 @@ checks, makes the installer, runs it silently, and compares every installed file
 - **Only the last number goes up.** It refuses when x.y in the source is not released yet: a new x or y goes the whole way.
 - **What it leaves out:** the reuse review, and random use of the app unless editing, Word files, or opening, saving and recovery changed
   (`COULD_LOSE_TEXT` in `app-chaos-fuzz.mjs`). That list goes by file, and some saving code is in `TypoZen_App.cs` with everything else: install a
-  change there the full way. Both are done at the next full installer, for everything since the last release.
+  change there the full way. Both are done at the next hunt.
 - **A public release after it takes a higher number** than the one installed.
 - **It always ends in a commit to the local `master`** (Ed, 2026-12-28), named with the version and what you say changed. It has to be run on
   `master`, and refuses while there are new files git does not know: `git add` them first.
@@ -196,11 +195,11 @@ must not be shipped; a zip containing it is shipping a stale artefact.
 
 ## 3. Tests
 
-Two fast layers under a **hard 15-minute release budget** — see [testing-strategy.md](testing-strategy.md). The legacy 155-suite / 41,066-line suite was archived at git tag `archive/legacy-tests-2026-12-27` (Ed, 2026-12-27).
+The release check, and the hunt between releases — see [testing-strategy.md](testing-strategy.md). The legacy 155-suite / 41,066-line suite was archived at git tag `archive/legacy-tests-2026-12-27` (Ed, 2026-12-27).
 
-**Core & adversarial fuzzing (headless, no window)** — `tests/run-gate.mjs` runs the 8 lean core checks in ~25 s (`parse-check`, `modules-selftest`, `one-path-selftest`, `docx-reader-selftest`, `real-files-roundtrip-browser`, `real-files-properties-browser`, `key-smoke-browser`, `controls-browser`). Before a release, `node tests/run-gate.mjs --release` adds 5–10 minutes of adversarial fuzzing (`edit-fuzz-all.mjs` + `selection-attack.mjs`) and the real-app session.
+**Core checks (headless, no window)** — `tests/run-gate.mjs` runs the 8 core checks (`parse-check`, `modules-selftest`, `one-path-selftest`, `docx-reader-selftest`, `real-files-roundtrip-browser`, `real-files-properties-browser`, `key-smoke-browser`, `controls-browser`). `--release` adds the real-app session; `--hunt` is every random test, between releases.
 
-**The real-app session (hidden desktop)** — `core-smoke-app.mjs` (~15 s) and `app-chaos-fuzz.mjs` (~2 min), covering huge files, odd encodings, book/Word/PDF/image/HTML tabs + Read Aloud, randomized tab/layout/Find/Library chaos, Privacy Mode, and crash recovery. Every real-app run fails automatically on any `FAULT` line in `debug.log`.
+**The real-app session (hidden desktop)** — `core-smoke-app.mjs` (~15 s) and `app-chaos-fuzz.mjs`, covering huge files, odd encodings, book/Word/PDF/image/HTML tabs + Read Aloud, Privacy Mode, and crash recovery. Every real-app run fails automatically on any `FAULT` line in `debug.log`.
 
 ### Things that have made app-tier suites lie
 

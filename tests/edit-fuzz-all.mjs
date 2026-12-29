@@ -1,5 +1,5 @@
 /**
- * Random editing before a release: edit-fuzz.mjs and edit-fuzz-mixed.mjs in every layout, four at a
+ * Random editing, for the hunt between releases and quick installs: edit-fuzz.mjs and edit-fuzz-mixed.mjs in every layout, four at a
  * time, with new seeds each run. The gate checks what somebody thought of; this finds the rest.
  *
  *   node tests/edit-fuzz-all.mjs            as long as the change since it last passed calls for: 1 to 5 minutes, or
@@ -7,7 +7,7 @@
  *   node tests/edit-fuzz-all.mjs 15         that many minutes, whatever changed
  *
  * A pass that was long enough is written down with the editing code it was for (random-editing.json, not in
- * Git). Build-Installer.ps1 runs this, and builds nothing if it fails. --check says whether this code has passed.
+ * Git). Quick-Install.ps1 runs this, and installs nothing if it fails. --check says whether this code has passed.
  *
  * A failure prints the command that repeats it. How many keys fit in the time depends on the PC, so
  * run that one alone. Not part of the gate.

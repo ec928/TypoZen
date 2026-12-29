@@ -798,8 +798,11 @@ TypoZen is a hybrid native-web application: a **C# WPF host shell** wrapping a *
 # Run the core checks (no window)
 node tests\run-gate.mjs
 
-# Before a release: the core checks, random editing, and the real app on a hidden desktop (at most 15 minutes)
+# Before a release: the core checks, and the real app on a hidden desktop (3 minutes at most)
 node tests\run-gate.mjs --release
+
+# Between releases: random testing, to find bugs (about 30 minutes)
+node tests\run-gate.mjs --hunt
 ```
 
 - **Diagnostics:** Errors are always written to `debug.log`. Start TypoZen with `--debug` for more detail there, or set `$env:TYPOZEN_PERF = '1'` to profile cold-start milestones in `perf.log`.

@@ -1,14 +1,13 @@
 /**
- * The lean test gate and 15-minute release check (docs/testing-strategy.md).
+ * The core checks, the release check and the bug hunt (docs/testing-strategy.md).
  *
- *   node tests/run-gate.mjs                   # lean core checks (~25 s, no window)
- *   node tests/run-gate.mjs --release         # full release check (hard 15-min cap):
- *                                             #   1. quick core checks (~25 s)
- *                                             #   2. random editing + selection attack (5-10 min; skipped if page code unchanged)
- *                                             #   3. real-app session: core-smoke + app-chaos-fuzz (~2-3 min, hidden desktop)
- *   node tests/run-gate.mjs --release --fuzz-minutes 8
+ *   node tests/run-gate.mjs                   # core checks, no window
+ *   node tests/run-gate.mjs --release         # basic tests that prove TypoZen works: the core checks, then the real app on a
+ *                                             #   hidden desktop. Nothing random. Build-Installer.ps1 runs it
+ *   node tests/run-gate.mjs --hunt            # between releases: every random test, about half an hour. It never stops at a
+ *                                             #   fault: all are listed at the end, to be fixed in one go
  *   node tests/run-gate.mjs --only "controls|docx"
- *   RUN_APP_E2E=1 node tests/run-gate.mjs     # core checks + real-app session
+ *   RUN_APP_E2E=1 node tests/run-gate.mjs     # the same as --release
  *
  * No directory-globbing of helper files: every active suite is listed explicitly below.
  * A new bug becomes a move in random editing or a step in app-chaos-fuzz, never a new file.
@@ -23,20 +22,18 @@ const root = path.join(here, '..');
 const args = process.argv.slice(2);
 const argVal = (flag) => { const i = args.indexOf(flag); return i >= 0 && i + 1 < args.length ? args[i + 1] : ''; };
 
-const KNOWN = ['--tier', '--also', '--only', '--jobs', '--app-filter', '--quiet', '--release', '--fuzz-minutes', '--force-fuzz'];
+const KNOWN = ['--tier', '--also', '--only', '--jobs', '--app-filter', '--quiet', '--release', '--hunt'];
 const unknown = args.find(a => a.startsWith('--') && !KNOWN.includes(a));
 if (unknown) { console.log('No option ' + unknown + '. There are ' + KNOWN.join(', ')); process.exit(2); }
 
 const release = args.includes('--release');
-const forceFuzz = args.includes('--force-fuzz');
-const fuzzMinutes = Number(argVal('--fuzz-minutes') || process.env.FUZZ_MINUTES || 5);
+const hunt = args.includes('--hunt');
 const only = argVal('--only');
 const also = argVal('--also');
 const appFilter = argVal('--app-filter') || process.env.TZ_APP_FILTER || '';
 const jobs = Math.max(1, +argVal('--jobs') || +process.env.TZ_GATE_JOBS || 4);
 const quiet = args.includes('--quiet');
 
-const RELEASE_BUDGET_MS = 15 * 60 * 1000;
 const SUITE_LIMIT_MS = 300000;
 
 // Explicit active checks (longest first so 4 parallel lanes finish together).
@@ -57,7 +54,14 @@ const APP_SUITES = [
     'app-chaos-fuzz.mjs',
 ];
 
-let headless = CORE_SUITES.slice();
+// The hunt: [suite, arguments, limit in minutes, environment]. The real app five times: it gives up after four faults.
+const HUNT = [
+    ['edit-fuzz-all.mjs', ['15'], 19, {}],
+    ['selection-attack.mjs', [], 5, {}],
+    ...Array.from({ length: 5 }, () => ['app-chaos-fuzz.mjs', ['--random'], 6, { RUN_APP_E2E: '1', RANDOM_SECONDS: '120' }]),
+];
+
+let headless = hunt ? [] : CORE_SUITES.slice();
 if (only) {
     const re = new RegExp(only, 'i');
     headless = headless.filter(f => re.test(f));
@@ -126,10 +130,9 @@ function report(label, r) {
 }
 
 const t0 = Date.now();
-const leftMs = () => Math.max(1000, RELEASE_BUDGET_MS - (Date.now() - t0));
 
-console.log('Running TypoZen ' + (release ? 'release check (15-min cap)' : 'core checks')
-    + ' (' + headless.length + ' core suites, ' + jobs + ' at a time)...');
+console.log(hunt ? 'Hunting for bugs, about half an hour. Nothing is fixed until it is over.'
+    : 'Running TypoZen ' + (release ? 'release check' : 'core checks') + ' (' + headless.length + ' core suites, ' + jobs + ' at a time)...');
 
 const queue = headless.slice();
 await Promise.all(Array.from({ length: Math.min(jobs, queue.length) }, async () => {
@@ -139,38 +142,31 @@ await Promise.all(Array.from({ length: Math.min(jobs, queue.length) }, async () 
     }
 }));
 
-if (release && !failed.length) {
-    const check = spawnSync('node', [path.join(here, 'edit-fuzz-all.mjs'), '--check'], { cwd: root, encoding: 'utf8' });
-    if (check.status === 0 && !forceFuzz) {
-        console.log('  SKIP random editing: ' + check.stdout.trim());
-    } else {
-        const mins = Math.max(5, Math.min(10, fuzzMinutes));
-        console.log('\nRunning adversarial fuzzing (' + mins + ' min edit-fuzz-all + selection-attack)...');
-        report('edit-fuzz-all.mjs (' + mins + 'm)', await runSuite('edit-fuzz-all.mjs', [String(mins)], Math.min(leftMs(), (mins + 3) * 60 * 1000)));
-        if (!failed.length && leftMs() > 90000) {
-            report('selection-attack.mjs', await runSuite('selection-attack.mjs', [], Math.min(leftMs(), 180000)));
-        }
-    }
-}
-
-if (app.length && !failed.length) {
+// Every fault of a run is shown at once: nothing here stops at the first.
+if (app.length || hunt) {
     spawnSync('powershell', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', path.join(root, 'tools', 'Unload-Waiting.ps1')], { stdio: 'ignore' });
     const open = spawnSync('tasklist', ['/FI', 'IMAGENAME eq TypoZen.exe', '/NH'], { encoding: 'utf8' }).stdout.indexOf('TypoZen.exe') >= 0;
     if (open) {
-        console.log('\n  SKIP real-app session: a TypoZen is open. THE REAL APP WAS NOT TESTED.');
-    } else {
+        console.log('\n  A TypoZen is open. THE REAL APP WAS NOT TESTED: close it and run again.');
+        if (release || hunt) failed.push('real app not tested (a TypoZen is open)');
+    } else if (app.length) {
         console.log('\nRunning real-app session (' + app.join(', ') + ')...');
         for (const name of app) {
-            const limit = release ? Math.min(leftMs(), 300000) : 300000;
-            if (!report(name, await runSuite(name, [], limit, { RUN_APP_E2E: '1' }))) break;
+            report(name, await runSuite(name, [], SUITE_LIMIT_MS, { RUN_APP_E2E: '1' }));
         }
     }
 }
 
-const elapsed = Date.now() - t0;
-const secs = Math.round(elapsed / 1000);
-if (release && elapsed > RELEASE_BUDGET_MS) {
-    failed.push('over 15-minute release budget (' + secs + ' s)');
+for (const [name, a, minutes, env] of hunt ? HUNT : []) {
+    if (name === 'app-chaos-fuzz.mjs' && failed.some(f => f.startsWith('real app not tested'))) continue;
+    report([name, ...a].join(' '), await runSuite(name, a, minutes * 60000, env));
+}
+
+const secs = Math.round((Date.now() - t0) / 1000);
+if (release) {
+    if (secs > 180) console.log('\nOver 3 minutes: something should come out of the release check.');
+    const last = spawnSync('node', [path.join(here, 'edit-fuzz-all.mjs'), '--check'], { cwd: root, encoding: 'utf8' }).stdout.trim();
+    console.log('\nFor information, stops nothing: ' + last);
 }
 if (failed.length) {
     console.log('\nFAILED (' + failed.length + ' of ' + ran + ', ' + secs + ' s): ' + failed.join(', '));

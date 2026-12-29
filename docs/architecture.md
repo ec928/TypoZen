@@ -370,7 +370,8 @@ profile of its own; everything else runs in headless Chrome or in Node.
 ```powershell
 node tests\version-smoke.mjs        # 20 s, run by every build
 node tests\run-gate.mjs             # the core checks, no window
-node tests\run-gate.mjs --release   # before a release, at most 15 minutes
+node tests\run-gate.mjs --release   # a release's basic tests, 3 minutes at most
+node tests\run-gate.mjs --hunt      # between releases: random testing, about 30 minutes
 ```
 
 The 155 suites there were until 2026-12-27 are at git tag `archive/legacy-tests-2026-12-27`. Documents that name one mean that tag.
