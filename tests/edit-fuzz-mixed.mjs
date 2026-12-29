@@ -134,9 +134,13 @@ try {
             else if (k < 98) {
                 name = 'Source round-trip'; moves = true;
                 run = async () => {
+                    // The caret comes back where it was, and on its side of a picture (2026-12-29).
+                    const spot = () => page.evaluate(() => { const s = currentSelection(); return s && isCaret(s) && s.f.allPics ? s.f.index + ':' + s.f.offset + ':' + s.f.pics : ''; }), was = await spot();
                     await page.evaluate(() => handleCommand('view_set:mode:source')); await settled(page);
                     await page.evaluate(() => handleCommand('view_set:mode:preview')); await settled(page);
                     await setLayout(page, layout); await settled(page);
+                    const is = await spot();
+                    if (was && is !== was) problem('Source and back moved the caret in a line with a picture', was + ' -> ' + is);
                 };
             } else {
                 const word = pick(['', 'the', 'zz']); name = 'Find ' + JSON.stringify(word) + ' then click'; moves = true;

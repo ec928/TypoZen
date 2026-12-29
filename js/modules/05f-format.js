@@ -323,7 +323,7 @@
             const lines = at.lines.slice(0, plan.start).concat(plan.lines, at.lines.slice(plan.end)), to = calloutLineMap(plan);
             const move = function (p) {
                 const m = to(p.index);
-                return m.gone ? { index: Math.min(m.index, lines.length - 1), offset: 0, text: null } : { index: m.from, offset: p.offset, text: p.text };
+                return m.gone ? { index: Math.min(m.index, lines.length - 1), offset: 0, text: null } : { index: m.from, offset: p.offset, pics: p.pics, text: p.text };
             };
             return applyEdit({ lines: lines, reload: true, select: { a: move(at.a), f: move(at.f) } });
         }

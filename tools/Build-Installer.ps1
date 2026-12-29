@@ -51,18 +51,14 @@ $m = [regex]::Match((Get-Content $appCs -Raw), 'AppVersion\s*=\s*"([0-9.]+)"')
 if (-not $m.Success) { throw "Could not read AppVersion from TypoZen_App.cs" }
 $version = $m.Groups[1].Value
 
-# --- refuse to package a stale dist\ ------------------------------------------------
-# Build-Portable.ps1 assembles dist\ from the PROJECT ROOT -- the compile output, not the
-# bin\ staging copy. Right after a build the two are identical bytes, but nothing enforces
-# that, so the version check below is what stops a dist\ left over from an older build
-# being packaged and shipped as this one.
-$distExe = Join-Path $root 'dist\TypoZen.exe'
-if (-not (Test-Path $distExe)) {
-    throw "dist\TypoZen.exe not found. Run .\tools\Build-Portable.ps1 first."
-}
-$distVersion = (Get-Item $distExe).VersionInfo.FileVersion
+# --- dist\: what was just checked, and nothing older --------------------------------
+# Always filled here, from the project root the checks ran on. It was a step of its own before this one, and only the version
+# number was compared: after a failed check and a fix, the older build could be packed under the same number (2026-12-29).
+Push-Location $root      # it goes by where it is run
+try { & (Join-Path $PSScriptRoot 'Build-Portable.ps1') } finally { Pop-Location }
+$distVersion = (Get-Item (Join-Path $root 'dist\TypoZen.exe')).VersionInfo.FileVersion
 if ($distVersion -notlike "$version*") {
-    throw "dist\ holds v$distVersion but the source says $version. Run .\tools\Build-Portable.ps1 first."
+    throw "TypoZen.exe is v$distVersion but the source says $version. Run .\Build_TypoZen.ps1 first."
 }
 
 Write-Host ""

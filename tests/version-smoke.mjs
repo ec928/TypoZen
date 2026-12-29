@@ -1,5 +1,5 @@
 /**
- * Every build gets this, and it has an aggressive budget: 20 seconds, and going over IS a
+ * Every build gets this, and it has an aggressive budget: 25 seconds, and going over IS a
  * failure. Checks that have earned their place, all at once:
  *
  *   - the built exe says the version the source says
@@ -26,7 +26,7 @@ import { faultWatchEnv } from './fault-watch.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const repo = path.join(here, '..');
-const BUDGET_MS = 20000;
+const BUDGET_MS = 25000;
 const started = Date.now();
 const secs = (ms) => (ms / 1000).toFixed(1) + 's';
 

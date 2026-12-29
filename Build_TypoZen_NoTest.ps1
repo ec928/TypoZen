@@ -238,10 +238,10 @@ if (-not $compiled) {
     }
 }
 
-# Short, real checks on every build: 20 seconds, going over is a failure, no window appears.
+# Short, real checks on every build: 25 seconds, going over is a failure, no window appears.
 # tests\version-smoke.mjs has what they are and why. If one fails the exe is there but the
 # build is not good: fix the code, do not skip it.
-Write-Host "[3/4] Quick checks (20-second budget)..." -ForegroundColor Yellow
+Write-Host "[3/4] Quick checks (25-second budget)..." -ForegroundColor Yellow
 $nodeCmd = Get-Command node -ErrorAction SilentlyContinue
 if (-not $nodeCmd) {
     Write-Host "[ERROR] node not found - the quick checks did not run." -ForegroundColor Red

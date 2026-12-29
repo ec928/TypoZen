@@ -39,7 +39,6 @@ Write-Host "Quick install: $x.$y.$z -> $version" -ForegroundColor Cyan
 try {
     & (Join-Path $root 'Build_TypoZen_NoTest.ps1')
     if ($LASTEXITCODE -ne 0) { throw "The build or its quick checks failed." }
-    & (Join-Path $PSScriptRoot 'Build-Portable.ps1')
     & (Join-Path $PSScriptRoot 'Build-Installer.ps1') -Quick
 }
 catch {

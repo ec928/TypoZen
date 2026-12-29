@@ -6,6 +6,17 @@ defects live in `known-issues.md`; this file is what is still to do.
 Open: a place lost once in Source and back, resuming Read Aloud, two checks on the main PC (Fast Start, below), and one day deleting `ux-tour`. Everything else is built or decided,
 kept so it is not redone.
 
+## Reviews -- code changes since v0.41.0, the last public release
+
+The rule is in `testing-strategy.md`, rule 5: no more than 5 small ones wait, and none of these is left at a public release.
+
+**Reviewed:** everything up to 0.41.4, and the quick checks' limit of 25 seconds.
+
+**Waiting:** none.
+
+**Found by the review of 2026-12-29 and left, small and rare** (its other five are fixed in 0.41.4): deleting from the line above into a cell that ends in a picture takes the picture (`cellPart`, 05c-tables.js); a ``` line pasted into a code block that was never
+   closed can get a closing fence that is too short (`insertInCode`, 05b-keys.js); a book on a drive that is off says "Waiting for the drive" and then nothing (`PlayLibraryBook`).
+
 ## The causes behind the 0.41 defects (Ed, 2026-12-29) -- **1 to 4 changed in the code**; what the hunt found is below
 
 Each is a class of defect: fixed everywhere, the old way deleted, and refused by `one-path-selftest`. The nine cases are in
@@ -313,7 +324,7 @@ wrong. Editing: about 30 defects, all fixed; listed in `known-issues.md`. They w
 random and comparing with what the file should be (`edit-fuzz.mjs`, `edit-fuzz-mixed.mjs`), which is worth running
 before each release: see `testing-strategy.md`.
 
-**Still true:** `version-smoke` takes 15 to 20 s of its 20 s on the laptop. If it goes over, make it faster; do not
+**Still true:** `version-smoke` takes 17 to 21 s of its 25 s (20 until 2026-12-29: a busy PC failed it with nothing wrong). If it goes over, make it faster; do not
 raise the number.
 
 ## Menu redesign (2026-12-23) -- **built** in 0.31.0

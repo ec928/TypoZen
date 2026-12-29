@@ -77,6 +77,19 @@ Books, PDFs and Reader are not checked.
 
 ## Fixed / mitigated (kept briefly so regressions are recognized)
 
+### The wrong side of a picture -- **fixed** (0.41.4)
+
+A picture has no characters, so a place counted in characters cannot say which side of it it is. Making a callout of the words after a picture
+took the picture into the selection, and Delete removed it; after Source and back, or a change of tab, what was typed after a picture came before it. The
+place kept by a callout, and the one kept through the file (`rawOffsetOfVisible`, `visibleOffsetOfRaw`), now say how many pictures are before it. `key-smoke` tries every place.
+
+### A highlight lost by Enter and Undo -- **fixed** (0.41.4)
+
+Enter earlier in its line took the highlight along with its words (0.41.2), but Undo removed the line it was then on, and the highlight had none. It goes back
+to a line that says what its line once said. With the same word on both halves, it stayed on the first, empty: it now goes where most of what was round it is.
+Far into a long paragraph it did not follow at all, as a line is known by its first 72 characters (found by the review). And text put in on both sides of a highlight
+within 300 ms made it cover all between the two (found by random editing). `key-smoke` has the first three.
+
 ### Spaces lost, again and again -- **fixed at the cause** (0.41.3)
 
 HTML draws a run of spaces as one and drops one at an edge, so extra spaces were put on the page as no-break spaces, and about twenty places in the

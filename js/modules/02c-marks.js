@@ -491,25 +491,45 @@
             _marksDue = laterHere(settleMarks, 300);
         }
 
+        /** How many characters two texts have in common from their start, or from their end; `most`: no more than that. */
+        function sharedStart(a, b) {
+            const most = Math.min(a.length, b.length);
+            let n = 0;
+            while (n < most && a[n] === b[n]) n++;
+            return n;
+        }
+        function sharedEnd(a, b, most) {
+            let n = 0;
+            while (n < most && a[a.length - 1 - n] === b[b.length - 1 - n]) n++;
+            return n;
+        }
         /** How much of `a` a line `b` still says at its two ends: 0 none, 1 all. */
         function sharedEnds(a, b) {
-            const most = Math.min(a.length, b.length);
-            let head = 0, tail = 0;
-            while (head < most && a[head] === b[head]) head++;
-            while (tail < most - head && a[a.length - 1 - tail] === b[b.length - 1 - tail]) tail++;
-            return a.length ? (head + tail) / a.length : 0;
+            const head = sharedStart(a, b);
+            return a.length ? (head + sharedEnd(a, b, Math.min(a.length, b.length) - head)) / a.length : 0;
         }
+        /** What the line of mark `m` said when it read `raw`, if it ever did: { raw, s, e, name }. */
+        function markWhenLineSaid(m, raw) { return (m.had || []).find(function (h) { return h.raw === raw; }); }
         /**
          * Of the lines just written, the one mark `m` belongs on now, or -1 when that is still its own. Lines pasted in front of
          * its words were written over the marked line and its words one down, a little longer: the mark stayed on the pasted
-         * line (2026-12-29). A highlight goes where its words are. A bookmark stays where its line still begins, so a line
-         * split with Enter keeps it on the first half.
+         * line (2026-12-29). A highlight goes where its words are, with the most of what was before or after them: the same word
+         * can be on both halves of a line split with Enter. A bookmark stays where its line still begins, the first half.
          */
         function likestLine(m, raws) {
-            const was = m.was, own = String(raws[m.block] || ''), words = m.e > m.s ? drawnTextOfLine(was, m.block).slice(m.s, m.e) : '';
+            const was = m.was, own = String(raws[m.block] || ''), text = drawnTextOfLine(was, m.block), words = m.e > m.s ? text.slice(m.s, m.e) : '';
             const has = function (i) { return drawnTextOfLine(String(raws[i] || ''), i).indexOf(words) >= 0; };
-            if (words ? has(m.block) && !/^\s*$/.test(own) : own.trim() && was.indexOf(own.trim()) === was.search(/\S/)) return -1;
+            const around = function (i) {
+                const now = drawnTextOfLine(String(raws[i] || ''), i), head = sharedStart(text, now), tail = sharedEnd(text, now, Math.min(text.length, now.length));
+                return Math.max(head >= m.e ? head : 0, tail >= text.length - m.s ? tail : 0);
+            };
             const near = Array.from(_linesTouched).filter(function (i) { return i !== m.block && Math.abs(i - m.block) <= 200; });
+            if (words) {
+                let at = m.block, most = around(m.block);
+                near.forEach(function (i) { const n = around(i); if (n > most) { most = n; at = i; } });
+                if (at !== m.block) return at;
+            }
+            if (words ? has(m.block) && !/^\s*$/.test(own) : own.trim() && was.indexOf(own.trim()) === was.search(/\S/)) return -1;
             const holding = words ? near.filter(has) : [];
             let best = -1, most = holding.length ? 0 : Math.max(0.5, sharedEnds(was, own));
             (holding.length ? holding : near).forEach(function (i) {
@@ -525,16 +545,21 @@
             invalidateMarkCaches();
             const raws = markBlockRaws(), idx = markFingerprintIndex();
             _marks.forEach(function (m) {
-                if (m.block < 0 || m.was == null) return;
                 const s0 = m.s, e0 = m.e;
+                // Its line went, and one it was on before is back: Enter before the words, and Undo.
+                const again = m.block < 0 ? Array.from(_linesTouched).find(function (i) { return /\S/.test(raws[i] || '') && markWhenLineSaid(m, raws[i]); }) : null;
+                if (again != null) m.block = again;
+                else if (m.block < 0 || m.was == null) return;
                 // Its words on another line written just now: lines changed places, or a list was numbered again.
-                const key = markKey(markFingerprint(m.was));
+                const key = again != null ? '' : markKey(markFingerprint(m.was));
                 const nowKey = markKey(markFingerprint(raws[m.block]));
-                if (nowKey !== key) {
-                    const next = nearestOccurrence((idx.byFp[key] || []).filter(function (i) { return _linesTouched.has(i); }), m.block);
+                // A key is only the start of a line: a highlight further on in a long one can have gone with its other half.
+                const other = nowKey !== key;
+                if (again == null && (other || (m.e > m.s && raws[m.block] !== m.was))) {
+                    const next = !other ? -1 : nearestOccurrence((idx.byFp[key] || []).filter(function (i) { return _linesTouched.has(i); }), m.block);
                     const like = next >= 0 ? next : likestLine(m, raws);
                     if (like >= 0) m.block = like;
-                    else if (nowKey && _marks.some(function (o) { return o !== m && o.block < 0 && markKey(o.fp) === nowKey; })) {
+                    else if (other && nowKey && _marks.some(function (o) { return o !== m && o.block < 0 && markKey(o.fp) === nowKey; })) {
                         // This line was deleted and another unlinked mark's line shifted into its slot:
                         // release the slot instead of stealing it and shrinking the highlight span.
                         m.hint = Math.max(0, m.block);
@@ -545,14 +570,17 @@
                 }
                 const now = String(raws[m.block] || ''), fp = markFingerprint(now);
                 // What it covered in each text the line has had: undo gives back a highlight whose words were deleted.
-                m.had = (m.had || []).slice(-50).concat({ raw: m.was, s: m.s, e: m.e, name: m.name });
-                const back = m.had.find(function (h) { return h.raw === now; });
+                if (again == null) m.had = (m.had || []).slice(-50).concat({ raw: m.was, s: m.s, e: m.e, name: m.name });
+                const back = markWhenLineSaid(m, now);
                 if (back) { m.s = back.s; m.e = back.e; if (!m.named) m.name = back.name; }
                 else if (m.e > m.s) {
                     const a = drawnTextOfLine(m.was, m.block), b = drawnTextOfLine(now, m.block), s = m.s, e = m.e;
                     // What is put in right before or right after the words is not highlighted.
                     m.s = b.endsWith(a.slice(s)) ? b.length - a.length + s : formatCaretMapOffset(a, b, s);
                     m.e = b.startsWith(a.slice(0, e)) ? e : formatCaretMapOffset(a, b, e);
+                    // Written on both sides at once, it took in all between the two: the words themselves, if they are in there.
+                    const grown = m.e - m.s > e - s ? b.slice(m.s, m.e).indexOf(a.slice(s, e)) : -1;
+                    if (grown >= 0) { m.s += grown; m.e = m.s + e - s; }
                 }
                 m.was = null;
                 if (!fp) return;

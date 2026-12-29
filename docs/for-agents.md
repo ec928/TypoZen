@@ -217,7 +217,7 @@ Shell / host: `TypoZen_App.cs`, `TypoZen.xaml`, `EpubReader.cs`, `TypoZen_Launch
 The legacy 155-suite / 41,066-line suite was archived at git tag `archive/legacy-tests-2026-12-27` (Ed, 2026-12-27). A release runs basic tests only; random tests are run on what changed. **No hunts of the whole app and no rewrites for stability unless Ed asks** (`docs/testing-strategy.md`, rule 4):
 
 ```powershell
-node tests\version-smoke.mjs                   # 20s build smoke (exe version, one-path, roundtrip, key-smoke, core-smoke-app)
+node tests\version-smoke.mjs                   # 25s build smoke (exe version, one-path, roundtrip, key-smoke, core-smoke-app)
 node tests\run-gate.mjs                        # lean core checks (~25 s, no window)
 node tests\run-gate.mjs --release              # basic tests that prove it works, 3 min at most (Build-Installer.ps1 runs it)
 node tests\run-gate.mjs --hunt                 # only when Ed asks: every random test, ~30 min, never stopping at a fault

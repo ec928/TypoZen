@@ -66,9 +66,22 @@
          * Where each visible character of a line stands in its Markdown. A list of runs, one for
          * a line, one per cell for a table: { from, to } in the raw text, { shown, len } in the
          * visible text, and `at`, the raw index of each visible character (null: one for one).
+         * `pics` of the list: where each picture of the line stands in the raw text, { from, to }.
          */
         function visibleRunsOfRaw(raw, index) {
             raw = String(raw == null ? '' : raw);
+            const runs = textRunsOfRaw(raw, index);
+            runs.pics = [];
+            runs.forEach(function (run) {
+                if (run.at && raw.indexOf('![', run.from) >= 0) plainRangeToRawOffsets(raw.slice(run.from, run.to), 0, 0).spans.forEach(function (s) {
+                    if (s.kind === 'image') runs.pics.push({ from: run.from + s.openStart, to: run.from + s.closeEnd });
+                });
+            });
+            runs.pics.sort(function (p, q) { return p.from - q.from; });
+            return runs;
+        }
+
+        function textRunsOfRaw(raw, index) {
             const lines = raw.split('\n');
             if (tzFenceOpen(lines[0])) {
                 const from = Math.min(raw.length, lines[0].length + 1);
@@ -155,8 +168,16 @@
             return at;
         }
 
-        /** A visible offset in a line, as an offset in its Markdown: just after the character before it. */
-        function rawOffsetOfVisible(runs, off) {
+        /**
+         * A visible offset in a line, as an offset in its Markdown: just after the character before it, and with `pics`, the
+         * pictures before the place, on that side of them. Without, a caret after a picture came back from Source before it (2026-12-29).
+         */
+        function rawOffsetOfVisible(runs, off, pics) {
+            const at = rawOffsetOfText(runs, off), last = pics && runs.pics[pics - 1], next = pics != null && runs.pics[pics];
+            return last && at < last.to ? last.to : next && at > next.from ? next.from : at;
+        }
+
+        function rawOffsetOfText(runs, off) {
             let run = runs[0];
             for (let i = 1; i < runs.length && runs[i].shown <= off; i++) run = runs[i];
             const o = Math.max(0, Math.min(run.len, off - run.shown));
@@ -165,7 +186,7 @@
             return run.at ? run.at[o - 1] + 1 : run.from + o;
         }
 
-        /** The reverse: { off } in the visible text, and for a table { cell, inCell }. */
+        /** The reverse: { off, pics } in the visible text, and for a table { cell, inCell }. */
         function visibleOffsetOfRaw(runs, rel) {
             let run = runs[0];
             for (let i = 1; i < runs.length && runs[i].from <= rel; i++) run = runs[i];
@@ -175,7 +196,7 @@
                 if (!run.at) o = rel - run.from;
                 else while (o < run.len && run.at[o] < rel) o++;
             }
-            return { off: run.shown + o, cell: run.cell, inCell: o };
+            return { off: run.shown + o, pics: runs.pics.filter(function (p) { return p.to <= rel; }).length, cell: run.cell, inCell: o };
         }
 
         /** The caret of the view being left, as offsets { a, f } in `md`; null when it has none. */
@@ -189,15 +210,14 @@
             // Not moved since the last switch put it there: the very place it came from,
             // so there and back is no change even in the middle of a link's address.
             const h = _heldViewCaret;
-            const same = function (p, q) { return p.index === q.index && p.offset === q.offset; };
-            if (h && h.pts && h.md === md && same(h.pts.a, pts.a) && same(h.pts.f, pts.f)) return { a: h.a, f: h.f };
+            if (h && h.pts && h.md === md && sameSpot(h.pts.a, pts.a) && sameSpot(h.pts.f, pts.f)) return { a: h.a, f: h.f };
             const raw = function (p) {
                 const b = DocumentModel.blocks[p.index];
                 const at = sourceOffsetAtHardLine(md, modelBlockStartLine(p.index));
-                return Math.min(md.length, at + rawOffsetOfVisible(visibleRunsOfRaw(b.raw, p.index), p.offset));
+                return Math.min(md.length, at + rawOffsetOfVisible(visibleRunsOfRaw(b.raw, p.index), p.offset, p.pics));
             };
             const a = raw(pts.a);
-            return { a: a, f: same(pts.a, pts.f) ? a : raw(pts.f) };
+            return { a: a, f: sameSpot(pts.a, pts.f) ? a : raw(pts.f) };
         }
 
         /**
@@ -283,7 +303,7 @@
                 const index = modelLocationFromDocumentLine(line).blockIndex;
                 const rel = pos - sourceOffsetAtHardLine(h.md, modelBlockStartLine(index));
                 const p = visibleOffsetOfRaw(visibleRunsOfRaw(DocumentModel.blocks[index].raw, index), rel);
-                return { index: index, line: line, offset: p.off, cell: p.cell == null ? -1 : p.cell };
+                return { index: index, line: line, offset: p.off, pics: p.pics, cell: p.cell == null ? -1 : p.cell };
             };
             const a = point(h.a), f = h.a === h.f ? a : point(h.f);
             h.pts = { a: a, f: f };

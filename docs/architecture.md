@@ -371,7 +371,7 @@ Rebuild after changing any `.cs` source. The build also parses `TypoZen.xaml` be
 profile of its own; everything else runs in headless Chrome or in Node.
 
 ```powershell
-node tests\version-smoke.mjs        # 20 s, run by every build
+node tests\version-smoke.mjs        # 25 s at most, run by every build
 node tests\run-gate.mjs             # the core checks, no window
 node tests\run-gate.mjs --release   # a release's basic tests, 3 minutes at most
 node tests\run-gate.mjs --hunt      # only when Ed asks: every random test, about 30 minutes

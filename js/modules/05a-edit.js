@@ -361,7 +361,7 @@
             const p = boldRunsOn(block) && !parseListLine(block.getAttribute('data-raw')) && pointInLine(range.startContainer, range.startOffset);
             if (p) {
                 const raw = documentLines()[p.index], runs = visibleRunsOfRaw(raw, p.index), q = pointInLine(range.endContainer, range.endOffset);
-                let head = raw.slice(0, rawOffsetOfVisible(runs, p.offset)), tail = raw.slice(rawOffsetOfVisible(runs, q.offset));
+                let head = raw.slice(0, rawOffsetOfVisible(runs, p.offset, p.pics)), tail = raw.slice(rawOffsetOfVisible(runs, q.offset, q.pics));
                 // Cut right after the bold's last word: its mark stays with it.
                 if (head.trim() && block.hasAttribute('data-md-bold-pre') && tail.indexOf('**') === 0) { head += '**'; tail = tail.slice(2); }
                 const cut = raw.slice(head.length, raw.length - tail.length);

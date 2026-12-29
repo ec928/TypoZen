@@ -4,7 +4,7 @@
 import { group, finish, sleep, here } from './page-suite.mjs';
 
 // The keys that have done the most damage, pressed for real, as fast as they can be. Part of the
-// build's 20-second budget (version-smoke.mjs), so it waits for the page to answer rather than for
+// build's 25-second budget (version-smoke.mjs), so it waits for the page to answer rather than for
 // fixed times. edit-keeps-source-browser is the full set; this is the worst of it.
 group('The worst keys', { width: 1100, host: true }, async ({ page, ok, same }) => {
     const started = Date.now();
@@ -145,6 +145,45 @@ group('The worst keys', { width: 1100, host: true }, async ({ page, ok, same }) 
         }
         return out;
     }, ['   see [guide](http://a.b/c) and  more', '\tin  **bo  ld**', 'Run `npm run  build` now', '[the user guide](u.md)  x', '  a  b  ']);
+    // Which side of a picture: characters cannot say it, and what forgot it took the picture, or typed before it (2026-12-29).
+    // Every place of these lines, there and back through the file as a change of view or tab carries it; then a callout.
+    const sides = await page.evaluate((lines) => {
+        const out = [];
+        for (const raw of lines) {
+            loadMarkdownContent('A\n\n' + raw + '\n\nZ');
+            const el = editor.querySelector('.block[data-model-index="2"]'), runs = visibleRunsOfRaw(raw, 2), walk = document.createTreeWalker(el, 5);
+            for (let n = walk.nextNode(); n; n = walk.nextNode()) {
+                const img = n.nodeName === 'IMG', i = img ? Array.prototype.indexOf.call(n.parentNode.childNodes, n) : 0;
+                if (!img && (n.nodeType !== 3 || /^(TABLE|THEAD|TBODY|TR)$/.test(n.parentNode.nodeName))) continue;
+                for (let k = 0; k <= (img ? 1 : n.length); k++) {
+                    const p = pointInLine(img ? n.parentNode : n, i + k), back = visibleOffsetOfRaw(runs, rawOffsetOfVisible(runs, p.offset, p.pics));
+                    if (back.off !== p.offset || back.pics !== p.pics) out.push(raw + ' ' + p.offset + '/' + p.pics + ' came back ' + back.off + '/' + back.pics);
+                }
+            }
+        }
+        loadMarkdownContent('A\n\n![](p.png)words\n\nZ');
+        placeSelection({ index: 2, offset: 0, pics: 1 }, { index: 2, offset: 5, pics: 1 });
+        applyFormatting('callout:NOTE');
+        const s = currentSelection();
+        if (s.a.pics !== 1 || s.f.pics !== 1) out.push('a callout took the picture into the selection');
+        return out;
+    }, ['![](p.png)', 'words ![](p.png)', '![](p.png)words', '**a** ![](p.png)![](q.png)**b**', '- li ![x](p.png) st', '| a ![](p.png) | b |\n| --- | --- |\n| ![](q.png)c | d |']);
+    ok(!sides.length, 'a place keeps its side of a picture', sides.slice(0, 6).join('; '));
+    // A highlight goes with its words when Enter splits the line, the same word on both halves or not, and Undo brings it back (2026-12-29).
+    for (const [line, word, at] of [['one plan late, two plan more', 'plan', 14], ['Hello world foo bar', 'foo', 5],
+        ['A paragraph long enough that its first half alone is taken for the whole line when marks are looked up, and then the words marked', 'marked', 103]]) {
+        const said = [];
+        const mark = () => page.evaluate(() => { settleMarks(); const m = _marks[0]; return m.block < 0 ? 'no line' : m.block + ' ' + visibleTextOfModelLine(m.block).slice(m.s, m.e); });
+        await page.evaluate((l, w, o) => {
+            loadMarkdownContent('A\n\n' + l + '\n\nZ');
+            const s = l.lastIndexOf(w);
+            _marks = [{ block: 2, named: false, fp: markFingerprint(l), name: w, s: s, e: s + w.length, note: '' }];
+            keyboardToText(); placeCaret({ line: 2, offset: o });
+        }, line, word, at);
+        await page.keyboard.press('Enter'); said.push(await mark());
+        await page.keyboard.down('Control'); await page.keyboard.press('z'); await page.keyboard.up('Control'); said.push(await mark());
+        same('a highlight through Enter and Undo: ' + word, said.join(', '), '3 ' + word + ', 2 ' + word);
+    }
     ok(!parts.length, 'every part of a line with spaces is itself as Markdown', parts.length + ' are not: ' + parts.slice(0, 6).join('; '));
     ok(tried > 70 && !wrong.length, tried + ' keys beside spaces changed that one character', wrong.length + ' did not: ' + wrong.slice(0, 6).join('; '));
 });

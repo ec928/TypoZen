@@ -28,7 +28,7 @@ on screen); a loop that only moves about is not a test. Prove a new one on a bui
 ## Active Test Inventory
 
 ### 1. Per-build & commit checks (~15–25 s, zero window)
-- **`node tests/version-smoke.mjs`** (≤ 20 s hard budget; runs from `Build_TypoZen_NoTest.ps1`, and `pre-commit` on `AppVersion` bump):
+- **`node tests/version-smoke.mjs`** (≤ 25 s hard budget; runs from `Build_TypoZen_NoTest.ps1`, and `pre-commit` on `AppVersion` bump):
   Verifies compiled `.exe` version, `one-path-selftest.mjs`, `real-files-roundtrip-browser.mjs`, `real-files-properties-browser.mjs` (`PROPERTIES_QUICK=1`), `key-smoke-browser.mjs`, and `core-smoke-app.mjs` on a hidden desktop.
 - **`node tests/run-gate.mjs`** (~25 s; runs from `Build_TypoZen.ps1`):
   Explicit list — no directory-globbing of helpers:
@@ -72,13 +72,25 @@ on screen); a loop that only moves about is not a test. Prove a new one on a bui
      changes in a few seconds) is not fixed, unless it destroys a saved file. Rare but ordinary counts as normal use: a drive that goes away, the PC going to
      sleep, a file only in OneDrive.
    - **Fix what a user is likely to meet, and anything in normal use that loses text or freezes the app.** The rest goes in `backlog.md` with how likely it is, and waits there.
-   - **Test what changed.** The quick checks on every build. The random tests in the table above when editing code, or code that could lose text, changed. One
-     read-only agent checks a batch of fixes. Nothing for a small change, a search or a question.
+   - **Test what changed.** The quick checks on every build. The random tests in the table above when editing code, or code that could lose text, changed, and
+     the review (rule 5). Nothing for a search or a question.
    - **Fix the cause, at the size of the fault.** Use the function that already does the job, look for the same fault in the other places that do that job, and
      have `one-path-selftest` refuse the old way where it can. That is not a reason to rework the area round it.
    - **Measure before calling an area unstable.** Run the same everyday actions on an older version and on this one, at human speed: keys sent faster than a person
      types, or before the app has taken the new place, give faults that are not there. A rewrite needs such a measured fault, and Ed's yes.
    - **The whole app is hunted only if Ed asks for it.** Then nothing is fixed until all of it is in, and every finding is tried out before it is believed.
-5. **A release is stopped only by a basic test that fails**, or by a known fault that loses text or freezes the app.
-6. **The commit hook runs only quick checks**, never minutes of tests per commit.
-7. **What is intentionally not automated:** menus, themes, PDF export/OCR, Library covers, and individual voices are checked by using the app (the 60-second pre-submission check in `docs/releasing.md`).
+5. **Every code change is reviewed by another agent before it is released, and none is reviewed twice** (Ed, 2026-12-29). In 0.41.3 the review took 7 minutes and
+   found that a delete could flatten a code block, a fault made by the fix itself, which every test had passed. Text in the docs alone needs none.
+   - **A major change is reviewed at once:** when its batch is finished, before the final tests and the install. Major is anything in editing, saving, opening or
+     recovery, whatever its size, and anything else that is more than a few lines or could do harm.
+   - **A small change can wait.** It can be installed on Ed's PC, and is added to "Reviews" in `backlog.md` in the same go. **Never more than 5 wait:** with 5 on
+     the list, they are reviewed together before a sixth is installed. A review of a major change takes the waiting ones with it.
+   - **Before a public release,** whoever does it goes through every commit since the last release (`git log <last tag>..HEAD`) against that list. What has no review, or is
+     not on the list at all, is reviewed together, once. What has been reviewed is not reviewed again. If all of it has been, there is no review to do.
+   - **How:** one read-only agent for the batch, Sonnet at medium thinking (Ed, 2026-12-29): no edits, builds, commits or agents of its own, and as much work as the change is worth. It gets the diff, what each change is for,
+     and the question in rule 4 (would a real user meet it, how often, how bad). No quota: "nothing found" is a good answer. Whoever made the changes checks each finding
+     in the code before acting on it. Fixes made because of the review get a short second look, at those lines only.
+   - **Written down when done:** the change is taken off the waiting list and its version goes on the reviewed line. No need to ask Ed first: this is the yes to starting that agent.
+6. **A release is stopped only by a basic test that fails**, or by a known fault that loses text or freezes the app.
+7. **The commit hook runs only quick checks**, never minutes of tests per commit.
+8. **What is intentionally not automated:** menus, themes, PDF export/OCR, Library covers, and individual voices are checked by using the app (the 60-second pre-submission check in `docs/releasing.md`).

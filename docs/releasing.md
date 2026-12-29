@@ -34,7 +34,7 @@ it, look at the app itself in a narrow and a wide window, on a document, a book,
 switching between them -- that is where all of 0.33.0's faults were, behind a green gate. `Build-Msix.ps1`
 refuses unless `bin\` is the committed, tagged release.
 
-**Every build also runs `tests/version-smoke.mjs`:** `Build_TypoZen_NoTest.ps1` after compiling, and `tools/hooks/pre-commit` when `AppVersion` changes. The exe's version, no job done in a second place (`one-path-selftest`), the real-files checks, the worst keys pressed for real, and the real app on a hidden desktop, all at once. 20 seconds, and going over is a failure: make it faster rather than raise the number.
+**Every build also runs `tests/version-smoke.mjs`:** `Build_TypoZen_NoTest.ps1` after compiling, and `tools/hooks/pre-commit` when `AppVersion` changes. The exe's version, no job done in a second place (`one-path-selftest`), the real-files checks, the worst keys pressed for real, and the real app on a hidden desktop, all at once. 25 seconds, and going over is a failure: make it faster rather than raise the number.
 On a laptop on battery Windows runs windowless programs at about a third of full speed, so
 `version-smoke` and `run-gate` start `tools/Full-Speed.ps1`, which asks for full speed for the
 run's own processes only and changes no setting.
@@ -59,10 +59,22 @@ to the change, not everything every time (Ed, 2026-12-24). The full suite had pa
 app and random editing found those.
 
 **A release runs basic tests that prove it works, and nothing random** (Ed, 2026-12-29; `docs/testing-strategy.md`). The random tests of
-what changed, and the reuse review, are done before it, when the changes are finished:
+what changed, and the reuse review, are done before it, when the changes are finished. So is the review.
+
+**Reviews, by another agent** (Ed, 2026-12-29; how it is done is in `docs/testing-strategy.md`, rule 5). The list is "Reviews" in `docs/backlog.md`:
+
+- **Every code change is reviewed before it is released.** Only text in the docs is exempt.
+- **A small change is not reviewed at once.** It may be installed on Ed's PC first, and is added to the list in the same go.
+- **At a release,** whoever does it goes through every commit since the last one (`git log <last tag>..HEAD`) against the list. What was not reviewed, or is not on
+  the list, is reviewed together, once. What was reviewed is not reviewed again; if that is all of it, there is no review to do.
+- **Never more than 5 small changes wait.** With 5 on the list, they are reviewed together before a sixth is installed.
+- **A major change is reviewed before it is installed:** anything in editing, saving, opening or recovery, whatever its size, and anything else that is more than a few lines
+  or could do harm.
+
+Then the release itself:
 
 1. `.\Build_TypoZen.ps1`: compiles, stages `bin/`, and runs the core checks.
-2. `.\tools\Build-Installer.ps1`: runs `node tests\run-gate.mjs --release`, and builds nothing if it fails. If it fails, something basic is broken: fix it and run it again.
+2. `.\tools\Build-Installer.ps1`: runs `node tests\run-gate.mjs --release`, and builds nothing if it fails; then fills `dist/` from what was checked and packs that. If it fails, something basic is broken: fix it and run it again.
    It says when random editing last passed and whether the code changed since, for information only.
 3. `Test-Installer.ps1` and `core-smoke-app` on the installed copy (~15 s each); `Test-Packaged.ps1` + `packaged-smoke-app.mjs` before Microsoft Store submission.
 
@@ -106,7 +118,6 @@ taken *before* the install, and be control-verified with the tasks switched on.
 folder:**
 
 ```
-.\tools\Build-Portable.ps1
 .\tools\Build-Installer.ps1
 dist-installer\TypoZen-Setup-<version>.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /TASKS="assocmd,assocepub"
 ```
@@ -133,6 +144,8 @@ because the shortcut had silently moved. Neither party noticed.
 ```
 .\tools\Quick-Install.ps1 "What changed"
 ```
+
+**A major change is reviewed by another agent first; a small one is added to "Reviews" in `backlog.md`, where no more than 5 may wait** (`docs/testing-strategy.md`, rule 5). The script cannot check that.
 
 For a small change on this PC, not a release: 0.40.0 becomes 0.40.1, so the copy in use can be told apart. About a minute. It builds with the quick
 checks, makes the installer, runs it silently, and compares every installed file, the version and the Start menu shortcut
