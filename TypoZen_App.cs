@@ -45,7 +45,7 @@ namespace TypoZen
         /// with it when the template is prepared for navigation, so a bump here reaches
         /// the file properties and the UI together. Nothing else may hold a copy.
         /// </remarks>
-        internal const string AppVersion = "0.41.0";
+        internal const string AppVersion = "0.41.1";
 
         /// <summary>
         /// Where "Report a problem or suggest a feature" in About goes.
@@ -11606,10 +11606,10 @@ namespace TypoZen
             if (IsAnyDetachedWindowActive()) return;
             if (this.WindowState == WindowState.Maximized && this.WindowStyle == WindowStyle.None)
             {
+                if (!_maximizedBeforeFullscreen) this.WindowState = WindowState.Normal;
                 this.WindowStyle = WindowStyle.SingleBorderWindow;
-                ApplyNotepadTitleChrome();
-                this.WindowState = WindowState.Normal;
-                if (_maximizedBeforeFullscreen) this.WindowState = WindowState.Maximized;
+                UpdateContentResizeInset();
+                UpdateMaximizeCaptionGlyph();
             }
             else
             {

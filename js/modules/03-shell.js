@@ -724,6 +724,7 @@
 
         /** The document on the page is being replaced: nothing armed for it may reach the next one. */
         function documentLeaving() {
+            window.__tzPaintGen = (window.__tzPaintGen || 0) + 1;
             cancelPositionReport();
             cancelResumeAt();
             _resumeShown = _resumeOver = false;
@@ -738,6 +739,7 @@
          * host announces the next document's number while the last is still up.
          */
         function documentArrived() {
+            window.__tzPaintGen = (window.__tzPaintGen || 0) + 1;
             window.__shownGen = window.__docGen || 0;
             // Its look is put on before it is, and starts corrections to the last document's place (applySpacing).
             forgetReadingAnchor();

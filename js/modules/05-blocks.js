@@ -379,17 +379,7 @@
 
         /** The line from the screen, without the markers boldAcrossLines drew it with. */
         function blockDomToMarkdown(block) {
-            let out = blockDomRebuild(block);
-            if (!block || !block.hasAttribute || typeof out !== 'string') return out;
-            if (block.hasAttribute('data-md-bold-pre')) {
-                const at = out.indexOf('**');
-                if (at >= 0) out = out.slice(0, at) + out.slice(at + 2);
-            }
-            if (block.hasAttribute('data-md-bold-post')) {
-                const at = out.lastIndexOf('**');
-                if (at >= 0) out = out.slice(0, at) + out.slice(at + 2);
-            }
-            return out;
+            return blockDomRebuild(block);
         }
 
         function blockDomRebuild(block) {
@@ -611,10 +601,22 @@
                 return null;
             }
 
+            const unbold = function (s) {
+                if (!block || !block.hasAttribute || typeof s !== 'string') return s;
+                if (block.hasAttribute('data-md-bold-pre')) {
+                    const at = s.indexOf('**');
+                    if (at >= 0) s = s.slice(0, at) + s.slice(at + 2);
+                }
+                if (block.hasAttribute('data-md-bold-post')) {
+                    const at = s.lastIndexOf('**');
+                    if (at >= 0) s = s.slice(0, at) + s.slice(at + 2);
+                }
+                return s;
+            };
             const first = firstMeaningfulChild(clone);
             // Prefer mark-preserving serialize for bodies (headings, paragraphs, list items).
             const inlineBody = first ? childInlineMd(first) : childInlineMd(clone);
-            const plain = inlineBody || childText(clone);
+            const plain = unbold(inlineBody || childText(clone));
 
             if (first) {
                 const tag = first.tagName.toLowerCase();
@@ -628,7 +630,7 @@
                     const mark = cb && cb.checked ? 'x' : ' ';
                     const bodyEl = clone.querySelector('.task-text');
                     let body = bodyEl
-                        ? (childInlineMd(bodyEl) || childText(bodyEl))
+                        ? unbold(childInlineMd(bodyEl) || childText(bodyEl))
                         : plain.replace(/^\[[ xX]?\]\s*/, '');
                     const t = wasRaw.match(/\[([ xX])\](\s?)/);
                     const boxMark = t && (t[1] !== ' ') === (mark === 'x') ? t[1] : mark;
@@ -636,12 +638,12 @@
                 }
                 if (tag === 'ul') {
                     const li = first.querySelector('li') || first;
-                    return coerceBlockRaw(pad + bullet + bulletGap + afterMarker(childInlineMd(li) || childText(li)));
+                    return coerceBlockRaw(pad + bullet + bulletGap + afterMarker(unbold(childInlineMd(li) || childText(li))));
                 }
                 if (tag === 'ol') {
                     const start = first.getAttribute('start') || '1';
                     const li = first.querySelector('li') || first;
-                    const olBody = childInlineMd(li) || childText(li);
+                    const olBody = unbold(childInlineMd(li) || childText(li));
                     return coerceBlockRaw(pad + start + '.' + olGap + afterMarker(olBody));
                 }
                 if (tag === 'hr') return isThematicBreakLine(wasRaw) ? wasRaw : '---';

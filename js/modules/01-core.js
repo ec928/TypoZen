@@ -307,8 +307,9 @@ function tzDecodeUrl(s, otherwise) {
                     // Where the reader is, before anything is drawn again. The switch to Reader turns
                     // Pages on by itself, so asking afterwards whether it changed said no, and a long
                     // scrolled document opened in Reader hundreds of lines back (2026-12-26).
+                    const readingAnchor = typeof lineBeingRead === 'function' ? lineBeingRead : currentReadingBlock;
                     const readingAt = state.pageAdvance !== wantAdvance && state.mode !== 'source' && DocumentModel.kind !== 'epub'
-                        ? currentReadingBlock() : -1;
+                        ? readingAnchor() : -1;
                     // Preview -> Source goes straight there; toggling would pass through Reader
                     // (see mode_to_source in 03-shell.js). Other changes still step the cycle.
                     if (targetInternal === 'source' && state.mode === 'wysiwyg') handleCommand('mode_to_source');
@@ -326,7 +327,7 @@ function tzDecodeUrl(s, otherwise) {
                         // above has put the view and the caret in place. Measuring here read line 1
                         // off the hidden Preview and sent both to the top (2026-12-23).
                         if (state.mode !== 'source' && DocumentModel.kind !== 'epub') {
-                            anchorBlockIndex = readingAt >= 0 ? readingAt : currentReadingBlock();
+                            anchorBlockIndex = readingAt >= 0 ? readingAt : readingAnchor();
                             if (anchorBlockIndex < 0) anchorBlockIndex = _readingAnchor;
 
                             if (anchorBlockIndex >= 0) {
