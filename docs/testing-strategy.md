@@ -9,7 +9,7 @@ bugs, and could only end when a search found nothing.
 | | Command | Takes | What it does |
 | --- | --- | --- | --- |
 | **Release** | `node tests\run-gate.mjs --release`, run by `Build-Installer.ps1` | 3 min at most | Basic tests, the same every time, nothing random: the core checks; the real app opens a book, edits and saves a document; a huge file; odd encodings; Word, PDF, picture and web page; Privacy Mode; crash recovery |
-| **Long run** | `node tests\edit-fuzz-all.mjs 180` | hours, unattended | Random editing for as many minutes as given. No AI credits while it runs. **The first choice for looking for editing faults** (rule 4) |
+| **Long run** | `node tests\edit-fuzz-all.mjs 180` | hours, unattended | Random editing for as many minutes as given. No AI credits while it runs. **Preferred for looking for editing faults** (rule 4) |
 | **Hunt** | `node tests\run-gate.mjs --hunt` | about 30 min | Every random test. It never stops at a fault; all are listed at the end. **Only when Ed asks for it** (rule 4) |
 
 ### Quick installs: random testing by risk (Ed, 2026-12-27)
@@ -79,10 +79,10 @@ on screen); a loop that only moves about is not a test. Prove a new one on a bui
      have `one-path-selftest` refuse the old way where it can. That is not a reason to rework the area round it.
    - **Measure before calling an area unstable.** Run the same everyday actions on an older version and on this one, at human speed: keys sent faster than a person
      types, or before the app has taken the new place, give faults that are not there. A rewrite needs such a measured fault, and Ed's yes.
-   - **The PC looks for faults before any agent does** (Ed, 2026-12-29). A long run costs no credits while it runs, and what it finds did happen and can be replayed. The hunts had it backwards: about half an
+   - **Prefer the PC to agents for finding faults** (Ed, 2026-12-29). A priority, not a sequence: the goal is a good outcome for a sensible use of credits, and nothing waits for a long run that does not need its result. A long run costs no credits while it runs, and what it finds did happen and can be replayed. The hunts had it backwards: about half an
      hour of random tests, and fourteen agents. When editing code has changed a good deal, or somebody asks how stable the editor is, offer Ed a long run for when the PC is free; it needs Ed's yes, as it
      keeps the PC busy. It is never part of a release. Afterwards: all failures together, grouped by cause, each with the questions above, and the faults per 10,000 edits, to compare versions.
-     An agent then looks only at a named area the random tests cannot reach (opening files, books, saving), never at everything.
+     An agent looks only at a named area the random tests cannot reach (opening files, books, saving), never at everything, and can do so while the run is going.
    - **The whole app is hunted by agents only if Ed asks for it.** Then nothing is fixed until all of it is in, and every finding is tried out before it is believed.
 5. **Every code change is reviewed by another agent before it is released, and none is reviewed twice** (Ed, 2026-12-29). In 0.41.3 the review took 7 minutes and
    found that a delete could flatten a code block, a fault made by the fix itself, which every test had passed. Text in the docs alone needs none.
