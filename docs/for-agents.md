@@ -1,6 +1,7 @@
 # For agents working on TypoZen
 
-Read this before inventing scope, filing “bugs”, or rewriting keyboard behaviour.
+Read the sections your work touches before inventing scope, filing “bugs”, or rewriting keyboard behaviour. It is long: go by the headings.
+“Reuse first” and “Left alone, an AI adds” come before any code change.
 Product truth lives here and in the README; `docs/archive/` is history.
 
 ## What TypoZen is

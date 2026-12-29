@@ -87,7 +87,7 @@ on screen); a loop that only moves about is not a test. Prove a new one on a bui
      the list, they are reviewed together before a sixth is installed. A review of a major change takes the waiting ones with it.
    - **Before a public release,** whoever does it goes through every commit since the last release (`git log <last tag>..HEAD`) against that list. What has no review, or is
      not on the list at all, is reviewed together, once. What has been reviewed is not reviewed again. If all of it has been, there is no review to do.
-   - **How:** one read-only agent for the batch, Sonnet at medium thinking (Ed, 2026-12-29): no edits, builds, commits or agents of its own, and as much work as the change is worth. It gets the diff, what each change is for,
+   - **How:** one read-only agent for the batch, Sonnet at medium thinking (Ed, 2026-12-29): no edits, builds, commits or agents of its own, and as much work as the change is worth. On Ed's PC `.claude/agents/reviewer.md` sets all of that. It gets the diff as a file, what each change is for,
      and the question in rule 4 (would a real user meet it, how often, how bad). No quota: "nothing found" is a good answer. Whoever made the changes checks each finding
      in the code before acting on it. Fixes made because of the review get a short second look, at those lines only.
    - **Written down when done:** the change is taken off the waiting list and its version goes on the reviewed line. No need to ask Ed first: this is the yes to starting that agent.
