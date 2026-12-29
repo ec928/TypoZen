@@ -35,7 +35,17 @@ says in a line what was run, what was left out and why. Ask Ed only for what nee
 | **Stress** | What happens at the limits? | Anything that grows with the document, or waits for a disk | The huge file in `app-chaos-fuzz`; the slowed processor and large file in `edit-fuzz-mixed` |
 | **Soak** | Does it still work after hours? | Editing code changed a good deal, or stability is in question | `edit-fuzz-all.mjs 180` for the editor. **Gap: the real app has not been left running for hours, and nothing watches its memory** |
 
-These overlap, and one test can serve several. It is a list to think with, not one to tick off: name the way the change could fail, and run what would show it.
+**End-to-end scenarios are the backbone of the smoke test and the release gate** (Ed, 2026-12-29). One real job, done the way a user does it, covers functional, integration, regression, recovery and
+compatibility at once. Look first at whether a scenario can take the new check as a step. The ones a release has to pass:
+
+1. **Write:** new document, type, format, list, table and picture, undo and redo, Source and back, save, close, reopen: the same text and the same place.
+2. **Somebody else's file:** open a Word file and an oddly encoded text file, paste from another program, edit, save, reopen: nothing lost or changed that was not edited.
+3. **It breaks:** type without saving, end the app, start it again: the text is back, in its place, and can be saved.
+4. **Read:** open a book, go to a chapter, change layout and size, highlight, close, reopen: the same place and the same highlight.
+
+**Gap: parts of these are in `core-smoke-app` and `app-chaos-fuzz`, but none is there from beginning to end.** They say that something is broken, not always where, and take the usual path: unit tests find the place, and fuzz tests the unusual.
+
+These kinds overlap, and one test can serve several. It is a list to think with, not one to tick off: name the way the change could fail, and run what would show it.
 A gap is closed by a step in a test that exists, not a new file (rule 1).
 
 ### Quick installs: random testing by risk (Ed, 2026-12-27)
