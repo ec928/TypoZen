@@ -15,6 +15,21 @@ bugs, and could only end when a search found nothing.
 **The usual names** (Ed, 2026-12-29), to be used with Ed and in new text: **smoke test** (the quick checks on every build), **release gate** (the release check), **fuzz test** (random editing, random use of the app),
 **soak test** (a fuzz test left running for hours), **regression** (something that worked before and does not now), **code review**, **root cause**.
 
+### Which test, when: the AI decides (Ed, 2026-12-29)
+
+Ed should not have to ask for a kind of test, or manage it. Whoever does the work picks from this by what changed and what could go wrong, runs what is independent at the same time, and
+says in a line what was run, what was left out and why. Ask Ed only for what needs the PC for hours, or TypoZen closed.
+
+| Kind | Asks | Use it when | What there is |
+| --- | --- | --- | --- |
+| **Unit** | Does this one part do its job? | A part with clear input and output changed: the Word reader, the text model | `docx-reader-selftest`, `modules-selftest`, `real-files-*` |
+| **System** | Does the whole app work, as a user uses it? | The window, files, tabs, saving or recovery changed | `core-smoke-app`, `app-chaos-fuzz` |
+| **Performance** | Is it as fast as it was? | Typing, opening, drawing, start-up or anything run on every key changed. Compare with the version before, on the same PC and power | `tools/measure/perf-probe`, `source-latency`. **Gap: they only report; no baseline is kept, so a slowdown fails nothing** |
+| **Stress** | What happens at the limits? | Anything that grows with the document, or waits for a disk | The huge file in `app-chaos-fuzz`; the slowed processor and large file in `edit-fuzz-mixed` |
+| **Soak** | Does it still work after hours? | Editing code changed a good deal, or stability is in question | `edit-fuzz-all.mjs 180` for the editor. **Gap: the real app has not been left running for hours, and nothing watches its memory** |
+
+A gap is closed by a step in a test that exists, not a new file (rule 1).
+
 ### Quick installs: random testing by risk (Ed, 2026-12-27)
 
 `tools/Quick-Install.ps1` (x.y.Z only, this PC only) runs random tests aimed at what changed, and installs nothing if they fail:
