@@ -418,6 +418,18 @@
             return spec && joinAcrossLines(documentLines(), spec);
         }
 
+        /** For other programs only: HTML shows a line's first space as nothing and a run of them as one, so those are no-break spaces there. */
+        function showSpacesInHtml(box) {
+            const texts = document.createTreeWalker(box, NodeFilter.SHOW_TEXT);
+            let line = null, after = true, n;
+            while ((n = texts.nextNode())) {
+                if (n.parentElement.closest('pre')) continue;
+                const its = n.parentElement.closest('p, li, h1, h2, h3, h4, h5, h6, blockquote, td, th, .block') || box;
+                if (its !== line) { line = its; after = true; }
+                n.nodeValue = n.nodeValue.replace(/[\s\S]/g, function (c) { const had = after; after = c === ' '; return after && had ? '\u00a0' : c; });
+            }
+        }
+
         /** What the selection puts on the clipboard: { text, html }. The text is Markdown. */
         function selectionForClipboard() {
             const sel = window.getSelection();
@@ -436,6 +448,7 @@
             const within = range.commonAncestorContainer;
             const pre = (within.nodeType === 1 ? within : within.parentElement).closest('#editor pre');
             (pre ? holder.appendChild(document.createElement('pre')) : holder).appendChild(range.cloneContents());
+            showSpacesInHtml(holder);
             out.html = holder.outerHTML;
             return out;
         }
@@ -469,22 +482,11 @@
          * serializer is only for a tail that has marks to keep.
          */
         function tailRangeToMarkdown(tailRange) {
-            // Preview shows edge spaces and runs of them as no-break spaces, and those went into the
-            // file: Enter in "one two  " saved the carried half with two U+00A0 (2026-12-24). As the
-            // line has them where its end is this text, so one that is in the file stays; else spaces.
-            let raw = '';
-            raw = normalizeBlockRaw(readBlockRawSafe(getAncestorBlock(tailRange.startContainer)));
-            const asWritten = function (s) {
-                const plain = String(s).replace(/\u00a0/g, ' ');
-                const end = s.length && s.length <= raw.length ? raw.slice(raw.length - s.length) : '';
-                return end && end.replace(/\u00a0/g, ' ') === plain ? end : plain;
-            };
-            const text = tailRange.toString();
             const box = document.createElement('div');
             box.appendChild(tailRange.cloneContents());
             // At the end of bold the copy starts with an empty <strong>: "****" on the new line.
             dropEmptyMarks(box);
-            if (!box.querySelector('strong,b,em,i,del,s,strike,code,a,img')) return asWritten(text);
+            if (!box.querySelector('strong,b,em,i,del,s,strike,code,a,img')) return tailRange.toString();
             // The clone keeps the block's own wrappers (<h1>, <ul><li>, <blockquote>...), and
             // the tail is a plain new line: take what is inside them.
             let inner = box;
@@ -501,15 +503,7 @@
             const p = document.createElement('p');
             p.innerHTML = inner.innerHTML;
             holder.appendChild(p);
-            const md = blockHtmlToMarkdown(holder);
-            // The serializer drops a line's own leading space; here it is typed text. Read from
-            // the first text node only: the range's text runs straight past an image.
-            // A space at the start of a bold word's rest counts too; one inside code stays in the code.
-            let firstLeaf = inner.firstChild;
-            while (firstLeaf && firstLeaf.nodeType === 1 && firstLeaf.tagName !== 'CODE' && firstLeaf.firstChild) firstLeaf = firstLeaf.firstChild;
-            const firstText = firstLeaf && firstLeaf.nodeType === 3 ? firstLeaf.nodeValue : '';
-            const lead = (firstText.match(/^[ \t ]*/) || [''])[0].replace(/ /g, ' ');
-            return asWritten(lead + String(md == null ? '' : md).replace(/^[ \t]+/, ''));
+            return String(blockHtmlToMarkdown(holder) || '');
         }
 
         /**

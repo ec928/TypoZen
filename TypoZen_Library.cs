@@ -705,20 +705,15 @@ namespace TypoZen
             // A scan part-way through a book writes its cover, so let it stop first. It posts
             // to the UI thread without waiting for it, so this cannot deadlock.
             string cache = CacheDir();
-            BeginTabOp();
-            try
+            OffThread(() =>
             {
-                OffThread(() =>
-                {
-                    if (scan != null) try { scan.Wait(2000); } catch (Exception fine) { Fault.Expected("it may have ended already", fine); }
-                    try { File.Delete(LibraryCatalog.CatalogPath(cache)); }
-                    catch (Exception ex) { LogFault("clear library", ex); }
-                    // Emptied but kept: the folder is mapped as a virtual host for the page.
-                    ExtensionInstaller.Purge(LibraryCatalog.CoverDir(cache), false);
-                    return true;
-                });
-            }
-            finally { EndTabOp(); }
+                if (scan != null) try { scan.Wait(2000); } catch (Exception fine) { Fault.Expected("it may have ended already", fine); }
+                try { File.Delete(LibraryCatalog.CatalogPath(cache)); }
+                catch (Exception ex) { LogFault("clear library", ex); }
+                // Emptied but kept: the folder is mapped as a virtual host for the page.
+                ExtensionInstaller.Purge(LibraryCatalog.CoverDir(cache), false);
+                return true;
+            });
             _libraryBooks = null;
             _libraryBooksFolder = null;
             if (_libraryPageReady)

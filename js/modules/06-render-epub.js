@@ -2431,7 +2431,7 @@
             // A line of only spaces is drawn with them, as it is when they are typed. Drawn empty, the
             // screen and the file did not agree on it, and an edit there put the spaces elsewhere.
             if (!raw.trim()) {
-                block.textContent = String(raw).replace(/ /g, '\u00a0');
+                block.textContent = String(raw);
                 return;
             }
 
@@ -2529,7 +2529,7 @@
                         `<ul class="task-list"><li class="task-list-item">` +
                         `<input type="checkbox" class="task-checkbox" contenteditable="false" ` +
                         `${list.checked ? 'checked ' : ''}/>` +
-                        `<span class="task-text">${text || '&nbsp;'}</span>` +
+                        `<span class="task-text">${text || '<br>'}</span>` +
                         `</li></ul>`;
                     return;
                 }
@@ -2652,19 +2652,6 @@
             // 2. Escape once — quotes included, so nothing below can break out of an attribute.
             res = escapeHtml(res);
 
-            // Spaces are text. HTML shows a line's leading space and a run of spaces as
-            // nothing and one, so a line split just before a space lost it on the next save
-            // (Ed, 2026-09-30). Drawn as no-break spaces they show, as in Notepad, and the
-            // serializer (keepTypedSpaces) keeps them. The last space of a run stays an
-            // ordinary one so the line can still wrap there.
-            // Spaces at the END of a line too, every one of them: there is no wrap to keep
-            // after the last word, and an ordinary space there is one the browser treats as
-            // nothing -- typing next to it deleted it, so "fix. " + Q saved "fix.Q", and a
-            // Markdown line break ("virt.  ") lost a space (2026-11-22).
-            res = res.replace(/^ +/, function (m) { return '&nbsp;'.repeat(m.length); })
-                .replace(/ +$/, function (m) { return '&nbsp;'.repeat(m.length); })
-                .replace(/ {2,}/g, function (m) { return '&nbsp;'.repeat(m.length - 1) + ' '; });
-
             // 3. Images BEFORE links: ![alt](src) also matches the link pattern, and the
             //    link rule used to win, so images rendered as "!" + hyperlink.
             res = res.replace(TZ_MD_IMAGE, function (m, alt, dest) {
@@ -2747,11 +2734,6 @@
             res = res.replace(/\t/g, '<span class="tz-tab">\t</span>');
 
             res = res.replace(/@@TZTAG(\d+)@@/g, function (m, i) { return tagSpans[Number(i)] || ''; });
-            // A space right before an inline image: typing at the end of the word before it
-            // made the browser drop an ordinary one. A no-break space survives, and saves as
-            // a space (keepTypedSpaces).
-            res = res.replace(/ (<img )/g, '&nbsp;$1');
-
             // 5. Restore code spans as literal text.
             res = res.replace(/@@TZCODE(\d+)@@/g, function (m, i) {
                 return '<code>' + escapeHtml(codeSpans[Number(i)] || '') + '</code>';

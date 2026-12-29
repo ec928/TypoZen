@@ -1072,7 +1072,7 @@
             const content = holder.innerHTML;
             const themeEl = document.getElementById('theme-styles');
             const theme = themeEl ? themeEl.innerHTML : '';
-            return `<!DOCTYPE html><html><head><meta charset="utf-8"><title>Exported Document</title><style>${theme} body{padding:40px;max-width:800px;margin:0 auto;background:var(--bg);color:var(--tx);font-family:var(--font);} pre,code{background:var(--code-bg);padding:4px;border-radius:4px;} blockquote{border-left:4px solid var(--accent);padding-left:16px;}</style></head><body>${content}</body></html>`;
+            return `<!DOCTYPE html><html><head><meta charset="utf-8"><title>Exported Document</title><style>${theme} body{padding:40px;max-width:800px;margin:0 auto;background:var(--bg);color:var(--tx);font-family:var(--font);} pre,code{background:var(--code-bg);padding:4px;border-radius:4px;} blockquote{border-left:4px solid var(--accent);padding-left:16px;}${DocumentModel.isBook() ? '' : ' .block{white-space:pre-wrap;}'}</style></head><body>${content}</body></html>`;
         }
 
         tzMark('(page) top-level script evaluated');

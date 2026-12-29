@@ -58,8 +58,8 @@ Quality comes from the design (`architecture.md`, "Design principles"); these ch
 to the change, not everything every time (Ed, 2026-12-24). The full suite had passed 0.33.0 and 0.33.4 with their faults in them; looking at the
 app and random editing found those.
 
-**A release runs basic tests that prove it works, and nothing random** (Ed, 2026-12-29; `docs/testing-strategy.md`). Bugs are hunted, and the reuse
-review is done, between releases:
+**A release runs basic tests that prove it works, and nothing random** (Ed, 2026-12-29; `docs/testing-strategy.md`). The random tests of
+what changed, and the reuse review, are done before it, when the changes are finished:
 
 1. `.\Build_TypoZen.ps1`: compiles, stages `bin/`, and runs the core checks.
 2. `.\tools\Build-Installer.ps1`: runs `node tests\run-gate.mjs --release`, and builds nothing if it fails. If it fails, something basic is broken: fix it and run it again.
@@ -141,7 +141,7 @@ checks, makes the installer, runs it silently, and compares every installed file
 - **Only the last number goes up.** It refuses when x.y in the source is not released yet: a new x or y goes the whole way.
 - **What it leaves out:** the reuse review, and random use of the app unless editing, Word files, or opening, saving and recovery changed
   (`COULD_LOSE_TEXT` in `app-chaos-fuzz.mjs`). That list goes by file, and some saving code is in `TypoZen_App.cs` with everything else: install a
-  change there the full way. Both are done at the next hunt.
+  change there the full way. Both are done before the next release.
 - **A public release after it takes a higher number** than the one installed.
 - **It always ends in a commit to the local `master`** (Ed, 2026-12-28), named with the version and what you say changed. It has to be run on
   `master`, and refuses while there are new files git does not know: `git add` them first.
@@ -195,9 +195,9 @@ must not be shipped; a zip containing it is shipping a stale artefact.
 
 ## 3. Tests
 
-The release check, and the hunt between releases — see [testing-strategy.md](testing-strategy.md). The legacy 155-suite / 41,066-line suite was archived at git tag `archive/legacy-tests-2026-12-27` (Ed, 2026-12-27).
+The release check, and random tests of what changed — see [testing-strategy.md](testing-strategy.md). The legacy 155-suite / 41,066-line suite was archived at git tag `archive/legacy-tests-2026-12-27` (Ed, 2026-12-27).
 
-**Core checks (headless, no window)** — `tests/run-gate.mjs` runs the 8 core checks (`parse-check`, `modules-selftest`, `one-path-selftest`, `docx-reader-selftest`, `real-files-roundtrip-browser`, `real-files-properties-browser`, `key-smoke-browser`, `controls-browser`). `--release` adds the real-app session; `--hunt` is every random test, between releases.
+**Core checks (headless, no window)** — `tests/run-gate.mjs` runs the 8 core checks (`parse-check`, `modules-selftest`, `one-path-selftest`, `docx-reader-selftest`, `real-files-roundtrip-browser`, `real-files-properties-browser`, `key-smoke-browser`, `controls-browser`). `--release` adds the real-app session; `--hunt` is every random test, only when Ed asks for it.
 
 **The real-app session (hidden desktop)** — `core-smoke-app.mjs` (~15 s) and `app-chaos-fuzz.mjs`, covering huge files, odd encodings, book/Word/PDF/image/HTML tabs + Read Aloud, Privacy Mode, and crash recovery. Every real-app run fails automatically on any `FAULT` line in `debug.log`.
 

@@ -45,7 +45,7 @@ namespace TypoZen
         /// with it when the template is prepared for navigation, so a bump here reaches
         /// the file properties and the UI together. Nothing else may hold a copy.
         /// </remarks>
-        internal const string AppVersion = "0.41.2";
+        internal const string AppVersion = "0.41.3";
 
         /// <summary>
         /// Where "Report a problem or suggest a feature" in About goes.
@@ -3063,9 +3063,6 @@ namespace TypoZen
         /// </summary>
         private bool ConfirmOverwriteLoss(DocTab tab, string path, string newText)
         {
-            if (tab == null || string.IsNullOrEmpty(path)) return true;
-            if (!File.Exists(path)) return true;    // nothing to lose
-
             string oldText;
             try
             {
@@ -3280,7 +3277,8 @@ namespace TypoZen
             // A read-only file stays read-only. The atomic write used to swap it aside and
             // put the new text in its place, which saved anyway, dropped the attribute and
             // left the old copy beside it as name.old (2026-11-22).
-            if (IsReadOnlyFile(path))
+            bool fileThere = false;
+            if (OffThread(() => (fileThere = File.Exists(path)) && IsReadOnlyFile(path)))
             {
                 ThemedPrompt.Show(
                     ActiveHostWindow(),
@@ -3298,18 +3296,20 @@ namespace TypoZen
             // files would fire every time, and Windows already asked about overwriting.
             bool overwritingOwnFile = !forceSaveAs &&
                 string.Equals(path, FullPathOr(tab.FilePath), StringComparison.OrdinalIgnoreCase);
-            if (overwritingOwnFile && tab.DiskLength >= 0 && !File.Exists(path))
+            if (overwritingOwnFile && tab.DiskLength >= 0 && !fileThere)
             {
                 if (_autosaving) return false;          // Ctrl+S asks; a pause in typing does not put it back
                 WinForms.DialogResult where;
                 if (!TryDiskPromptStub(out where)) where = ThemedPrompt.ShowChoices(
-                    Path.GetFileName(path) + " is no longer in its folder. It was moved, renamed or deleted outside TypoZen.",
+                    Folders.DriveThere(path)
+                        ? Path.GetFileName(path) + " is no longer in its folder. It was moved, renamed or deleted outside TypoZen."
+                        : "The drive or network folder of " + Path.GetFileName(path) + " is not answering. Your text is still here, unsaved.",
                     "File not found", "Save it here again", "Save as...", "Cancel",
                     WinForms.MessageBoxDefaultButton.Button2);
                 if (where == WinForms.DialogResult.No) return SaveTabNow(tab, true);
                 if (where != WinForms.DialogResult.Yes) return false;
             }
-            if (overwritingOwnFile)
+            if (overwritingOwnFile && fileThere)
             {
                 string ignored;
                 if (EngineDiskTextChanged(tab, path, out ignored))
@@ -3325,7 +3325,7 @@ namespace TypoZen
                     if (overwrite != WinForms.DialogResult.Yes) return false;
                 }
             }
-            if (overwritingOwnFile && !ConfirmOverwriteLoss(tab, path, outText)) return false;
+            if (overwritingOwnFile && fileThere && !ConfirmOverwriteLoss(tab, path, outText)) return false;
             if (overwritingOwnFile && !ConfirmRecoveredSave(tab, outText)) return false;
             bool keepFormat;
             if (!ChooseSaveFormat(tab, outText, out keepFormat)) return false;
@@ -3345,8 +3345,12 @@ namespace TypoZen
             try
             {
                 byte[] asRead = keepFormat ? EncodeAsRead(tab.SourceEncoding, outText) : null;
-                if (asRead != null) SafeFile.Write(path, asRead);
-                else SafeFile.Write(path, outText);
+                OffThread(() =>
+                {
+                    if (asRead != null) SafeFile.Write(path, asRead);
+                    else SafeFile.Write(path, outText);
+                    return true;
+                });
             }
             catch (Exception ex)
             {
@@ -4304,9 +4308,9 @@ namespace TypoZen
 
         private void QueueDiskPathCheck(string path)
         {
-            if (string.IsNullOrEmpty(path)) return;
-            try { path = Path.GetFullPath(path); } catch (Exception fault) { Fault.Report(fault); return; }
-            _pendingDiskChecks.Add(path);
+            // Only a file that is open: another in its folder, written all the time (a download, a log), put the check off for good.
+            if (IndexOfTabPath(path) < 0) return;
+            _pendingDiskChecks.Add(FullPathOr(path));
             if (_diskDebounceTimer == null)
             {
                 _diskDebounceTimer = new DispatcherTimer
@@ -10085,7 +10089,9 @@ namespace TypoZen
         /// save then wrote that mojibake back over the original. ChooseSaveFormat settles
         /// what it is written back as.
         /// </summary>
-        private static string ReadTextFileDetect(string path, out string encodingName)
+        /// <remarks>Every document's text is read here, with the window alive: a file may have to come from OneDrive or a network
+        /// drive first (OffThread).</remarks>
+        private string ReadTextFileDetect(string path, out string encodingName)
         {
             if (IsBookPath(path))
             {
@@ -10101,7 +10107,10 @@ namespace TypoZen
                 return "";
             }
             
-            return DecodeText(File.ReadAllBytes(path), out encodingName);
+            string encoding = null;
+            string text = OffThread(() => DecodeText(File.ReadAllBytes(path), out encoding));
+            encodingName = encoding;
+            return text;
         }
 
         private static string DecodeText(byte[] bytes, out string encodingName)

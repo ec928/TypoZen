@@ -239,9 +239,9 @@
 
         /** The first (or last) place in a line's text, past a task item's checkbox. */
         function lineEdgePoint(block, atEnd) {
-            const tw = document.createTreeWalker(block.querySelector('.task-text') || block, NodeFilter.SHOW_TEXT);
+            const text = block.querySelector('.task-text') || block, tw = document.createTreeWalker(text, NodeFilter.SHOW_TEXT);
             let n = tw.nextNode(), last = n;
-            if (!n) return { node: block, offset: 0 };
+            if (!n) return { node: text, offset: 0 };
             if (!atEnd) return { node: n, offset: 0 };
             while ((n = tw.nextNode())) last = n;
             return { node: last, offset: last.nodeValue.length };

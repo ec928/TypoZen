@@ -55,7 +55,7 @@ try {
     const kb = page.keyboard;
     const chord = async (mods, key) => { for (const m of mods) await kb.down(m); await kb.press(key); for (const m of mods.slice().reverse()) await kb.up(m); };
 
-    // Document and selection, as model line and character. nbsp is how a space at an edge is shown.
+    // Document and selection, as model line and character.
     const read = () => page.evaluate(() => {
         const at = (node, off) => {
             const el = node && (node.nodeType === 1 ? node : node.parentElement);

@@ -168,16 +168,14 @@
             const atEnd = off > vis.length;                   // past a picture there too
             off = Math.max(0, Math.min(off | 0, vis.length));
             endOff = endOff != null ? Math.max(off, Math.min(endOff | 0, vis.length)) : off;
-            const leadSp = (/^[ \t\u00a0]+/.exec(pasted) || [''])[0].replace(/\u00a0/g, ' ');
-            const trailSp = (/[ \t\u00a0]+$/.exec(pasted) || [''])[0].replace(/\u00a0/g, ' ');
+            const leadSp = (/^[ \t]+/.exec(pasted) || [''])[0];
+            const trailSp = (/[ \t]+$/.exec(pasted) || [''])[0];
             // In the middle of a bold that runs through the whole line: put in as words, which take the bold as typing does.
             if (el.querySelector('[data-md-opened-before][data-md-closed-after]')) return null;
             const p = drawnOffPage(pasted);
             const pastedPics = p.querySelectorAll('img').length;
             const pNodes = unwrap(Array.from(p.childNodes));
-            // Rendered, those spaces are no-break spaces: read them as spaces, or each edge
-            // space was added a second time.
-            const pVis = (p.textContent || '').replace(/ /g, ' ');
+            const pVis = p.textContent || '';
             if (leadSp && !pVis.startsWith(leadSp)) pNodes.unshift(document.createTextNode(leadSp));
             if (trailSp && !pVis.endsWith(trailSp)) pNodes.push(document.createTextNode(trailSp));
             const pastedVis = pNodes.map(function (n) { return n.textContent || ''; }).join('');
@@ -224,8 +222,7 @@
             md = blockHtmlToMarkdown(el);
             if (md == null) return null;
             const check = drawnOffPage(String(md), -1, el);
-            const plainSp = function (t) { return String(t || '').replace(/\u00a0/g, ' '); };   // an edge space is drawn as a no-break one
-            if (plainSp(check.textContent) !== plainSp(vis.slice(0, off) + pastedVis + vis.slice(endOff))) return null;
+            if (check.textContent !== vis.slice(0, off) + pastedVis + vis.slice(endOff)) return null;
             // A picture is not in that text: lines pasted after one deleted it.
             if (pics >= 0 && check.querySelectorAll('img').length !== pics + pastedPics) return null;
             return { raw: String(md), addedLength: pastedVis.length };
@@ -294,13 +291,13 @@
             if (md == null) return null;
             md = String(md);
             if (start > 0) md = md.replace(/^[ \t]*(#{1,6}[ \t]+|>[ \t]?|[-*+][ \t]+(?:\[[ xX]?\][ \t]+)?|\d+[.)][ \t]+)/, '');
-            // The serializer drops a line's leading space. Here it is part of what was selected, and
-            // without it the check below failed: " a **b**" copied from mid-line lost its bold.
-            const lead = start > 0 ? /^[ \t\u00a0]*/.exec(want)[0].replace(/\u00a0/g, ' ') : '';
+            // Leading spaces after a marker are not saved. Here they are part of what was selected, unless they are inside a mark (` run`).
+            const lead = start > 0 ? /^[ \t]*/.exec(want)[0] : '';
             if (lead) md = md.replace(/^[ \t]+/, '');
             const check = drawnOffPage(md, -1, el);
             if (pics && check.querySelectorAll('img').length !== kept) return null;
-            return sameVisibleText(check.textContent, want.slice(lead.length)) ? lead + md : null;
+            if (check.textContent === want) return md;
+            return lead && check.textContent === want.slice(lead.length) ? lead + md : null;
         }
 
         /** The same for a part of one table cell; null when it is not in one, or the cell does not read the same as a line (<br>). */
@@ -314,7 +311,7 @@
             if (!cell) return null;
             const line = document.createElement('div');
             renderBlockPreview(line, cell);
-            return sameVisibleText(line.textContent, at.el.textContent) ? partialLineMarkdown(cell, start - at.start, end - at.start) : null;
+            return line.textContent === at.el.textContent ? partialLineMarkdown(cell, start - at.start, end - at.start) : null;
         }
 
         // ---- Deleting across a table or code block edge (0.20.9, Ed: "like normal apps") ----
@@ -324,18 +321,6 @@
         // outside is deleted, rows wholly inside the selection go, and the row where the
         // selection ends keeps its shape with the selected cells emptied. Same here, and the
         // same for a code block (only its selected code goes). The two ends stay two blocks.
-
-        /**
-         * Do two visible texts read the same? Preview draws leading spaces, runs and (since
-         * 0.21.34) trailing spaces as no-break spaces, so a line re-rendered from pieces can
-         * hold U+00A0 where the pieces hold a space, or the other way round. Comparing them
-         * raw failed the check, and the caller fell back to joining plain text: typing over
-         * a selection from "One |two" into the next heading dropped the "## " (2026-11-22).
-         */
-        function sameVisibleText(a, b) {
-            const n = function (s) { return String(s || '').replace(/ /g, ' '); };
-            return n(a) === n(b);
-        }
 
         /** One end of a delete inside a fenced code block: keep the fence, cut its code. */
         function trimFenceAt(raw, off, side) {
@@ -430,7 +415,7 @@
                 md0 = blockHtmlToMarkdown(f);
                 if (md0 == null) return null;
                 const check0 = drawnOffPage(String(md0), -1, f);
-                return sameVisibleText(check0.textContent, suffix) && check0.querySelectorAll('img').length === after ? String(md0) : null;
+                return check0.textContent === suffix && check0.querySelectorAll('img').length === after ? String(md0) : null;
             }
 
             // A: keep what is before the caret.
@@ -477,7 +462,7 @@
             if (md == null) return null;
             // The words must be exactly what the reader kept; otherwise do not trust the marks.
             const check = drawnOffPage(String(md), -1, a);
-            if (!sameVisibleText(check.textContent, prefix + suffix) || check.querySelectorAll('img').length !== aPics + after) return null;
+            if (check.textContent !== prefix + suffix || check.querySelectorAll('img').length !== aPics + after) return null;
             return String(md);
         }
 
@@ -487,7 +472,7 @@
          */
         function joinAcrossLines(lines, spec) {
             const from = spec.fromIdx, to = spec.toIdx, suffix = String(spec.suffix || '');
-            // Only spaces, or a bullet with only spaces, are drawn with no-break ones: as the file has them.
+            // Only spaces, or a bullet with only spaces: as the file has them.
             const words = lines[from].trim() ? lineParts(lines[from]).body : lines[from];
             const prefix = words.trim() ? String(spec.prefix || '') : words.slice(0, String(spec.prefix || '').length);
             const first = lines[from], last = lines[to], aPics = spec.headPics, fPics = spec.tailPics;

@@ -41,6 +41,8 @@ const OWNERS = [
         ['02-layout.js', '02c-marks.js', '07-stats-host.js', '09-speech.js']],
     [page, 'draws bold that runs on over lines', /setAttribute\('data-md-(?:opened-before|closed-after)'/, ['06-render-epub.js', '05a-edit.js' /* cut in two */]],
     [page, 'finds a line\'s element on the page', /querySelector\('[^']*\.block\[data-model-index="'/, ['02-layout.js']],
+    [page, 'draws or takes out no-break spaces (a space on the page is a space: white-space: pre-wrap)', /\\u00a0|&nbsp;|\\xa0/i,
+        ['05a-edit.js' /* HTML for other programs */, '05d-paste.js' /* HTML from them */, '05c-tables.js', '04d-selection.js' /* is it blank? */, '06-render-epub.js' /* books */]],
     // The keyboard and the layout (docs/architecture.md, "The keyboard and the layout: one owner each")
     [page, 'gives or takes the keyboard', /\.(?:focus|blur)\(/, ['04f-keyboard.js', '01a-source.js' /* Source's own editor */]],
     [page, 'changes the layout', /\bstate\.(?:mode|columns|pageAdvance) = |'two-col-layout'/, ['01-core.js']],
@@ -67,6 +69,7 @@ const OWNERS = [
     [page, 'reads a book', /\bloadBookPayload\(/, ['06-render-epub.js', '03-shell.js' /* the message that asks for it */]],
     [page, 'writes a code block (tzCodeBlock: a fence longer than any in the code)', /\+\s*'\\n```/, []],
     [page, 'takes the title out of a heading (headingTitle)', /replace\(\/\[\*`_\]\/g/, []],
+    [shell, 'reads a document off the disk itself (ReadTextFileDetect: off the window\'s thread)', /DecodeText\(File\./, ['TypoZen_App.cs' /* ReadTextFileDetect */]],
     [shell, 'asks whether a drive answers (Folders.DriveThere: one that is away takes many seconds)', /Directory\.Exists\(Path\.GetPathRoot/, []],
     [shell, 'reads the book\'s own lists (ReadXml: "opf:item" and href=\'x\' are as good)', /ReadEntry\(zip, (?!path\)|href|kv\.|Join\(opfDir, (?:href|kv\.))/, []],
     [shell, 'names a part of a Word file (PartOf: the document says where it is)', /ReadPart\((?:ctx\.Z|z)ip, "word/, []],

@@ -319,14 +319,6 @@
          *  new line until something follows it, so a placeholder <br> (the browser's own kind, saved as
          *  nothing) holds the empty line for the caret. */
         function insertCellBreak(range) {
-            // A space beside a break is one the browser does not show, and Backspace over the break took
-            // it too. As a no-break space it shows, and it saves as the space it was.
-            const text = range.startContainer, o = range.startOffset;
-            if (text.nodeType === 3) {
-                text.nodeValue = text.nodeValue.slice(0, o).replace(/ $/, '\u00a0') + text.nodeValue.slice(o).replace(/^ /, '\u00a0');
-                range.setStart(text, o);
-                range.collapse(true);
-            }
             const br = document.createElement('br');
             br.setAttribute('data-md-br', '<br>');
             range.insertNode(br);

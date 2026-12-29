@@ -352,15 +352,14 @@ namespace TypoZen
         {
             if (string.IsNullOrWhiteSpace(path)) return;
             path = path.Trim().Trim('"');
-            if (!File.Exists(path))
-            {
-                TellOpenFailed("File not found:\n" + path);
-                return;
-            }
             path = FullPathOr(path);
             if (WaitsItsTurn(path.ToUpperInvariant(), () => LoadFileFromPath(path, forceEditorText))) return;
             BeginTabOp();
-            try { OpenInTab(path, forceEditorText); }
+            try
+            {
+                if (OffThread(() => File.Exists(path))) OpenInTab(path, forceEditorText);
+                else TellOpenFailed((Folders.DriveThere(path) ? "File not found:\n" : "The drive or network folder is not answering:\n") + path);
+            }
             catch (Exception ex) { TellOpenFailed("Could not open " + Path.GetFileName(path) + ":\n\n" + ex.Message); }
             finally { EndTabOp(); }
         }
@@ -393,7 +392,7 @@ namespace TypoZen
             string text = null, encoding = null, book = null;
             if (kind == DocKind.Engine)
             {
-                text = OffThread(() => { string enc; string got = ReadTextFileDetect(path, out enc); encoding = enc; return got; });
+                text = ReadTextFileDetect(path, out encoding);
                 if (!OpenDespiteNulls(path, text)) return;
                 // Typed in while it was read, or just before: asked of the page, which is then held until this is done.
                 if (onScreen && !TakeActiveTab(LeaveTimeoutMs)) { NotifyEditorSyncFailedForTabOp(); return; }
@@ -673,17 +672,26 @@ namespace TypoZen
         }
 
         /// <summary>
-        /// Something slow (a big book, a file OneDrive has to fetch), waited for with the window alive. Within a tab operation,
-        /// so that no other tab comes up meanwhile.
+        /// Something slow (a big book, a file OneDrive has to fetch), waited for with the window alive. It is a tab operation, so
+        /// that no other tab comes up meanwhile, nor does the window close. What is done in a moment is waited for here, as
+        /// nearly every file is; what is not done in two seconds is said.
         /// </summary>
         private T OffThread<T>(Func<T> work)
         {
             var job = Task.Run(work);
-            if (!job.IsCompleted)
+            if (Task.WaitAny(new Task[] { job }, 30) < 0)
             {
                 var frame = new DispatcherFrame();
-                job.ContinueWith(t => Dispatcher.BeginInvoke(new Action(() => frame.Continue = false), DispatcherPriority.Send), TaskScheduler.Default);
-                Dispatcher.PushFrame(frame);
+                var say = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2) };
+                say.Tick += (s, e) => ShowStatusNote("Waiting for a file. It may be in OneDrive or on a network drive...", 2500);
+                BeginTabOp();
+                try
+                {
+                    say.Start();
+                    job.ContinueWith(t => Dispatcher.BeginInvoke(new Action(() => frame.Continue = false), DispatcherPriority.Send), TaskScheduler.Default);
+                    Dispatcher.PushFrame(frame);
+                }
+                finally { say.Stop(); EndTabOp(); }
             }
             return job.GetAwaiter().GetResult();
         }

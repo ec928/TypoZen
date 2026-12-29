@@ -77,6 +77,24 @@ Books, PDFs and Reader are not checked.
 
 ## Fixed / mitigated (kept briefly so regressions are recognized)
 
+### Spaces lost, again and again -- **fixed at the cause** (0.41.3)
+
+HTML draws a run of spaces as one and drops one at an edge, so extra spaces were put on the page as no-break spaces, and about twenty places in the
+code swapped them back. Whichever place was missed lost or changed spaces, and each report was fixed in its own place. The last one: a letter typed between two
+spaces in `` `code` `` lost one of them. The page now shows a space as a space (`white-space: pre-wrap`), and the swapping is gone
+(`architecture.md`, "Editing: one path"). A no-break space in the file stays one. `key-smoke`, in every build, types and deletes at every place in lines full of spaces.
+
+### The window froze while a file was slow to come -- **fixed** (0.41.3)
+
+A file that was only in OneDrive, or on a slow network drive, was read and written by the window itself when saving, reloading, starting up and closing. Measured with a
+file held back 3 seconds at each opening: 9 seconds frozen on saving in 0.41.2, under 0.1 now. Every document is read by `ReadTextFileDetect`, which waits with the window alive (`OffThread`);
+after two seconds the status bar says what is being waited for. A save to a drive that is away says so, and the text stays unsaved.
+- **A file changed by another program was not noticed** while anything else in its folder was being written all the time (a download, a log).
+
+### A letter typed at the start of a table cell after Undo was lost -- **fixed** (0.41.3)
+
+Undo put the cursor between two cells, where nothing can be typed. `locateOffsetInBlock` gives a place in the next cell. `key-smoke`
+
 ### PageDown onto a table, then a letter: it went to the line below the table -- **fixed** (0.33.9)
 
 The caret came down beside the cells, where a letter goes to the line under the table. It goes to the nearest cell on screen now. It depended on

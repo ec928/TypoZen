@@ -160,7 +160,7 @@
             if (raw != null) return '';                    // a real empty line
             if (focusedHere) return normalizeBlockRaw(serializeBlockDomToRaw(block));
             // textContent, never innerText: that has the hint the page draws in an empty document (CSS ::before).
-            const fromDom = String(block.textContent || '').replace(/\u00a0/g, ' ');
+            const fromDom = String(block.textContent || '');
             return fromDom.trim() ? normalizeBlockRaw(fromDom) : '';
         }
 
@@ -196,7 +196,7 @@
             if (fromGet != null && String(fromGet).trim()) return coerceBlockRaw(fromGet);
             const fromMd = blockHtmlToMarkdown(block);
             if (fromMd != null && String(fromMd).trim()) return coerceBlockRaw(fromMd);
-            const fromText = (block.innerText || block.textContent || '').replace(/\u00a0/g, ' ');
+            const fromText = block.innerText || block.textContent || '';
             if (String(fromText).trim()) return coerceBlockRaw(fromText);
             return coerceBlockRaw(attr != null ? attr : '');
         }
@@ -219,8 +219,10 @@
                 if (hit) return;
                 if (node.nodeType === Node.TEXT_NODE) {
                     const len = node.nodeValue.length;
-                    if (currentOffset + len >= targetOffset) {
-                        hit = { node: node, offset: targetOffset - currentOffset, before: false };
+                    // Between two cells of a table nothing can be typed: the place is in the next one. After Undo at the start of a
+                    // cell, the next letter was lost (2026-12-29).
+                    if (currentOffset + len >= targetOffset && !/^(?:TABLE|THEAD|TBODY|TFOOT|TR)$/.test(node.parentNode.nodeName)) {
+                        hit = { node: node, offset: Math.max(0, targetOffset - currentOffset), before: false };
                     } else {
                         currentOffset += len;
                     }
@@ -230,6 +232,8 @@
                 } else if (node.nodeName === 'BR') {
                     // No character of its own: neither textContent nor a range's text, which offsets are counted in, has one.
                     if (currentOffset >= targetOffset) hit = { node: node, offset: 0, before: true };
+                } else if (/^T[DH]$/.test(node.nodeName) && !node.firstChild) {
+                    if (currentOffset >= targetOffset) hit = { node: node, offset: 0, before: false };
                 } else {
                     for (let i = 0; i < node.childNodes.length; i++) {
                         walk(node.childNodes[i]);
@@ -340,18 +344,11 @@
          * a position in the other; an edit inside the part they disagree on takes `after`.
          */
         function applyEditToRaw(raw, before, after) {
-            // A no-break space in the line comes back from the screen as a space (the rebuild
-            // turns them all to spaces, because Chromium puts them in as you type a run of
-            // spaces). One character for one, so positions still agree there: count it as the
-            // same character. Otherwise an edit between two of them saved the line "as shown",
-            // every no-break space in it a space (text pasted from Word or a web page; 190
-            // lines in 22 of a real user's files, 2026-12-08).
-            const sameCh = function (r, b) { return r === b || (r === '\u00A0' && b === ' '); };
             let same = 0;
-            while (same < raw.length && same < before.length && sameCh(raw[same], before[same])) same++;
+            while (same < raw.length && same < before.length && raw[same] === before[same]) same++;
             let sameEnd = 0;
             while (sameEnd < raw.length - same && sameEnd < before.length - same
-                && sameCh(raw[raw.length - 1 - sameEnd], before[before.length - 1 - sameEnd])) sameEnd++;
+                && raw[raw.length - 1 - sameEnd] === before[before.length - 1 - sameEnd]) sameEnd++;
             let from = 0;
             while (from < before.length && from < after.length && before[from] === after[from]) from++;
             let tail = 0;
@@ -414,25 +411,21 @@
             function keptSource(node, name) {
                 return tzDecodeUrl(node.getAttribute(name) || '', '');
             }
-            function inlineNodeToMarkdown(node, keepBr) {
+            function inlineNodeToMarkdown(node) {
                 if (!node) return '';
-                if (node.nodeType === 3) {
-                    // No-break spaces are kept here and become spaces in keepTypedSpaces,
-                    // after the collapse: they are the spaces a person typed.
-                    return String(node.nodeValue || '');
-                }
+                if (node.nodeType === 3) return String(node.nodeValue || '');
                 if (node.nodeType !== 1) return '';
                 const tag = (node.tagName || '').toLowerCase();
                 // A line break in a table cell (tableCellInline, Shift+Enter) saves as the tag it
                 // was written as. Other <br>s are the browser's own placeholders.
                 if (tag === 'br' && node.getAttribute && node.getAttribute('data-md-br')) return node.getAttribute('data-md-br');
                 // Chrome puts one before a picture when the words before it are deleted.
-                if (tag === 'br' && !keepBr && node.nextSibling && node.nextSibling.nodeName === 'IMG') return '';
-                if (tag === 'br') return keepBr ? '\n' : ' ';
+                if (tag === 'br' && node.nextSibling && node.nextSibling.nodeName === 'IMG') return '';
+                if (tag === 'br') return '\n';         // onOneLine
                 let inner = '';
                 const kids = node.childNodes;
                 for (let k = 0; k < kids.length; k++) {
-                    inner += inlineNodeToMarkdown(kids[k], keepBr);
+                    inner += inlineNodeToMarkdown(kids[k]);
                 }
                 // Only a space left in it, after Space over a whole bold word: "****" went into the file.
                 if (/^(?:del|s|strike|strong|b|em|i)$/.test(tag) && !inner.trim()) return inner;
@@ -449,8 +442,7 @@
                     if (node.parentElement && (node.parentElement.tagName || '').toLowerCase() === 'pre') {
                         return inner;
                     }
-                    // Spaces in code are literal, so they go through keepTypedSpaces as typed ones.
-                    return '`' + inner.replace(/ /g, ' ') + '`';
+                    return '`' + inner + '`';
                 }
                 if (tag === 'a') {
                     // A destination safeUrl refused: shown as text, its source kept here.
@@ -468,36 +460,19 @@
                 }
                 return inner;
             }
-            /**
-             * Plain text of a block as the person typed it.
-             *
-             * Ordinary spaces in the DOM collapse as HTML shows them, and a line's own
-             * leading one is dropped; a trailing one is kept (a pasted "quick " lost its
-             * space at the end of a line, where Source keeps it). Spaces that were TYPED are no-break
-             * spaces -- Chromium writes a typed leading space or a second space that way, and
-             * parseInline renders a stored leading space or run of spaces that way -- so they
-             * survive, and only then become ordinary spaces. A tab is typed text and stays.
-             * This used to turn no-break spaces into spaces first and collapse and trim
-             * after: Enter just before a space lost the space ("X" + " brown" saved as
-             * "Xbrown", Ed, 2026-09-30), and a double space typed in Preview saved as one.
-             */
-            function keepTypedSpaces(text, keepBreaks) {
-                let s = String(text || '').replace(/\r\n/g, '\n');
-                if (!keepBreaks) s = s.replace(/\n+/g, ' ');
-                return s
-                    .replace(/ +/g, ' ')
-                    .replace(keepBreaks ? /^ +/gm : /^ +/, '')
-                    .replace(/ /g, ' ');
+            /** A line break the browser put in a line is a space between words, and nothing at an end. Every space is as typed. */
+            function onOneLine(text) {
+                return String(text || '').replace(/\r/g, '').replace(/^\n+|\n+$/g, '').replace(/ ?\n+ ?/g, ' ');
             }
             // Serialize an element's content with nested marks intact (not innerText).
-            function childInlineMd(el, keepBr) {
+            function childInlineMd(el) {
                 if (!el) return '';
                 let out = '';
                 const kids = el.childNodes;
                 for (let k = 0; k < kids.length; k++) {
-                    out += inlineNodeToMarkdown(kids[k], keepBr);
+                    out += inlineNodeToMarkdown(kids[k]);
                 }
-                return keepTypedSpaces(out, keepBr);
+                return onOneLine(out);
             }
             // data-src holds the path the author wrote; src may have been rewritten onto
             // the https://docfolder/ virtual host purely for display.
@@ -565,7 +540,7 @@
                 const was = String(block.getAttribute('data-raw') || '').match(/\[!(\w+)\]/);
                 const kind = was && was[1].toLowerCase() === type ? was[1] : type.toUpperCase();
                 const titleEl = alertEl.querySelector('.tz-alert-title');
-                const title = titleEl ? keepTypedSpaces(childInlineMd(titleEl)).trim() : '';
+                const title = titleEl ? childInlineMd(titleEl).trim() : '';
                 const custom = title && title.toLowerCase() !== type ? ' ' + title : '';
                 return coerceBlockRaw('> [!' + kind + ']' + custom);
             }
@@ -577,7 +552,7 @@
              * Use the first meaningful child only; body newlines → spaces.
              */
             function childText(el) {
-                return keepTypedSpaces(el.innerText || el.textContent || '');
+                return onOneLine(el.innerText || el.textContent);
             }
 
             function firstMeaningfulChild(root) {

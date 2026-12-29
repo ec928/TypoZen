@@ -4,7 +4,7 @@
  *   node tests/run-gate.mjs                   # core checks, no window
  *   node tests/run-gate.mjs --release         # basic tests that prove TypoZen works: the core checks, then the real app on a
  *                                             #   hidden desktop. Nothing random. Build-Installer.ps1 runs it
- *   node tests/run-gate.mjs --hunt            # between releases: every random test, about half an hour. It never stops at a
+ *   node tests/run-gate.mjs --hunt            # only when Ed asks: every random test, about half an hour. It never stops at a
  *                                             #   fault: all are listed at the end, to be fixed in one go
  *   node tests/run-gate.mjs --only "controls|docx"
  *   RUN_APP_E2E=1 node tests/run-gate.mjs     # the same as --release

@@ -33,6 +33,7 @@ group('The worst keys', { width: 1100, host: true }, async ({ page, ok, same }) 
         ['Delete stops at a code block', 'A\n\n```\nx\n```', 'A', true, ['Delete', 'Delete'], 'A\n```\nx\n```'],
         ['Delete stops at a table', TABLE, 'A', true, ['Delete', 'Delete'], 'A\n| h1 | h2 |\n|---|---|\n| c1 | c2 |\n\nZ'],
         ['a table edit changes that cell', TABLE, 'c1', true, ['x'], 'A\n\n| h1 | h2 |\n|---|---|\n| c1x | c2 |\n\nZ'],
+        ['Undo at the start of a cell: the next letter lands', TABLE, 'c2', false, ['Q', 'UNDO', 'Y'], TABLE.replace('c2', 'Yc2')],
         ['ArrowDown off the last row types under the table', '| h1 | h2 |\n|---|---|\n| c1 | c2 |', 'c1', true, ['ArrowDown', 'Y'], '| h1 | h2 |\n|---|---|\n| c1 | c2 |\nY'],
         ['typing keeps a titled link', 'A\n\nalpha [t](https://e.com "T") omega', 'alpha', true, ['Q'], 'A\n\nalphaQ [t](https://e.com "T") omega'],
         ['typing keeps a titled image', 'A\n\nalpha ![p](a.png "T") omega', 'alpha', true, ['Q'], 'A\n\nalphaQ ![p](a.png "T") omega'],
@@ -103,6 +104,49 @@ group('The worst keys', { width: 1100, host: true }, async ({ page, ok, same }) 
         const got = await answer(want);
         same(name, got, want);
     }
+
+    // Spaces: a letter typed, and one deleted, at every place in lines full of them. The line changes by that one character, in the
+    // file and on screen. They were lost some way or other every month, in a place that no case above was about (2026-12-29).
+    const SPACED = ['  a  b  ', '**a  b**  c', 'x `a  b` y', '[a  b](u.md)  c', '- [ ] a  b', '| a  b | `c  d` |\n| --- | --- |'];
+    const wrong = []; let tried = 0;
+    for (const line of SPACED) {
+        const put = (at) => page.evaluate((l, o) => {
+            loadMarkdownContent('A\n\n' + l + '\n\nZ');
+            const el = editor.querySelector('.block[data-model-index="2"]'), p = pointForOffset(el, o);
+            keyboardToText(); selectPoint(p.node, p.offset);
+            return { shown: el.textContent, at: currentSelection().f };
+        }, line, at);
+        const length = (await put(0)).shown.length;
+        for (let at = 0; at <= length; at++) {
+            for (const key of ['q', 'Backspace']) {
+                const was = await put(at);
+                const want = key === 'q' ? was.shown.slice(0, at) + 'q' + was.shown.slice(at) : was.shown.slice(0, at - 1) + was.shown.slice(at);
+                if (was.at.index !== 2 || was.at.offset !== at || want === was.shown || (key !== 'q' && !/[^\n]/.test(was.shown[at - 1] || '\n'))) continue;
+                // A cell keeps no space at its ends, as Markdown has it, and there is no place between two cells.
+                if (line[0] === '|' && (/\n | (?:\n|$)/.test(want) || (key === 'q' && !/[^\n]/.test((was.shown[at - 1] || '\n') + (was.shown[at] || '\n'))))) continue;
+                tried++;
+                await page.keyboard.press(key);
+                const now = await page.evaluate(() => new Promise(r => requestAnimationFrame(() => r({
+                    raw: DocumentModel.blocks[2].raw, shown: editor.querySelector('.block[data-model-index="2"]').textContent, saved: drawnOffPage(DocumentModel.blocks[2].raw).textContent }))));
+                if (now.shown !== want || now.saved !== want) wrong.push(JSON.stringify(line) + ' at ' + at + ', ' + key + ': ' + JSON.stringify(now.raw));
+            }
+        }
+    }
+    // And every part of such a line that can be selected: as Markdown it draws those very characters. Copy, cut and a delete that
+    // ends in another line are made of it; without it, they fall back to bare words.
+    const parts = await page.evaluate((lines) => {
+        const out = [];
+        for (const raw of lines) {
+            const shown = drawnOffPage(raw).textContent;
+            for (let from = 0; from < shown.length; from++) for (let to = from + 1; to <= shown.length; to++) {
+                const md = partialLineMarkdown(raw, from, to);
+                if (md == null || drawnOffPage(md).textContent !== shown.slice(from, to)) out.push(JSON.stringify(raw) + ' ' + from + '-' + to + ': ' + JSON.stringify(md));
+            }
+        }
+        return out;
+    }, ['   see [guide](http://a.b/c) and  more', '\tin  **bo  ld**', 'Run `npm run  build` now', '[the user guide](u.md)  x', '  a  b  ']);
+    ok(!parts.length, 'every part of a line with spaces is itself as Markdown', parts.length + ' are not: ' + parts.slice(0, 6).join('; '));
+    ok(tried > 70 && !wrong.length, tried + ' keys beside spaces changed that one character', wrong.length + ' did not: ' + wrong.slice(0, 6).join('; '));
 });
 
 await finish();

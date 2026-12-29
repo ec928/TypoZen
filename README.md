@@ -801,7 +801,7 @@ node tests\run-gate.mjs
 # Before a release: the core checks, and the real app on a hidden desktop (3 minutes at most)
 node tests\run-gate.mjs --release
 
-# Between releases: random testing, to find bugs (about 30 minutes)
+# Every random test (about 30 minutes); not part of a normal release
 node tests\run-gate.mjs --hunt
 ```
 

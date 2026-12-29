@@ -18,15 +18,15 @@ Each is a class of defect: fixed everywhere, the old way deleted, and refused by
 4. **Marks drawn only for the screen got into the text.** Bold that runs on over lines says so on the bold words, and no ** is added and taken off.
    Deleting one bold phrase on such a line took another word's mark in 0.41.1.
 
-**The plan to a stable app:** (1) no new features; (2) fix these four causes; (3) hunt without stopping, then fix what it found by cause, in one go;
-(4) repeat 3 until a full hunt finds nothing that loses text or freezes the app; (5) Ed uses that exact build for a day or two; (6) release it, basic
-tests only. Then features again, in small batches, each followed by its own hunt.
+**The plan to a stable app was changed (Ed, 2026-12-29):** no more hunts of the whole app, and no rewrite. What Ed runs into is fixed, and anything
+that loses text or freezes the app; the random tests are run on what changed (`testing-strategy.md`, rule 4). The rewrite that was proposed is rejected, with the reasons, in
+`proposal-root-cause-fixes.md`.
 
-## The first two full hunts (2026-12-29) -- **fixed**, 0.41.2; there was no third (Ed: the cost)
+## The two full hunts (2026-12-29) -- **faults fixed** in 0.41.2; no more are planned
 
-**Where this stands:** hunt 1 found 51 defects, hunt 2 about 54 (50 by seven agents reading, 4 by the random tests), nearly all old. Two agents
-then checked the fixes of hunt 2 and found 20 more points, some of them made by the fixes; those are fixed too, and that last batch was tested and not read again. Next: Ed
-uses this build for a day or two. **Two hunts found as much each, so the app is better and not yet proven stable:** the next hunt is still to be done.
+Hunt 1 found 51 defects, hunt 2 about 54 (50 by seven agents reading, 4 by the random tests), nearly all old. Two agents then checked the fixes of hunt 2 and found
+20 more points, some of them made by the fixes; those are fixed too, and that last batch was tested and not read again. **The faults listed were fixed. The groups below
+are broad, so other faults of the same kind may still turn up; that is accepted.** The number found says little about how stable the app is.
 
 What hunt 2 and its check added to the causes below:
 - **A place in a line is characters and pictures.** Characters cannot say which side of a picture it is, and pasting after one took it. `pointForOffset` takes both.
@@ -35,19 +35,18 @@ What hunt 2 and its check added to the causes below:
 
 Left from hunt 2, none known to lose text: reading progress in the Library is kept by exact path, so a moved book starts again; the marks on a PDF are
 dropped at a change of theme if they could not be written; Next pressed just as a sentence ends; Pause just as a Windows voice ends;
-`SweepAbandonedLoadDirs` may delete the folder of another running copy left idle for an hour. Twice in a random run a page did not answer for some
-minutes (seed 689683); the same run passed on both tries after, once under the same load. The cause is not known; `app-chaos-fuzz` now says which page and after what.
+`SweepAbandonedLoadDirs` may delete the folder of another running copy left idle for an hour. **A page that did not answer the test for three minutes, twice
+(seed 689683) -- not pursued (2026-12-29).** Four replays of the same run went through, two of them on 0.41.3. What was seen is the test's own link timing out, in a run that crashes a page on
+purpose; no window was seen frozen. The one suspect in the app, the loop that lays out Word's pages, lets the page answer at every step. If it comes back, `app-chaos-fuzz` says which page and after what.
 
 Left from it, none known to lose text:
-- Slow file reads still on the window's thread, felt with a drive away or a file only in OneDrive: `LoadTabFromDisk`, `ConfirmOverwriteLoss`,
-  `StampTabDiskFromPath`, `EngineDiskTextChanged`. `OffThread` does it, but not while the session is restored (a tab could come up in between).
 - If the page is stuck and answers late, can `tzHoldTyping(true)` arrive after `busy:0` and stop typing until the next change of tab? Needs a try.
 - Word print layout pauses; repaint near a big table; Word content shown as nothing (form fields, equations, SmartArt).
 
 
 The random tests passed for 27 minutes. Seven agents reading the code reported 51 different defects, one of them not so, nearly all old ones. "Real" means tried out or
-traced again in the code; the others are still to be tried. **Each cause is fixed as a class: the design changed, every place moved to it, the old
-way deleted, and `one-path-selftest` refusing it.** Those that lose text or freeze the app come first.
+traced again in the code; the others are still to be tried. The aim was to fix each cause as a class; that
+was not fully reached, and is not being taken further. Those that lose text or freeze the app come first.
 
 1. **A position counted in one drawing of a line and used in another.** Replace changes a hidden link address and not the word marked (real). Bold lands on
    the wrong word after `________` (real). After the caret has left a table, cut, delete and bold hit another cell (real). Copy in bold that runs on
@@ -620,9 +619,8 @@ Options recorded, **no action (Ed, 2026-10-07):**
     Backspace and Cut remove it; Enter adds a line after it (selectionHoldsPicture).
   - Preview lost spaces: Enter just before a space dropped it, a typed double space saved
     as one, and a single-line cut left its HTML unmarked so a pasted "quick " came back
-    "quick". Spaces are now kept as typed (keepTypedSpaces, parseInline draws a leading
-    space or a run of spaces as no-break spaces, and a one-line cut writes the clipboard as
-    Copy does).
+    "quick". Spaces were then drawn as no-break spaces and swapped back (gone since 0.41.3:
+    a space on the page is a space), and a one-line cut writes the clipboard as Copy does.
   - PDF in Pages mode: the page scrubber now works there, and the scroll bar that did
     nothing is hidden while the page is fitted (0.11.3). The corner page indicator numbers
     the PDF's own pages (it showed the hidden document's "1 | 2 / 2") and opens Go to Page;

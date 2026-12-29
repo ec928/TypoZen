@@ -142,8 +142,7 @@
         function rawIndexOfVisible(body, base, shown, inCell) {
             let ix = plainRangeToRawOffsets(body, 0, 0).plainToRaw;
             if (inCell) ix = shownInCell(body, ix);
-            const norm = function (s) { return s.replace(/\u00a0/g, ' '); };
-            const was = norm(ix.map(function (i) { return body.charAt(i); }).join('')), now = norm(shown);
+            const was = ix.map(function (i) { return body.charAt(i); }).join(''), now = shown;
             const n = now.length, k = ix.length, max = Math.min(n, k);
             let pre = 0, post = 0;
             while (pre < max && was.charAt(pre) === now.charAt(pre)) pre++;

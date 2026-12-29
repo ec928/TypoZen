@@ -706,6 +706,9 @@ namespace TypoZen
         private void MsgImagePaste(string msg)
         {
             // image_paste:<ext>:<base64>
+            // After a save still being written: it takes away the pictures its text does not have.
+            DocTab into = ActiveTab();
+            if (WaitsItsTurn(new object(), () => { if (ActiveTab() == into) MsgImagePaste(msg); })) return;
             try
             {
                 string body = msg.Substring(12);

@@ -220,7 +220,7 @@
             // Plain words take the caret's marks, as typing does: the browser puts them in, and the line
             // is drawn again, so Markdown in them shows as what it is.
             if (marked && marked.closest('strong, b')) text = text.replace(/\*\*(.+?)\*\*|__(.+?)__/g, '$1$2');
-            editInPlace(k.block, function () { document.execCommand('insertText', false, withKeptEdgeSpaces(text)); });
+            editInPlace(k.block, function () { document.execCommand('insertText', false, text); });
             const line = lineOnPage(i);
             renderBlockPreview(line, line.getAttribute('data-raw'));
             placeCaret(caret);
@@ -724,20 +724,6 @@
          * Insert plain text like Ctrl+V. Used by the paste event and host menu (paste_text:).
          * One undo step. Source mode inserts at caret; WYSIWYG uses the block paste path.
          */
-        /**
-         * Text for execCommand('insertText') with its spaces kept. Chromium drops an
-         * ordinary space it inserts at the end of a line (a cut "quick " pasted back came
-         * out "quick"). keepTypedSpaces then collapses every remaining ordinary run and
-         * only afterwards turns no-break spaces back into spaces — a second space you
-         * type arrives as a no-break space, so it survives, but a paste is ordinary
-         * spaces, so "go!   [weeping]" was saved and shown as "go! [weeping]".
-         */
-        function withKeptEdgeSpaces(s) {
-            return String(s)
-                .replace(/ {2,}/g, function (m) { return ' '.repeat(m.length); })
-                .replace(/^ | $/g, ' ');
-        }
-
         /** A heading, quote, or list marker with no body. The words live in the other half. */
         function structuralMarkerOnly(md) {
             const s = String(md == null ? '' : md);

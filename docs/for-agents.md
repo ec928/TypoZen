@@ -63,7 +63,7 @@ This step was missing up to 0.33.6: each AI fixed the case in front of it, and n
 did the job. Two checks now stand behind it. `node tests/one-path-selftest.mjs` (every build, every commit)
 fails when a job in its list is done in a second file, or when the same code appears twice.
 `node tests/reuse-review.mjs` lists every function and listener added since the last release: each is
-reviewed when the faults of a hunt are fixed, in `docs/reuse-review.md`. When you put a job on one path, add its owner to the
+reviewed before the next release, in `docs/reuse-review.md`. When you put a job on one path, add its owner to the
 list in `one-path-selftest.mjs`.
 
 **Two more rules for new code (Ed, 2026-12-26):**
@@ -214,13 +214,13 @@ Shell / host: `TypoZen_App.cs`, `TypoZen.xaml`, `EpubReader.cs`, `TypoZen_Launch
 
 ## Tests
 
-The legacy 155-suite / 41,066-line suite was archived at git tag `archive/legacy-tests-2026-12-27` (Ed, 2026-12-27). A release runs basic tests only; bugs are hunted between releases, and the cause of the whole class of defect is fixed, not the case found (`docs/testing-strategy.md`):
+The legacy 155-suite / 41,066-line suite was archived at git tag `archive/legacy-tests-2026-12-27` (Ed, 2026-12-27). A release runs basic tests only; random tests are run on what changed. **No hunts of the whole app and no rewrites for stability unless Ed asks** (`docs/testing-strategy.md`, rule 4):
 
 ```powershell
 node tests\version-smoke.mjs                   # 20s build smoke (exe version, one-path, roundtrip, key-smoke, core-smoke-app)
 node tests\run-gate.mjs                        # lean core checks (~25 s, no window)
 node tests\run-gate.mjs --release              # basic tests that prove it works, 3 min at most (Build-Installer.ps1 runs it)
-node tests\run-gate.mjs --hunt                 # between releases: every random test, ~30 min, never stopping at a fault. Half of a hunt: agents reading the code are the other half
+node tests\run-gate.mjs --hunt                 # only when Ed asks: every random test, ~30 min, never stopping at a fault
 ```
 
 - **A new bug becomes a new move in random editing (`edit-fuzz-mixed.mjs` / `selection-attack.mjs`) or a step in `app-chaos-fuzz.mjs`, never a new file.** Fix the design/owner first (and enforce in `one-path-selftest.mjs` when possible).

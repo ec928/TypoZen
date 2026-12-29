@@ -3,13 +3,13 @@
 **Quality comes from the design; tests check what the design cannot rule out (Ed, 2026-12-26).**
 The 155-suite / 41,066-line legacy test suite was archived at git tag `archive/legacy-tests-2026-12-27` and removed from active `tests/` (Ed, 2026-12-27): 15 full 14-minute runs caught only 4 traceable product faults while random editing found ~30 in a single day, and maintaining 41,000 lines of scripted one-bug tests slowed every iteration.
 
-**A release only proves that TypoZen works; bugs are hunted between releases (Ed, 2026-12-29).** Until 0.41.0 every release was also a random search for
+**A release only proves that TypoZen works. Random tests are run on what changed, before it; the whole app is not hunted for bugs (Ed, 2026-12-29; rule 4).** Until 0.41.0 every release was also a random search for
 bugs, and could only end when a search found nothing.
 
 | | Command | Takes | What it does |
 | --- | --- | --- | --- |
 | **Release** | `node tests\run-gate.mjs --release`, run by `Build-Installer.ps1` | 3 min at most | Basic tests, the same every time, nothing random: the core checks; the real app opens a book, edits and saves a document; a huge file; odd encodings; Word, PDF, picture and web page; Privacy Mode; crash recovery |
-| **Hunt** | `node tests\run-gate.mjs --hunt` | about 30 min | Every random test. It never stops at a fault; all are listed at the end. This is half of a hunt: agents reading the code are the other half (rule 4) |
+| **Hunt** | `node tests\run-gate.mjs --hunt` | about 30 min | Every random test. It never stops at a fault; all are listed at the end. **Only when Ed asks for it** (rule 4) |
 
 ### Quick installs: random testing by risk (Ed, 2026-12-27)
 
@@ -39,7 +39,7 @@ on screen); a loop that only moves about is not a test. Prove a new one on a bui
   - `key-smoke-browser.mjs` & `controls-browser.mjs`
 - **`tools/hooks/pre-commit`** runs only quick checks: `one-path-selftest.mjs` on `.js`/`.cs`, plus `real-files-roundtrip-browser.mjs` and `key-smoke-browser.mjs` on editor code.
 
-### 2. Random editing (the hunt, and quick installs)
+### 2. Random editing (when editing code changed)
 - **`node tests/edit-fuzz-all.mjs [minutes]`** (1 to 5 min by how much editing code changed, 4 parallel lanes, new seeds each run):
   Runs `edit-fuzz.mjs` (plain text model-verified) and `edit-fuzz-mixed.mjs` (large mixed doc with tables, code, lists, images, PageDown/PageUp, Source round-trips, Find, slow-CPU throttling) across `pages` and `scroll`.
 - **`node tests/selection-attack.mjs`** (~50 s, new seed each run):
@@ -47,7 +47,7 @@ on screen); a loop that only moves about is not a test. Prove a new one on a bui
 
 ### 3. Real-app session & packaging (hidden desktop)
 - **`core-smoke-app.mjs`** (~15 s): opens a book, verifies painted text, seeks, verifies hyphenation & justification; opens a doc, edits, saves to disk, verifies clean state and bytes on disk.
-- **`app-chaos-fuzz.mjs`**: huge-file responsiveness, UTF-8 BOM/CRLF & UTF-16 LE save, `.epub`/`.docx`/`.pdf`/`.png`/`.html` + Read Aloud, Privacy Mode toggle, crash recovery: the same every time, for the release check. `--random` is random use alone, for the hunt and quick installs: tabs, layouts, full screen, Find, typing and the Library in any order, checked after each move.
+- **`app-chaos-fuzz.mjs`**: huge-file responsiveness, UTF-8 BOM/CRLF & UTF-16 LE save, `.epub`/`.docx`/`.pdf`/`.png`/`.html` + Read Aloud, Privacy Mode toggle, crash recovery: the same every time, for the release check. `--random` is random use alone, for when code that could lose text changed: tabs, layouts, full screen, Find, typing and the Library in any order, checked after each move.
 - **Installer & MSIX packaging (release time only):**
   - `.\tools\Test-Installer.ps1` (~15 s)
   - `.\tools\Test-Packaged.ps1` + `node tests/packaged-smoke-app.mjs` (before Microsoft Store submission)
@@ -63,20 +63,22 @@ on screen); a loop that only moves about is not a test. Prove a new one on a bui
 3. **Fix everything first, then one final run** (Ed, 2026-12-27; a day was lost to a 13-minute run after every defect). A failed run is a list of
    things to fix: fix them all, with anything related found on the way, trying each fix by itself. Then the final tests, once. Never after each fix.
    0.41.0 broke this two days after it was written: five faults, fixed one at a time with a new run after each, took 2 hours 14 minutes.
-4. **Hunt for bugs between releases: find them, and do NOT stop to fix them. Then fix them in one go** (Ed, 2026-12-29). At least 7 of the 9 faults
-   found around 0.41.0 were already in 0.40.0. When a batch of changes is finished:
-   - **Find, both ways at the same time.** `node tests\run-gate.mjs --hunt`, and agents that read the whole app for defects, old and new, one for
-     each area, fresh (not copies of the session that wrote the code), thinking high: opening, saving and recovery; page to Markdown; editing,
-     clipboard and undo; tabs and late actions; layout, place, Find and Source; Word, ePub, PDF and the Library; crashes, freezes and threads. Tell
-     them the past causes and what the random tests cannot reach (their documents had no bold over two lines, so no length of run would have
-     found that Copy took the wrong letters there). They only report. Every finding is tried out before it is believed; every fault goes in
-     `backlog.md`, with its seed if it has one. No code changes until all of it is in.
-   - **As many agents as the job needs, no more.** The whole app, one agent for each area: only for a hunt between releases. One agent: to check a
-     batch of fixes. None: for a small change, a search or a question. Each area has one agent, and one brief is shared by all, so nothing is read
-     or explained twice. Thinking levels are in `CLAUDE.md`.
-   - **Fix.** Fix the cause of the whole class of defect, not the case that was found: group the list by cause, find every other place the
-     same thing can happen, change the design so that it cannot, delete the old way, and have `one-path-selftest` refuse it. Then the reuse
-     review (`node tests\reuse-review.mjs`), and the final tests once (rule 3).
+4. **No whole-app hunts, and no rewrites for stability** (Ed, 2026-12-29). Two hunts, with seven agents reading the app each time, reported 51 faults and then 50,
+   nearly all old. Their brief was careful, and some of the faults were well worth fixing. But it sent them to unusual cases that the random tests do not reach, and the
+   second time to code the first hunt had not named, and it did not ask how likely a fault is in everyday use. So the number says little about how stable the app
+   is, a second 50 does not mean the first fixes failed, and "hunt until nothing is found" may not end. It took a large share of a week's credits, and Ed noticed no difference. Instead:
+   - **Ask of every finding, before anything else: would a real user do this in normal use, and how often?** Then: how bad is it if it happens? The AI running the
+     work answers this itself, and does not leave it to Ed. Rank by both, and drop the noise. What only happens to somebody trying to break the app (a hundred tab
+     changes in a few seconds) is not fixed, unless it destroys a saved file. Rare but ordinary counts as normal use: a drive that goes away, the PC going to
+     sleep, a file only in OneDrive.
+   - **Fix what a user is likely to meet, and anything in normal use that loses text or freezes the app.** The rest goes in `backlog.md` with how likely it is, and waits there.
+   - **Test what changed.** The quick checks on every build. The random tests in the table above when editing code, or code that could lose text, changed. One
+     read-only agent checks a batch of fixes. Nothing for a small change, a search or a question.
+   - **Fix the cause, at the size of the fault.** Use the function that already does the job, look for the same fault in the other places that do that job, and
+     have `one-path-selftest` refuse the old way where it can. That is not a reason to rework the area round it.
+   - **Measure before calling an area unstable.** Run the same everyday actions on an older version and on this one, at human speed: keys sent faster than a person
+     types, or before the app has taken the new place, give faults that are not there. A rewrite needs such a measured fault, and Ed's yes.
+   - **The whole app is hunted only if Ed asks for it.** Then nothing is fixed until all of it is in, and every finding is tried out before it is believed.
 5. **A release is stopped only by a basic test that fails**, or by a known fault that loses text or freezes the app.
 6. **The commit hook runs only quick checks**, never minutes of tests per commit.
 7. **What is intentionally not automated:** menus, themes, PDF export/OCR, Library covers, and individual voices are checked by using the app (the 60-second pre-submission check in `docs/releasing.md`).

@@ -63,6 +63,7 @@ Every change to the text in Preview takes the same route, in every layout:
 | `EDIT_KEYS` | `05b-keys.js` | The ordered list of key rules, run by one `keydown` and one `beforeinput` listener |
 
 - **A rule decides text, nothing else.** It is given the caret and the lines and returns the new lines and where the caret goes. It does not write `data-raw`, set a selection, record undo or refresh the word count.
+- **A space on the page is a space** (`white-space: pre-wrap` on a document's lines, in `typozen.css`). Until 0.41.3 a run of spaces, or one at an edge, was drawn with no-break spaces, and about twenty places swapped them back. Each place that did not, or did it for a real no-break space, lost or changed spaces: a new report every month. Only HTML for or from another program has them now (`showSpacesInHtml`, the paste code), and books. `one-path-selftest` refuses them anywhere else, and `key-smoke` types and deletes at every place in lines full of spaces.
 - **No new listener for an editing key.** Add a rule to `EDIT_KEYS`. The guards (composing, Source, a dialog has the key) are in the listener, once.
 - **A position is a line and an offset, never a kept element.** A long document redraws its window during an edit, and an element held across it may have left the page.
 - **Typing is the browser's.** Letters, and deletes inside a line, are made by the browser and read back by `readLineBack`. So is an input method (Chinese, Japanese) while it is composing.
@@ -373,7 +374,7 @@ profile of its own; everything else runs in headless Chrome or in Node.
 node tests\version-smoke.mjs        # 20 s, run by every build
 node tests\run-gate.mjs             # the core checks, no window
 node tests\run-gate.mjs --release   # a release's basic tests, 3 minutes at most
-node tests\run-gate.mjs --hunt      # between releases: random testing, about 30 minutes
+node tests\run-gate.mjs --hunt      # only when Ed asks: every random test, about 30 minutes
 ```
 
 The 155 suites there were until 2026-12-27 are at git tag `archive/legacy-tests-2026-12-27`. Documents that name one mean that tag.

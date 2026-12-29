@@ -733,10 +733,10 @@
         /* Word wrap off: lines run long and the pane scrolls sideways. Only where there
            is a sideways to scroll -- see the page-mode override further down. */
         body.nowrap #editor .block { white-space: pre; }
-        /* A code file keeps its indentation in Preview with wrapping on as well: its leading
-           spaces are structure, not typing noise. Long lines still wrap. (setSourceDocExt
-           sets the class; Documents are unaffected.) */
-        body.tz-code-doc:not(.nowrap) #editor .block { white-space: pre-wrap; }
+        /* Spaces are text: every one shows, and one in the page is one in the file. Never draw them as no-break spaces, or
+           collapse them on the way back: that needed care in about twenty places, and one was always missing (2026-12-29).
+           A book's markup collapses them, as its publisher expects. */
+        #editor:not(.book-mode) .block { white-space: pre-wrap; }
         body.nowrap #main-container { overflow-x: auto; }
 
         #editor {
@@ -1041,7 +1041,7 @@
            layout, where nowrap is not corrupting, only useless: an epub has no source whose
            line breaks are worth preserving. Preview on a Markdown file is deliberately not
            included; that file does have real lines, and the setting still means something. */
-        body.nowrap #editor.page-mode .block,
+        body.nowrap #editor.page-mode .block { white-space: pre-wrap; }
         body.nowrap #editor.book-mode .block { white-space: normal; }
 
         /* Paginated code fences wrap instead of scrolling.
