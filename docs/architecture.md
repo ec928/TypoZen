@@ -46,6 +46,11 @@ Checked on 2026-12-26 against current published guidance, which says the same: [
 | Cached staged book URL & clean window snapshots (`TryGetCachedStagedBookUrl`, `CaptureOrReusePicture`, `TypoZen_Documents.cs`, `TypoZen_DetachedTabs.cs`) | Re-reading/re-staging unchanged ePub/Docx JSON on tab switches, and 500 ms synchronous `CapturePreviewAsync` on unchanged cross-window switches | Book URL validates source mtime/size, Privacy Mode hosts, and staged file existence; snapshot reuse validates tab ID, DIP dimensions, theme, zoom, and one-shot `surface_dirty` page interaction events | 0 disk writes on ePub revisit; 0 ms vs up to 500 ms snapshot capture on unchanged window switch (2026-12-28) |
 | Cached `HostPrefs` (`LoadHostPrefs`, `TypoZen_Prefs.cs`) | Re-reading and JSON-parsing `settings.json` on every tab switch | Keyed by `(PrefsPath(), LastWriteTimeUtc.Ticks)` and refreshed in `ChangePrefs()`, so external, test, and Fast Start updates still invalidate immediately | Eliminates full `settings.json` read + regex parse on tab switches (2026-12-28) |
 
+**The rebuild: 0.33.7, marked by 0.40.0 (December 2026).** The same job was being done in several places, and faults were patched one by one until Ed
+stopped it and ordered one path for each job. 45,900 lines came out and 31,900 went in, across 217 files; the app's own code ended about 14,000 lines
+smaller. No AI had flagged the duplication, or that this was more than a minor version. Ed made it 0.40.0. **If a job is being done in a second place,
+stop and tell Ed.**
+
 ### Editing: one path
 Every change to the text in Preview takes the same route, in every layout:
 
