@@ -23,11 +23,19 @@ says in a line what was run, what was left out and why. Ask Ed only for what nee
 | Kind | Asks | Use it when | What there is |
 | --- | --- | --- | --- |
 | **Unit** | Does this one part do its job? | A part with clear input and output changed: the Word reader, the text model | `docx-reader-selftest`, `modules-selftest`, `real-files-*` |
-| **System** | Does the whole app work, as a user uses it? | The window, files, tabs, saving or recovery changed | `core-smoke-app`, `app-chaos-fuzz` |
+| **Integration** | Do two parts agree where they meet? | The messages between window and page, Preview and Source, or the file and what is drawn changed. **Most of TypoZen's faults were here** | `real-files-roundtrip`, the Source round trips in `edit-fuzz-mixed`, `core-smoke-app` |
+| **Functional** | Does the feature do what it is meant to? | A feature is added or changed: its ordinary use, its edges, and what it must refuse | `key-smoke`, `controls`, `selection-attack` |
+| **System** | Does the whole app work? | The window, files, tabs, saving or recovery changed | `core-smoke-app`, `app-chaos-fuzz` |
+| **End-to-end** | Can a user finish a whole job? | A release, or a change that crosses several parts: open, edit, save, close, reopen, and find the same text and place | `core-smoke-app` opens, edits and saves; `app-chaos-fuzz --random` closes and reopens tabs |
+| **Regression** | Does what worked still work? | Every change: the smoke test, and the fuzz tests of what changed | `version-smoke`, `edit-fuzz-all` |
+| **Recovery** | Is the text safe when something breaks? | Saving, recovery or start-up changed: a crash, a full or absent disk, a file changed by another program | Crash recovery in `app-chaos-fuzz` |
+| **Compatibility** | Does it cope with what others make? | Reading or writing a format, or pasting, changed | `real-files-*`, odd encodings in `app-chaos-fuzz` |
+| **Install** | Does it install, upgrade and uninstall cleanly? | The installer, packaging or version changed | `Test-Installer`, `Test-Packaged`, `Verify-Installed` |
 | **Performance** | Is it as fast as it was? | Typing, opening, drawing, start-up or anything run on every key changed. Compare with the version before, on the same PC and power | `tools/measure/perf-probe`, `source-latency`. **Gap: they only report; no baseline is kept, so a slowdown fails nothing** |
 | **Stress** | What happens at the limits? | Anything that grows with the document, or waits for a disk | The huge file in `app-chaos-fuzz`; the slowed processor and large file in `edit-fuzz-mixed` |
 | **Soak** | Does it still work after hours? | Editing code changed a good deal, or stability is in question | `edit-fuzz-all.mjs 180` for the editor. **Gap: the real app has not been left running for hours, and nothing watches its memory** |
 
+These overlap, and one test can serve several. It is a list to think with, not one to tick off: name the way the change could fail, and run what would show it.
 A gap is closed by a step in a test that exists, not a new file (rule 1).
 
 ### Quick installs: random testing by risk (Ed, 2026-12-27)
