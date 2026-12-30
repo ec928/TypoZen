@@ -94,7 +94,7 @@ async function openTabCount(app) {
 /** What each part of the app is made of. A part that changed since this last passed gets most of the moves. */
 const PARTS = {
     word: /^(DocxReader|js\/modules\/11-)/, find: /^js\/modules\/02[abg]-/, type: /^js\/modules\/0[45]/,
-    window: /^(TypoZen_(App|Prefs|Layout|Documents)\.cs|TypoZen\.xaml|js\/modules\/0[23]-)/, library: /^(TypoZen_Library\.cs|js\/library|css\/library)/,
+    window: /^(TypoZen_(App|Prefs|Layout|Documents|DetachedTabs)\.cs|TypoZen\.xaml|js\/modules\/0[23]-)/, library: /^(TypoZen_Library\.cs|js\/library|css\/library)/,
     pdf: /^(TypoZen_Pdf|js\/modules\/10-)/, saving: /^(SafeFile|TypoZen_(Documents|Recovery))\.cs$/,
 };
 /** Where a fault could lose text: a quick install is tested too when one of these changed (tools/Quick-Install.ps1). */
@@ -507,6 +507,61 @@ try {
     await openFile(app, notePath);
     const noteBack = await until(() => app.eval(() => (document.getElementById('editor').innerText || sourceEditor.value || '').includes('Chaos Note')), 8000);
     ok(noteBack, 'switching back to document after Privacy Mode off succeeds');
+
+    // ------------------------------------------------------------------ 4b. EXTERNAL DISK CONFLICT
+    console.log('\n=== 4b. External disk conflict ===');
+    const diskPath = profileFile('disk-conflict-' + seed + '.md');
+    const diskV1 = '# Disk V1\n\nInitial clean text.\n';
+    const diskV2 = '# Disk V2\n\nClean external update.\n';
+    const diskV3 = '# Disk V3\n\nConflicting external update.\n';
+    fs.writeFileSync(diskPath, diskV1, 'utf8');
+    await openFile(app, diskPath);
+    await until(() => app.eval(() => getMarkdownContent().includes('Disk V1')), 8000);
+    fs.writeFileSync(diskPath, diskV2, 'utf8');
+    const autoReloaded = await until(() => app.eval(() => getMarkdownContent().includes('Disk V2')), 8000, 120);
+    ok(autoReloaded, 'clean file modified on disk auto-reloaded');
+    const dirtyTag = 'LOCAL-DIRTY-' + seed;
+    await app.eval((t) => {
+        keyboardToText(); placeCaret({ line: 0, end: true });
+        insertPastedPlainText(' ' + t, false);
+    }, dirtyTag);
+    await until(() => app.eval((t) => getMarkdownContent().includes(t) && getDocumentDirtyFlag() === '1', dirtyTag), 6000, 80);
+    fs.writeFileSync(diskPath, diskV3, 'utf8');
+    await sleep(1200);
+    await app.eval(() => postMsg('debug_detached:wake_main'));
+    await sleep(600);
+    const keptDirty = await app.eval((t) => {
+        const md = getMarkdownContent();
+        return md.includes(t) && !md.includes('Disk V3') && getDocumentDirtyFlag() === '1';
+    }, dirtyTag);
+    ok(keptDirty, 'dirty file modified on disk was NOT silently overwritten');
+
+    // ------------------------------------------------------------------ 4c. DETACHED TAB LIFECYCLE
+    console.log('\n=== 4c. Detached tab lifecycle ===');
+    const detachedCmd = async (arg) => {
+        const ed = await editorPage(app);
+        await ed.evaluate((a) => { window.__tzDetached = null; postMsg('debug_detached:' + a); }, arg);
+        return until(() => ed.evaluate(() => window.__tzDetached), 6000, 60);
+    };
+    const det = await detachedCmd('detach_active');
+    ok(det && det.detached && det.detached.length === 1 && det.detached[0].live, 'active tab detached to its own window and went live');
+    const detTag = 'DETACHED-EDIT-' + seed;
+    await app.eval((t) => {
+        keyboardToText(); placeCaret({ line: 0, end: true });
+        insertPastedPlainText(' ' + t, false);
+    }, detTag);
+    await until(() => app.eval((t) => getMarkdownContent().includes(t), detTag), 5000, 80);
+    const wokeMain = await detachedCmd('wake_main');
+    ok(wokeMain && wokeMain.mainLive, 'waking main window moved surface back to main');
+    const wokeDet = await detachedCmd('wake_detached');
+    ok(wokeDet && wokeDet.detached && wokeDet.detached.length === 1 && wokeDet.detached[0].live, 'waking detached window brought detached tab back live');
+    const redocked = await detachedCmd('redock_first');
+    ok(redocked && redocked.detached && redocked.detached.length === 0 && redocked.mainLive, 'detached tab redocked cleanly into main window');
+    const detSurvived = await until(() => app.eval((t) => getMarkdownContent().includes(t), detTag), 6000, 80);
+    ok(detSurvived, 'edit made while detached survived wake round-trip and redock');
+    // Save before closing session 1 so closeGracefully does not block on Save/Don't Save.
+    await app.eval(() => postMsg('debug_save'));
+    await until(() => app.eval(() => getDocumentDirtyFlag() === '0'), 6000, 80);
 
     // Clean close of session 1 before crash-recovery test
     await app.closeGracefully(10000);

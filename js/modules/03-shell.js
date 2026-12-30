@@ -35,8 +35,6 @@
             stopResuming();
         }
 
-        let _pendingResumeAt = 0;
-
         function scheduleResumeAtBlock(resumeAt) {
             if (!(resumeAt > 0) || _resumeOver) return;
             stopResuming();
@@ -806,36 +804,119 @@
             return spec;
         }
 
+        let _activeOpenSession = null;
+
         /**
-         * A document or a book staged by the host, fetched rather than sent: an omnibus is tens
-         * of megabytes. `put(text, spec)` puts it on the page. Then the reader's place in it.
+         * Single atomic host -> page tab open handler (open_tab:).
+         * Cancels any prior in-flight staged fetch via AbortController, applies the
+         * tab's look/mode/layout in lockstep with the document, then loads marks/caret
+         * and replies load_done|gen=<gen> (or load_failed:<why>|gen=<gen>).
          */
-        function fetchDocument(text, put) {
-            documentLeaving();
-            const spec = loadSpec(text), gen = window.__docGen;
-            const mine = window._isFetching = {};
-            // Another document was sent while this one was on its way: it is not what the tab shows any more.
-            const over = function () {
-                if (window._isFetching === mine) window._isFetching = false;
-                return window.__docGen !== gen;
+        function applyOpenView(p) {
+            if (_pendingViewProfileTimer) { clearTimeout(_pendingViewProfileTimer); _pendingViewProfileTimer = null; }
+            _pendingViewProfile = null;
+            if (p.kind === 'book') {
+                // Keep profile pending so loadBookPayload measures mainContainer before
+                // restyling, holds window resize (dw/dh), and applies cols once.
+                _pendingViewProfile = p.profile || null;
+                return;
+            }
+            if (window.tzPdfActive) window.tzClosePdf();
+            if (DocumentModel.kind === 'epub') {
+                if (editor) editor.innerHTML = '';
+                leaveBookViewForMarkdown();
+                DocumentModel.kind = 'markdown';
+                DocumentModel.partDrawn = false;
+                setLayout({ mode: 'wysiwyg' });
+            }
+            if (p.profile) applyViewProfile(p.profile, p.kind === 'reuse');
+            const next = resolveViewState(currentViewState(), { mode: p.mode, layout: p.layout });
+            if (p.kind === 'reuse') {
+                applyViewState(next);
+            } else {
+                // Fresh open: switch mode/layout on an empty DOM before finishLoadContent mounts,
+                // avoiding reflow/remount of the outgoing document and any stale layout-caret timer.
+                if (editor) editor.innerHTML = '';
+                setLayout({ mode: internalModeFromView(next.mode), columns: next.columns, pages: next.scroll === 'pagination' });
+                syncPaginationClass();
+                applyEditorChromeForMode();
+                setEditorEditable(state.mode === 'wysiwyg');
+            }
+            syncScratchEmpty();
+        }
+
+        function finishOpenTail(p) {
+            loadMarksPayload(p.marks || '');
+            if (p.marks) resolveMarksAfterDocumentLoad();
+            if (p.kind !== 'book') {
+                setTabCaret(p.caret || '');
+                applyTabCaret();
+            }
+            postAboutDocument('load_done', p.gen | 0);
+        }
+
+        function handleOpenTab(text) {
+            const p = JSON.parse(text);
+            if (!p) return;
+            if (_activeOpenSession) {
+                _activeOpenSession.aborted = true;
+                if (_activeOpenSession.ctrl) _activeOpenSession.ctrl.abort();
+            }
+            const session = {
+                gen: p.gen | 0,
+                aborted: false,
+                ctrl: typeof AbortController === 'function' ? new AbortController() : null
             };
-            fetch(spec.url, { cache: 'no-store' })
+            _activeOpenSession = session;
+
+            if (p.kind === 'reuse') {
+                window._isFetching = false;
+                window.__docGen = session.gen;
+                window.__shownGen = session.gen;
+                setSourceDocExt(p.ext || '');
+                applyOpenView(p);
+                if ((p.resumeAt | 0) > 0 && p.resumeAt < DocumentModel.blocks.length)
+                    goToModelBlock(p.resumeAt | 0, { resume: true, noFocus: state.mode !== 'source' });
+                finishOpenTail(p);
+                return;
+            }
+
+            documentLeaving();
+            window.__docGen = session.gen;
+            setSourceDocExt(p.ext || '');
+
+            if (!p.url) {
+                window._isFetching = false;
+                applyOpenView(p);
+                finishLoadContent(p.content || '', !!p.dirty, !!p.plain, p.resumeAt | 0);
+                finishOpenTail(p);
+                return;
+            }
+
+            window._isFetching = session;
+            fetch(p.url, { cache: 'no-store', signal: session.ctrl ? session.ctrl.signal : undefined })
                 .then(function (r) {
                     if (!r.ok) throw new Error('fetch ' + r.status);
                     return r.text();
                 })
-                .then(function (got) {
-                    if (over()) return;
-                    put(got, spec);
-                    applyTabCaret();
-                    postAboutDocument('load_done');
+                .then(function (body) {
+                    if (session.aborted || window._isFetching !== session || window.__docGen !== session.gen) return;
+                    window._isFetching = false;
+                    applyOpenView(p);
+                    if (p.kind === 'book') {
+                        if (!loadBookPayload(body, p.resumeAt | 0)) throw new Error('book');
+                    } else {
+                        finishLoadContent(body, !!p.dirty, !!p.plain, p.resumeAt | 0);
+                    }
+                    finishOpenTail(p);
                 })
                 .catch(function (err) {
-                    if (over()) return;
-                    // It is not coming; its look still belongs to this tab.
-                    takePendingViewProfile(true);
-                    window.tzLogException('a document did not load', err);
-                    postMsg('load_failed:' + String(err && err.message ? err.message : err));
+                    if (session.aborted || (err && err.name === 'AbortError')) return;
+                    if (window._isFetching === session) window._isFetching = false;
+                    if (window.__docGen !== session.gen) return;
+                    if (p.kind === 'book') takePendingViewProfile(true);
+                    window.tzLogException('open_tab fetch', err);
+                    postAboutDocument('load_failed:' + String(err && err.message ? err.message : err), session.gen);
                 });
         }
 
@@ -859,10 +940,6 @@
                     state.themeIndex = 0;
                     applyTheme(json[0]);
                 }
-            },
-            'doc_ext:': function (text) {
-                // What kind of document the next load is (01a-source.js highlighting).
-                setSourceDocExt(text);
             },
             'doc_gen:': function (text) {
                 // Which document the host is putting on the page. Echoed back with
@@ -888,21 +965,8 @@
                 const t = JSON.parse(text);
                 if (t) applyTheme(t);
             },
-            'load_content_plain:': function (text) {
-                documentLeaving();
-                finishLoadContent(text, false, true);
-            },
-            'load_content_plain_unsaved:': function (text) {
-                documentLeaving();
-                finishLoadContent(text, true, true);
-            },
-            'load_content_unsaved:': function (text) {
-                documentLeaving();
-                finishLoadContent(text, true, false);
-            },
-            'load_content:': function (text) {
-                documentLeaving();
-                finishLoadContent(text, false, false);
+            'open_tab:': function (text) {
+                handleOpenTab(text);
             },
             'docx_print_layout:': function (text) {
                 // Settings > Word documents in print layout (11-print-layout.js).
@@ -945,39 +1009,6 @@
                 const spec = loadSpec(text);
                 window.tzOpenPdf(spec.url, parseInt(spec.page, 10) || 1,
                     { cols: +spec.cols, scroll: spec.scroll, zoom: parseFloat(spec.zoom) || 0 });
-            },
-            'fetch_and_load_book:': function (text) {
-                // "<url>[|at=<block>]": where this reader was when the book was last closed.
-                _pendingResumeAt = 0;
-                fetchDocument(text, function (json, spec) {
-                    if (!loadBookPayload(json, parseInt(spec.at, 10))) throw new Error('book');
-                });
-            },
-            'fetch_and_load:': function (text) {
-                // "<url>[|at=<block>][|plain=1][|dirty=1]": plain opens in Source, dirty is unsaved text.
-                _pendingResumeAt = 0;
-                fetchDocument(text, function (text, spec) {
-                    finishLoadContent(text, spec.dirty === '1', spec.plain === '1', parseInt(spec.at, 10) || 0);
-                });
-            },
-            'pending_resume_at:': function (text) {
-                // Arrives just before inline load_content: so finishLoadContent lands directly
-                // at the saved block before stats/reveal (no flash of block 0).
-                const n = parseInt(text, 10);
-                _pendingResumeAt = isFinite(n) && n > 0 ? n : 0;
-            },
-            'resume_at:': function (text) {
-                // After an inline load_content: host already has the path; jump when laid out.
-                const resumeAt = parseInt(text, 10);
-                if (isFinite(resumeAt) && resumeAt > 0) scheduleResumeAtBlock(resumeAt);
-            },
-            'caret_at:': function (text) {
-                // The tab's own caret, after its text and resume_at. A text still being
-                // fetched takes it when it lands.
-                setTabCaret(text);
-                applyTabCaret();
-                // A medium document is still being built: once more when it is.
-                if (!_resumeAtTimer) _resumeAtTimer = setTimeout(function () { _resumeAtTimer = null; applyTabCaret(); }, 450);
             },
             'definition:': function (text) {
                 // "definition:<installed 0|1>	<word>	<text>	<synonyms>	<answered as>	<pronunciation>"
@@ -1049,13 +1080,6 @@
             'busy:': function (text) {
                 // The next tab is chosen, and this document is only still on screen; or a PDF is being written.
                 tzHoldTyping(text === '1');
-            },
-            'new_document': function () {
-                // Empty on purpose. Fake "Untitled Document" / "Start typing here..."
-                // was real markdown: deleting it still left a CSS ::before on the
-                // block (the 10px gutter rail) that innerText then saved as the file.
-                documentLeaving();
-                finishLoadContent('', false, false);
             },
             'rewrite_image_links:': function (text) {
                 // The first save moved images pasted while untitled beside the document:
@@ -1999,8 +2023,8 @@
                             HistoryManager.isRestoring = true;
                             const md = DocumentModel.toMarkdown();
                             loadMarkdownContent(md, _pagedTarget
-                                ? { deferPaint: true }
-                                : { deferPaint: true, stickyLine: stickyLine, stickyAtTop: true });
+                                ? {}
+                                : { stickyLine: stickyLine, stickyAtTop: true });
                             HistoryManager.isRestoring = restoreHistory;
                         } else if (!_pagedTarget) {
                             laterHere(function () { restoreStickyDocumentLine(stickyLine, false, 0); }, null, 'caret');

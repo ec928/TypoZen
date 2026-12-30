@@ -1011,7 +1011,7 @@
             if (blocks.length) {
                 for (let i = 0; i < blocks.length; i++) {
                     const raw = blocks[i] ? blocks[i].raw : '';
-                    try { holder.appendChild(createPreviewBlockEl(raw, false, i)); }
+                    try { holder.appendChild(createPreviewBlockEl(raw, i)); }
                     catch (eB) {
                         window.tzLogException('export block ' + i, eB);
                     }

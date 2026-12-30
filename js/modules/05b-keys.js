@@ -204,7 +204,7 @@
                 return true;
             }
             // Onto words, a line comes without its own marker; onto an empty line it keeps it.
-            const caret = a === '' ? { offset: 0 } : b === '' ? { end: true } : endOfLinePoint(lineOnPage(i) || createPreviewBlockEl(a, false));
+            const caret = a === '' ? { offset: 0 } : b === '' ? { end: true } : endOfLinePoint(lineOnPage(i) || createPreviewBlockEl(a));
             caret.line = i;
             applyEdit({ from: i, to: i + 1, lines: [a === '' ? b : joinLineRaws(a, lineWithoutMarker(b))], caret: caret });
             return true;
@@ -376,13 +376,21 @@
             const sel = window.getSelection(), n = sel.anchorNode, o = sel.anchorOffset;
             const block = n && editor.contains(n) ? getAncestorBlock(n) : null;
             if (!block || block !== getAncestorBlock(sel.focusNode) || selectionHoldsPicture()) return false;
-            if (!back) return document.execCommand('insertText', false, '\t');
+            if (!back) {
+                let done = false;
+                editStep(function () { done = editInPlace(block, function () { return document.execCommand('insertText', false, '\t'); }); });
+                return done;
+            }
             if (!sel.isCollapsed || n.nodeType !== 3 || n.nodeValue.charAt(o - 1) !== '\t') return false;
-            const range = document.createRange();
-            range.setStart(n, o - 1);
-            range.setEnd(n, o);
-            selectRange(range);
-            return document.execCommand('delete');
+            let done = false;
+            editStep(function () {
+                const range = document.createRange();
+                range.setStart(n, o - 1);
+                range.setEnd(n, o);
+                selectRange(range);
+                done = editInPlace(block, function () { return document.execCommand('delete'); });
+            });
+            return done;
         }
 
         /** A letter on a rule ("---") goes on the next line: beside the rule it would not be saved. */

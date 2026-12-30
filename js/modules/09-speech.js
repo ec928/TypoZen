@@ -139,7 +139,7 @@ class ReadingParagraph {
     /** The paragraph drawn, off the page. */
     drawn() {
         if (this.kind === 'book') return new DOMParser().parseFromString(this.raw, 'text/html').body;
-        return createPreviewBlockEl(this.raw, false, this.idx == null ? undefined : this.idx);
+        return createPreviewBlockEl(this.raw, this.idx == null ? undefined : this.idx);
     }
     get text() {
         if (this._text == null) this._text = this.words();

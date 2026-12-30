@@ -96,21 +96,7 @@ group('What a real file keeps', { seconds: 150, width: 1100, height: 800, host: 
         if (wrong >= 0) { const back = trimEnd(reads[wrong]); const i = firstDiff(back, text); fail('Source and back', path.relative(repo, f), 'read ' + wrong + ': ' + back.split('\n').length + ' lines of ' + text.split('\n').length + ' near ' + JSON.stringify(text.slice(Math.max(0, i - 40), i + 40))); }
     }
 
-    // 1a. Saved the moment a long file opens, while its lines are still plain text: every
-    // line as written, an edited one with only its edit (2026-12-23: leading spaces were lost).
-    const EARLY = Array.from({ length: 1000 }, (_, i) => i % 4 ? '  ' + ['`- **b**` x `**![a](p)**` y', '**bold** end', '`- x`  two  spaces'][i % 4 - 1] : '- item ' + i).join('\n');
-    const early = await page.evaluate((t) => {
-        handleCommand('view_set:mode:preview');
-        loadMarkdownContent(t);
-        const saved = getMarkdownContent(false).replace(/\n+$/, '');
-        const b = [...document.querySelectorAll('#editor .block')][1];
-        const plain = b.hasAttribute('data-tz-paint') && !b.firstElementChild;
-        b.firstChild.appendData('Z');
-        return { saved, plain, edited: blockHtmlToMarkdown(b), raw: b.getAttribute('data-raw') };
-    }, EARLY);
-    if (!early.plain) fail('saved while opening', 'setup', 'the lines were already formatted, so this proves nothing');
-    if (early.saved !== EARLY) fail('saved while opening', 'save', JSON.stringify(early.saved.slice(Math.max(0, firstDiff(early.saved, EARLY) - 40)).slice(0, 80)));
-    if (early.edited !== early.raw + 'Z') fail('saved while opening', 'edit', JSON.stringify(early.raw) + ' became ' + JSON.stringify(early.edited));
+    // (1a tested the old progressive-paint `data-tz-paint` state, deleted in the 5->2 mount collapse.)
 
     // 1b. Hard-wrapped bold: shown bold with no asterisks, and every line still saves as written.
     const WRAPPED = 'Top.\n\nThis is **very important\nand it goes on\nand continues here** in the sentence.\n\n- **a list item\n  that wraps** here\n\nA lone ** stays as written.\n\nAnd 2 ** 3\nis ** not bold? it is.';
@@ -140,18 +126,18 @@ group('What a real file keeps', { seconds: 150, width: 1100, height: 800, host: 
     const acrossEdits = await page.evaluate(async () => {
         const line = async function (text, i, edit) {
             loadMarkdownContent(text);
-            await new Promise(r => setTimeout(r, 100));
+            await new Promise(r => setTimeout(r, 20));
             const b = [...document.querySelectorAll('#editor .block')][i];
             return edit(b, b.querySelector('strong'));
         };
         const cutAt = (n) => (b, bold) => { const r = document.createRange(); r.setStart(bold.firstChild, n); r.collapse(true); const c = cutLine(b, r); return c.head + '|' + c.tail; };
         const without = (which) => (b) => { const all = b.querySelectorAll('strong'); all[which < 0 ? all.length - 1 : which].remove(); return blockHtmlToMarkdown(b); };
-        const load = async (text) => { loadMarkdownContent(text); await new Promise(r => setTimeout(r, 100)); editor.focus(); };
+        const load = async (text) => { loadMarkdownContent(text); await new Promise(r => setTimeout(r, 20)); editor.focus(); };
         const select = (i, a, j, b) => drawSelection({ index: i, offset: a }, { index: j, offset: b });
         const type = (text) => document.execCommand('insertText', false, text);
         const doc = () => { return DocumentModel.blocks.map(b => b.raw).join('|'); };
         const copied = async (text, i, a, j, b) => { await load(text); select(i, a, j, b); return selectionToPlainText().replace(/\n/g, '|'); };
-        const typed = async (text, i, a, b, erase) => { await load(text); select(i, a, i, b); if (erase) { document.execCommand('delete'); await new Promise(r => setTimeout(r, 50)); } type('word'); await new Promise(r => setTimeout(r, 100)); return doc(); };
+        const typed = async (text, i, a, b, erase) => { await load(text); select(i, a, i, b); if (erase) { document.execCommand('delete'); await new Promise(r => setTimeout(r, 20)); } type('word'); await new Promise(r => setTimeout(r, 20)); return doc(); };
         const joined = async (text, i, a, j, b) => { await load(text); select(i, a, j, b); return joinAcrossLines(documentLines(), multiLineSelection()).lines.join('|'); };
         const pasted = (raw, i, at) => load(raw).then(() => { const r = insertMarkdownIntoLine(documentLines()[i], at, '*x*', at, i); return r ? r.raw : 'refused'; });
         return [
@@ -174,10 +160,15 @@ group('What a real file keeps', { seconds: 150, width: 1100, height: 800, host: 
 
     // 2. Read Aloud: known lines exactly, then every real line for leftover markup.
     await page.evaluate(() => { handleCommand('view_set:mode:preview'); loadMarkdownContent('x'); });
-    for (const [line, want] of SPEECH) {
-        const said = await page.evaluate((l) => new ReadingParagraph('markdown', 0, l).text, line);
-        if (said !== want) fail('Read Aloud says', line, JSON.stringify(said) + ' instead of ' + JSON.stringify(want));
-    }
+    const speechBad = await page.evaluate((list) => {
+        const out = [];
+        for (const [line, want] of list) {
+            const said = new ReadingParagraph('markdown', 0, line).text;
+            if (said !== want) out.push([line, said, want]);
+        }
+        return out;
+    }, SPEECH);
+    for (const [line, said, want] of speechBad) fail('Read Aloud says', line, JSON.stringify(said) + ' instead of ' + JSON.stringify(want));
     for (const f of files) {
         const text = norm(fs.readFileSync(f, 'utf8'));
         const bad = await page.evaluate((text) => {
@@ -199,32 +190,33 @@ group('What a real file keeps', { seconds: 150, width: 1100, height: 800, host: 
     // 3. Nothing runs. In the page, connected, so an onerror would fire.
     const allText = HOSTILE.slice();
     for (const f of files) allText.push(norm(fs.readFileSync(f, 'utf8')));
-    for (const t of allText) {
-        const bad = await page.evaluate((text) => {
+    const badList = await page.evaluate((texts) => {
+        const found = [];
+        const check = (el, out) => {
+            el.querySelectorAll('script,iframe,object,embed,link,meta,base').forEach(n => out.push('<' + n.tagName.toLowerCase() + '>'));
+            el.querySelectorAll('*').forEach(n => {
+                for (const a of n.attributes) {
+                    if (/^on/i.test(a.name)) out.push(n.tagName + ' ' + a.name);
+                    if (/^(href|src|action|formaction|xlink:href)$/i.test(a.name) && /^\s*(javascript|vbscript)\s*:/i.test(a.value.replace(/[\x00-\x20]/g, ''))) out.push(n.tagName + ' ' + a.name + '=' + a.value);
+                }
+            });
+        };
+        for (const text of texts) {
             const out = [];
-            const check = (el) => {
-                el.querySelectorAll('script,iframe,object,embed,link,meta,base').forEach(n => out.push('<' + n.tagName.toLowerCase() + '>'));
-                el.querySelectorAll('*').forEach(n => {
-                    for (const a of n.attributes) {
-                        if (/^on/i.test(a.name)) out.push(n.tagName + ' ' + a.name);
-                        if (/^(href|src|action|formaction|xlink:href)$/i.test(a.name) && /^\s*(javascript|vbscript)\s*:/i.test(a.value.replace(/[\x00-\x20]/g, ''))) out.push(n.tagName + ' ' + a.name + '=' + a.value);
-                    }
-                });
-            };
             for (const raw of splitMarkdownToBlockRaws(text)) {
                 if (!raw.trim()) continue;
-                const el = createPreviewBlockEl(raw, false);
-                check(el);
-                if (out.length) { out.unshift(raw.slice(0, 100)); break; }
+                const el = createPreviewBlockEl(raw);
+                check(el, out);
+                if (out.length) { found.push([raw.slice(0, 100), out.join(', ')]); break; }
             }
-            return out;
-        }, t);
-        if (bad.length) fail('could run', bad[0], bad.slice(1).join(', '));
-    }
+        }
+        return found;
+    }, allText);
+    for (const [snippet, reasons] of badList) fail('could run', snippet, reasons);
     await page.evaluate((list) => {
         const box = document.createElement('div');
         document.body.appendChild(box);
-        for (const raw of list) box.appendChild(createPreviewBlockEl(raw, false));
+        for (const raw of list) box.appendChild(createPreviewBlockEl(raw));
     }, HOSTILE);
     await sleep(300);
     if (await page.evaluate(() => window.__pwned)) fail('could run', 'hostile list', 'a hostile line actually ran');

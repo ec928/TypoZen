@@ -757,7 +757,6 @@
                     // When applyViewState is driving the switch, it owns the landing jump via
                     // goToPageHoldingBlock / restoreStickyDocumentLine so omit the competing 20ms timer.
                     loadMarkdownContent(null, {
-                        deferPaint: true,
                         reuseModel: true,
                         stickyLine: _applyingViewState ? 0 : modelBlockStartLine(at), stickyAtTop: true
                     });

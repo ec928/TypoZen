@@ -28,13 +28,14 @@ public static class TzSpeed {
 "@
 $ours = @{ $RootPid = $true }      # pid -> asked for. A parent stays listed after it ends: its child is still ours.
 [TzSpeed]::Full($RootPid)
+[TzSpeed]::Full($PID)
 while (Get-Process -Id $RootPid -ErrorAction SilentlyContinue) {
-    $all = Get-CimInstance Win32_Process -Property ProcessId, ParentProcessId, CommandLine
+    $all = Get-CimInstance Win32_Process -Property ProcessId, ParentProcessId, Name, CommandLine
     do {
         $more = @($all | Where-Object {
             -not $ours[[int]$_.ProcessId] -and $_.ProcessId -ne $PID -and
-            # An app on the hidden desktop is not the run's child; its throwaway profile says whose it is.
-            ($ours[[int]$_.ParentProcessId] -or "$($_.CommandLine)" -match 'typozen-e2e-') })
+            # An app on the hidden desktop is not the run's child; its throwaway profile or --debug flag says whose it is.
+            ($ours[[int]$_.ParentProcessId] -or "$($_.CommandLine)" -match 'typozen-e2e-' -or ($_.Name -eq 'TypoZen.exe' -and "$($_.CommandLine)" -match ' --debug(\s|$)')) })
         foreach ($p in $more) { $ours[[int]$p.ProcessId] = $true; [TzSpeed]::Full([int]$p.ProcessId) }
     } while ($more.Count)
     Start-Sleep -Milliseconds 400

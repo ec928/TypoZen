@@ -72,8 +72,15 @@ export function group(name, opts, cases) {
 /** A browser for one lane, kept for the next group that asks for the same kind. */
 async function browserFor(lane, o) {
     const was = browsers.get(lane);
-    if (was && was.launch === o.launch) return was.browser;
-    if (was) await was.browser.close();
+    if (process.env.TZ_SHARED_BROWSER_WS && !o.launch) {
+        if (was && was.shared) return was.browser;
+        if (was) await was.browser.close().catch(() => { });
+        const browser = await puppeteer.connect({ browserWSEndpoint: process.env.TZ_SHARED_BROWSER_WS, protocolTimeout: 120000 });
+        browsers.set(lane, { browser, launch: o.launch, shared: true });
+        return browser;
+    }
+    if (was && !was.shared && was.launch === o.launch) return was.browser;
+    if (was) { if (was.shared) was.browser.disconnect(); else await was.browser.close().catch(() => { }); }
     const browser = await puppeteer.launch({ headless: 'new', protocolTimeout: 120000, ...(o.launch ? o.launch() : {}) });
     browsers.set(lane, { browser, launch: o.launch });
     return browser;
@@ -157,7 +164,11 @@ export async function finish() {
             await running.run(now, () => run(g, lane));
             for (const [print, a] of now.lines) print(...a);
         }
-        if (browsers.has(lane)) await browsers.get(lane).browser.close().catch(() => { });
+        if (browsers.has(lane)) {
+            const b = browsers.get(lane);
+            if (b.shared) b.browser.disconnect();
+            else await b.browser.close().catch(() => { });
+        }
     }));
     console.log(`\n${passed} passed, ${failed} failed`);
     process.exit(failed ? 1 : 0);

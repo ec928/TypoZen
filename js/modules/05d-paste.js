@@ -4,15 +4,25 @@
 // Paste and drop: what the clipboard holds as Markdown, the lines it makes with the line it goes
 // into, and one applyEdit. Ctrl+V and the menus' Paste are the same function.
 
+        const _pendingImageTargets = [];
+
         /** Hand a pasted/dropped image to the host, which stores it beside the document. */
         function sendImageToHost(file) {
             if (!file || !mayEdit()) return false;
             const tell = tellAboutThis();       // another document may be on the page once it is read
+            const place = commandPlace();
+            const target = { still: stillHere(), line: place ? place.hi.index : -1 };
+            _pendingImageTargets.push(target);
+            const dropTarget = function () {
+                const idx = _pendingImageTargets.indexOf(target);
+                if (idx >= 0) _pendingImageTargets.splice(idx, 1);
+            };
             const reader = new FileReader();
+            reader.onerror = dropTarget;
             reader.onload = function () {
                 const res = String(reader.result || '');
                 const comma = res.indexOf(',');
-                if (comma < 0) return;
+                if (comma < 0) { dropTarget(); return; }
                 const b64 = res.slice(comma + 1);
                 let ext = (file.type || 'image/png').split('/')[1] || 'png';
                 ext = ext.replace(/[^a-z0-9]/gi, '').toLowerCase() || 'png';
@@ -111,9 +121,16 @@
             // TypoZen's own copy is marked, and its text keeps the Markdown. In code, marks would be letters.
             const rich = !plainOnly && html && html.indexOf('data-source="typozen"') < 0 && takesMarkdownFormatting() && !(plain && caretInCode());
             let text = rich ? htmlToMarkdownForPaste(html, plain) : '';
-            // A cell holds words, not headings, lists or code.
-            if (plain && text.indexOf('\n') >= 0 && state.mode !== 'source' && whereIs({}).cell) text = '';
-            if (state.mode !== 'source' && selectionHoldsPicture()) return;
+            // A cell holds words, not headings, lists, fences or tables; flatten multi-line Markdown keeping inline marks.
+            if (plain && text.indexOf('\n') >= 0 && state.mode !== 'source' && whereIs({}).cell) {
+                if (/(?:^|\n)\s*(?:```|~~~|\|)/.test(text)) {
+                    text = '';
+                } else {
+                    text = text.split('\n').map(function (l) {
+                        return l.trim().replace(/^(?:#{1,6}\s+|>\s?|[-*+]\s+(?:\[[ xX]\]\s+)?|\d+\.\s+)/, '').trim();
+                    }).filter(Boolean).join(' ');
+                }
+            }
             insertPastedPlainText(text || plain, !!text);
         }
         window.pasteLikeCtrlV = pasteLikeCtrlV;
@@ -268,7 +285,7 @@
             raws[0] = concatMarkdown(head, raws[0]);
             lines.splice.apply(lines, [i, 1].concat(raws));
             if (item && item.kind === 'ol') renumberFrom(lines, i + last);
-            applyEdit({ lines: lines, caret: whole ? { line: i + last, offset: 0 }
+            applyEdit({ lines: lines, reload: raws.some(ownLine), caret: whole ? { line: i + last, offset: 0 }
                 : { line: i + last, tail: rest ? rest.offset : 0, tailPics: (tail.match(TZ_MD_IMAGE) || []).length } });
         }
 
@@ -738,7 +755,13 @@
 
         /** The host saved a picture beside the document: it goes at the end of the caret's line. */
         function insertPicture(path) {
-            const at = commandPlace(), lines = at ? at.lines : documentLines(), i = at ? at.hi.index : lines.length - 1;
+            let captured = -1;
+            while (_pendingImageTargets.length) {
+                const t = _pendingImageTargets.shift();
+                if (t.still()) { captured = t.line; break; }
+            }
+            const at = commandPlace(), lines = at ? at.lines : documentLines();
+            const i = (captured >= 0 && captured < lines.length) ? captured : (at ? at.hi.index : lines.length - 1);
             const own = isMultilineBlockRaw(lines[i]), line = own ? i + 1 : i;      // a table or code block: below it
             applyEdit({ from: line, to: i, lines: [(own ? '' : lines[i]) + '![](' + path + ')'], caret: { line: line, end: true } });
         }

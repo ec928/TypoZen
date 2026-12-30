@@ -434,8 +434,7 @@ namespace TypoZen
         /// 2026-09-30). Word wrap is not in it: RefreshWordWrapMenuAvailability sends that,
         /// because Pages and Reader force it on.
         /// </remarks>
-        private void ApplyViewSettingsForType(DocType dt, bool contentFollows = false, int columns = 0,
-                                              double widen = 0, double heighten = 0)
+        private Dictionary<string, object> PrepareLookForTab(DocType dt, int columns = 0, double widen = 0, double heighten = 0)
         {
             // Every document type comes through here on the way to the screen -- books, PDFs
             // and native tabs open by their own routes, and ApplyTabView alone missed them, so
@@ -448,25 +447,45 @@ namespace TypoZen
             // reports it has applied them (view_profile_applied), so the two change together.
             int theme = ThemeIndexOf(_look);
             if (theme >= 0) { _currentThemeIndex = theme; ShowThemeAsChosen(theme); }
-            SendLook(theme, contentFollows, columns, widen, heighten);
+            SetMenuChecked("mJustify", _look.Justified);
+            SetMenuChecked("mWordWrap", _look.WordWrap);
+            return BuildLookObject(theme, false, columns, widen, heighten);
+        }
+
+        private void ApplyViewSettingsForType(DocType dt, bool contentFollows = false, int columns = 0,
+                                              double widen = 0, double heighten = 0)
+        {
+            var look = PrepareLookForTab(dt, columns, widen, heighten);
+            look["load"] = contentFollows ? 1 : 0;
+            SendMsg("cmd:view_profile:" + Json.Text(look));
+            int theme = (int)look["theme"];
             if (!contentFollows && theme >= 0 && !ReferenceEquals(_themesList[theme], ThemeWorn()))
                 ApplyThemeChrome(_themesList[theme]);
         }
 
+        private Dictionary<string, object> BuildLookObject(int theme, bool contentFollows = false, int columns = 0,
+                                                           double widen = 0, double heighten = 0)
+        {
+            return new Dictionary<string, object>
+            {
+                { "theme", theme },
+                { "margin", _look.Margin },
+                { "justify", _look.Justified ? 1 : 0 },
+                { "lh", LineSpacingPresets[_look.LineSpacing] },
+                { "para", ParaSpacingPresets[_look.ParaSpacing] },
+                { "code", _lookType == DocType.Code ? 1 : 0 },
+                { "fs", _look.FontSize },
+                { "cols", columns == 1 || columns == 2 ? columns : 0 },
+                { "dw", widen },
+                { "dh", heighten },
+                { "dpi", WpfDpiScale() },
+                { "load", contentFollows ? 1 : 0 }
+            };
+        }
+
         private void SendLook(int theme, bool contentFollows = false, int columns = 0, double widen = 0, double heighten = 0)
         {
-            Func<double, string> n = v => v.ToString("0.#####", CultureInfo.InvariantCulture);
-            SendMsg("cmd:view_profile:{\"theme\":" + theme +
-                ",\"margin\":\"" + _look.Margin + "\"" +
-                ",\"justify\":" + (_look.Justified ? "1" : "0") +
-                ",\"lh\":" + n(LineSpacingPresets[_look.LineSpacing]) +
-                ",\"para\":" + n(ParaSpacingPresets[_look.ParaSpacing]) +
-                ",\"code\":" + (_lookType == DocType.Code ? "1" : "0") +
-                ",\"fs\":" + _look.FontSize +
-                ",\"cols\":" + (columns == 1 || columns == 2 ? columns : 0) +
-                ",\"dw\":" + n(widen) + ",\"dh\":" + n(heighten) +
-                ",\"dpi\":" + n(WpfDpiScale()) +
-                ",\"load\":" + (contentFollows ? "1" : "0") + "}");
+            SendMsg("cmd:view_profile:" + Json.Text(BuildLookObject(theme, contentFollows, columns, widen, heighten)));
             SetMenuChecked("mJustify", _look.Justified);
             SetMenuChecked("mWordWrap", _look.WordWrap);
         }

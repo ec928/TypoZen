@@ -607,7 +607,7 @@ namespace TypoZen
                     else if ((book = book ?? ReadBook(tab.FilePath)) != null) ShowBook(tab, book, moved, null);
                     else ShowNothingFor(tab);
                 }
-                if (kind != DocKind.Native) SendBookmarksForCurrentDocument();
+                if (kind == DocKind.Pdf) SendBookmarksForCurrentDocument();
                 // After the document is on its way: resizing first would hold up a book.
                 // When returning to the main window from a detached host, force column/code
                 // geometry reconciliation so main window always matches this docked tab.
@@ -634,41 +634,103 @@ namespace TypoZen
             }), DispatcherPriority.Background);
         }
 
+        /// <summary>Send one atomic open_tab message carrying view, layout, profile, content/url, caret, and marks.</summary>
+        private void SendOpenTab(DocTab tab, string kind, string mode, string layout,
+            Dictionary<string, object> profile, string content, string url, bool plain, bool dirty, int resumeAt)
+        {
+            string ext = "";
+            try
+            {
+                if (tab != null && !string.IsNullOrEmpty(tab.FilePath))
+                    ext = (Path.GetExtension(tab.FilePath) ?? "").TrimStart('.').ToLowerInvariant();
+            }
+            catch (Exception fault) { Fault.Report(fault); }
+
+            var payload = new Dictionary<string, object>
+            {
+                { "gen", _docGen },
+                { "kind", kind },
+                { "ext", ext },
+                { "mode", mode },
+                { "layout", layout },
+                { "profile", profile },
+                { "content", content },
+                { "url", url },
+                { "plain", plain },
+                { "dirty", dirty },
+                { "resumeAt", resumeAt },
+                { "caret", tab != null ? (tab.Caret ?? "") : "" },
+                { "marks", tab != null ? BookmarksPayloadForTab(tab) : "" }
+            };
+            SendMsg("open_tab:" + Json.Text(payload));
+        }
+
         private void ShowText(DocTab tab)
         {
             MapFolderOf(tab.FilePath, _webView, "docfolder", ref _mappedDocFolder);   // images resolve per document
             string content = tab.Content ?? "";
-            // Path-keyed store fills ResumeBlock before load so staged |at= can land first paint.
+            // Path-keyed store fills ResumeBlock before load so staged open lands first paint.
             if (tab.ResumeBlock <= 0 && !string.IsNullOrEmpty(tab.FilePath))
                 tab.ResumeBlock = Math.Max(0, RememberedBookPosition(FullPathOr(tab.FilePath)));
-            // Skip full remount when the page already holds this tab's buffer (A→B→A).
-            // Mode first. Loading a new scratch into the previous tab's Pages layout
-            // is how an empty editor painted as a 1-glyph column (the gutter-width
-            // placeholder on .block::before).
             bool onPage = EngineTabAlreadyOnPage(tab, content);
-            // The look travels with the load: the page applies it as it lays the new text
-            // out. When the text is already there, it applies at once instead.
-            ApplyTabView(tab, !onPage);
-            if (!onPage)
-            {
-                if (content.Length == 0 && string.IsNullOrEmpty(tab.FilePath) && !tab.IsDirty)
-                {
-                    // A new document on the page like any other load, so anything the page
-                    // still has to say about the last one is not taken as this tab's.
-                    _awaitingLoadDone = false;
-                    BumpDocGen();
-                    SendMsg("new_document");
-                }
-                else
-                    LoadContentToEditor(content, tab.IsDirty, tab.FilePath, tab.ResumeBlock);
-                RememberEnginePageLoad(tab, content);
-            }
-            else
+            string mode = ResolvedTabMode(tab);
+            ApplyHostModeChrome(mode);
+            string layout = ResolveTabLayout(tab);
+            var profile = PrepareLookForTab(GetDocType(tab.FilePath), 0, 0, 0);
+
+            if (onPage)
             {
                 _awaitingLoadDone = false;
-                RequestTabResume(tab);
+                SendOpenTab(tab, "reuse", mode, layout, profile, null, null, false, tab.IsDirty, tab.ResumeBlock);
+                return;
             }
-            SendMsg("caret_at:" + tab.Caret);      // none yet: the page starts one in the text on screen
+            if (content.Length == 0 && string.IsNullOrEmpty(tab.FilePath) && !tab.IsDirty)
+            {
+                _awaitingLoadDone = false;
+                BumpDocGen();
+                SendOpenTab(tab, "new", mode, layout, profile, "", null, false, false, 0);
+                RememberEnginePageLoad(tab, content);
+                return;
+            }
+
+            bool plain = PreferSourceModeForPath(tab.FilePath);
+            BumpDocGen();
+            try
+            {
+                if (content.Length <= LoadContentInlineMaxChars)
+                {
+                    _awaitingLoadDone = false;
+                    SendOpenTab(tab, "text", mode, layout, profile, content, null, plain, tab.IsDirty, tab.ResumeBlock);
+                }
+                else
+                {
+                    // Large payload: unique stage file per load (avoids concurrent open races).
+                    // localload, not localapp: the app folder is not a place for document bodies.
+                    string fileName = "body_" + Guid.NewGuid().ToString("N") + ".md";
+                    string url = StageLoadPayload(fileName, content);
+                    _awaitingLoadDone = true;
+                    SendOpenTab(tab, "text", mode, layout, profile, null, url, plain, tab.IsDirty, tab.ResumeBlock);
+                }
+            }
+            catch (Exception ex)
+            {
+                Fault.Report(ex);
+                try
+                {
+                    _awaitingLoadDone = false;
+                    SendOpenTab(tab, "text", mode, layout, profile, content, null, plain, tab.IsDirty, tab.ResumeBlock);
+                }
+                catch (Exception fault)
+                {
+                    Fault.Report(fault);
+                    ThemedPrompt.Show(
+                        "Could not load the document into the editor.\n\n" + ex.Message,
+                        "Load failed",
+                        WinForms.MessageBoxButtons.OK,
+                        WinForms.MessageBoxIcon.Warning);
+                }
+            }
+            RememberEnginePageLoad(tab, content);
         }
 
         /// <summary>
@@ -805,9 +867,10 @@ namespace TypoZen
             FillBookColumns(tab);
             double dw, dh;
             PredictColumnWindowChange(tab.Columns, moved, out dw, out dh);
-            ApplyViewSettingsForType(DocType.EPub, true, tab.Columns, dw, dh);
+            var profile = PrepareLookForTab(DocType.EPub, tab.Columns, dw, dh);
+            string layout = ResolveTabLayout(tab);
             _awaitingLoadDone = true;
-            SendMsg("fetch_and_load_book:" + url + (resumeAt > 0 ? "|at=" + resumeAt : ""));
+            SendOpenTab(tab, "book", "reader", layout, profile, null, url, false, false, resumeAt);
             Program.PerfMark("open book: sent to the page");
         }
 
@@ -816,7 +879,7 @@ namespace TypoZen
         {
             _awaitingLoadDone = false;
             BumpDocGen();
-            SendMsg("new_document");
+            SendOpenTab(tab, "new", "preview", "scroll", null, "", null, false, false, 0);
             _awaitingPageTab = tab;
         }
 

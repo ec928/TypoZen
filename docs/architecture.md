@@ -34,6 +34,7 @@ Because the XAML, HTML template and theme JSON are all loaded at runtime, the sh
 - **An error is never hidden (Ed, 2026-12-26).** An error is caught where Windows or the browser calls TypoZen's code, and logged there. It is caught anywhere else only when the code has something better to do about it, or when failing is normal, and then the code says why: "Errors: one door", below.
 - **No silent guess (Ed, 2026-12-30).** A value that must be there is not replaced by an old copy, line 1 or a default when it is missing: that is a fault, and it is logged (`tzLogException`, `Fault.Report`), so every test fails on it. Never at the cost of typed text. A second copy "just in case" is deleted, in the same change that adds the one answer: the reading place had its one answer from 2026-12-27, but the copies from August stayed as its fallback, and lost people's place until 2026-12-30.
 - **Quality comes from the design (Ed, 2026-12-26).** When the same kind of fault comes twice, change the design so that it cannot come again, and have `one-path-selftest` refuse the old way. A test for each fault only finds the ones already known.
+- **Zero-New-State (2026-12-30).** Reject any bug fix that adds a new boolean flag, generation counter, `setTimeout`, or `Date.now()` expiry guard unless it deletes an older one. Prefer event-driven boundaries and single ownership over timing workarounds.
 - **The shared path is always the default, except where a separate one is genuinely faster (Ed, 2026-12-25).** Then build it, with as little logic as the job needs. Time both first, and record it in the table below: what it skips, why that is safe, and the time before and after. "Might be faster" is not a reason.
 
 Checked on 2026-12-26 against current published guidance, which says the same: [.NET, on catching every error](https://learn.microsoft.com/en-us/dotnet/fundamentals/code-analysis/quality-rules/ca1031); [React](https://react.dev/learn/choosing-the-state-structure.md) and [Flutter](https://docs.flutter.dev/app-architecture/concepts.html), on storing a fact once; [Google, on joining code too early](https://testing.googleblog.com/2024/05/dont-dry-your-code-prematurely.html).
@@ -121,6 +122,7 @@ Every kind of document (text, Markdown, book, Word, PDF, picture, HTML) is opene
 - **A new kind of file adds a case to `LoadTabFromDisk` and `ShowTab`**, not a way to open.
 - **After an `await`, ask again which tab is in front.** A PDF or a picture takes a moment to start, and the reader may have moved on: a picture came up over another tab that way.
 - **An index into the tabs is used at once or not kept.** Hold the `DocTab`.
+- **Single atomic `open_tab:` contract (2026-12-30).** All editor-surface tab opens (`new`, `text`, `book`, and `reuse`) travel as one JSON `open_tab:` message carrying `{ gen, kind, ext, mode, layout, profile, content, url, plain, dirty, resumeAt, caret, marks }`, built by `SendOpenTab` (`TypoZen_Documents.cs`) sharing `BuildLookJson` (`TypoZen_Prefs.cs`). The page executes it as a single abortable session (aborting any prior in-flight `AbortController` fetch) in strict order: `documentLeaving()` → fetch (if staged/book) → apply profile/mode/layout → mount with `resumeAt` → apply `marks` → `setTabCaret`/`applyTabCaret` → post `load_done|gen=`. This replaces the interleaved `pending_resume_at:`, `resume_at:`, `caret_at:`, `new_document`, `fetch_and_load*`, `load_content*`, and tab-open `marks_load:` messages. PDF tabs keep their separate `load_pdf:` surface message; live user toggles on an already-open tab still use `cmd:view_set:*`, `cmd:view_profile:`, and `marks_load:`.
 - `one-path-selftest` checks the owners; `tabs-app`, `reopen-open-tab-app` and `session-restore-app` check what is seen.
 
 ### Settings: one list
@@ -197,7 +199,7 @@ In Live Preview each line also carries a rendered form, so the two must never di
 - **A structural edit splices the height map, it does not discard it.** `invalidateHeights()` throws away every measurement taken so far, so the next `prefixHeight()` for a distant row is rebuilt from estimates and the viewport pin moves with the error — 1562px per pasted block on a 3769-block document. `spliceHeights` keeps every untouched row's real height.
 - **Never keep an element across an edit.** A remount replaces every mounted one. Keep the line number and ask `lineOnPage(i)` again.
 - **Ordinary notes are never virtualized.** Virtualization is for large documents only; normal writing gets the full WYSIWYG DOM.
-- **Progressive paint is M-band only**, gated on block count — never on a character count.
+- **Two Markdown mount modes only (2026-12-30):** full synchronous mount (`< 800` blocks and `< 120 KB`) or windowed/virtualized (`>= 800` blocks or `>= 120 KB`). Progressive paint and batched rAF creation are deleted.
 
 ### Books
 A book is a second **document kind**, not a second document model. `DocumentModel.kind` is `'markdown'` or `'epub'`, and everything downstream branches on it rather than on a separate code path: search, the outline, the word count, page windowing and the column round trip are the same code for both.
@@ -243,10 +245,8 @@ Live constants in `TypoZen_Template.html`. Changing them changes which strategy 
 
 | Constant | Default | Role |
 | --- | --- | --- |
-| `VIRT_MIN_BLOCKS` | 2 000 | Virtualize at or above this block count |
+| `VIRT_MIN_BLOCKS` | 800 | Virtualize at or above this block count (unified with `PAGE_WINDOW_MIN_BLOCKS`) |
 | `VIRT_MIN_CHARS` | 120 000 | Virtualize at or above ~120 KB |
-| `PROGRESSIVE_PAINT_BLOCKS` | 800 | M-band: full mount, deferred HTML paint |
-| `PROGRESSIVE_CREATE_BATCH_BLOCKS` | 1 500 | M-band: create blocks in `requestAnimationFrame` batches |
 | `overscan` | 40 | Blocks kept mounted above and below the viewport |
 | `LARGE_DOC_CHARS` | 16 000 | Stats/preferences throttling only — **not** an open-mode or paint threshold |
 | `PAGE_WINDOW_MIN_BLOCKS` | 800 | Page windowing engages at or above this block count |
@@ -257,16 +257,14 @@ Live constants in `TypoZen_Template.html`. Changing them changes which strategy 
 
 `LARGE_DOC_CHARS` is **only** for stats/preferences throttling. It is no longer aliased from a historical `SOURCE_FIRST_CHARS` name — size does not choose Source vs Preview; document type does.
 
-Which path a Preview load takes:
+Which path a Preview load takes (collapsed from 5 modes to 2 on 2026-12-30):
 
 | Condition | Path |
 | --- | --- |
-| blocks ≥ 2 000 **or** chars ≥ 120 KB | **Virtualized** — progressive never runs |
-| 1 500 ≤ blocks < 2 000 | Progressive paint **+ windowed creation** |
-| 800 ≤ blocks < 1 500 | Progressive paint, full DOM |
-| blocks < 800 | Immediate full paint |
+| blocks ≥ 800 **or** chars ≥ 120 KB | **Windowed / Virtualized** |
+| blocks < 800 **and** chars < 120 KB | **Full synchronous mount** |
 
-Two rules worth keeping: don't gate progressive paint on a character count (it belongs to block count), and don't lower the virtualization floor toward 16 KB without a deliberate product decision — ordinary notes are meant to stay full WYSIWYG.
+Don't lower the virtualization floor toward 16 KB without a deliberate product decision — ordinary notes are meant to stay full WYSIWYG.
 
 ### Editor engine
 Preview is standalone vanilla JavaScript — no framework. Source is [CodeMirror 6](https://codemirror.net/), bundled into the app (`js/vendor/codemirror/`, built by `tools/Update-CodeMirror.ps1`), behind an adapter that gives the rest of the editor a textarea-like surface (`js/modules/01a-source.js`).

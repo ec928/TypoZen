@@ -45,7 +45,7 @@ namespace TypoZen
         /// with it when the template is prepared for navigation, so a bump here reaches
         /// the file properties and the UI together. Nothing else may hold a copy.
         /// </remarks>
-        internal const string AppVersion = "0.41.6";
+        internal const string AppVersion = "0.41.7";
 
         /// <summary>
         /// Where "Report a problem or suggest a feature" in About goes.
@@ -4007,16 +4007,22 @@ namespace TypoZen
             if (!SuppressDocumentTraces()) tab.Marks = null;
         }
 
+        /// <summary>The bookmarks payload stored for this tab (memory first, else path-keyed store).</summary>
+        private string BookmarksPayloadForTab(DocTab tab)
+        {
+            if (tab == null) return "";
+            string payload = tab.Marks;
+            if (payload == null && !string.IsNullOrEmpty(tab.FilePath))
+            {
+                try { payload = RememberedBookmarks(Path.GetFullPath(tab.FilePath)); } catch (Exception fault) { Fault.Report(fault); }
+            }
+            return payload ?? "";
+        }
+
         /// <summary>Hand a document's marks to the page, or an empty list if it has none.</summary>
         private void SendBookmarksForCurrentDocument()
         {
-            string p = _currentFilePath;
-            string payload = ActiveTab().Marks;
-            if (payload == null && !string.IsNullOrEmpty(p))
-            {
-                try { payload = RememberedBookmarks(Path.GetFullPath(p)); } catch (Exception fault) { Fault.Report(fault); }
-            }
-            SendMsg("marks_load:" + payload);
+            SendMsg("marks_load:" + BookmarksPayloadForTab(ActiveTab()));
         }
 
         private void RememberBookPosition(string bookPath, int block)
@@ -6439,7 +6445,8 @@ namespace TypoZen
             // on the document switched to, and its "not edited" with them, so unsaved changes
             // there were marked saved (2026-12-23).
             if (fromPdf != ActiveIsPdf() && (msg.StartsWith("stats:", StringComparison.Ordinal)
-                    || msg.StartsWith("chapter:", StringComparison.Ordinal) || msg.StartsWith("progress:", StringComparison.Ordinal)))
+                    || msg.StartsWith("chapter:", StringComparison.Ordinal) || msg.StartsWith("progress:", StringComparison.Ordinal)
+                    || msg.StartsWith("view_state:", StringComparison.Ordinal)))
                 return;
             if (msg.StartsWith("sidebar_state:", StringComparison.Ordinal))
             {
@@ -9173,84 +9180,6 @@ namespace TypoZen
             LoadFileFromPath(path, forceEditorText: true);
         }
 
-        /// <summary>
-        /// Push content into the editor without blocking. Plain/Source is chosen by
-        /// document type (txt/log/csv/css/xml/xaml/…), not by size — virtualized Preview
-        /// handles large markdown without building a full WYSIWYG DOM.
-        /// </summary>
-        private void LoadContentToEditor(string content, bool markDirty = false, string filePathHint = null, int resumeAt = 0)
-        {
-            content = content ?? "";
-            BumpDocGen();
-            // Whatever the page held, it holds this now. ShowTab records the tab after
-            // calling here; any other caller must not leave the record naming the previous tab.
-            // Mode -> Source on an HTML page loaded the markup through here and left the record
-            // on the tab open before it, so switching back to that tab skipped its reload and
-            // showed the HTML under its name -- one keystroke and a save from overwriting it
-            // (2026-09-27). Clearing is always safe: the worst case is one extra reload.
-            InvalidateEnginePageLoad();
-            bool plain = PreferSourceModeForPath(filePathHint);
-            // Source highlights by document type (js/modules/01a-source.js). The load itself
-            // only says "plain or not", which puts .css with .txt, so the extension goes first.
-            string docExt = "";
-            try
-            {
-                if (!string.IsNullOrEmpty(filePathHint))
-                    docExt = (Path.GetExtension(filePathHint) ?? "").TrimStart('.').ToLowerInvariant();
-            }
-            catch (Exception fault) { Fault.Report(fault); }
-            try { SendMsg("doc_ext:" + docExt); } catch (Exception fault) { Fault.Report(fault); }
-            try
-            {
-                if (content.Length <= LoadContentInlineMaxChars)
-                {
-                    _awaitingLoadDone = false;
-                    if (resumeAt > 0) SendMsg("pending_resume_at:" + resumeAt);
-                    SendInline(content, plain, markDirty);
-                    return;
-                }
-
-                // Large payload: unique stage file per load (avoids concurrent open races).
-                // localload, not localapp: the app folder is not a place for document
-                // bodies (OneDrive, Privacy Mode).
-                string fileName = "body_" + Guid.NewGuid().ToString("N") + ".md";
-                string url = StageLoadPayload(fileName, content) + (plain ? "|plain=1" : "");
-                if (resumeAt > 0)
-                    url += "|at=" + resumeAt;
-                // With the load, as SendInline has it: told after it, the load had
-                // recorded the unsaved text as saved by then.
-                // Coming back to an unsaved tab over 96 KB showed it as clean, and closing it
-                // asked nothing.
-                if (markDirty) url += "|dirty=1";
-                _awaitingLoadDone = true;
-                SendMsg("fetch_and_load:" + url);
-            }
-            catch (Exception ex)
-            {
-                try
-                {
-                    _awaitingLoadDone = false;
-                    if (resumeAt > 0) SendMsg("pending_resume_at:" + resumeAt);
-                    SendInline(content, plain, markDirty);
-                }
-                catch (Exception fault)
-                {
-                    Fault.Report(fault);
-                    ThemedPrompt.Show(
-                        "Could not load the document into the editor.\n\n" + ex.Message,
-                        "Load failed",
-                        WinForms.MessageBoxButtons.OK,
-                        WinForms.MessageBoxIcon.Warning);
-                }
-            }
-        }
-
-        /// <summary>Text for the page in the message itself, and whether it is unsaved: told apart, the load reported it saved in between.</summary>
-        private void SendInline(string content, bool plain, bool unsaved)
-        {
-            SendMsg("load_content" + (plain ? "_plain" : "") + (unsaved ? "_unsaved" : "") + ":" + content);
-        }
-
         /// <summary>True when the active tab has no unsaved edits, as far as the window has been told.</summary>
         private bool ActiveTabLooksClean()
         {
@@ -9999,14 +9928,7 @@ namespace TypoZen
                 return;
             }
 
-            string mode = NormalizeTabViewMode(tab.ViewMode);
-            if (string.IsNullOrEmpty(mode) && PreferSourceModeForPath(tab.FilePath))
-                mode = "source";
-            if (string.IsNullOrEmpty(mode))
-                mode = "preview";
-            // Whatever the tab showed before this file: HTML has no Preview, and its Reader is
-            // the page itself.
-            if (IsHtmlPath(tab.FilePath)) mode = "source";
+            string mode = ResolvedTabMode(tab);
 
             // The look first: leaving a book, the mode change below empties the page for a
             // frame before the text arrives, and the page applies the held look as it does, so
@@ -10022,19 +9944,26 @@ namespace TypoZen
             RequestTabLayout(tab);
         }
 
+        /// <summary>Mode a text tab should open or display in ("preview" or "source"; HTML stays in "source").</summary>
+        private string ResolvedTabMode(DocTab tab)
+        {
+            string mode = NormalizeTabViewMode(tab.ViewMode);
+            if (string.IsNullOrEmpty(mode) && PreferSourceModeForPath(tab.FilePath))
+                mode = "source";
+            if (string.IsNullOrEmpty(mode))
+                mode = "preview";
+            // Whatever the tab showed before this file: HTML has no Preview, and its Reader is
+            // the page itself.
+            if (IsHtmlPath(tab.FilePath)) mode = "source";
+            return mode;
+        }
+
         /// <summary>A book tab with no column choice of its own takes the ePub default.</summary>
         private void FillBookColumns(DocTab tab)
         {
             if (InWordPages(tab)) tab.Columns = 1;
             if (tab == null || tab.Columns > 0) return;
             tab.Columns = LoadHostPrefs().For(DocType.EPub).Columns;
-        }
-
-        /// <summary>Jump to the tab's ResumeBlock after view apply (remount may have moved us).</summary>
-        private void RequestTabResume(DocTab tab)
-        {
-            if (tab == null || tab.ResumeBlock <= 0) return;
-            try { SendMsg("resume_at:" + tab.ResumeBlock); } catch (Exception fault) { Fault.Report(fault); }
         }
 
         private void OpenFile()

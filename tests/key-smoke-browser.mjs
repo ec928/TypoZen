@@ -186,6 +186,50 @@ group('The worst keys', { width: 1100, host: true }, async ({ page, ok, same }) 
     }
     ok(!parts.length, 'every part of a line with spaces is itself as Markdown', parts.length + ' are not: ' + parts.slice(0, 6).join('; '));
     ok(tried > 70 && !wrong.length, tried + ' keys beside spaces changed that one character', wrong.length + ' did not: ' + wrong.slice(0, 6).join('; '));
+
+    // Rich paste (Word, Google Docs, Excel, multiline HTML in a table cell, paste over a selected picture).
+    const richCases = [
+        ['paste Word fragment', 'A\n\n\n\nZ', 2, '<p class="MsoListParagraph"><b>Bold</b> item</p>', 'Bold item', 'A\n\n**Bold** item\n\nZ'],
+        ['paste Google Docs fragment', 'A\n\n\n\nZ', 2, '<b style="font-weight:normal"><span>plain </span><span style="font-weight:700">bold</span></b>', 'plain bold', 'A\n\nplain **bold**\n\nZ'],
+        ['paste Excel table fragment', 'A\n\n\n\nZ', 2, '<table><tr><td>A</td><td>B</td></tr><tr><td>1</td><td>2</td></tr></table>', 'A\tB\n1\t2', 'A\n\n| A | B |\n| --- | --- |\n| 1 | 2 |\n\nZ'],
+    ];
+    for (const [label, doc, line, html, plain, want] of richCases) {
+        const got = await page.evaluate((d, idx, h, p) => {
+            loadMarkdownContent(d);
+            keyboardToText(); placeCaret({ line: idx, offset: 0 });
+            pasteLikeCtrlV(h, p);
+            return getMarkdownContent(false);
+        }, doc, line, html, plain);
+        same(label, got, want);
+    }
+    const cellPaste = await page.evaluate(() => {
+        loadMarkdownContent('A\n\n| h1 | h2 |\n|---|---|\n| c1 | c2 |\n\nZ');
+        const cell = editor.querySelector('.block[data-model-index="2"] td');
+        keyboardToText(); selectPoint(cell, cell.childNodes.length);
+        pasteLikeCtrlV('<p><strong>Keep</strong></p><p>line</p>', 'Keep\nline');
+        return DocumentModel.blocks[2].raw;
+    });
+    ok(/\*\*Keep\*\*/.test(cellPaste) && /line/.test(cellPaste) && cellPaste.split('\n').length === 3,
+        'multiline rich HTML pasted into table cell keeps bold and stays flattened', JSON.stringify(cellPaste));
+    const cellTablePaste = await page.evaluate(() => {
+        loadMarkdownContent('A\n\n| h1 | h2 |\n|---|---|\n| c1 | c2 |\n\nZ');
+        const cell = editor.querySelector('.block[data-model-index="2"] td');
+        keyboardToText(); selectPoint(cell, cell.childNodes.length);
+        pasteLikeCtrlV('<table><tr><td><b>A</b></td><td>B</td></tr></table>', 'A\tB');
+        return DocumentModel.blocks[2].raw;
+    });
+    ok(cellTablePaste.split('\n').length === 3
+        && cellTablePaste.split('\n').every(l => (l.match(/(?<!\\)\|/g) || []).length === 3)
+        && cellTablePaste.includes('A') && cellTablePaste.includes('B'),
+        'HTML table pasted into table cell does not break columns', JSON.stringify(cellTablePaste));
+    const picPaste = await page.evaluate(() => {
+        loadMarkdownContent('A\n\n![p](a.png)\n\nZ');
+        keyboardToText();
+        placeSelection({ index: 2, offset: 0, pics: 0 }, { index: 2, offset: 0, pics: 1 });
+        pasteLikeCtrlV('', 'REPLACED');
+        return getMarkdownContent(false);
+    });
+    same('paste over a selected picture replaces it', picPaste, 'A\n\nREPLACED\n\nZ');
 });
 
 await finish();

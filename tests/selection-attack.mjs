@@ -13,6 +13,7 @@
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath, pathToFileURL } from 'url';
+import './fault-watch.mjs';
 import puppeteer from 'puppeteer';
 import { layoutCmd } from './layouts.mjs';
 

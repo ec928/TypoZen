@@ -130,7 +130,7 @@
                 const above = lineOnPage(at - 1), below = lineOnPage(at + raws.length);
                 if (above || below || !editor.querySelector('.block')) {
                     const all = document.createDocumentFragment();
-                    raws.forEach(function (raw, k) { all.appendChild(createPreviewBlockEl(raw, false, at + k)); });
+                    raws.forEach(function (raw, k) { all.appendChild(createPreviewBlockEl(raw, at + k)); });
                     editor.insertBefore(all, above ? above.nextSibling : below);
                 }
             }
@@ -401,7 +401,7 @@
 
         /** Where a line of this Markdown ends as it is drawn. */
         function drawnEnd(raw) {
-            return raw === '' ? { offset: 0, pics: 0 } : endOfLinePoint(createPreviewBlockEl(raw, false));
+            return raw === '' ? { offset: 0, pics: 0 } : endOfLinePoint(createPreviewBlockEl(raw));
         }
 
         // ---- The selection -------------------------------------------------------------

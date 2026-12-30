@@ -41,8 +41,10 @@ import { setLayout } from './layouts.mjs';
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 export const appDir = path.join(__dirname, '..');
 // On battery Windows runs what has no window on screen at a third of the speed: asked not to, for this run (the smoke test: over 90 s, then 59 s).
-spawn('powershell', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', path.join(appDir, 'tools', 'Full-Speed.ps1'),
-    '-RootPid', String(process.pid)], { stdio: 'ignore', windowsHide: true }).unref();
+if (!process.env.TYPOZEN_FULL_SPEED) {
+    spawn('powershell', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', path.join(appDir, 'tools', 'Full-Speed.ps1'),
+        '-RootPid', String(process.pid)], { stdio: 'ignore', windowsHide: true }).unref();
+}
 const PORT = 9333;                 // must match Program.RemoteDebugPort
 // Which build gets driven. Defaults to the loose project-root build; set TYPOZEN_EXE to
 // point at a proven staging copy (bin\TypoZen.exe) or the deployed app, so a suite can
@@ -174,7 +176,7 @@ async function waitForDevTools(timeoutMs) {
             const res = await fetch('http://127.0.0.1:' + PORT + '/json/version');
             if (res.ok) return await res.json();
         } catch (e) { lastErr = e; }
-        await sleep(250);
+        await sleep(80);
     }
     throw new Error('TypoZen did not open the DevTools port ' + PORT + ' within ' +
         timeoutMs + 'ms. Was it built with the --debug remote-debugging change? ' +
@@ -403,7 +405,7 @@ async function launchAppOnce(options) {
                 if (kind === 'editor') { page = t; break; }
             } catch (e) { }
         }
-        if (!page) await sleep(300);
+        if (!page) await sleep(80);
     }
     if (!page) throw new Error('Attached, but no page exposing handleCommand was found');
 

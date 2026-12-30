@@ -133,14 +133,21 @@ namespace TypoZen
             SyncBookProgressVisibility();
         }
 
+        /// <summary>Compute and store the layout name for this tab (and _documentLayout for non-books).</summary>
+        private string ResolveTabLayout(DocTab tab)
+        {
+            if (tab == null) return _documentLayout;
+            if (tab.Columns == 0) KeepLayout(tab, _documentLayout);
+            string layout = tab.Columns == 2 ? "pages" : LayoutOf(1, tab.Scroll);
+            if (!IsBookTab(tab)) _documentLayout = layout;
+            return layout;
+        }
+
         /// <summary>Lay the page out as this tab was left. A PDF's goes with its load_pdf instead.</summary>
         private void RequestTabLayout(DocTab tab)
         {
             if (tab == null || IsPdfTab(tab)) return;
-            if (tab.Columns == 0) KeepLayout(tab, _documentLayout);
-            string layout = tab.Columns == 2 ? "pages" : LayoutOf(1, tab.Scroll);
-            if (!IsBookTab(tab)) _documentLayout = layout;
-            SendMsg("cmd:view_set:layout:" + layout);
+            SendMsg("cmd:view_set:layout:" + ResolveTabLayout(tab));
         }
     }
 }

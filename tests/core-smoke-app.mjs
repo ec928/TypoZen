@@ -326,7 +326,7 @@ const panelSays = async (item, words, what) => {
     ok(await until(() => main.evaluate(w => new RegExp(w).test([...document.querySelectorAll('[role=dialog],#sidebar')].filter(d => d.offsetWidth).map(d => d.innerText).join('\n')), words.source), 3000), what);
 };
 let kept = false;
-const start = async () => { app = await launchApp({}); main = app.page; sent = null; await settledApp(app, 8000); };
+const start = async () => { app = await launchApp({ settleMs: 0 }); main = app.page; sent = null; await settledApp(app, 8000); };
 try {
     console.log('smoke test, seed ' + SEED + ', ' + (process.env.TYPOZEN_EXE || 'project build'));
     fs.mkdirSync(profileFile('docs/large-scroll-mixed-assets'), { recursive: true });

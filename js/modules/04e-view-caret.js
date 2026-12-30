@@ -247,8 +247,8 @@
             const h = _heldViewCaret;
             const place = function () { h.landing = _gotoBlockGen; if (heldViewCaretFor(h.line) === h) placeHeldViewCaret(h, true); };
             place();
-            // Pages settle on their page over a few frames; then see that the caret is on it.
-            setTimeout(place, 150);
+            // Pages settle on their page over a few frames; keepCarriedCaretShown handles the late turn.
+            laterHere(place, null, 'caret');
         }
 
         /** Is the caret drawn inside the visible text area? */

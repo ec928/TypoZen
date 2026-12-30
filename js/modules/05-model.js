@@ -10,17 +10,11 @@
         // only survivor of that era and only gates stats/prefs work.
         const LARGE_DOC_CHARS = 16000;
         // Design bands:
-        //   S  full WYSIWYG (immediate paint)
-        //   M  progressive paint (full DOM, deferred HTML) — block count only
-        //   L/XL virt (viewport DOM) — never progressive
+        //   Full     full WYSIWYG (immediate synchronous paint): <800 blocks and <120 KB
+        //   Windowed virtualized (scroll) / chunked (paginated): >=800 blocks or >=120 KB
         // Virtualization: only when full Preview DOM is genuinely heavy.
         const VIRT_MIN_CHARS = 120000;   // ~120 KB of markdown
-        const VIRT_MIN_BLOCKS = 2000;    // or many short lines
-        // Progressive paint: full mount + batch renderBlockPreview. Not for L/XL (virt wins first).
-        const PROGRESSIVE_PAINT_BLOCKS = 800;
-        // Within M band: create .block nodes in rAF batches when count is still high but < virt.
-        // Live window is ~1500..1999 blocks (virt takes over at 2000).
-        const PROGRESSIVE_CREATE_BATCH_BLOCKS = 1500;
+        const VIRT_MIN_BLOCKS = 800;     // matches PAGE_WINDOW_MIN_BLOCKS in 02-layout.js
 
         /**
          * Host → page load commit.
@@ -30,8 +24,7 @@
          */
         function finishLoadContent(content, markDirty, forcePlain, resumeAt) {
             content = content == null ? '' : String(content);
-            const rawResume = (resumeAt > 0 ? resumeAt : _pendingResumeAt) | 0;
-            _pendingResumeAt = 0;
+            const rawResume = (resumeAt > 0 ? resumeAt : 0) | 0;
             const wantResume = (rawResume > 0 && Date.now() >= _externalFindActiveUntil) ? rawResume : 0;
             // This document's look, held for it (view_profile in 03-shell.js): in force
             // before it is laid out, so it paints once, in its final look.
@@ -137,54 +130,8 @@
             scheduleSpellCheck();
         }
 
-        // Invalidate in-flight progressive paints when a new document loads.
+        // Bumped when a new document loads or view changes (used by 03-shell.js, 04e-view-caret.js).
         window.__tzPaintGen = 0;
-
-        /**
-         * M-band only: paint markdown HTML onto already-mounted blocks in rAF batches.
-         * L/XL never reach here (loadMarkdownContent returns early into virt).
-         * Skips blocks marked data-tz-dirty (user edited during paint — data-raw wins).
-         */
-        function paintBlockPreviewsProgressive(paintGen, onDone) {
-            const blocks = editor ? editor.querySelectorAll('.block') : [];
-            let i = 0;
-            const BATCH = 100;
-            function step() {
-                if (paintGen !== window.__tzPaintGen) return;
-                const end = Math.min(i + BATCH, blocks.length);
-                // A caret already placed in a line this batch repaints stays where it was.
-                // Repainting replaced its text nodes and dropped it to the line's start: an
-                // edit that reloads a long file (Delete over a Shift+click range) put the
-                // caret right, and the next key landed at the start of the line.
-                let caretBlock = null, caretOff = 0;
-                {
-                    const s = window.getSelection();
-                    if (s && s.rangeCount && s.isCollapsed && s.anchorNode && editor.contains(s.anchorNode)) {
-                        caretBlock = getAncestorBlock(s.anchorNode);
-                        if (caretBlock) {
-                            const pre = document.createRange();
-                            pre.selectNodeContents(caretBlock);
-                            pre.setEnd(s.anchorNode, s.anchorOffset);
-                            caretOff = pre.toString().length;
-                        }
-                    }
-                }
-                for (; i < end; i++) {
-                    const b = blocks[i];
-                    if (b.getAttribute('data-tz-dirty') === '1') continue;
-                    const raw = b.getAttribute('data-raw') || '';
-                    renderBlockPreview(b, raw);
-                    b.removeAttribute('data-tz-paint');
-                    if (b === caretBlock) setCaretAtOffset(b, caretOff);
-                }
-                if (i < blocks.length) {
-                    requestAnimationFrame(step);
-                } else if (typeof onDone === 'function') {
-                    onDone();
-                }
-            }
-            requestAnimationFrame(step);
-        }
 
         /**
          * A table's separator row, "|---|:--:|": every cell dashes, with a colon at either end
@@ -468,7 +415,7 @@
 
             /** Full DOM is mounted: rebuild model from data-raw attributes. */
             rebuildFromFullDom: function () {
-                if (!editor || window.__tzBuildingBlocks || this.partDrawn) return;
+                if (!editor || this.partDrawn) return;
                 const nodes = editor.querySelectorAll('.block');
                 this.blocks = [];
                 this._nextId = 1;
@@ -1011,7 +958,7 @@
         function blocksFragment(start, end) {
             const frag = document.createDocumentFragment();
             for (let i = start; i < end; i++) {
-                const el = createPreviewBlockEl(DocumentModel.blocks[i] ? DocumentModel.blocks[i].raw : '', false, i);
+                const el = createPreviewBlockEl(DocumentModel.blocks[i] ? DocumentModel.blocks[i].raw : '', i);
                 el.setAttribute('data-model-index', String(i));
                 if (_bookDocStarts[i]) el.setAttribute('data-chapter-start', '1');
                 if (_bookUnitStarts[i]) el.setAttribute('data-unit-start', '1');
@@ -1020,7 +967,8 @@
             return frag;
         }
 
-        function createPreviewBlockEl(raw, progressive, modelIndex) {
+        /** Build and synchronously paint one .block element. */
+        function createPreviewBlockEl(raw, modelIndex) {
             const block = document.createElement('div');
             block.className = 'block';
             const initialRaw = raw == null ? '' : String(raw);
@@ -1030,23 +978,17 @@
             if (modelIndex !== undefined && modelIndex !== null) {
                 block.setAttribute('data-model-index', String(modelIndex));
             }
-            if (progressive) {
-                block.setAttribute('data-tz-paint', '1');
-                block.textContent = initialRaw;
-            } else {
-                try { renderBlockPreview(block, coerceBlockRaw(initialRaw)); }
-                catch (e) { window.tzLogException('drawing a line', e); block.textContent = initialRaw; }
-            }
+            try { renderBlockPreview(block, coerceBlockRaw(initialRaw)); }
+            catch (e) { window.tzLogException('drawing a line', e); block.textContent = initialRaw; }
             return block;
         }
 
         /**
          * @param {string} markdown
-         * @param {{deferPaint?:boolean, stickyLine?:number}} [opts]
-         * Stage A: always fill DocumentModel.
-         * L/XL: virtualized mount (viewport only) — no progressive full DOM.
-         * S: full DOM, immediate paint.
-         * M: full DOM, progressive paint (block-count gate only; never LARGE_DOC_CHARS).
+         * @param {{stickyLine?:number}} [opts]
+         * Always fills DocumentModel.
+         * Windowed/Virtualized: >=800 blocks or >=120 KB (virtualized scroll, chunked pages).
+         * Full: <800 blocks and <120 KB (full DOM, immediate synchronous paint).
          */
         function loadMarkdownContent(markdown, opts) {
             opts = opts || {};
@@ -1093,8 +1035,6 @@
             // size is already its size.
             normaliseBookTextSize();
             window.__tzPaintGen = (window.__tzPaintGen || 0) + 1;
-            const paintGen = window.__tzPaintGen;
-            window.__tzBuildingBlocks = false;
             // A print copy belongs to the document it was made from (tzPreparePrint).
             tzEndPrintCopy();
 
@@ -1218,17 +1158,6 @@
                 }
             }
 
-            const blockRaws = DocumentModel.blocks.map(function (b) { return b.raw; });
-            // M-band progressive: block count only (or explicit deferPaint).
-            // Do NOT key off LARGE_DOC_CHARS — that is stats throttling only,
-            // and dual-use re-coupled progressive to "any file ≥16KB".
-            const paintFloor = PROGRESSIVE_PAINT_BLOCKS;
-            const createFloor = PROGRESSIVE_CREATE_BATCH_BLOCKS;
-            const progressive = (opts && opts.deferPaint === true)
-                || blockRaws.length >= paintFloor;
-            // Batch-create only in the high M band (still < virt floor).
-            const windowedCreate = progressive && blockRaws.length >= createFloor;
-
             function finishLoadUi() {
                 // Stamp model indices on full mount
                 const blocks = editor.querySelectorAll('.block');
@@ -1245,8 +1174,7 @@
                 tzRequestPendingImages(editor); tzScheduleImageRescan();
                 // A document opened straight into Pages -- a restored session, which is the
                 // usual way a reader arrives -- has just been mounted whole. Narrow it to a
-                // range now that the paint has finished; doing it earlier is what the
-                // deferred batches buried.
+                // range now that the paint has finished.
                 if (!ensurePageWindow()) updatePageIndicator();
                 if (resumeTarget && state.mode !== 'source') {
                     _bookPosLast = resumeTarget;
@@ -1255,71 +1183,16 @@
                 }
             }
 
-            function startPaint() {
-                if (stickyWanted) {
-                    const paintMode = state.mode;
-                    // Delay slightly to let browser layout update parent scroll bounds before scrolling
-                    laterHere(function () {
-                        if (state.mode === paintMode) restoreStickyDocumentLine(stickyWanted, false, stickyPad, stickyExact, stickyCaret);
-                    }, 20, stickyCaret == null ? 'caret' : 'drawn');
-                }
-                if (progressive) {
-                    if (resumeTarget && state.mode !== 'source') {
-                        _bookPosLast = resumeTarget;
-                        goToModelBlock(resumeTarget, { resume: true, noFocus: true });
-                    }
-                    if (outlineList) {
-                        outlineList.innerHTML = '<div class="outline-item" style="opacity:0.5;">Rendering preview…</div>';
-                    }
-                    paintBlockPreviewsProgressive(paintGen, afterPaint);
-                } else {
-                    afterPaint();
-                }
+            editor.appendChild(blocksFragment(0, DocumentModel.blocks.length));
+            finishLoadUi();
+            afterPaint();
+            if (stickyWanted) {
+                const paintMode = state.mode;
+                // Delay slightly to let browser layout update parent scroll bounds before scrolling
+                laterHere(function () {
+                    if (state.mode === paintMode) restoreStickyDocumentLine(stickyWanted, false, stickyPad, stickyExact, stickyCaret);
+                }, 20, stickyCaret == null ? 'caret' : 'drawn');
             }
-
-            if (!windowedCreate) {
-                const frag = document.createDocumentFragment();
-                for (let i = 0; i < blockRaws.length; i++) {
-                    const el = createPreviewBlockEl(blockRaws[i], progressive, i);
-                    el.setAttribute('data-model-index', String(i));
-                    if (_bookDocStarts[i]) el.setAttribute('data-chapter-start', '1');
-                    if (_bookUnitStarts[i]) el.setAttribute('data-unit-start', '1');
-                    frag.appendChild(el);
-                }
-                editor.appendChild(frag);
-                finishLoadUi();
-                startPaint();
-                return;
-            }
-
-            const CREATE_BATCH = 250;
-            let createIdx = 0;
-            if (outlineList) {
-                outlineList.innerHTML = '<div class="outline-item" style="opacity:0.5;">Building preview…</div>';
-            }
-            function createStep() {
-                if (paintGen !== window.__tzPaintGen) return;
-                const frag = document.createDocumentFragment();
-                const end = Math.min(createIdx + CREATE_BATCH, blockRaws.length);
-                for (; createIdx < end; createIdx++) {
-                    const el = createPreviewBlockEl(blockRaws[createIdx], true, createIdx);
-                    el.setAttribute('data-model-index', String(createIdx));
-                    frag.appendChild(el);
-                }
-                editor.appendChild(frag);
-                if (createIdx < blockRaws.length) {
-                    requestAnimationFrame(createStep);
-                } else {
-                    window.__tzBuildingBlocks = false;
-                    finishLoadUi();
-                    startPaint();
-                }
-            }
-            // Until the last batch is in, the page holds part of the document. The model is
-            // whole, and rebuildFromFullDom must not cut it down to what is mounted so far:
-            // Ctrl+S right after switching to Preview wrote 1,500 of 1,600 lines to disk.
-            window.__tzBuildingBlocks = true;
-            requestAnimationFrame(createStep);
         }
 
 

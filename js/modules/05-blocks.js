@@ -129,7 +129,6 @@
                 const raw = serializeBlockDomToRaw(blk);
                 blk.setAttribute('data-raw', raw);
                 setBlockListIndentAttr(blk, raw);
-                blk.setAttribute('data-tz-dirty', '1');
                 DocumentModel.syncElToModel(blk);
                 _contentCache = null;
                 syncScratchEmpty();
@@ -170,7 +169,6 @@
             // fingerprints cached for bookmark resolution describe the previous document.
             invalidateMarkCaches();
             block.setAttribute('data-raw', raw);
-            block.removeAttribute('data-tz-dirty');
             setBlockListIndentAttr(block, raw);
             renderBlockPreview(block, raw);
             // Stage A dual-write: model tracks the same raw as the attribute.
@@ -322,14 +320,11 @@
                 const raw = block.getAttribute('data-raw');
                 if (!raw || raw === out) { block._tzSaid = { raw: out, out: out }; return out; }
                 if (DocumentModel.kind === 'epub') return out;
-                // A long file is on screen as plain text before it is formatted; compare like with like.
-                // Against the formatted line, a save in that moment lost a line's leading spaces.
-                const plain = block.hasAttribute('data-tz-paint') && !block.firstElementChild;
                 // Typed since it was last drawn: what the screen said when this Markdown was made from
                 // it, not a fresh drawing of it. Where the two differ, what was typed counted as new at
                 // every key and every word count, and was added again each time (2026-12-24).
                 const said = block._tzSaid;       // forgotten when the line is redrawn (renderBlockPreview)
-                const before = said && said.raw === raw ? said.out : blockDomToMarkdown(createPreviewBlockEl(raw, plain));
+                const before = said && said.raw === raw ? said.out : blockDomToMarkdown(createPreviewBlockEl(raw));
                 const next = before === raw ? out       // the screen holds the whole line: nothing to keep
                     : before === out ? raw              // the screen did not change
                     : applyEditToRaw(raw, before, out);

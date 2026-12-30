@@ -590,7 +590,8 @@ namespace TypoZen
         /// <summary>Once the press or the menu now being handled is over, its click included.</summary>
         private void WakeSoon(IDocSurfaceHost host)
         {
-            Dispatcher.BeginInvoke(new Action(() => WakeHost(host)), DispatcherPriority.Input);
+            // Background (4) is strictly lower than HoldWake's Input (5); Loaded (6) would fire first.
+            Dispatcher.BeginInvoke(new Action(() => WakeHost(host)), DispatcherPriority.Background);
         }
 
         /// <summary>

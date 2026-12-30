@@ -77,10 +77,25 @@ public static class HiddenDesktop {
 
     [DllImport("user32.dll", SetLastError = true)]
     public static extern uint WaitForInputIdle(IntPtr process, uint milliseconds);
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct Throttling { public uint Version, ControlMask, StateMask; }
+
+    [DllImport("kernel32.dll")]
+    public static extern bool SetProcessInformation(IntPtr h, int kind, ref Throttling t, int size);
+
+    [DllImport("kernel32.dll")]
+    public static extern IntPtr GetCurrentProcess();
+
+    public static void FullSpeed(IntPtr h) {
+        var t = new Throttling { Version = 1, ControlMask = 1, StateMask = 0 };
+        SetProcessInformation(h, 4, ref t, 12);
+    }
 }
 '@
 
 if (-not ('HiddenDesktop' -as [type])) { Add-Type -TypeDefinition $signature }
+[HiddenDesktop]::FullSpeed([HiddenDesktop]::GetCurrentProcess())
 
 # GENERIC_ALL. CreateDesktop returns the existing desktop's handle if the name is already
 # taken, so repeated runs reuse one desktop rather than accumulating them.
@@ -137,6 +152,8 @@ if (-not $started) {
     $code = [Runtime.InteropServices.Marshal]::GetLastWin32Error()
     throw "CreateProcess failed: $((New-Object ComponentModel.Win32Exception $code).Message)"
 }
+
+[HiddenDesktop]::FullSpeed($pi.hProcess)
 
 # Hold the desktop open until the child has attached to it.
 #

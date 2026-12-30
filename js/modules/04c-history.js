@@ -213,8 +213,11 @@
                 const el = inSource || caret.mode === 'source' ? null : lineOnPage(line), before = el ? el.textContent : null;
                 if (!inSource) applyEdit({ lines: splitMarkdownToBlockRaws(st.content).concat(st.end), reload: true, exact: true });
                 else {
-                    loadMarkdownContent(st.content);
                     sourceEditor.value = st.content;
+                    _sourceModelDirty = true;
+                    _contentCache = st.content;
+                    invalidateMarkCaches();
+                    rereadMarksSoon();
                     requestAnimationFrame(resizeSourceEditor);
                 }
                 // Typed in the other view, or in Source: found in the text.

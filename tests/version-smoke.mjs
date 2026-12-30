@@ -22,7 +22,8 @@ import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import { fileURLToPath } from 'url';
-import { faultWatchEnv } from './fault-watch.mjs';
+import puppeteer from 'puppeteer';
+import { faultWatchEnv, resolveChromePath } from './fault-watch.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const repo = path.join(here, '..');
@@ -31,8 +32,10 @@ const started = Date.now();
 const secs = (ms) => (ms / 1000).toFixed(1) + 's';
 
 // On battery Windows runs a program with no window at a third of the speed (Full-Speed.ps1).
-spawn('powershell', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', path.join(repo, 'tools', 'Full-Speed.ps1'),
-    '-RootPid', String(process.pid)], { stdio: 'ignore', windowsHide: true }).unref();
+if (!process.env.TYPOZEN_FULL_SPEED) {
+    spawn('powershell', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', path.join(repo, 'tools', 'Full-Speed.ps1'),
+        '-RootPid', String(process.pid)], { stdio: 'ignore', windowsHide: true }).unref();
+}
 
 const src = fs.readFileSync(path.join(repo, 'TypoZen_App.cs'), 'utf8').match(/AppVersion = "([\d.]+)"/);
 const wanted = src ? src[1] : '?';
@@ -85,16 +88,36 @@ async function attempt() {
     const t0 = Date.now();
     const children = [];
     let hit = false;
+    const chromePath = resolveChromePath(puppeteer);
+    let sharedBrowser = null;
+    const sharedReady = puppeteer.launch({
+        headless: 'new',
+        protocolTimeout: 120000,
+        ...(chromePath ? { executablePath: chromePath } : {}),
+        args: ['--disable-background-timer-throttling', '--disable-renderer-backgrounding', '--disable-backgrounding-occluded-windows']
+    }).then(b => { sharedBrowser = b; return b.wsEndpoint(); });
     const deadline = setTimeout(() => {
         hit = true;
         children.forEach(p => {
             try { spawnSync('taskkill', ['/PID', String(p.pid), '/T', '/F'], { stdio: 'ignore' }); } catch (e) {}
             endAppOf(p.pid);
         });
+        const bp = sharedBrowser && sharedBrowser.process();
+        if (bp && bp.pid) { try { spawnSync('taskkill', ['/PID', String(bp.pid), '/T', '/F'], { stdio: 'ignore' }); } catch (e) {} }
     }, BUDGET_MS);
-    const results = await Promise.all(jobs.map(([name, env]) => new Promise(res => {
+    const results = await Promise.all(jobs.map(([name, env]) => new Promise(async res => {
         const j0 = Date.now();
-        const p = spawn(process.execPath, [path.join(here, name)], { cwd: repo, env: faultWatchEnv({ ...process.env, ...env }), stdio: ['ignore', 'pipe', 'pipe'] });
+        let extra = {};
+        if (/-browser\.mjs$/.test(name)) {
+            let ws;
+            try { ws = await sharedReady; }
+            catch (e) {
+                return res({ name, ok: false, ms: Date.now() - j0, out: String(e && e.message || e), killed: hit, code: null, signal: null, left: null });
+            }
+            if (hit) return res({ name, ok: false, ms: Date.now() - j0, out: '', killed: true, code: null, signal: null, left: null });
+            extra = { TZ_SHARED_BROWSER_WS: ws };
+        }
+        const p = spawn(process.execPath, [path.join(here, name)], { cwd: repo, env: faultWatchEnv({ ...process.env, TYPOZEN_FULL_SPEED: '1', ...extra, ...env }), stdio: ['ignore', 'pipe', 'pipe'] });
         children.push(p);
         let out = '';
         p.stdout.on('data', d => { out += d; });
@@ -109,6 +132,7 @@ async function attempt() {
         });
     })));
     clearTimeout(deadline);
+    try { if (sharedBrowser) await sharedBrowser.close(); } catch (e) {}
     const took = Date.now() - t0;
     if (hit) endLateApps(t0);
     return { results, took, hit };

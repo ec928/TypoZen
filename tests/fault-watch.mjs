@@ -27,6 +27,13 @@ export function readFaultLog(file, expected) {
     log.split(/\r?\n/).filter(l => l.includes('] FAULT ') && !(expected && expected.test(l))).forEach(l => sawFault(l.replace(/^\[[^\]]*\] FAULT /, '')));
 }
 
+export function resolveChromePath(puppeteer) {
+    if (process.env.PUPPETEER_EXECUTABLE_PATH) return process.env.PUPPETEER_EXECUTABLE_PATH;
+    const p = puppeteer.executablePath();
+    if (fs.existsSync(p)) return undefined;
+    return ['C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe', 'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe'].find(x => fs.existsSync(x));
+}
+
 const suite = process.argv[1] || '';
 const drivesChrome = suite !== fileURLToPath(import.meta.url) && /\.mjs$/.test(suite) && fs.existsSync(suite)
     && (/-browser\.mjs$/.test(suite) || /from 'puppeteer'/.test(fs.readFileSync(suite, 'utf8')));
@@ -43,12 +50,9 @@ if (drivesChrome) {
     };
     puppeteer.launch = async (...a) => {
         const opts = { ...(a[0] || {}) };
-        if (!opts.executablePath && !process.env.PUPPETEER_EXECUTABLE_PATH) {
-            const p = puppeteer.executablePath();
-            if (!fs.existsSync(p)) {
-                const sys = ['C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe', 'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe'].find(x => fs.existsSync(x));
-                if (sys) opts.executablePath = sys;
-            }
+        if (!opts.executablePath) {
+            const sys = resolveChromePath(puppeteer);
+            if (sys) opts.executablePath = sys;
         }
         const browser = await launch(opts, ...a.slice(1));
         (await browser.pages()).forEach(watch);

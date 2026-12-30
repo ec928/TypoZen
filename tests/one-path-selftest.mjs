@@ -59,7 +59,7 @@ const OWNERS = [
     [shell, 'answers the page about reading', /"host_(?:tts|kokoro|narr|word)\w*/, ['TypoZen_ReadAloud.cs']],
     // Files, tabs, books and PDFs (docs/architecture.md, "Files and tabs: one path")
     [shell, 'leaves a tab', /\bSnapshotActiveTabView\(\);/, ['TypoZen_Documents.cs']],
-    [shell, 'gives the page a new document, a book or a PDF', /"(?:new_document|fetch_and_load_book|load_pdf)\b/, ['TypoZen_Documents.cs']],
+    [shell, 'gives the page a new document, a book or a PDF', /"(?:open_tab:|load_pdf:)/, ['TypoZen_Documents.cs']],
     [shell, 'chooses the tab in front', /\b_activeTabIndex = /,
         ['TypoZen_Documents.cs', 'TypoZen_App.cs' /* restoring the session */, 'TypoZen_TabStrip.cs' /* the same tab, dragged elsewhere */, 'TypoZen_Recovery.cs']],
     [shell, 'puts a view on screen', /\b_pdfSurfaceVisible = /, ['TypoZen_Surfaces.cs', 'TypoZen_Library.cs' /* the tab under the Library */]],

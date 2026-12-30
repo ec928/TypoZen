@@ -74,18 +74,21 @@ group('Every line of every file', { host: true }, async ({ page, ok }) => {
             return out;
         };
         const raws = splitMarkdownToBlockRaws(text);
+        const seen = window.__rtSeen || (window.__rtSeen = new Set());
         let lines = 0;
         for (const raw of raws) {
             if (!raw.trim()) continue;
             lines++;
-            const fresh = createPreviewBlockEl(raw, false);
+            if (seen.has(raw)) continue;
+            seen.add(raw);
+            const fresh = createPreviewBlockEl(raw);
             const shown = blockDomToMarkdown(fresh);
             if (shown !== raw && !unholdable.test(raw)) bad.push({ check: 'roundtrip', raw, got: shown });
             // A callout with no title of its own shows the type's name, which is not in the line:
             // typing there gives it a title, correctly, and the title stays when the letter goes.
             const nodes = /^>\s*\[!\w+\]\s*$/.test(raw) ? 0 : textNodes(fresh).length;
             for (const where of nodes ? [0, nodes - 1] : []) {
-                const el = createPreviewBlockEl(raw, false);
+                const el = createPreviewBlockEl(raw);
                 const node = textNodes(el)[where];
                 const at = where === 0 ? 0 : node.nodeValue.length;
                 node.nodeValue = node.nodeValue.slice(0, at) + MARK + node.nodeValue.slice(at);
@@ -100,19 +103,42 @@ group('Every line of every file', { host: true }, async ({ page, ok }) => {
 
     let lines = 0;
     const failures = [];
-    await page.evaluate(() => { localStorage.clear(); handleCommand('view_set:mode:preview'); setSourceDocExt('md'); });
+    await page.evaluate(() => { window.__rtSeen = new Set(); localStorage.clear(); handleCommand('view_set:mode:preview'); setSourceDocExt('md'); });
 
-    for (const line of HOSTILE) {
-        const r = await page.evaluate(checkText, line);
-        lines += r.lines;
-        for (const b of r.bad) failures.push(Object.assign({ file: '(hostile list)' }, b));
-        if (!r.lines) failures.push({ file: '(hostile list)', check: 'no block', raw: line, got: '' });
-    }
-    for (const f of files) {
-        const text = fs.readFileSync(f, 'utf8').replace(/^﻿/, '').replace(/\r\n/g, '\n');
-        const r = await page.evaluate(checkText, text);
-        lines += r.lines;
-        for (const b of r.bad) failures.push(Object.assign({ file: path.relative(repo, f) }, b));
+    const hostileRes = await page.evaluate((list, fnSrc) => {
+        const check = new Function('return (' + fnSrc + ')')();
+        let total = 0;
+        const bad = [], missing = [];
+        for (const line of list) {
+            const r = check(line);
+            total += r.lines;
+            for (const b of r.bad) bad.push(Object.assign({ file: '(hostile list)' }, b));
+            if (!r.lines) missing.push(line);
+        }
+        return { lines: total, bad, missing };
+    }, HOSTILE, checkText.toString());
+    lines += hostileRes.lines;
+    failures.push(...hostileRes.bad);
+    for (const line of hostileRes.missing) failures.push({ file: '(hostile list)', check: 'no block', raw: line, got: '' });
+
+    for (let start = 0; start < files.length; start += 20) {
+        const batch = files.slice(start, start + 20).map(f => ({
+            file: path.relative(repo, f),
+            text: fs.readFileSync(f, 'utf8').replace(/^﻿/, '').replace(/\r\n/g, '\n')
+        }));
+        const res = await page.evaluate((items, fnSrc) => {
+            const check = new Function('return (' + fnSrc + ')')();
+            let total = 0;
+            const bad = [];
+            for (const it of items) {
+                const r = check(it.text);
+                total += r.lines;
+                for (const b of r.bad) bad.push(Object.assign({ file: it.file }, b));
+            }
+            return { lines: total, bad };
+        }, batch, checkText.toString());
+        lines += res.lines;
+        failures.push(...res.bad);
     }
     const show = (s) => JSON.stringify(String(s).length > 170 ? String(s).slice(0, 170) + '...' : s);
     const byCheck = {};

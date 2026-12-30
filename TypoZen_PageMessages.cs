@@ -94,7 +94,7 @@ namespace TypoZen
                     { "typing|", AboutShown(MsgTyping) },
                     { "view_profile_applied:", MsgViewProfileApplied },
                     { "load_done|", AboutShown(MsgLoadDone) },
-                    { "load_failed:", MsgLoadFailed },
+                    { "load_failed:", AboutShown(MsgLoadFailed, allowUntagged: true) },
                     { "open_file_path:", MsgOpenFilePath },
                 });
             }
@@ -105,12 +105,13 @@ namespace TypoZen
         /// 03-shell.js). Sent before the tab on screen now had its document there, it is about the last one, and dropped:
         /// taken as this tab's, "not edited" marked unsaved text as saved (2026-12-27).
         /// </summary>
-        private Action<string> AboutShown(Action<string> run)
+        private Action<string> AboutShown(Action<string> run, bool allowUntagged = false)
         {
             return msg =>
             {
                 int bar = msg.LastIndexOf("|gen=", StringComparison.Ordinal), gen;
-                if (bar >= 0 && int.TryParse(msg.Substring(bar + 5), out gen) && gen == _docGen) run(msg.Substring(0, bar));
+                if (bar < 0) { if (allowUntagged) run(msg); return; }
+                if (int.TryParse(msg.Substring(bar + 5), out gen) && gen == _docGen) run(msg.Substring(0, bar));
             };
         }
 
@@ -578,8 +579,6 @@ namespace TypoZen
                     }
                 }
                 bool dirty = parts[3] == "true";
-                _isDirty = dirty;
-                if (dirty) ArmAutosave();
                 // Not while a tab operation is in flight. Stats are debounced and the
                 // page is mid-swap, so this flag describes whichever document the page
                 // happens to hold -- not the tab this index now names. A book being
@@ -592,6 +591,8 @@ namespace TypoZen
                     var statsTab = ActiveTab();
                     // Books and native tabs are never dirty.
                     if (IsReadOnlyTab(statsTab)) dirty = false;
+                    _isDirty = dirty;
+                    if (dirty) ArmAutosave();
                     bool wasDirty = statsTab.IsDirty;
                     statsTab.IsDirty = dirty;
                     if (wasDirty != dirty) RebuildTabStrip();
@@ -1058,18 +1059,16 @@ namespace TypoZen
             _restagedBookTabId = -1;
             // Large staged open / book open finished — apply ZenSeek jump/highlight.
             ScheduleApplyPendingLaunch();
-            // Re-apply THIS tab's view bag after content is really on the page (no-op when
-            // the profile already arrived with the load; fetch_and_load/book already landed at |at=).
+            // Mark this tab painted once content is really on the page; open_tab: already
+            // applied the view profile and layout atomically before paint.
             try
             {
-                int idx = _activeTabIndex;
+                DocTab loadedTab = ActiveTab();
                 Dispatcher.BeginInvoke(new Action(() =>
                 {
                     try
                     {
-                        if (idx < 0 || idx >= _tabs.Count || idx != _activeTabIndex) return;
-                        var t = _tabs[idx];
-                        ApplyTabView(t);
+                        if (loadedTab == null || ActiveTab() != loadedTab) return;
                         NotifySurfacePainted(fromLoadDone: true);
                     }
                     catch (Exception fault) { Fault.Report(fault); }
@@ -1119,7 +1118,7 @@ namespace TypoZen
                     // Re-staging from disk above is the real recovery; this remains for
                     // a dirty tab, whose edits exist nowhere else.
                     if (c.Length > 0 && c.Length <= LoadContentInlineMaxChars * 2)
-                        SendInline(c, true, ActiveTab().IsDirty);
+                        SendOpenTab(ActiveTab(), "text", "source", "scroll", null, c, null, true, ActiveTab().IsDirty, 0);
                 }
             }
             catch (Exception fault) { Fault.Report(fault); }

@@ -81,12 +81,12 @@ on screen); a loop that only moves about is not a test. Prove a new one on a bui
   - `one-path-selftest.mjs` (single owners, zero code copies, zero hidden catches — including `js/kokoro-worker.js`)
   - `docx-reader-selftest.mjs`
   - `real-files-roundtrip-browser.mjs` & `real-files-properties-browser.mjs`
-  - `key-smoke-browser.mjs` & `controls-browser.mjs`
+  - `key-smoke-browser.mjs` & `controls-browser.mjs` (`key-smoke-browser.mjs` includes compact `pasteLikeCtrlV` checks for Word, Google Docs, Excel `<table>`, multiline rich HTML pasted into a table cell, and pasting over a selected picture)
 - **`tools/hooks/pre-commit`** runs only quick checks: `one-path-selftest.mjs` on `.js`/`.cs`, plus `real-files-roundtrip-browser.mjs` and `key-smoke-browser.mjs` on editor code.
 
 ### 2. Random editing (when editing code changed)
 - **`node tests/edit-fuzz-all.mjs [minutes]`** (1 to 5 min by how much editing code changed, 4 parallel lanes, new seeds each run):
-  Runs `edit-fuzz.mjs` (plain text model-verified) and `edit-fuzz-mixed.mjs` (large mixed doc with tables, code, lists, images, PageDown/PageUp, Source round-trips, Find, slow-CPU throttling) across `pages` and `scroll`.
+  Runs `edit-fuzz.mjs` (plain text model-verified) and `edit-fuzz-mixed.mjs` (large mixed doc with tables, code, lists, images, PageDown/PageUp, Source round-trips, Source editing round-trips with `Ctrl+Z`/Backspace, Find/Replace + `Ctrl+Z`, Find, slow-CPU throttling) across `pages` and `scroll`.
 - **`node tests/selection-attack.mjs`** (~50 s, new seed each run):
   Randomized `Shift+click` / drag selections across block kinds in `scroll` and `pages`, testing Delete/Backspace/Enter/Cut/Copy/Paste/Bold/Italic/block formats and verifying exact undo and untouched-line preservation.
 
@@ -96,7 +96,7 @@ on screen); a loop that only moves about is not a test. Prove a new one on a bui
   - **Quick, 15 to 25 s** (`SMOKE_QUICK=1`, every small build): a book, then the round of editing in 2 pages, and the save.
   - **It needs the clipboard:** it puts back what was there, and it cannot run while the PC is locked. It says so.
   - **Left out, because it cost more time than it proved** (Ed: efficiency and outcomes before full scope): Settings, Stored Data, Voice Sampler, Syntax & Shortcuts and About, opened only to see that they open; copying from Word (it is only shown); zoom, fonts and themes; Save As over a file, a file changed by another program, moving and detaching tabs, Read Aloud, Zen and full screen.
-- **`app-chaos-fuzz.mjs`**: huge-file responsiveness, UTF-8 BOM/CRLF & UTF-16 LE save, `.epub`/`.docx`/`.pdf`/`.png`/`.html` + Read Aloud, Privacy Mode toggle, crash recovery: the same every time, for the release check. `--random` is random use alone, for when code that could lose text changed: tabs, layouts, full screen, Find, typing and the Library in any order, checked after each move.
+- **`app-chaos-fuzz.mjs`**: huge-file responsiveness, UTF-8 BOM/CRLF & UTF-16 LE save, `.epub`/`.docx`/`.pdf`/`.png`/`.html` + Read Aloud, Privacy Mode toggle, external disk conflict (clean auto-reload vs. dirty buffer not silently overwritten), detached-tab lifecycle (detach → edit → wake main → wake detached → redock via `debug_detached:`), crash recovery: the same every time, for the release check. `--random` is random use alone (with `TypoZen_DetachedTabs.cs` tracked under `window`), for when code that could lose text changed: tabs, layouts, full screen, Find, typing and the Library in any order, checked after each move.
 - **Installer & MSIX packaging (release time only):**
   - `.\tools\Test-Installer.ps1` (~15 s)
   - `.\tools\Test-Packaged.ps1` + `node tests/packaged-smoke-app.mjs` (before Microsoft Store submission)

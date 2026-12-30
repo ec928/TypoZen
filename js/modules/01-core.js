@@ -226,7 +226,7 @@ function tzDecodeUrl(s, otherwise) {
          * bottom to flow into, so they are always in pages. A PDF's layouts are 10-pdf.js's.
          *
          * @param {{mode:string,columns:number,scroll:string}} current
-         * @param {{mode?:string,layout?:string}} change  exactly one key
+         * @param {{mode?:string,layout?:string}} change  mode and/or layout
          */
         function resolveViewState(current, change) {
             let mode = (current && current.mode) || 'preview';
@@ -235,7 +235,7 @@ function tzDecodeUrl(s, otherwise) {
             change = change || {};
 
             if (change.mode !== undefined) mode = change.mode;
-            else if (change.layout !== undefined) {
+            if (change.layout !== undefined) {
                 columns = change.layout === 'pages' ? 2 : 1;
                 scroll = change.layout === 'scroll' ? 'scroll' : 'pagination';
             }

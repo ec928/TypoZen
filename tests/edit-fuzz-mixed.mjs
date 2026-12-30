@@ -117,23 +117,23 @@ try {
                 };
             }
             else if (k < 25) { name = 'Space'; run = () => kb.press('Space'); }
-            else if (k < 36) { name = 'Enter'; run = () => kb.press('Enter'); }
-            else if (k < 48) { name = 'Backspace'; run = () => kb.press('Backspace'); }
-            else if (k < 57) { name = 'Delete'; run = () => kb.press('Delete'); }
-            else if (k < 61) { name = 'Tab'; run = () => kb.press('Tab'); }
-            else if (k < 63) { name = 'Shift+Tab'; run = () => chord(['Shift'], 'Tab'); }
-            else if (k < 67) { const c = pick(['b', 'i']); name = 'Ctrl+' + c; run = () => chord(['Control'], c); }
-            else if (k < 72) { const t = pick(['pasted', 'p1\np2', '- a\n- b', '**bold** x', '[site](https://example.com)', '| a | b |\n| --- | --- |\n| one<br>two three | x \\| y [z](u) |', '- [ ] task\n   * [x] done', '* * *', 'one **bold\nruns on** end', 'one **bold\nruns on** end', 'call(**kwargs)', '2**3 is eight', 'src/**', 'f(**kwargs):\ntests/**', '5 ** 2 and __init__', '![pic](p.png) then words', '![pic](p.png)**bold** and', 'a\u200Bb **c**']); name = 'paste ' + JSON.stringify(t); run = async () => { await page.evaluate(x => navigator.clipboard.writeText(x), t); await chord(['Control'], 'v'); }; }
-            else if (k < 82) { const key = pick(['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End']); name = key; run = () => kb.press(key); moves = true; }
-            else if (k < 88) { const key = pick(['PageDown', 'PageUp']); name = key; run = async () => { await kb.press(key); await page.waitForFunction(() => !_pageSelectBusy, { timeout: 5000 }); await settled(page); }; moves = true; }     // the next key would end the page move first
-            else if (k < 93) { const key = pick(['ArrowLeft', 'ArrowRight', 'ArrowDown', 'ArrowUp', 'End']), m = 1 + int(3); name = 'Shift+' + key + ' x' + m; run = async () => { for (let i = 0; i < m; i++) await chord(['Shift'], key); }; moves = true; }
-            else if (k < 94) { name = 'to the edge of a drawn part'; run = async () => { await page.evaluate(n => { keyboardToText(); placeCaret({ line: n, offset: 0 }); }, 400 * (1 + int(3)) - int(2)); await settled(page); }; moves = true; }
-            else if (k < 95) { name = 'click'; run = clickSomewhere; moves = true; }
-            else if (k < 96) { name = 'tick a box'; run = async () => {
+            else if (k < 35) { name = 'Enter'; run = () => kb.press('Enter'); }
+            else if (k < 46) { name = 'Backspace'; run = () => kb.press('Backspace'); }
+            else if (k < 55) { name = 'Delete'; run = () => kb.press('Delete'); }
+            else if (k < 59) { name = 'Tab'; run = () => kb.press('Tab'); }
+            else if (k < 61) { name = 'Shift+Tab'; run = () => chord(['Shift'], 'Tab'); }
+            else if (k < 65) { const c = pick(['b', 'i']); name = 'Ctrl+' + c; run = () => chord(['Control'], c); }
+            else if (k < 70) { const t = pick(['pasted', 'p1\np2', '- a\n- b', '**bold** x', '[site](https://example.com)', '| a | b |\n| --- | --- |\n| one<br>two three | x \\| y [z](u) |', '- [ ] task\n   * [x] done', '* * *', 'one **bold\nruns on** end', 'one **bold\nruns on** end', 'call(**kwargs)', '2**3 is eight', 'src/**', 'f(**kwargs):\ntests/**', '5 ** 2 and __init__', '![pic](p.png) then words', '![pic](p.png)**bold** and', 'a\u200Bb **c**']); name = 'paste ' + JSON.stringify(t); run = async () => { await page.evaluate(x => navigator.clipboard.writeText(x), t); await chord(['Control'], 'v'); }; }
+            else if (k < 79) { const key = pick(['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End']); name = key; run = () => kb.press(key); moves = true; }
+            else if (k < 84) { const key = pick(['PageDown', 'PageUp']); name = key; run = async () => { await kb.press(key); await page.waitForFunction(() => !_pageSelectBusy, { timeout: 5000 }); await settled(page); }; moves = true; }     // the next key would end the page move first
+            else if (k < 89) { const key = pick(['ArrowLeft', 'ArrowRight', 'ArrowDown', 'ArrowUp', 'End']), m = 1 + int(3); name = 'Shift+' + key + ' x' + m; run = async () => { for (let i = 0; i < m; i++) await chord(['Shift'], key); }; moves = true; }
+            else if (k < 90) { name = 'to the edge of a drawn part'; run = async () => { await page.evaluate(n => { keyboardToText(); placeCaret({ line: n, offset: 0 }); }, 400 * (1 + int(3)) - int(2)); await settled(page); }; moves = true; }
+            else if (k < 91) { name = 'click'; run = clickSomewhere; moves = true; }
+            else if (k < 92) { name = 'tick a box'; run = async () => {
                 const pt = await page.evaluate(() => { for (const b of editor.querySelectorAll('.task-checkbox')) { const r = b.getBoundingClientRect(); if (r.width && r.top > 120 && r.bottom < innerHeight - 90 && r.left >= 0 && r.right <= innerWidth) return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; } return null; });
                 if (pt) await page.mouse.click(pt.x, pt.y);
             }; }
-            else if (k < 98) {
+            else if (k < 94) {
                 name = 'Source round-trip'; moves = true;
                 run = async () => {
                     // The caret comes back where it was, and on its side of a picture (2026-12-29).
@@ -143,6 +143,61 @@ try {
                     await setLayout(page, layout); await settled(page);
                     const is = await spot();
                     if (/^\d/.test(was) && is !== was) problem('Source and back moved the caret in a line with a picture', was + ' -> ' + is);
+                };
+            }
+            else if (k < 96) {
+                const useUndo = int(2) === 0;
+                name = 'Source edit round-trip (' + (useUndo ? 'Ctrl+Z' : 'Backspace') + ')'; moves = true;
+                run = async () => {
+                    const before = v.text;
+                    await page.evaluate(() => handleCommand('view_set:mode:source')); await settled(page);
+                    await page.evaluate(() => { keyboardToText(); });
+                    await kb.type('q'); await settled(page);
+                    if (useUndo) await chord(['Control'], 'z');
+                    else await kb.press('Backspace');
+                    await settled(page);
+                    await page.evaluate(() => handleCommand('view_set:mode:preview')); await settled(page);
+                    await setLayout(page, layout); await settled(page);
+                    const after = (await read()).text;
+                    if (after !== before) problem('Source edit round-trip changed the document', 'using ' + (useUndo ? 'Ctrl+Z' : 'Backspace'));
+                };
+            }
+            else if (k < 98) {
+                name = 'Find/Replace + Undo'; moves = true;
+                run = async () => {
+                    const before = v.text;
+                    const word = await page.evaluate(() => {
+                        const s = currentSelection();
+                        const m = s ? s.f.index : 0;
+                        const raw = (DocumentModel.blocks[m] || {}).raw || '';
+                        const hit = raw.match(/\b[A-Za-z]{4,}\b/);
+                        return hit ? hit[0] : 'the';
+                    });
+                    const rep = word + 'Z';
+                    await chord(['Control'], 'h'); await settled(page);
+                    await page.evaluate((w, r) => {
+                        const f = document.getElementById('findInput'), rp = document.getElementById('replaceInput');
+                        if (!f || !rp) return;
+                        f.value = w; f.dispatchEvent(new Event('input', { bubbles: true }));
+                        rp.value = r; rp.dispatchEvent(new Event('input', { bubbles: true }));
+                    }, word, rep);
+                    await settled(page);
+                    const clicked = await page.evaluate(() => {
+                        const b = document.getElementById('findReplaceOne');
+                        if (!b || b.disabled) return false;
+                        b.click();
+                        return true;
+                    });
+                    if (clicked) {
+                        await settled(page);
+                        await page.evaluate(() => { if (typeof exitSearchMode === 'function') exitSearchMode(); });
+                        await chord(['Control'], 'z');
+                        await settled(page);
+                    } else {
+                        await page.evaluate(() => { if (typeof exitSearchMode === 'function') exitSearchMode(); });
+                    }
+                    const after = (await read()).text;
+                    if (after !== before) problem('Find/Replace + Undo did not restore the document', JSON.stringify(word));
                 };
             } else {
                 const word = pick(['', 'the', 'zz']); name = 'Find ' + JSON.stringify(word) + ' then click'; moves = true;
