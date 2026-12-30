@@ -52,26 +52,19 @@ Free, open-source, and yours to keep.
 
 ## What's new in this version
 
-_Limit 1,500 characters. For the 0.40.0 package, written against 0.28.1, the version live in the
+_Limit 1,500 characters. For the 0.42.0 package, written against 0.28.1, the version live in the
 Store on 2026-12-23. Replace it for each package; the older texts are in git._
 
-- A cleaner look: tabs show more of their names, symbols and highlights are quieter, and one control sets the layout: Scroll, 1 Page or 2 Pages.
-- Search results list each line with its number, and follow edits.
-- Fast Start: after you close TypoZen, a fresh copy waits in memory, so your next file opens at once. You can turn it off.
-- The cursor stays put when you switch tabs, view or layout.
-- Simpler menus. What you set once is now in File > Settings. View shows what each option is set to, and changes size, spacing and margins with - and +. F12 turns ZenMode on and off.
-- Unsaved typing comes back after a crash.
-- TypoZen asks before it changes a file that is not UTF-8.
-- Tables: Enter goes to the next row, Shift+Enter breaks the line, Up and Down move between rows.
-- Open Recent: remove one file with its x.
-- Library: covers and titles are kept for online-only books, and Get missing covers fetches the rest.
-- Fixed: saving could send a picture the document still used to the Recycle Bin, or miss a change made by another program.
-- PDFs fit the window and keep their own zoom.
-- Reset View Settings resets everything, in every tab.
-- Books are justified by default, and justified English text is hyphenated.
-- Pasting from Word, Google Docs, Excel, mail and web pages keeps lists, tables and bold.
-- Rebuilt inside and far more stable: over 100 fixes, from undo and lists to tabs, books and Read Aloud.
-- Kokoro voices: half the disk space, a quicker start, no whispering.
+- One reading place across every tab, view and layout: switching tabs, Source/Preview, Scroll/Pages or resizing keeps your cursor and place.
+- Spaces are kept exactly as typed (double spaces, leading/trailing spaces and tabs), and pictures and highlights stay with their words through edits and undo.
+- No more freezes on slow or OneDrive online-only files: file reads, saves and reloads run off the window thread.
+- Faster and safer tab switching: atomic document loading prevents stale text from leaking between files, and unsaved typing comes back after a crash.
+- Better arrow navigation across multi-column pages, wrapped code blocks, tall code blocks and blank lines, with faster Up/Down and bold/italic in very long formatted paragraphs.
+- Rich formatted copy (HTML) now works on long documents up to 10,000 blocks instead of dropping formatting at 800 lines.
+- Pasting from Word, Google Docs, Excel and web pages preserves lists, tables, bold and leading numbers in table cells; pasted pictures track their exact line and order.
+- Cleaner look and menus: tabs show more of their names, single Scroll / 1 Page / 2 Pages control, Fast Start, F12 ZenMode, and line-numbered search results.
+- PDFs fit the window with their own zoom; books justify and hyphenate English text by default; Library keeps covers for online-only books.
+- Over 100 stability and correctness fixes across editing, undo, lists, tables, tabs, books and Read Aloud.
 
 ---
 
@@ -82,7 +75,7 @@ Every item is changed or confirmed before Submit; nothing is left for a second p
 | # | Where in Partner Center | What |
 | --- | --- | --- |
 | 1 | Product identity | "TypoZen: ePub & PDF Reader, Markdown Editor" reserved |
-| 2 | Packages | the newest MSIX (0.40.0.0); every other package removed from the submission |
+| 2 | Packages | the newest MSIX (0.42.0.0); every other package removed from the submission |
 | 3 | Store listing: Product name | the new name selected |
 | 4 | Store listing: Description, What's new, Features, Short descriptions, Search terms | this file, as it stands. Feature 20 changed for 0.32.0. Description, Features, Short descriptions and Search terms were last synced on 2026-09-30 |
 | 5 | Store listing: Screenshots | Ed's six, in the order of the captions, with the captions |

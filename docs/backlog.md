@@ -11,7 +11,7 @@ kept so it is not redone.
 
 The rule is in `testing-strategy.md`, rule 5: no more than 5 small ones wait, and none of these is left at a public release.
 
-**Reviewed:** everything up to `0.41.10`, and `0.41.11` (`rowsOf` `selectNodeContents` / element `getClientRects()`, deferred signed-`dy` `moveArrow` row-skip check with `preRows` reuse, 30k-char `ArrowDown` speed check, deterministic Fault 1 fetch-hold test — reviewed by a fresh, unsteered read-only subagent using the same model family: 3 findings reported, 3 accepted in whole or part [Finding 1 signed `dy` & `Math.min` height, Finding 2 first-press test assertion accepted / Scroll-mode `rowsLeft` special-case rejected to avoid branching, Finding 3 `preRows` reuse]; second look on fix lines reported nothing found; could not check runtime Chromium timings, `LoadContentInlineMaxChars`, `pointForOffset`, or a short row between two tall inline-image rows).
+**Reviewed:** everything up to `0.41.11` (all commits `v0.41.0..HEAD` reviewed; ready for `v0.42.0` with no unreviewed code changes — `0.41.11` reviewed by a fresh, unsteered read-only subagent using the same model family: 3 findings reported, 2 accepted + 1 partial [first-press test assertion accepted / Scroll-mode `rowsLeft` special-case rejected to avoid branching]; second look on fix lines reported nothing found; could not check runtime Chromium timings, `LoadContentInlineMaxChars`, `pointForOffset`, or a short row between two tall inline-image rows).
 
 **Waiting:** nothing.
 
