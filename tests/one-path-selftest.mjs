@@ -75,6 +75,7 @@ const OWNERS = [
     [shell, 'asks whether a drive answers (Folders.DriveThere: one that is away takes many seconds)', /Directory\.Exists\(Path\.GetPathRoot/, []],
     [shell, 'reads the book\'s own lists (ReadXml: "opf:item" and href=\'x\' are as good)', /ReadEntry\(zip, (?!path\)|href|kv\.|Join\(opfDir, (?:href|kv\.))/, []],
     [shell, 'names a part of a Word file (PartOf: the document says where it is)', /ReadPart\((?:ctx\.Z|z)ip, "word/, []],
+    [page, 'parses inline Markdown marks (scanInlineMarkdown)', /\breplaceMarks\(/, ['05e-marks.js']],
     [page, 'clears the page for another document', /\bdocumentLeaving\(/, ['03-shell.js']],
 ];
 for (const [files, what, re, allowed] of OWNERS) {

@@ -74,7 +74,7 @@
             const runs = textRunsOfRaw(raw, index);
             runs.pics = [];
             runs.forEach(function (run) {
-                if (run.at && raw.indexOf('![', run.from) >= 0) plainRangeToRawOffsets(raw.slice(run.from, run.to), 0, 0).spans.forEach(function (s) {
+                if (run.at && raw.indexOf('![', run.from) >= 0) scanInlineMarkdown(raw.slice(run.from, run.to)).spans.forEach(function (s) {
                     if (s.kind === 'image') runs.pics.push({ from: run.from + s.openStart, to: run.from + s.closeEnd });
                 });
             });
@@ -154,7 +154,8 @@
         }
 
         function rawIndexOfVisible(body, base, shown, inCell) {
-            let ix = plainRangeToRawOffsets(body, 0, 0).plainToRaw;
+            let ix = scanInlineMarkdown(body, { offsets: true }).plainToRaw;
+            if (!inCell && ix.length === shown.length) return ix.map(function (i) { return base + i; });
             if (inCell) ix = shownInCell(body, ix);
             const was = ix.map(function (i) { return body.charAt(i); }).join(''), now = shown;
             const n = now.length, k = ix.length, max = Math.min(n, k);

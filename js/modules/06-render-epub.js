@@ -2609,134 +2609,120 @@
             return html;
         }
 
-        /**
-         * URL for href/src. Input is already HTML-escaped, so quotes cannot break out
-         * of the attribute; reject them anyway (a real URL percent-encodes those) plus
-         * every script-bearing scheme. Empty result → caller renders the label as text.
-         */
-        function safeUrl(url, allowDataImage) {
-            const raw = String(url == null ? '' : url).trim();
-            if (!raw) return '';
-            if (/&quot;|&#39;|&lt;|&gt;/.test(raw)) return '';
-            const probe = raw.replace(/[\x00-\x20]/g, '').toLowerCase();
-            if (allowDataImage && /^data:image\//.test(probe)) return raw;
-            if (/^(javascript|vbscript|data|about):/.test(probe)) return '';
-            return raw;
-        }
-
-        /** url "title" (already HTML-escaped) as its two parts, so a titled link still works. */
-        function splitLinkTitle(dest) {
-            const m = String(dest).match(/^(\S.*?)(\s+(?:&quot;.*&quot;|&#39;.*&#39;))\s*$/);
-            return m ? { url: m[1], title: m[2] } : { url: String(dest), title: '' };
-        }
-
         /** Source text the DOM cannot otherwise hold, as an attribute the serializer reads back. */
-        function keptSourceAttr(name, escapedText) {
-            if (!escapedText) return '';
-            const text = String(escapedText).replace(/&quot;/g, '"').replace(/&#39;/g, "'")
-                .replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
+        function keptSourceAttr(name, rawText) {
+            if (!rawText) return '';
+            const text = String(rawText);
             return tzMayFail('half of a character pair cannot be encoded', () => ' ' + name + '="' + encodeURIComponent(text) + '"', '');
         }
 
-        function parseInline(text) {
-            // 1. Code spans first — body must stay literal (no emphasis, no links inside).
-            //    Serializing back through blockHtmlToMarkdown then round-trips exactly.
-            const codeSpans = [];
-            let res = String(text == null ? '' : text).replace(/`([^`]+)`/g, function (m, body) {
-                codeSpans.push(body);
-                return '@@TZCODE' + (codeSpans.length - 1) + '@@';
-            });
+        function escapeInlineText(s) {
+            const e = escapeHtml(s);
+            return e.indexOf('\t') >= 0 ? e.replace(/\t/g, '<span class="tz-tab">\t</span>') : e;
+        }
 
-            // 2. Escape once — quotes included, so nothing below can break out of an attribute.
-            res = escapeHtml(res);
-
-            // 3. Images BEFORE links: ![alt](src) also matches the link pattern, and the
-            //    link rule used to win, so images rendered as "!" + hyperlink.
-            res = res.replace(TZ_MD_IMAGE, function (m, alt, dest) {
-                const parts = splitLinkTitle(dest);
-                const src = parts.url;
-                const titleAttr = keptSourceAttr('data-md-title', parts.title);
-                const u = safeUrl(src, true);
-                // Shown as its alt text, but the source is kept: every edit re-saves the line
-                // from what is on screen, and it used to save the alt text in its place.
-                if (!u) return '<a' + keptSourceAttr('data-md-img', dest) + '>' + alt + '</a>';
-                // Relative paths are relative to the DOCUMENT, but the page is served from
-                // https://localapp/ (the app folder), so they would 404. The host maps the
-                // document's folder to https://docfolder/ — display through that, and keep
-                // the authored path in data-src so serializing back cannot rewrite the
-                // markdown to an absolute URL.
-                // Relative images are served by the host as bytes, NOT through the
-                // https://docfolder virtual host. That mapping registers fine but never
-                // serves: the request hangs instead of failing, so waiting for onerror
-                // meant a ~5 second wait before the image appeared. Ask up front instead,
-                // and reuse an already-fetched image immediately on re-render.
-                const isAbsolute = /^(https?:|data:)/i.test(u);
-                if (!isAbsolute) {
-                    const cached = _tzImageData[u];
-                    if (cached) {
-                        return '<img src="' + cached + '" data-src="' + u + '"' + titleAttr + ' alt="' + alt +
-                            '" contenteditable="false" draggable="true" class="zen-img"' +
-                            ' style="max-width:100%;border-radius:6px;margin:8px 0;" />';
-                    }
-                    // 1x1 transparent placeholder: no network request, no broken-image flash
-                    return '<img src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7"' +
-                        ' data-src="' + u + '"' + titleAttr + ' data-pending="1" alt="' + alt +
+        function renderImageSpanHtml(s) {
+            const u = s.url;
+            const escU = escapeHtml(u);
+            const escAlt = escapeHtml(s.alt);
+            const titleAttr = keptSourceAttr('data-md-title', s.title);
+            const isAbsolute = /^(https?:|data:)/i.test(u);
+            if (!isAbsolute) {
+                const cached = _tzImageData[u];
+                if (cached) {
+                    return '<img src="' + cached + '" data-src="' + escU + '"' + titleAttr + ' alt="' + escAlt +
                         '" contenteditable="false" draggable="true" class="zen-img"' +
                         ' style="max-width:100%;border-radius:6px;margin:8px 0;" />';
                 }
-                // Percent-encode the characters that actually break a URL path. A document
-                // called "my notes.md" produced "my notes-assets/…", and the raw space made
-                // the browser fail the request — the image just silently never appeared.
-                // A lone % is escaped, but an existing valid %XX escape is left alone so
-                // already-encoded paths do not get double-encoded.
-                const display = isAbsolute ? u : 'https://docfolder/' + u.replace(/^\.?\//, '')
-                    .replace(/%(?![0-9A-Fa-f]{2})/g, '%25')
-                    .replace(/ /g, '%20')
-                    .replace(/#/g, '%23')
-                    .replace(/\?/g, '%3F');
-                // On a load error (caught for every .zen-img by the capturing listener beside
-                // toggleTask -- no inline onerror, the page's CSP refuses it): if the mapped
-                // host does not serve the file, ask the host for the bytes instead. An <img> that fails with alt="" collapses to nothing, so
-                // without this a missing mapping looks exactly like "no image was inserted".
-                return '<img src="' + display + '" data-src="' + u + '"' + titleAttr + ' alt="' + alt +
+                // 1x1 transparent placeholder: no network request, no broken-image flash
+                return '<img src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7"' +
+                    ' data-src="' + escU + '"' + titleAttr + ' data-pending="1" alt="' + escAlt +
                     '" contenteditable="false" draggable="true" class="zen-img"' +
                     ' style="max-width:100%;border-radius:6px;margin:8px 0;" />';
+            }
+            return '<img src="' + escU + '" data-src="' + escU + '"' + titleAttr + ' alt="' + escAlt +
+                '" contenteditable="false" draggable="true" class="zen-img"' +
+                ' style="max-width:100%;border-radius:6px;margin:8px 0;" />';
+        }
+
+        function inlineSpanTags(s) {
+            if (s.kind === 'image-link') return { open: '<a' + keptSourceAttr('data-md-img', s.dest) + '>', close: '</a>' };
+            if (s.kind === 'link') {
+                if (!s.url) return { open: '<a' + keptSourceAttr('data-md-dest', s.dest) + '>', close: '</a>' };
+                return { open: '<a href="' + escapeHtml(s.url) + '" target="_blank"' + keptSourceAttr('data-md-title', s.title) + '>', close: '</a>' };
+            }
+            return { open: s.rule.open, close: s.rule.close };
+        }
+
+        function emitOneInlineSpan(raw, s) {
+            if (s.kind === 'code') return '<code>' + escapeHtml(raw.slice(s.openEnd, s.closeStart)) + '</code>';
+            if (s.kind === 'image') return renderImageSpanHtml(s);
+            const t = inlineSpanTags(s);
+            return t.open + escapeInlineText(raw.slice(s.openEnd, s.closeStart)) + t.close;
+        }
+
+        /**
+         * Render inline Markdown straight from scanInlineMarkdown() spans (no @@TZCODE@@ /
+         * @@TZTAG@@ placeholders, no second regex pass, no offset-array allocation).
+         * Crossed spans (e.g. "*a [b* c](url)") are split cleanly using an active-tag stack
+         * so links stay clickable and plain text matches scanInlineMarkdown().plain exactly.
+         */
+        function parseInline(text) {
+            const scanned = scanInlineMarkdown(text);
+            const raw = scanned.raw;
+            const spans = scanned.spans;
+            const count = spans.length;
+            if (!count) return escapeInlineText(raw);
+            if (count === 1) {
+                const s = spans[0];
+                return (s.openStart > 0 ? escapeInlineText(raw.slice(0, s.openStart)) : '')
+                    + emitOneInlineSpan(raw, s)
+                    + (s.closeEnd < raw.length ? escapeInlineText(raw.slice(s.closeEnd)) : '');
+            }
+
+            const events = [];
+            for (let i = 0; i < count; i++) {
+                const s = spans[i];
+                if (s.kind === 'code' || s.kind === 'image') {
+                    events.push({ pos: s.openStart, end: s.closeEnd, kind: 0, s: s, spanLen: s.closeEnd - s.openStart });
+                } else {
+                    events.push({ pos: s.openStart, end: s.openEnd, kind: 1, s: s, spanLen: s.closeEnd - s.openStart });
+                    events.push({ pos: s.closeStart, end: s.closeEnd, kind: -1, s: s, spanLen: s.closeEnd - s.openStart });
+                }
+            }
+            events.sort(function (a, b) {
+                if (a.pos !== b.pos) return a.pos - b.pos;
+                if (a.kind !== b.kind) return a.kind === -1 ? -1 : b.kind === -1 ? 1 : a.kind - b.kind;
+                return a.kind === -1 ? a.spanLen - b.spanLen : b.spanLen - a.spanLen;
             });
-            // The tags made here are set aside for what comes next, as code spans are, so that it sees only text. The underscore
-            // of target="_blank" opened an _italic_ (2026-10-17), and a picture's "x[1].png" a link (2026-12-29).
-            // A link's text stays outside, so [**bold**](url) is still bold.
-            const tagSpans = [];
-            const setTagsAside = function () {
-                res = res.replace(/<a [^>]*>|<\/a>|<img [^>]*\/>/g, function (m) {
-                    tagSpans.push(m);
-                    return '@@TZTAG' + (tagSpans.length - 1) + '@@';
-                });
-            };
-            setTagsAside();
-            res = res.replace(TZ_MD_LINK, function (m, label, dest) {
-                const parts = splitLinkTitle(dest);
-                const u = safeUrl(parts.url, false);
-                // Not clickable, but the source is kept (see images above).
-                if (!u) return '<a' + keptSourceAttr('data-md-dest', dest) + '>' + label + '</a>';
-                return '<a href="' + u + '" target="_blank"' + keptSourceAttr('data-md-title', parts.title) + '>' + label + '</a>';
-            });
 
-            setTagsAside();
-
-            // 4. Strike and emphasis (TZ_MARK_RULES). data-mark says which marker was typed, so that it is saved again:
-            // without it every _italic_ became *italic* on the first save.
-            res = replaceMarks(res, function (rule, lead, inner) { return lead + rule.open + inner + rule.close; });
-
-            // A tab shows at its width (Tab types one, typeTabAtCaret); plain HTML
-            // collapses it to a space. The span serializes back to the tab itself.
-            res = res.replace(/\t/g, '<span class="tz-tab">\t</span>');
-
-            res = res.replace(/@@TZTAG(\d+)@@/g, function (m, i) { return tagSpans[Number(i)] || ''; });
-            // 5. Restore code spans as literal text.
-            res = res.replace(/@@TZCODE(\d+)@@/g, function (m, i) {
-                return '<code>' + escapeHtml(codeSpans[Number(i)] || '') + '</code>';
-            });
-            return res;
+            let out = '';
+            let pos = 0;
+            const stack = [];
+            for (let i = 0; i < events.length; i++) {
+                const ev = events[i];
+                if (ev.pos > pos) out += escapeInlineText(raw.slice(pos, ev.pos));
+                if (ev.kind === 0) {
+                    out += emitOneInlineSpan(raw, ev.s);
+                } else if (ev.kind === 1) {
+                    const tags = inlineSpanTags(ev.s);
+                    out += tags.open;
+                    stack.push({ s: ev.s, open: tags.open, close: tags.close });
+                } else {
+                    let at = stack.length - 1;
+                    while (at >= 0 && stack[at].s !== ev.s) at--;
+                    if (at >= 0) {
+                        for (let k = stack.length - 1; k >= at; k--) out += stack[k].close;
+                        const reopened = stack.splice(at + 1);
+                        stack.pop();
+                        for (let k = 0; k < reopened.length; k++) { out += reopened[k].open; stack.push(reopened[k]); }
+                    }
+                }
+                if (ev.end > pos) pos = ev.end;
+            }
+            if (pos < raw.length) out += escapeInlineText(raw.slice(pos));
+            for (let k = stack.length - 1; k >= 0; k--) out += stack[k].close;
+            return out;
         }
 
         function escapeHtml(str) {

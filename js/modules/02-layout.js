@@ -2651,7 +2651,7 @@
             // width is the same: at another the text has moved already.
             const here = was && !_gotoPending && isPaginatedLayout() && PageGeometry.outgrown()
                 && Math.abs(editor.getBoundingClientRect().width - PageGeometry._paneW) <= 1
-                && twoColPageOfElement(lineOnPage(line)) !== PageMap.localCurrent() ? firstVisibleTextPosition() : null;
+                && twoColPageOfElement(lineOnPage(line)) < PageMap.localCurrent() ? firstVisibleTextPosition() : null;
             _pagesFit = isPaginatedLayout() ? Math.round(PageGeometry.relayout()) + 'x' + PageGeometry._pageH : '';
             if (!_pagesFit || _pagesFit === was) return;
             checkWideTables();

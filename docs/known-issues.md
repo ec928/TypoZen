@@ -77,6 +77,10 @@ Books, PDFs and Reader are not checked.
 
 ## Fixed / mitigated (kept briefly so regressions are recognized)
 
+### Single inline Markdown scanner (0.41.9) -- **fixed**
+
+- **Unified inline Markdown parser (`05e-marks.js`, `06-render-epub.js`, `04e-view-caret.js`, `tests/one-path-selftest.mjs`):** replaced the three separate inline parsers (`parseInline`, `plainRangeToRawOffsets`, and DOM-based `plainAndMarksFromMarkdown`) with one raw-text scanner (`scanInlineMarkdown`) enforced by `one-path-selftest.mjs` (`44` single-owner jobs). `parseInline` emits HTML straight from spans using an active-tag stack (eliminating `@@TZCODE@@`/`@@TZTAG@@` placeholder collisions and keeping crossed emphasis+link spans clickable), `rawIndexOfVisible` fast-paths matching lengths, and format toggles no longer create throwaway DOM nodes. Also fixed a `rawDest` off-by-one (`+4`/`+3`) in image/link offset scanning. Verified against `0.41.8` across 301 real files (23,648 unique lines + `HOSTILE`): 0 diffs on real files, 32% faster rendering (`326.4 ms → 222.3 ms` over 5 passes), and 60% faster `plainAndMarksFromMarkdown` (`37.1 ms → 14.8 ms`).
+
 ### Design cleanups (0.41.8) -- **fixed**
 
 - **Central page-to-host `|gen=` dispatch (`TypoZen_PageMessages.cs`, `TypoZen_App.cs`, `01-core.js`, `05-images.js`, `10-pdf.js`, `03-shell.js`):** split `PageMessages` into `DocumentMessages` (19 document-scoped messages, all centrally gated on `_docGen` via `DispatchPageMessage` with no untagged escape hatch) and `GlobalMessages` (46 global/window entries). Added generation checking to `tzHoldTyping(on, gen)` and cleared `_held` in `documentArrived()`. Captured `loadGen` at the start of `tzOpenPdf` so failures before `documentArrived()` still report with the right generation.

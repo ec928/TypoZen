@@ -11,7 +11,7 @@ kept so it is not redone.
 
 The rule is in `testing-strategy.md`, rule 5: no more than 5 small ones wait, and none of these is left at a public release.
 
-**Reviewed:** everything up to 0.41.6 (including the last lines of 0.41.6 and the quick checks' limit of 25 seconds), the 2026-12-30 core stabilization batch (`0.41.7`), and the `0.41.8` design cleanups (central `|gen=` dispatch + `tzHoldTyping` gen guard, unified `moveArrow` vertical navigation, event-driven scroll & external-find guards; reviewed by Neon, Rule 5 findings fixed).
+**Reviewed:** everything up to 0.41.6 (including the last lines of 0.41.6 and the quick checks' limit of 25 seconds), the 2026-12-30 core stabilization batch (`0.41.7`), the `0.41.8` design cleanups (central `|gen=` dispatch + `tzHoldTyping` gen guard, unified `moveArrow` vertical navigation, event-driven scroll & external-find guards), and `0.41.9` (`scanInlineMarkdown` single inline Markdown parser unifying `parseInline`, `plainRangeToRawOffsets`, and `plainAndMarksFromMarkdown`; 23,648-line differential & benchmark verified, reviewed by Neon with 0 defects).
 
 **Waiting:** nothing.
 

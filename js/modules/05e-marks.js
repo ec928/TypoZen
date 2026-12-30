@@ -44,9 +44,119 @@
         }
 
         /**
-         * Map visible plain-text offsets [plainStart, plainEnd) → raw markdown slice.
-         * Mirrors parseInline() delimiter rules so markers/links/images/code spans stay
-         * aligned with what Preview actually renders, and returns parsed span bounds.
+         * URL for href/src on raw (unescaped) Markdown text. Rejects quotes/angle brackets
+         * (real URLs percent-encode those) plus every script-bearing scheme.
+         * Empty result -> caller renders the label as text.
+         */
+        function safeUrl(url, allowDataImage) {
+            const raw = String(url == null ? '' : url).trim();
+            if (!raw) return '';
+            if (/["'<>]/.test(raw)) return '';
+            const probe = raw.replace(/[\x00-\x20]/g, '').toLowerCase();
+            if (allowDataImage && /^data:image\//.test(probe)) return raw;
+            if (/^(javascript|vbscript|data|about):/.test(probe)) return '';
+            return raw;
+        }
+
+        /** url "title" (raw Markdown text) as its two parts, so a titled link still works. */
+        function splitLinkTitle(dest) {
+            const m = String(dest).match(/^(\S.*?)(\s+(?:".*"|'.*'))\s*$/);
+            return m ? { url: m[1], title: m[2] } : { url: String(dest), title: '' };
+        }
+
+        /**
+         * The single inline Markdown scanner shared by rendering (parseInline), offset
+         * mapping (plainRangeToRawOffsets / rawIndexOfVisible), and format toggles
+         * (plainAndMarksFromMarkdown). Always operates on raw text so offsets stay exact.
+         * Pass { offsets: true } only when plainToRaw/plain are needed (parseInline skips
+         * the per-character array allocation).
+         */
+        function scanInlineMarkdown(raw, opts) {
+            raw = String(raw == null ? '' : raw);
+            const n = raw.length;
+            const needOffsets = !!(opts && opts.offsets);
+            if (!/[`*_~\[\]]/.test(raw)) {
+                let plainToRaw = null;
+                if (needOffsets) {
+                    plainToRaw = new Array(n);
+                    for (let k = 0; k < n; k++) plainToRaw[k] = k;
+                }
+                return { raw: raw, spans: [], plainToRaw: plainToRaw, plain: raw, left: raw };
+            }
+
+            const hidden = needOffsets ? new Uint8Array(n) : null;
+            const spans = [];
+            function pushSpan(kind, marker, os, oe, cs, ce, dest, url, title, alt, rule) {
+                if (hidden) {
+                    for (let k = os; k < oe; k++) hidden[k] = 1;
+                    for (let k = cs; k < ce; k++) hidden[k] = 1;
+                }
+                spans.push({ kind: kind, marker: marker, openStart: os, openEnd: oe, closeStart: cs, closeEnd: ce, dest: dest, url: url, title: title, alt: alt, rule: rule });
+            }
+
+            // 1. Code spans first — literal body, no inner emphasis/links/images.
+            let mask = raw;
+            if (raw.indexOf('`') >= 0) {
+                mask = raw.replace(/`([^`]+)`/g, function (m, body, offset) {
+                    pushSpan('code', '`', offset, offset + 1, offset + 1 + body.length, offset + m.length);
+                    return '\uE000'.repeat(m.length);
+                });
+            }
+
+            // 2. Images before links. Safe images render 0 visible chars; unsafe render alt as link.
+            if (mask.indexOf('![') >= 0) {
+                mask = mask.replace(TZ_MD_IMAGE, function (m, alt, dest, offset) {
+                    const rawDest = raw.slice(offset + 4 + alt.length, offset + m.length - 1);
+                    const parts = splitLinkTitle(rawDest);
+                    const u = safeUrl(parts.url, true);
+                    if (u) {
+                        if (hidden) for (let k = offset; k < offset + m.length; k++) hidden[k] = 1;
+                        pushSpan('image', '![', offset, offset, offset + m.length, offset + m.length, rawDest, u, parts.title, raw.slice(offset + 2, offset + 2 + alt.length));
+                        return '\uE000'.repeat(m.length);
+                    }
+                    const closeStart = offset + 2 + alt.length, closeEnd = offset + m.length;
+                    pushSpan('image-link', '![', offset, offset + 2, closeStart, closeEnd, rawDest);
+                    return '\uE000\uE000' + alt + '\uE000'.repeat(closeEnd - closeStart);
+                });
+            }
+
+            // 3. Links — hide [ and ](dest), keep label exposed for emphasis.
+            if (mask.indexOf('[') >= 0) {
+                mask = mask.replace(TZ_MD_LINK, function (m, label, dest, offset) {
+                    const rawDest = raw.slice(offset + 3 + label.length, offset + m.length - 1);
+                    const parts = splitLinkTitle(rawDest);
+                    const u = safeUrl(parts.url, false);
+                    const closeStart = offset + 1 + label.length, closeEnd = offset + m.length;
+                    pushSpan('link', '[', offset, offset + 1, closeStart, closeEnd, rawDest, u, parts.title);
+                    return '\uE000' + label + '\uE000'.repeat(closeEnd - closeStart);
+                });
+            }
+
+            // 4. Strike & emphasis.
+            const left = /[*_~]/.test(mask) ? replaceMarks(mask, function (rule, lead, inner, offset) {
+                const mLen = rule.marker.length, openStart = offset + lead.length, openEnd = openStart + mLen, closeStart = openEnd + inner.length;
+                pushSpan(rule.kind, rule.marker, openStart, openEnd, closeStart, closeStart + mLen, undefined, undefined, undefined, undefined, rule);
+                return lead + '\uE000'.repeat(mLen) + inner + '\uE000'.repeat(mLen);
+            }) : mask;
+
+            let plainToRaw = null, plain = null;
+            if (needOffsets) {
+                plainToRaw = [];
+                let buf = '';
+                for (let k = 0; k < n; k++) {
+                    if (!hidden[k]) {
+                        plainToRaw.push(k);
+                        buf += raw.charAt(k);
+                    }
+                }
+                plain = buf;
+            }
+            return { raw: raw, spans: spans, plainToRaw: plainToRaw, plain: plain, left: left };
+        }
+
+        /**
+         * Map visible plain-text offsets [plainStart, plainEnd) -> raw markdown slice.
+         * Thin wrapper over scanInlineMarkdown().
          */
         function plainRangeToRawOffsets(raw, plainStart, plainEnd) {
             raw = String(raw || '');
@@ -55,133 +165,55 @@
             }
             plainStart = Math.max(0, plainStart | 0);
             plainEnd = Math.max(0, plainEnd | 0);
-
-            const n = raw.length;
-            const hidden = new Array(n).fill(false);
-            const spans = [];
-
-            function isSafeUrlForOffset(dest, allowDataImage) {
-                const esc = String(dest).replace(/&/g, '&amp;').replace(/</g, '&lt;')
-                    .replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
-                return !!safeUrl(splitLinkTitle(esc).url, allowDataImage);
-            }
-            /** Its two marks are not among the characters shown; what is between them is. */
-            function markedSpan(kind, marker, openStart, openEnd, closeStart, closeEnd) {
-                for (let k = openStart; k < openEnd; k++) hidden[k] = true;
-                for (let k = closeStart; k < closeEnd; k++) hidden[k] = true;
-                spans.push({ kind: kind, marker: marker, openStart: openStart, openEnd: openEnd, closeStart: closeStart, closeEnd: closeEnd });
-            }
-
-            // 1. Code spans first — literal body, no inner emphasis/links/images.
-            let mask = raw.replace(/`([^`]+)`/g, function (m, body, offset) {
-                markedSpan('code', '`', offset, offset + 1, offset + 1 + body.length, offset + m.length);
-                return '\uE000'.repeat(m.length);
-            });
-
-            // 2. Images before links. Safe images render 0 visible chars; unsafe render alt as link.
-            mask = mask.replace(TZ_MD_IMAGE, function (m, alt, dest, offset) {
-                const rawDest = raw.slice(offset + 3 + alt.length, offset + m.length - 1);
-                if (isSafeUrlForOffset(rawDest, true)) {
-                    for (let k = offset; k < offset + m.length; k++) hidden[k] = true;
-                    spans.push({
-                        kind: 'image',
-                        marker: '![',
-                        openStart: offset,
-                        openEnd: offset,
-                        closeStart: offset + m.length,
-                        closeEnd: offset + m.length
-                    });
-                    return '\uE000'.repeat(m.length);
-                }
-                const closeStart = offset + 2 + alt.length, closeEnd = offset + m.length;
-                markedSpan('image-link', '![', offset, offset + 2, closeStart, closeEnd);
-                return '\uE000\uE000' + alt + '\uE000'.repeat(closeEnd - closeStart);
-            });
-
-            // 3. Links — hide [ and ](dest), keep label exposed for emphasis.
-            mask = mask.replace(TZ_MD_LINK, function (m, label, dest, offset) {
-                const closeStart = offset + 1 + label.length, closeEnd = offset + m.length;
-                markedSpan('link', '[', offset, offset + 1, closeStart, closeEnd);
-                return '\uE000' + label + '\uE000'.repeat(closeEnd - closeStart);
-            });
-
-            // 4. Strike & emphasis.
-            const left = replaceMarks(mask, function (rule, lead, inner, offset) {       // what no pair of marks takes
-                const mLen = rule.marker.length, openEnd = offset + lead.length + mLen, closeStart = openEnd + inner.length;
-                markedSpan(rule.kind, rule.marker, openEnd - mLen, openEnd, closeStart, closeStart + mLen);
-                return lead + '\uE000'.repeat(mLen) + inner + '\uE000'.repeat(mLen);
-            });
-
-            const plainToRaw = [];
-            for (let k = 0; k < n; k++) {
-                if (!hidden[k]) plainToRaw.push(k);
-            }
+            const scanned = scanInlineMarkdown(raw, { offsets: true });
+            const plainToRaw = scanned.plainToRaw;
             const plainLength = plainToRaw.length;
             const ps = Math.min(plainLength, plainStart);
             const pe = Math.min(plainLength, plainEnd);
             let r0, r1;
             if (ps === pe) {
-                r0 = ps < plainLength ? plainToRaw[ps] : n;
+                r0 = ps < plainLength ? plainToRaw[ps] : raw.length;
                 r1 = r0;
             } else {
                 r0 = plainToRaw[ps];
                 r1 = plainToRaw[pe - 1] + 1;
             }
-            return { r0: r0, r1: r1, plainLength: plainLength, spans: spans, plainToRaw: plainToRaw, left: left };
+            return { r0: r0, r1: r1, plainLength: plainLength, spans: scanned.spans, plainToRaw: plainToRaw, left: scanned.left };
         }
 
         /**
-         * Parse inline markdown → plain text + per-character mark flags.
-         * Uses parseInline HTML so Preview and the toggle model share one truth.
+         * Parse inline markdown -> plain text + per-character mark flags directly from
+         * scanInlineMarkdown() spans (no throwaway DOM parsing).
          */
         function plainAndMarksFromMarkdown(body) {
             body = String(body == null ? '' : body);
-            const htmlStr = parseInline(body);
-            const plainChars = [];
-            const marks = [];
-            if (typeof document !== 'undefined' && document.createElement) {
-                const div = document.createElement('div');
-                div.innerHTML = htmlStr;
-                function walk(node, st) {
-                    if (!node) return;
-                    if (node.nodeType === 3) {
-                        const t = String(node.nodeValue || '');
-                        for (let i = 0; i < t.length; i++) {
-                            const ch = t.charAt(i);
-                            plainChars.push(ch);
-                            marks.push({
-                                bold: !!st.bold,
-                                italic: !!st.italic,
-                                strike: !!st.strike
-                            });
-                        }
-                        return;
-                    }
-                    if (node.nodeType !== 1) return;
-                    const tag = (node.tagName || '').toLowerCase();
-                    const next = {
-                        bold: st.bold || tag === 'strong' || tag === 'b',
-                        italic: st.italic || tag === 'em' || tag === 'i',
-                        strike: st.strike || tag === 'del' || tag === 's' || tag === 'strike'
-                    };
-                    const kids = node.childNodes;
-                    for (let k = 0; k < kids.length; k++) walk(kids[k], next);
-                }
-                walk(div, { bold: false, italic: false, strike: false });
-                const plainJoined = plainChars.join('');
-                for (let i = 0; i < plainJoined.length; i++) {
-                    if (TZ_NO_LETTER.test(plainJoined.charAt(i))) {
-                        marks[i] = { bold: false, italic: false, strike: false };
+            const scanned = scanInlineMarkdown(body, { offsets: true });
+            const plain = scanned.plain;
+            const p2r = scanned.plainToRaw;
+            const len = plain.length;
+            const marks = new Array(len);
+            for (let i = 0; i < len; i++) marks[i] = { bold: false, italic: false, strike: false };
+            for (let sIdx = 0; sIdx < scanned.spans.length; sIdx++) {
+                const s = scanned.spans[sIdx];
+                const isBold = s.kind === 'bold' || s.kind === 'bolditalic';
+                const isItalic = s.kind === 'italic' || s.kind === 'bolditalic';
+                const isStrike = s.kind === 'strike';
+                if (!isBold && !isItalic && !isStrike) continue;
+                for (let i = 0; i < len; i++) {
+                    const r = p2r[i];
+                    if (r >= s.openEnd && r < s.closeStart) {
+                        if (isBold) marks[i].bold = true;
+                        if (isItalic) marks[i].italic = true;
+                        if (isStrike) marks[i].strike = true;
                     }
                 }
-                return { plain: plainJoined, marks: marks, html: htmlStr };
             }
-            const stripped = String(htmlStr).replace(/<[^>]+>/g, '');
-            for (let i = 0; i < stripped.length; i++) {
-                plainChars.push(stripped.charAt(i));
-                marks.push({ bold: false, italic: false, strike: false });
+            for (let i = 0; i < len; i++) {
+                if (TZ_NO_LETTER.test(plain.charAt(i))) {
+                    marks[i] = { bold: false, italic: false, strike: false };
+                }
             }
-            return { plain: plainChars.join(''), marks: marks, html: htmlStr };
+            return { plain: plain, marks: marks };
         }
 
         /**

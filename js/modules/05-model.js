@@ -82,7 +82,10 @@
                 if (wantResume > 0 && wantResume < DocumentModel.blocks.length) {
                     _bookPosLast = wantResume;
                     goToModelBlock(wantResume, { resume: true, noFocus: false });
-                } else readerIsAt(0, 0);        // or the file is shorter than it was
+                } else {
+                    if (sourceEditor) sourceEditor.scrollTop = 0;
+                    readerIsAt(0, 0);        // or the file is shorter than it was
+                }
                 invalidateSearchForDocumentChange();
                 // Different document: bookmark fingerprints cached for the old one are not
                 // this one, and block count alone cannot always tell them apart.
