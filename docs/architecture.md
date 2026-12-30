@@ -108,10 +108,10 @@ Every kind of document (text, Markdown, book, Word, PDF, picture, HTML) is opene
 | `SwitchToTab`, `NewTab`, `CloseTabAt`, `RemoveTab` | `TypoZen_Documents.cs` | Leave, choose the next tab, show it. `MayCloseTab` is the one question about unsaved text |
 | `BeginTabOp()`, `EndTabOp()` | `TypoZen_Documents.cs` | Around all of those. A file asked for meanwhile waits, and opens as the last one ends |
 | `ActiveTab()` | `TypoZen_Documents.cs` | The tab in front, or null |
-| `PageMessages`, `HOST_MESSAGES`, `PAGE_COMMANDS` | `TypoZen_PageMessages.cs`, `03-shell.js` | What a page can tell the window; what the window can tell a page; and the commands it can give one (`cmd:`): a table each, one entry for a message |
+| `DocumentMessages`, `GlobalMessages`, `DispatchPageMessage`, `HOST_MESSAGES`, `PAGE_COMMANDS` | `TypoZen_PageMessages.cs`, `03-shell.js` | What a page can tell the window (document-scoped messages centrally `|gen=`-gated); what the window can tell a page; and the commands it can give one (`cmd:`): a table each, one entry for a message |
 | `ShowSurface(to)` | `TypoZen_Surfaces.cs` | Which of the four views is on screen (editor, PDF, picture or HTML, Library), its focus and its buttons |
 | `EpubReader.Payload(…)` | `EpubReader.cs` | What the page is given for a book or a Word document |
-| `documentLeaving()`, `fetchDocument()` | `03-shell.js` | The page's side: the document before is cleared once, whatever comes next |
+| `documentLeaving()`, `handleOpenTab()` | `03-shell.js` | The page's side: the document before is cleared once, whatever comes next |
 | `mountBook(at)` | `06-render-epub.js` | A book on the page, on opening and after a change of layout |
 | `openDocument(what)` | `10-pdf.js` | A PDF read by PDF.js, for the page, the thumbnails and print |
 | `lineBeingRead()` | `02-layout.js` | Where the reader is, in every mode and layout: the one record, written by `readerIsAt()` only, held through a change of view (`holdReadingPlace`) until the reader moves. `topLineOnScreen()` is only for what is said about the screen: progress, chapter, marks |

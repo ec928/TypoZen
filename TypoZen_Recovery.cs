@@ -78,7 +78,7 @@ namespace TypoZen
         /// </summary>
         private void NoteRecoveryMessage(string msg)
         {
-            if (_recoveryClosed || Program.DocumentStateSuspect) return;     // about the tab on screen, a tab changing or not (AboutShown): the page sends it once
+            if (_recoveryClosed || Program.DocumentStateSuspect) return;     // about the tab on screen, a tab changing or not (DispatchPageMessage): the page sends it once
             var tab = ActiveTab();
             if (tab == null) return;
             if (tab == _awaitingPageTab) return;

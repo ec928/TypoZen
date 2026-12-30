@@ -1125,7 +1125,7 @@
                 if (target > max) target = max;
                 if (target < 0) target = 0;
 
-                markProgrammaticScroll(400);
+                markProgrammaticScroll();
                 if (mainContainer) {
                     mainContainer.scrollLeft = 0;
                     mainContainer.scrollTop = 0;
@@ -2304,12 +2304,43 @@
         // per-column memory of the scroll position. One was scaffolded here (_colMemory,
         // _colMemoryDirty, noteUserMovement on every scroll) and nothing ever read it, so it
         // is gone; only the programmatic-scroll window below is real.
-        let _progScrollUntil = 0;
-        window.getProgScrollUntil = function() { return _progScrollUntil; };
+        let _progScrolling = false;
+        let _progScrollSeq = 0;
+        let _progScrollRaf = 0;
+        let _progQuietFrames = 0;
+        let _progLastLeft = 0, _progLastTop = 0;
 
+        window.isProgrammaticScroll = function () { return _progScrolling; };
+        window.getProgScrollSeq = function () { return _progScrollSeq; };
         /** Scrolls we cause ourselves must not count as the reader moving. */
-        window.markProgrammaticScroll = function(ms) { _progScrollUntil = Date.now() + (ms || 600); };
-        function markProgrammaticScroll(ms) { window.markProgrammaticScroll(ms); }
+        window.markProgrammaticScroll = function () {
+            _progScrollSeq++;
+            _progScrolling = true;
+            _progQuietFrames = 0;
+            _progLastLeft = editor ? editor.scrollLeft : 0;
+            _progLastTop = mainContainer ? mainContainer.scrollTop : 0;
+            if (_progScrollRaf) cancelAnimationFrame(_progScrollRaf);
+            const settle = function () {
+                _progScrollRaf = 0;
+                if (!_progScrolling) return;
+                const curLeft = editor ? editor.scrollLeft : 0;
+                const curTop = mainContainer ? mainContainer.scrollTop : 0;
+                if (curLeft !== _progLastLeft || curTop !== _progLastTop) {
+                    _progLastLeft = curLeft;
+                    _progLastTop = curTop;
+                    _progQuietFrames = 0;
+                } else if (++_progQuietFrames >= 2) {
+                    _progScrolling = false;
+                    return;
+                }
+                _progScrollRaf = requestAnimationFrame(settle);
+            };
+            _progScrollRaf = requestAnimationFrame(settle);
+        };
+        function markProgrammaticScroll() { window.markProgrammaticScroll(); }
+        function onProgScrollEnd() { if (_progScrolling) _progQuietFrames = Math.max(_progQuietFrames, 1); }
+        if (editor) editor.addEventListener('scrollend', onProgScrollEnd, { passive: true });
+        if (mainContainer) mainContainer.addEventListener('scrollend', onProgScrollEnd, { passive: true });
 
 
         /**

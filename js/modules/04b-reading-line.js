@@ -368,7 +368,7 @@
             try {
             const pad = topPad == null ? 48 : Math.max(0, topPad | 0);
             let line = Math.max(1, line1Based | 0);
-            if (window.markProgrammaticScroll) window.markProgrammaticScroll(800);
+            if (window.markProgrammaticScroll) window.markProgrammaticScroll();
             if (state.mode === 'source' && sourceEditor) {
                 const total = countHardLines(sourceEditor.value || '');
                 if (line > total) line = total;

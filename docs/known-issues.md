@@ -77,6 +77,12 @@ Books, PDFs and Reader are not checked.
 
 ## Fixed / mitigated (kept briefly so regressions are recognized)
 
+### Design cleanups (0.41.8) -- **fixed**
+
+- **Central page-to-host `|gen=` dispatch (`TypoZen_PageMessages.cs`, `TypoZen_App.cs`, `01-core.js`, `05-images.js`, `10-pdf.js`, `03-shell.js`):** split `PageMessages` into `DocumentMessages` (19 document-scoped messages, all centrally gated on `_docGen` via `DispatchPageMessage` with no untagged escape hatch) and `GlobalMessages` (46 global/window entries). Added generation checking to `tzHoldTyping(on, gen)` and cleared `_held` in `documentArrived()`. Captured `loadGen` at the start of `tzOpenPdf` so failures before `documentArrived()` still report with the right generation.
+- **Unified arrow navigation (`05b-keys.js`, `04d-selection.js`):** replaced `arrowOffPicture`, `arrowOffPage`, `extendShiftPastBlankLine`, and `noteShiftStart` with one `moveArrow` rule covering vertical transitions (including tables, fenced code blocks with trailing newline handling, horizontal rules, blank lines when selecting, picture lines, and unmounted virtualized targets) and horizontal page-edge transitions while preserving column offset and selection anchor.
+- **Event-driven scroll & external-find guards (`02-layout.js`, `03-shell.js`, `04b-reading-line.js`, `05-model.js`):** replaced `markProgrammaticScroll(ms)` / `getProgScrollUntil` with `_progScrolling` + `_progScrollSeq` (settled via 2 quiet animation frames + `scrollend`) and replaced `_externalFindActiveUntil` with `_externalFindPending` (cleared on match, reader move, document leave, or final attempt).
+
 ### Stabilization batch (2026-12-30) -- **fixed**
 
 - **Rich paste & picture replacement (`05d-paste.js`):** multiline rich HTML pasted into a Markdown table cell now keeps its Markdown formatting and flattens newlines instead of discarding the HTML conversion; pasting over a selected picture replaces it instead of returning silently; `pasteLines` passes `reload: true` when pasted content includes fences or tables so surrounding structure re-splits cleanly; async `sendImageToHost` captures its paste target block index at paste time so moving the caret while the host saves does not insert at the new position.

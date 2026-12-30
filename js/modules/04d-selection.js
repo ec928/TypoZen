@@ -615,81 +615,8 @@
         });
         editor.addEventListener('keyup', function (e) {
             if (state.mode === 'source' || !(e.shiftKey || e.key === 'Shift')) return;
-            extendShiftPastBlankLine(e.key);
-            _shiftFromEdge = null;
             rememberSelection();
         });
-        function blockIsVisuallyEmpty(block) {
-            if (!block) return false;
-            let raw = null;
-            raw = block.getAttribute('data-raw');
-            if (raw == null) raw = block.textContent || '';
-            return String(raw).replace(/\u00a0/g, ' ').trim() === '';
-        }
-
-        function adjacentContentBlock(block, dir) {
-            let n = block;
-            while (n) {
-                n = dir > 0 ? n.nextElementSibling : n.previousElementSibling;
-                if (!n || !n.classList || !n.classList.contains('block')) continue;
-                if (!blockIsVisuallyEmpty(n)) return n;
-            }
-            return null;
-        }
-
-        // The blank line under a paragraph is its own block, and it draws as a gap of a
-        // few pixels. Shift+Down from the end of the paragraph used to select only that
-        // gap. The next paragraph was not in the selection, and the letter typed next
-        // was written onto the paragraph above while the gap was deleted.
-        let _shiftExtendX = null;
-        let _shiftFromEdge = null;
-        function extendShiftPastBlankLine(key) {
-            const dir = key === 'ArrowDown' ? 1 : (key === 'ArrowUp' ? -1 : 0);
-            if (!dir) return;
-            const sel = window.getSelection();
-            if (!sel || !sel.rangeCount || sel.isCollapsed || !sel.focusNode || !editor.contains(sel.focusNode)) return;
-            const focusBlock = getAncestorBlock(sel.focusNode);
-            if (!blockIsVisuallyEmpty(focusBlock)) return;
-            const target = adjacentContentBlock(focusBlock, dir);
-            if (!target) return;
-            const fromEdge = (dir > 0 && _shiftFromEdge === 'end') || (dir < 0 && _shiftFromEdge === 'start');
-            let node = null, offset = 0;
-            if (!fromEdge) {
-                const box = target.getBoundingClientRect();
-                if (box && box.height >= 1 && box.width >= 1) {
-                    const y = dir > 0 ? Math.min(box.bottom - 2, box.top + 8) : Math.max(box.top + 2, box.bottom - 8);
-                    const x = _shiftExtendX == null ? (box.left + 8) : Math.min(Math.max(_shiftExtendX, box.left + 1), box.right - 1);
-                    const caret = document.caretRangeFromPoint(x, y);
-                    if (caret && getAncestorBlock(caret.startContainer) === target) {
-                        node = caret.startContainer;
-                        offset = caret.startOffset;
-                    }
-                }
-            }
-            if (!node) {
-                const tw = document.createTreeWalker(target, NodeFilter.SHOW_TEXT);
-                let first = null, last = null, n;
-                while ((n = tw.nextNode())) { if (!first) first = n; last = n; }
-                if (!first) return;
-                if (dir > 0) { node = last; offset = last.nodeValue.length; }
-                else { node = first; offset = 0; }
-            }
-            sel.extend(node, offset);
-            if (sel.toString().replace(/[\s\u00a0]/g, '') === '') {
-                sel.modify('extend', dir > 0 ? 'forward' : 'backward', 'character');
-            }
-        }
-
-        /** A selection made with Shift starts here: where, for extendShiftPastBlankLine. */
-        function noteShiftStart(k) {
-            _shiftExtendX = null;
-            _shiftFromEdge = null;
-            if (k.caret && k.block && (k.key === 'ArrowDown' || k.key === 'ArrowUp')) {
-                const box = caretBox(k.sel.anchorNode, k.sel.anchorOffset);
-                if (box) _shiftExtendX = box.left;
-                if (atLineEdge(k.block, k.key === 'ArrowDown', k.sel.anchorNode, k.sel.anchorOffset)) _shiftFromEdge = k.key === 'ArrowDown' ? 'end' : 'start';
-            }
-        }
 
         // Following a link.
         //

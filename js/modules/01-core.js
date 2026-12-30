@@ -375,7 +375,7 @@ function tzDecodeUrl(s, otherwise) {
         function postViewState(s) {
             if (_applyingViewState) return;
             tablePopMoved();
-            postMsg('view_state:' + s.mode + ',' + s.columns + ',' + s.scroll);
+            postAboutDocument('view_state:' + s.mode + ',' + s.columns + ',' + s.scroll);
         }
 
         function getPageMarginPads() {

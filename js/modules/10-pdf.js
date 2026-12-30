@@ -345,6 +345,7 @@
      */
     window.tzOpenPdf = async function (url, page, view) {
         const seq = ++S.seq;
+        const loadGen = window.__docGen || 0;
         // A PDF replaces a Word document's Print Layout (11-print-layout.js) on screen.
         if (window.tzPrintLayout) window.tzPrintLayout.load(null);
         try {
@@ -425,7 +426,7 @@
                 const name = Object.keys(EDIT_MODES).find(k => EDIT_MODES[k] === ev.mode) || 'none';
                 S.editMode = name;
                 window.tzPdfEditing = name !== 'none';
-                postMsg('pdf_edit_mode:' + name);
+                postAboutDocument('pdf_edit_mode:' + name);
             });
             for (const name of ['updateviewarea', 'pagerendered']) eventBus.on(name, () => { if (seq === S.seq) syncPdfWidth(); });
             let at = 1, sized = [];
@@ -493,7 +494,7 @@
             extractText(doc, seq);
         } catch (err) {
             window.tzLogException('opening a PDF', err);
-            postMsg('load_failed:' + String(err && err.message ? err.message : err));
+            postAboutDocument('load_failed:' + String(err && err.message ? err.message : err), loadGen);
         }
     };
 
@@ -664,7 +665,7 @@
     }
 
     function postView() {
-        postMsg('view_state:reader,' + S.cols + ',' + S.scroll);
+        postAboutDocument('view_state:reader,' + S.cols + ',' + S.scroll);
     }
 
     /** "scroll", "page", "pages" (two side by side) or "spreads" (two side by side, scrolling). */
@@ -716,7 +717,7 @@
     // With ",fit" while the page is fitted to the window: Reset returns to the fit, which at a
     // given window size is 99% or 104%, and a bare number there read as a rounding error.
     function postZoom(scale) {
-        postMsg('pdf_zoom:' + Math.round((scale || 1) * 100) + (S.fitted ? ',fit' : ''));
+        postAboutDocument('pdf_zoom:' + Math.round((scale || 1) * 100) + (S.fitted ? ',fit' : ''));
     }
 
     /** Pages mode turns with the wheel and the keys; Scroll mode scrolls natively. */
@@ -1417,7 +1418,7 @@
     };
 
     function ocrStatus(text) {
-        postMsg('pdf_ocr_status:' + text);
+        postAboutDocument('pdf_ocr_status:' + text);
         if (text) return;
         S.outlinePosted = null;         // the section's name again, where this was
         postOutlineAt(statusPage(S.viewer ? S.viewer.currentPageNumber : 1));
@@ -1624,7 +1625,7 @@
         S.savedEdits = editsNow(doc);
         const storage = doc.annotationStorage, set = storage.setValue;
         let drawing = false;
-        storage.onSetModified = () => { if (S.doc === doc && !drawing) postMsg('pdf_modified:1'); };
+        storage.onSetModified = () => { if (S.doc === doc && !drawing) postAboutDocument('pdf_modified:1'); };
         // Drawing a page's radio buttons writes down which is chosen, and the file was "changed" by being scrolled through. What is
         // written with no key or pointer in hand is PDF.js's own, and no edit.
         storage.setValue = function (key, value) {
@@ -1650,7 +1651,7 @@
         if (!S.active || !S.doc) return;            // anywhere: with the mark deleted, the key is lifted outside it
         if (S.editMode === 'none' && !(e.target.closest && e.target.closest('.annotationLayer'))) return;
         const doc = S.doc;
-        setTimeout(() => { if (S.doc === doc && editedSinceSaved()) postMsg('pdf_modified:1'); }, 0);
+        setTimeout(() => { if (S.doc === doc && editedSinceSaved()) postAboutDocument('pdf_modified:1'); }, 0);
     }, true));
 
     /** Edit > Annotate PDF: "highlight", "text", "draw", "picture", or "none" to read again. */
@@ -1668,7 +1669,7 @@
             const once = (ev) => { if (ev && ev.mode === mode) { S.eventBus.off('annotationeditormodechanged', once); add(); } };
             S.eventBus.on('annotationeditormodechanged', once);
         }
-        postMsg('pdf_edit_mode:' + S.editMode);
+        postAboutDocument('pdf_edit_mode:' + S.editMode);
     };
 
     /** Undo, redo, delete, selectAll in the annotation editor (Edit menu). */
@@ -1730,7 +1731,7 @@
     // the tool is put down: otherwise Save stayed greyed after drawing.
     document.addEventListener('pointerup', (e) => {
         if (S.active && S.editMode === 'draw' && e.target && e.target.closest && e.target.closest('#pdfView')) {
-            postMsg('pdf_modified:1');
+            postAboutDocument('pdf_modified:1');
         }
     }, true);
 

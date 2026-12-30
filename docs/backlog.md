@@ -11,7 +11,7 @@ kept so it is not redone.
 
 The rule is in `testing-strategy.md`, rule 5: no more than 5 small ones wait, and none of these is left at a public release.
 
-**Reviewed:** everything up to 0.41.6 (including the last lines of 0.41.6 and the quick checks' limit of 25 seconds), and the 2026-12-30 core stabilization batch (reviewed by Neon, Rule 5 findings fixed).
+**Reviewed:** everything up to 0.41.6 (including the last lines of 0.41.6 and the quick checks' limit of 25 seconds), the 2026-12-30 core stabilization batch (`0.41.7`), and the `0.41.8` design cleanups (central `|gen=` dispatch + `tzHoldTyping` gen guard, unified `moveArrow` vertical navigation, event-driven scroll & external-find guards; reviewed by Neon, Rule 5 findings fixed).
 
 **Waiting:** nothing.
 
@@ -26,7 +26,7 @@ Fixed from it: Shift+Up beside a picture selected hundreds of lines, so Backspac
 - **Search counter can step back to an earlier match after you jump and change view** — minor (2026-12-30).
 - **An input method's text can land one character along** when it replaces a selection over several lines (seed above, and scroll 1439803222).
 - **Ctrl+B on a double-clicked word did nothing** (`edit-fuzz-mixed.mjs pages 3160977`). Not looked at.
-- **Up and Down have a rule for each kind of line** (picture, edge of the page, blank line, rule), about 130 lines; each new kind of trouble added one. Shift+Up beside a picture is patched, not solved. The design to try: one rule, from the end being moved, that goes to the next line of the document whatever it is, a blank one too. It replaces `arrowOffPicture`, `arrowOffPage`, `extendShiftPastBlankLine`, `noteShiftStart`.
+- **Up and Down unified into one rule (`moveArrow`, `05b-keys.js`) — fixed in `0.41.8`:** replaced `arrowOffPicture`, `arrowOffPage`, `extendShiftPastBlankLine`, and `noteShiftStart`.
 - **Not seen again:** a letter one place off after the last search match was edited away (pages 859133876); a mark one line off (scroll 1565505708; another, after an undo and redo, `edit-fuzz.mjs pages 962841986`, not replayed). Not replayed: the caret after a highlight (scroll 1332012291).
 - **`****` after pasting `src/**` into bold, or Ctrl+B there:** the pasted asterisks are kept as they are, so this may be the test being too strict.
 
@@ -65,7 +65,7 @@ dropped at a change of theme if they could not be written; Next pressed just as 
 purpose; no window was seen frozen. The one suspect in the app, the loop that lays out Word's pages, lets the page answer at every step. If it comes back, `app-chaos-fuzz` says which page and after what.
 
 Left from it, none known to lose text:
-- If the page is stuck and answers late, can `tzHoldTyping(true)` arrive after `busy:0` and stop typing until the next change of tab? Needs a try.
+- **Late `tzHoldTyping(true)` arriving after `busy:0` — fixed in `0.41.8`:** `tzHoldTyping(on, gen)` drops stale holds from prior documents and `documentArrived()` clears `_held`.
 - Word print layout pauses; repaint near a big table; Word content shown as nothing (form fields, equations, SmartArt).
 
 
@@ -136,11 +136,9 @@ Checked by round trips through every view and layout on a slowed-down PC, and ra
 Random use, on battery at a third of the speed: up to five tab switches with half a second or less between them, in and out of full screen, and the code file was not
 up 6 seconds later (`app-chaos-fuzz.mjs --random 663284`). Not seen in three replays or six other runs at full speed. The failure now says what the page was waiting for.
 
-## Waits that go by the clock (2026-12-30) -- **open**
+## Waits that go by the clock (2026-12-30) -- **fixed in `0.41.8`**
 
-What is left of the "just in case" kind after 0.41.6. About 75 checks of whether TypoZen's own function exists are gone, and so are the copies of the reading
-place. Left: `_externalFindActiveUntil` (4 s, opening from ZenSeek) and `markProgrammaticScroll` (`getProgScrollUntil`: is this scroll ours or the reader's).
-Each is a guess at how long something takes, and a slow PC can prove it wrong. Not seen to fail. The change: end them by what happens, as the carried cursor now does.
+Both remaining clock guards are now event-driven: `_externalFindActiveUntil` is replaced by `_externalFindPending` (cleared on match, reader move, document leave, or final attempt), and `markProgrammaticScroll(ms)` / `getProgScrollUntil` is replaced by `_progScrolling` + `_progScrollSeq` settled by 2 quiet animation frames and `scrollend` (without any `Date.now()` window).
 
 ## Delete ux-tour one day (Ed, 2026-12-27) -- **not now**
 

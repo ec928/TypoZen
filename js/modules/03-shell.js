@@ -14,7 +14,8 @@
         let _resumeAtRaf = 0;
         let _externalFindGen = 0;
         let _externalFindTimers = [];
-        let _externalFindActiveUntil = 0;
+        let _externalFindPending = false;
+        function externalFindPending() { return _externalFindPending; }
 
         function stopResuming() {
             clearTimeout(_resumeAtTimer);
@@ -30,6 +31,8 @@
         function readerMoved(went) {
             window.__tzCaretGen = (window.__tzCaretGen || 0) + 1;       // a change of view still settling is over too
             readerMayMove();
+            _externalFindPending = false;
+            window.__tzExternalSearchActive = false;
             if (!went && !_resumeShown) return;
             _resumeOver = true;
             stopResuming();
@@ -48,7 +51,7 @@
                 _resumeAtTimer = null;
                 _resumeAtRaf = 0;
                 // Search handoff wins over last-read restore.
-                if (Date.now() < _externalFindActiveUntil) return;
+                if (_externalFindPending) return;
                 if (tabCaretOvertaken()) return;       // already typing: the view is at the caret
                 // Nor in the last document, which stays up until this one has come.
                 const here = (window.__shownGen || 0) === (window.__docGen || 0) && !window._isFetching && DocumentModel.blocks.length > 0;
@@ -68,7 +71,7 @@
                 if (DocumentModel.virtEnabled) {
                     _resumeAtTimer = setTimeout(function () {
                         _resumeAtTimer = null;
-                        if (Date.now() < _externalFindActiveUntil) return;
+                        if (_externalFindPending) return;
                         if (tabCaretOvertaken()) return;
                         back();
                     }, 350);
@@ -128,15 +131,25 @@
             }
             _externalFindTimers = [];
             // Block resume-at for long enough that late book-position restore cannot fight us.
-            _externalFindActiveUntil = Date.now() + 4000;
-            setTimeout(function() { window.__tzExternalSearchActive = false; }, 9000);
+            _externalFindPending = true;
+            _resumeOver = true;
             stopResuming();
 
             let pressed = -1;
-            const run = function () {
+            const run = function (isLast) {
                 if (gen !== _externalFindGen) return;
-                if (window._isFetching) return;
-                if (pressed >= 0 && pressed !== _pressed) return;       // tried once, and the reader has gone on
+                if (window._isFetching) {
+                    if (isLast && _externalFindPending) {
+                        _externalFindPending = false;
+                        window.__tzExternalSearchActive = false;
+                    }
+                    return;
+                }
+                if (pressed >= 0 && pressed !== _pressed) {       // tried once, and the reader has gone on
+                    _externalFindPending = false;
+                    window.__tzExternalSearchActive = false;
+                    return;
+                }
                 pressed = _pressed;
                 try {
                     // ZenSeek / Phase 6: Run find, jump to match N.
@@ -161,6 +174,7 @@
                         const idx = Math.min(matchIndex, findState.matches.length - 1);
                         window.findJumpTo(idx);
                         hideFindBarChrome();
+                        _externalFindPending = false;
                         window.__tzExternalSearchActive = false;
                     }
                     updateSearchSidebar();
@@ -173,14 +187,18 @@
                 } catch (e) {
                     window.tzLogException('external_find', e);
                 }
+                if (isLast && _externalFindPending) {
+                    _externalFindPending = false;
+                    window.__tzExternalSearchActive = false;
+                }
             };
             // One early attempt + one after layout settle. Three uncancelled retries used
             // to re-fire goToPage against resume-at and thrash the page.
-            _externalFindTimers.push(setTimeout(run, 200));
-            _externalFindTimers.push(setTimeout(run, 900));
-            _externalFindTimers.push(setTimeout(run, 2000));
-            _externalFindTimers.push(setTimeout(run, 4000));
-            _externalFindTimers.push(setTimeout(run, 8000));
+            _externalFindTimers.push(setTimeout(function () { run(false); }, 200));
+            _externalFindTimers.push(setTimeout(function () { run(false); }, 900));
+            _externalFindTimers.push(setTimeout(function () { run(false); }, 2000));
+            _externalFindTimers.push(setTimeout(function () { run(false); }, 4000));
+            _externalFindTimers.push(setTimeout(function () { run(true); }, 8000));
         }
 
         /** Phase 6 — jump to a 1-based document line when there is no search string. */
@@ -315,7 +333,7 @@
                 const noteView = function () {
                     _noteTimer = null;
                     _heldView = isPaginatedLayout() ? null : scrollingBlockAtTop();
-                    if (_heldView) { _heldView.at = Date.now(); _heldView.here = stillHere('drawn'); }
+                    if (_heldView) { _heldView.progSeq = window.getProgScrollSeq ? window.getProgScrollSeq() : 0; _heldView.here = stillHere('drawn'); }
                 };
                 const noteViewSoon = function () {
                     if (_noteTimer) clearTimeout(_noteTimer);
@@ -338,7 +356,7 @@
                     if (!_heldView || state.mode === 'source' || isPaginatedLayout()) return;
                     // Of the document before, or before Source: a window changing size just after a change of tab took the next one there.
                     if (!_heldView.here()) { _heldView = null; noteViewSoon(); return; }
-                    if (window.getProgScrollUntil && window.getProgScrollUntil() > _heldView.at + 800) return;   // a jump since
+                    if (window.getProgScrollSeq && window.getProgScrollSeq() !== _heldView.progSeq) return;   // a jump since
                     holdScrollingBlock(_heldView);
                     noteViewSoon();
                 };
@@ -473,7 +491,7 @@
                             else if (_selEdgeY >= r.bottom - SEL_EDGE_PX) dir = 1;
                         }
                         if (!dir) return;
-                        if (window.markProgrammaticScroll) window.markProgrammaticScroll(300);
+                        if (window.markProgrammaticScroll) window.markProgrammaticScroll();
                         PageMap.step(dir);
                         updatePageIndicator();
                         // Turning is only half of it. The pointer is parked at the edge,
@@ -529,7 +547,7 @@
                     // range means they meant it, so leave them where they landed.
                     const sel = window.getSelection();
                     if (sel && sel.rangeCount > 0 && !sel.isCollapsed) return;
-                    if (window.markProgrammaticScroll) window.markProgrammaticScroll(300);
+                    if (window.markProgrammaticScroll) window.markProgrammaticScroll();
                     PageGeometry.go(_selDragPage);
                     updatePageIndicator();
                 });
@@ -539,7 +557,7 @@
                 editor.addEventListener('scroll', function () {
                     if (!isPaginatedLayout()) return;
                     if (_selDragging) return;   // mid-selection: see above
-                    if (window.getProgScrollUntil && Date.now() <= window.getProgScrollUntil()) return;
+                    if (window.isProgrammaticScroll && window.isProgrammaticScroll()) return;
                     // #editor.page-mode is overflow-x:hidden, so any non-programmatic scroll came
                     // from Chromium auto-scrolling for the caret (typing or arrowing across a
                     // column break). Turn cleanly to the caret's page before it is drawn.
@@ -549,14 +567,14 @@
                             const s = window.getSelection();
                             const fb = s && s.focusNode && editor.contains(s.focusNode) ? getAncestorBlock(s.focusNode) : null;
                             ensureCaretVisible(fb || currentActiveBlock);
-                            if (window.getProgScrollUntil && Date.now() <= window.getProgScrollUntil()) return;
+                            if (window.isProgrammaticScroll && window.isProgrammaticScroll()) return;
                         }
                     }
                     if (_snapTimer) clearTimeout(_snapTimer);
                     _snapTimer = setTimeout(function () {
                         _snapTimer = null;
                         if (!isPaginatedLayout()) return;
-                        if (window.getProgScrollUntil && Date.now() <= window.getProgScrollUntil()) return;
+                        if (window.isProgrammaticScroll && window.isProgrammaticScroll()) return;
                         if (PageGeometry.snap) {
                             PageGeometry.snap();
                             updatePageIndicator();
@@ -718,7 +736,7 @@
             _resumeShown = _resumeOver = false;
             _resumeTo = 0;
             _externalFindGen++;             // nor a search or a line another program asked for
-            _externalFindActiveUntil = 0;
+            _externalFindPending = false;
             window.__tzExternalSearchActive = false;
         }
 
@@ -731,6 +749,7 @@
             window.__shownGen = window.__docGen || 0;
             documentComingUp();
             window._isFetching = false;             // one still being read was given up for this: its keys were held for good
+            _held = false;
             // Its look is put on before it is, and starts corrections to the last document's place (applySpacing).
             forgetReadingAnchor(at);
             tzForgetImages();
@@ -775,7 +794,10 @@
             _upSince = Infinity;
             setTimeout(function () { if (window.__shownGen === mine) _upSince = performance.now(); }, 0);      // once this load lets go of the page
         }
-        window.tzHoldTyping = function (on) { _held = on; };
+        window.tzHoldTyping = function (on, gen) {
+            if (on && gen != null && (window.__shownGen || 0) !== gen) return;
+            _held = !!on;
+        };
         function documentOnItsWay() { return _held || !!window._isFetching; }
         ['keydown', 'beforeinput', 'paste', 'cut', 'drop', 'pointerdown', 'click'].forEach(function (type) { window.addEventListener(type, holdTyping, true); });
         function holdTyping(e) {
@@ -786,7 +808,7 @@
             e.stopImmediatePropagation();
         }
 
-        /** Tell the host something about the document on the page. It drops what is about the last one (AboutShown). */
+        /** Tell the host something about the document on the page. It drops what is about the last one (DispatchPageMessage). */
         function postAboutDocument(msg, gen) {
             postMsg(msg + '|gen=' + (gen == null ? window.__shownGen || 0 : gen));
         }
@@ -1986,7 +2008,7 @@
                 // one being entered can simply be put back exactly as it was.
 
 
-                markProgrammaticScroll(1200);
+                markProgrammaticScroll();
 
                 setLayout({ columns: twoCol ? 2 : 1 });
                 if (!twoCol) {
@@ -2290,7 +2312,7 @@
                 const searchPane = document.getElementById('tab-search');
                 const showingSearch = searchPane && searchPane.classList.contains('active');
                 if (sidebar.classList.contains('collapsed') || !showingSearch) {
-                    if (window.markProgrammaticScroll) window.markProgrammaticScroll(800);
+                    if (window.markProgrammaticScroll) window.markProgrammaticScroll();
                     setSidebarCollapsed(false);
                     postSidebarState();
                     switchTab('search');
@@ -2317,7 +2339,7 @@
                         armSidebarSearchIdle();
                     }
                 } else {
-                    if (window.markProgrammaticScroll) window.markProgrammaticScroll(800);
+                    if (window.markProgrammaticScroll) window.markProgrammaticScroll();
                     setSidebarCollapsed(true);
                     postSidebarState();
                     cancelSidebarSearchIdle();

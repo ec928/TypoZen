@@ -21,7 +21,7 @@
             // such picture: asking again only repeats the question.
             if (_tzImageAsked[rel] || _tzImageMissing[rel]) return;
             _tzImageAsked[rel] = true;
-            postMsg('image_data_req:' + rel);
+            postAboutDocument('image_data_req:' + rel);
         }
 
         // Paths the host has answered "no such picture" for (image_missing:). Not asked for
@@ -106,6 +106,6 @@
                 if (_tzImageMissing[rel]) { pending[i].removeAttribute('data-pending'); continue; }
                 if (_tzImageAsked[rel]) continue;
                 _tzImageAsked[rel] = true;
-                postMsg('image_data_req:' + rel);
+                postAboutDocument('image_data_req:' + rel);
             }
         }

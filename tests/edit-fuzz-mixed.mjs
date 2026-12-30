@@ -151,7 +151,12 @@ try {
                 run = async () => {
                     const before = v.text;
                     await page.evaluate(() => handleCommand('view_set:mode:source')); await settled(page);
-                    await page.evaluate(() => { keyboardToText(); });
+                    await page.evaluate((collapse) => {
+                        keyboardToText();
+                        if (collapse && sourceEditor && sourceEditor.selectionStart !== sourceEditor.selectionEnd) {
+                            sourceEditor.setSelectionRange(sourceEditor.selectionEnd, sourceEditor.selectionEnd);
+                        }
+                    }, !useUndo);
                     await kb.type('q'); await settled(page);
                     if (useUndo) await chord(['Control'], 'z');
                     else await kb.press('Backspace');

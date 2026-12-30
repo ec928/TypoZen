@@ -45,7 +45,7 @@ namespace TypoZen
         /// with it when the template is prepared for navigation, so a bump here reaches
         /// the file properties and the UI together. Nothing else may hold a copy.
         /// </remarks>
-        internal const string AppVersion = "0.41.7";
+        internal const string AppVersion = "0.41.8";
 
         /// <summary>
         /// Where "Report a problem or suggest a feature" in About goes.
@@ -6470,8 +6470,7 @@ namespace TypoZen
             if (msg == "host_open_dropped") { MsgHostOpenDropped(e); return; }
             if (msg.StartsWith("search_mode:", StringComparison.Ordinal)) { MsgSearchMode(msg, fromPdf, sender as CoreWebView2); return; }
             if (HandleReadAloudMessage(msg)) return;
-            Action<string> run;
-            if (PageMessages.TryGetValue(PageMessageName(msg), out run)) run(msg);
+            DispatchPageMessage(msg);
         }
 
         /// <summary>
@@ -9536,7 +9535,7 @@ namespace TypoZen
                 if (_webView == null || _webView.CoreWebView2 == null) return null;
                 if (timeoutMs > 15000) timeoutMs = 15000;
 
-                string hold = _typingHeld ? "tzHoldTyping(true); " : "";
+                string hold = _typingHeld ? "tzHoldTyping(true, " + _docGen + "); " : "";
                 // Fast path: all of it in one shot.
                 string tagged = ExecuteScriptBlocking(
                     PageScript(UnlessOnPage() + "var all = getDocumentStateTagged(); " + hold + "return all;", "null"), timeoutMs);
@@ -9656,7 +9655,7 @@ namespace TypoZen
                 string flag = ExecuteScriptBlocking(
                     PageScript(UnlessOnPage() + "const f = typeof getDocumentDirtyFlag === 'function' ? getDocumentDirtyFlag() : '1'; "
                         // Nothing to fetch then, and no more is typed in it: a big book took a moment to come, and it was lost.
-                        + (_typingHeld ? "if (f === '0') tzHoldTyping(true); " : "") + "return f;", "'1'"),
+                        + (_typingHeld ? "if (f === '0') tzHoldTyping(true, " + _docGen + "); " : "") + "return f;", "'1'"),
                     allowStaleIfClean && ActiveTabLooksClean() ? timeoutMs : Math.Min(Math.Max(timeoutMs, 200), 800));
                 if (flag == null && allowStaleIfClean && ActiveTabLooksClean()) return true;
                 if (flag == NotOnPage) return true;      // the tab's own text is the only copy

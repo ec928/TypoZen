@@ -25,7 +25,7 @@
         function finishLoadContent(content, markDirty, forcePlain, resumeAt) {
             content = content == null ? '' : String(content);
             const rawResume = (resumeAt > 0 ? resumeAt : 0) | 0;
-            const wantResume = (rawResume > 0 && Date.now() >= _externalFindActiveUntil) ? rawResume : 0;
+            const wantResume = (rawResume > 0 && !externalFindPending()) ? rawResume : 0;
             // This document's look, held for it (view_profile in 03-shell.js): in force
             // before it is laid out, so it paints once, in its final look.
             takePendingViewProfile();

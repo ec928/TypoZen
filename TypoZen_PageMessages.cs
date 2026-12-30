@@ -17,18 +17,46 @@ namespace TypoZen
     /// </summary>
     public partial class TypoZenWindow
     {
-        private Dictionary<string, Action<string>> _pageMessages;
-        private Dictionary<string, Action<string>> PageMessages
+        private Dictionary<string, Action<string>> _documentMessages;
+        private Dictionary<string, Action<string>> DocumentMessages
         {
             get
             {
-                return _pageMessages ?? (_pageMessages = new Dictionary<string, Action<string>>(StringComparer.Ordinal)
+                return _documentMessages ?? (_documentMessages = new Dictionary<string, Action<string>>(StringComparer.Ordinal)
+                {
+                    // Unsaved text, a couple of seconds after typing pauses, or "nothing unsaved".
+                    { "recovery_clean|", NoteRecoveryMessage },
+                    { "recovery_text:", NoteRecoveryMessage },
+                    { "stats:", MsgStats },
+                    { "image_data_req:", MsgImageDataReq },
+                    { "image_paste:", MsgImagePaste },
+                    { "export_html_content:", MsgExportHtmlContent },
+                    { "book_position:", MsgBookPosition },
+                    { "marks_set:", MsgMarksSet },
+                    { "view_state:", MsgViewState },
+                    { "progress:", MsgProgress },
+                    { "chapter:", MsgChapter },
+                    { "typing|", MsgTyping },
+                    { "load_done|", MsgLoadDone },
+                    { "load_failed:", MsgLoadFailed },
+                    { "pdf_modified:", MsgPdfModified },
+                    { "pdf_edit_mode:", MsgPdfEditMode },
+                    { "pdf_ocr_status:", MsgPdfOcrStatus },
+                    { "pdf_zoom_kept:", msg => KeepPdfZoom(msg.Substring(14)) },
+                    { "pdf_zoom:", MsgPdfZoom },
+                });
+            }
+        }
+
+        private Dictionary<string, Action<string>> _globalMessages;
+        private Dictionary<string, Action<string>> GlobalMessages
+        {
+            get
+            {
+                return _globalMessages ?? (_globalMessages = new Dictionary<string, Action<string>>(StringComparer.Ordinal)
                 {
                     { "ready_pdf:", msg => NotePdfPageReady() },
                     { "overlay_closed", msg => EndHelpOverNative() },
-                    // Unsaved text, a couple of seconds after typing pauses, or "nothing unsaved".
-                    { "recovery_clean|", AboutShown(NoteRecoveryMessage) },
-                    { "recovery_text:", AboutShown(NoteRecoveryMessage) },
                     { "perf:", MsgPerf },
                     { "telemetry:", MsgTelemetry },
                     { "debug_capture:", MsgDebugCapture },
@@ -41,13 +69,8 @@ namespace TypoZen
                     { "zoom:out", msg => ZoomBy(-ZoomStep) },
                     { "zoom:reset", msg => ResetZoom() },
                     { "pdf_export_info:", MsgPdfExportInfo },
-                    { "pdf_modified:", MsgPdfModified },
-                    { "pdf_edit_mode:", MsgPdfEditMode },
-                    { "pdf_ocr_status:", MsgPdfOcrStatus },
                     { "pdf_export_progress:", msg => PdfExportProgress(msg.Substring(20)) },
                     { "pdf_export_done:", MsgPdfExportDone },
-                    { "pdf_zoom_kept:", AboutShown(msg => KeepPdfZoom(msg.Substring(14))) },
-                    { "pdf_zoom:", MsgPdfZoom },
                     { "open_external:", MsgOpenExternal },
                     { "open_doc:", MsgOpenDoc },
                     { "reveal_doc:", MsgOpenDoc },
@@ -66,53 +89,46 @@ namespace TypoZen
                     { "tab:prev", msg => Dispatcher.BeginInvoke(new Action(() => CycleTab(-1)), DispatcherPriority.Normal) },
                     { "cmd:search_web:", MsgCmdSearchWeb },
                     { "save_prefs:", msg => TakePagePrefs(msg.Substring(11)) },
-                    { "stats:", AboutShown(MsgStats) },
                     { "view_flags:", MsgViewFlags },
-                    { "image_data_req:", MsgImageDataReq },
                     { "paste_plain", MsgPastePlain },
-                    { "image_paste:", AboutShown(MsgImagePaste) },
-                    { "export_html_content:", AboutShown(MsgExportHtmlContent) },
                     { "menu_access:", MsgMenuAccess },
-                    { "book_position:", AboutShown(MsgBookPosition) },
                     { "define:", msg => AnswerDefinition(msg.Substring(7).Trim()) },
                     { "spell_check:", msg => HandleSpellCheck(msg.Substring(12)) },
                     { "spell_drop:", MsgSpellDrop },
                     { "spell_suggest:", msg => HandleSpellSuggest(msg.Substring(14)) },
                     { "spell_add:", MsgSpellAdd },
                     { "spell_ignore:", MsgSpellIgnore },
-                    { "marks_set:", AboutShown(MsgMarksSet) },
-                    { "view_state:", MsgViewState },
                     { "sidebar_state:", MsgSidebarState },
-                    { "progress:", AboutShown(MsgProgress) },
-                    { "chapter:", AboutShown(MsgChapter) },
                     { "focus_webview", MsgFocusWebview },
                     { "save_shortcut", MsgSaveShortcut },
                     { "save_as_shortcut", MsgSaveShortcut },
                     { "shortcut:", MsgShortcut },
                     { "alt_cues:", MsgAltCues },
                     { "reveal_chrome", MsgRevealChrome },
-                    { "typing|", AboutShown(MsgTyping) },
                     { "view_profile_applied:", MsgViewProfileApplied },
-                    { "load_done|", AboutShown(MsgLoadDone) },
-                    { "load_failed:", AboutShown(MsgLoadFailed, allowUntagged: true) },
                     { "open_file_path:", MsgOpenFilePath },
                 });
             }
         }
 
         /// <summary>
-        /// A message about the document on the page ends with that document's number, "|gen=&lt;n&gt;" (postAboutDocument,
-        /// 03-shell.js). Sent before the tab on screen now had its document there, it is about the last one, and dropped:
+        /// Dispatch a page-to-host message. Every entry in DocumentMessages carries the shown document's
+        /// generation suffix (postAboutDocument, 03-shell.js); sent before the tab on screen now had its
+        /// document there, it is about the last one and dropped. Untagged document messages are dropped too:
         /// taken as this tab's, "not edited" marked unsaved text as saved (2026-12-27).
         /// </summary>
-        private Action<string> AboutShown(Action<string> run, bool allowUntagged = false)
+        private void DispatchPageMessage(string msg)
         {
-            return msg =>
+            string name = PageMessageName(msg);
+            Action<string> run;
+            if (DocumentMessages.TryGetValue(name, out run))
             {
                 int bar = msg.LastIndexOf("|gen=", StringComparison.Ordinal), gen;
-                if (bar < 0) { if (allowUntagged) run(msg); return; }
+                if (bar < 0) return;
                 if (int.TryParse(msg.Substring(bar + 5), out gen) && gen == _docGen) run(msg.Substring(0, bar));
-            };
+                return;
+            }
+            if (GlobalMessages.TryGetValue(name, out run)) run(msg);
         }
 
         /// <summary>Which message it is: up to its first colon, or all of it. After "cmd:", "zoom:" and "tab:" comes the rest of its name.</summary>
@@ -810,7 +826,7 @@ namespace TypoZen
         private void MsgMarksSet(string msg)
         {
             // The page owns the format and sends the whole list; the host keys it by path and writes it. One about
-            // the document before is dropped (AboutShown); one sent as this one is being left counts.
+            // the document before is dropped (DispatchPageMessage); one sent as this one is being left counts.
             if (ActiveTab().Kind == DocKind.Native && !ActiveIsPdf()) return;       // a picture or a web page has none: the tab before's
             string p = _currentFilePath, marks = msg.Substring(10);
             bool kept = !string.IsNullOrEmpty(p) && !SuppressDocumentTraces();
