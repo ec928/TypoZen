@@ -6,7 +6,8 @@ Whoever makes a change asks what could go wrong, how likely it is and how bad it
 
 - **Finish the changes, then test once.** A failed run is a list of things to fix together, not a reason to run it all again after each.
 - **Root causes, not symptoms** (`../../DIRECTION.md`). When the design is the cause, bring Ed the redesign.
-- **A test earns its place by catching real faults, or it goes.** 155 suites were archived on 2026-12-27 (git tag `archive/legacy-tests-2026-12-27`): 15 full runs had found 4 faults, and random editing about 30 in a day. A new check is a step in a test that exists, never a new file.
+- **A test earns its place by catching real faults, or it goes.** 155 suites were archived on 2026-12-27 (git tag `archive/legacy-tests-2026-12-27`): 15 full runs had found 4 faults, and random editing about 30 in a day.
+- **Quality over quantity: 5,000 lines of test code at most** (Ed, 2026-12-30). That is everything in `tests/` and `tools/Test-*`. Over that, nothing builds or commits (`TEST_LIMIT`, `one-path-selftest`; only Ed changes it). To test something new, widen a test that exists so that it covers more and finds more, or delete one that finds little; never a new file. The room below the limit is for redesigning the tests, not for filling: keep it. Every build shows the number, and warns when it has grown.
 - **The PC looks for faults, not agents.** A soak test costs no credits. The whole app is hunted, by agents or `--hunt`, only when Ed asks.
 - **Of every finding:** would a real user meet it in normal use, how often, and how bad is it? What matters is fixed; the rest waits in `backlog.md`.
 - **Every code change gets an independent review,** by a fresh agent that had no part in it: before the install when it touches editing, saving, opening or recovery or could do other harm, and always before a release. Give it the diff and what `node tests\reuse-review.mjs` lists as new. Start it without asking Ed. Tell Ed what it found, what was rejected and why, and what it could not check; note it under "Reviews" in `backlog.md`. If there was no review, say so.
@@ -18,7 +19,7 @@ The scripts choose how much to run from what changed, and never check the same c
 | Command | Takes | For |
 | --- | --- | --- |
 | `node tests\run-gate.mjs --quick` | 25 s | Smoke test, in every build but a full release, which runs the release gate |
-| `node tests\run-gate.mjs` | 45 s | The core checks, without the real app |
+| `node tests\run-gate.mjs` | 30 s | The core checks, without the real app |
 | `node tests\run-gate.mjs --release` | 3 min at most | Release gate: basic tests that prove the app works, nothing random. If it takes longer, something comes out |
 | `node tests\edit-fuzz-all.mjs` | 1 to 5 min | Fuzz test of the editor, as long as the change calls for. Run by `Release.ps1 -Quick` |
 | `node tests\app-chaos-fuzz.mjs --random` | 1 to 3 min | The real app used at random, when text could be lost (`RUN_APP_E2E=1`). Run by `Release.ps1 -Quick` |
@@ -27,17 +28,16 @@ The scripts choose how much to run from what changed, and never check the same c
 
 | Test | Covers |
 | --- | --- |
-| `one-path-selftest`, `modules-selftest`, `parse-check` | The design: one owner for each job, no copied code, no hidden error, no more timers |
+| `one-path-selftest` | The design: one owner for each job, no copied code, no hidden error, no name used twice, no more timers, no more than 5,000 lines of tests |
 | `real-files-roundtrip-browser`, `real-files-properties-browser` | Text comes back exactly as it was written |
-| `key-smoke-browser`, `controls-browser` | Keys, paste, menus, and no great slowdown in a long formatted paragraph |
-| `selection-attack` | Random selections. Only in `--hunt`: run it by itself when selecting changed |
+| `key-smoke-browser` | Keys, paste, and no great slowdown in a long formatted paragraph |
 | `docx-reader-selftest` | Word files |
 | `edit-fuzz`, `edit-fuzz-mixed` | Random editing in every layout, Source, Find and Replace, a slow PC |
 | `core-smoke-app` | A whole job in the real app: write, edit, save, close, reopen, same text and place |
 | `app-chaos-fuzz` | Huge files, odd encodings, every kind of tab, detached tabs, a file changed on disk, Privacy Mode, crash recovery |
 | `Test-Installer.ps1`, `Test-Packaged.ps1` | The installer and the Store package |
 
-**Not tested:** most menus and windows, themes, PDF export, Library covers, the sound of a voice, Save As over a file. Look at them in the app when they changed. No baseline of speed is kept, so a gradual slowdown fails nothing: for a change to typing, arrow keys, formatting or
+**Not tested:** menus, buttons and most windows, themes, PDF export, Library covers, the sound of a voice, Save As over a file. Look at them in the app when they changed. No baseline of speed is kept, so a gradual slowdown fails nothing: for a change to typing, arrow keys, formatting or
 drawing, time the old version (`tools/measure/`) against the new on ordinary, very long and heavily formatted text.
 
 ## A test worth having

@@ -1,16 +1,8 @@
 /**
- * The release's code review for reuse (docs/releasing.md, "What to test").
- *
- *   node tests/reuse-review.mjs            what is new since the last release: every function and
- *                                          listener that was in no file then (a moved one is not new)
- *   node tests/reuse-review.mjs --check    exit 1 unless docs/reuse-review.md has reviewed exactly that
- *
- * For each new one: is there already a function for this job? If so, use it and delete the new one.
- * If not, say why it is needed, under the heading this prints. Code added after the review changes
- * the number in the heading, so the installer is not built until that has been looked at too.
+ * For the independent reviewer (docs/testing-strategy.md): every function and listener that was in no file at the last
+ * release. A moved one is not new. For each: is there already a function for this job?
  */
 import { spawnSync } from 'child_process';
-import crypto from 'crypto';
 import fs from 'fs';
 import path from 'path';
 import { functionStarting } from './code-parts.mjs';
@@ -41,21 +33,6 @@ for (const f of now) for (const p of partsOf(fs.readFileSync(path.join(appDir, f
     seen.add(p.key);
     added.push({ ...p, f });
 }
-const mark = crypto.createHash('sha1').update([...seen].sort().join('\n')).digest('hex').slice(0, 8);
-const version = /AppVersion = "([\d.]+)"/.exec(fs.readFileSync(path.join(appDir, 'TypoZen_App.cs'), 'utf8'))[1];
-const heading = `## ${version} since ${tag}: ${added.length} new, code ${mark}`;
-if (process.argv.includes('--check')) {
-    const doc = path.join(appDir, 'docs', 'reuse-review.md');
-    const text = fs.existsSync(doc) ? fs.readFileSync(doc, 'utf8').replace(/\r\n/g, '\n') : '';
-    const at = added.length ? text.indexOf(heading) : 0;
-    const said = at < 0 ? '' : text.slice(at + heading.length).split('\n## ')[0].trim();
-    if (added.length && !said) {
-        console.error('REUSE REVIEW: not done for this code. Run node tests/reuse-review.mjs, look at each, and write it up in docs/reuse-review.md under\n  ' + heading);
-        process.exit(1);
-    }
-    console.log('REUSE REVIEW: done for ' + version + ' (' + added.length + ' new)');
-} else {
-    let f = '';
-    for (const p of added) { if (p.f !== f) console.log('\n' + (f = p.f)); console.log('  ' + String(p.line).padStart(5) + '  ' + p.key); }
-    console.log('\n' + heading);
-}
+let f = '';
+for (const p of added) { if (p.f !== f) console.log('\n' + (f = p.f)); console.log('  ' + String(p.line).padStart(5) + '  ' + p.key); }
+console.log(`\n${added.length} new since ${tag}`);

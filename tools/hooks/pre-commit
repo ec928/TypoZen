@@ -21,9 +21,9 @@ if git diff --cached -U0 -- TypoZen_App.cs | grep -q '^+.*AppVersion = "'; then
     exit 0
 fi
 
-if git diff --cached --name-only | grep -qE '^(js/modules/.*\.js|js/kokoro-worker\.js|[^/]*\.cs|.*\.ps1)$'; then
+if git diff --cached --name-only | grep -qE '^(js/modules/.*\.js|js/kokoro-worker\.js|[^/]*\.cs|.*\.ps1|tests/.*\.m?js)$'; then
     if ! node tests/one-path-selftest.mjs; then
-        echo "pre-commit: REFUSED. There is already a function for this (docs/for-agents.md, Reuse first)." >&2
+        echo "pre-commit: REFUSED. One path, or too much test code. See above (docs/for-agents.md, Reuse first; docs/testing-strategy.md)." >&2
         exit 1
     fi
 fi

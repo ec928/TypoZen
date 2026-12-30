@@ -126,6 +126,11 @@ try {
             else if (k < 70) { const t = pick(['pasted', 'p1\np2', '- a\n- b', '**bold** x', '[site](https://example.com)', '| a | b |\n| --- | --- |\n| one<br>two three | x \\| y [z](u) |', '- [ ] task\n   * [x] done', '* * *', 'one **bold\nruns on** end', 'one **bold\nruns on** end', 'call(**kwargs)', '2**3 is eight', 'src/**', 'f(**kwargs):\ntests/**', '5 ** 2 and __init__', '![pic](p.png) then words', '![pic](p.png)**bold** and', 'a\u200Bb **c**']); name = 'paste ' + JSON.stringify(t); run = async () => { await page.evaluate(x => navigator.clipboard.writeText(x), t); await chord(['Control'], 'v'); }; }
             else if (k < 79) { const key = pick(['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End']); name = key; run = () => kb.press(key); moves = true; }
             else if (k < 84) { const key = pick(['PageDown', 'PageUp']); name = key; run = async () => { await kb.press(key); await page.waitForFunction(() => !_pageSelectBusy, { timeout: 5000 }); await settled(page); }; moves = true; }     // the next key would end the page move first
+            else if (k < 86) {
+                // A selection by mouse from the caret to anywhere on screen, over any kinds of line. What comes next acts on it.
+                name = 'Shift+click'; moves = true;
+                run = async () => { await kb.down('Shift'); await clickSomewhere(); await kb.up('Shift'); };
+            }
             else if (k < 89) { const key = pick(['ArrowLeft', 'ArrowRight', 'ArrowDown', 'ArrowUp', 'End']), m = 1 + int(3); name = 'Shift+' + key + ' x' + m; run = async () => { for (let i = 0; i < m; i++) await chord(['Shift'], key); }; moves = true; }
             else if (k < 90) { name = 'to the edge of a drawn part'; run = async () => { await page.evaluate(n => { keyboardToText(); placeCaret({ line: n, offset: 0 }); }, 400 * (1 + int(3)) - int(2)); await settled(page); }; moves = true; }
             else if (k < 91) { name = 'click'; run = clickSomewhere; moves = true; }

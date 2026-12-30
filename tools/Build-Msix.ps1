@@ -61,7 +61,7 @@ New-Item -ItemType Directory -Path $stage -Force | Out-Null
 
 # Everything the app needs, and nothing it writes. debug.log and the stamped runtime
 # template are per-run artifacts; typozen_books is a cache that now lives in LocalAppData.
-$skip = @('debug.log', 'TypoZen_Template.runtime.html', 'TypoZen_Template_Test.html', 'TypoZen.pdb')
+$skip = @('debug.log', 'TypoZen_Template.runtime.html', 'TypoZen.pdb')
 Get-ChildItem $bin -Force | Where-Object {
     -not ($_.PSIsContainer -and $_.Name -in @('typozen_books', 'typozen_load'))
 } | ForEach-Object {

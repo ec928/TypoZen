@@ -4,9 +4,7 @@
   "description": "Test dependencies only — the app itself is vanilla JS with no Node runtime.",
   "scripts": {
     "test": "node tests/run-gate.mjs",
-    "test:app": "node tests/run-gate.mjs --release",
-    "build-fixture": "node tests/build-test-template.mjs",
-    "parse-check": "node tests/build-test-template.mjs && node tests/parse-check.mjs"
+    "test:app": "node tests/run-gate.mjs --release"
   },
   "dependencies": {
     "jsdom": "^30.0.1",

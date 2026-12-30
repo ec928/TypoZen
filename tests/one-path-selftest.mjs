@@ -1,5 +1,5 @@
 /**
- * One job, one path (docs/for-agents.md, "Reuse first"). Four checks, on the page, the shell and the build scripts:
+ * One job, one path (docs/for-agents.md, "Reuse first"). Seven checks, on the page, the shell and the build scripts:
  *
  *  1. Owners: each job listed is done in one file. Code that needs it calls that file. A new name
  *     in a list is a second path, not a way round the check.
@@ -8,9 +8,13 @@
  *  3. Errors: a catch does something with its error, so that none is hidden (docs/architecture.md,
  *     "Errors: one door").
  *  4. Timers: the page has no more waits by the clock than TIMERS says. The number only goes down.
+ *  5. Names: no function is in two of the page's modules: they share one scope, and the later one wins without a word.
+ *  6. Characters nobody can see: a tool that reads \b in a pattern as a character leaves one that matches nothing.
+ *  7. Tests: 5,000 lines of test code at most. Over that, nothing builds.
  *
  *   node tests/one-path-selftest.mjs           about a second; every build and every commit
  */
+import { spawnSync } from 'child_process';
 import fs from 'fs';
 import path from 'path';
 import { functionStarting } from './code-parts.mjs';
@@ -121,6 +125,21 @@ for (const f of page.filter(f => f.name !== '02-layout.js')) {
     }
 }
 
+// ---- Names and unseen characters ---------------------------------------------------------------
+const homes = new Map();
+for (const f of page) {
+    if (/^(?:\s|\/\*[\s\S]*?\*\/|\/\/.*\n)*\(function\s*\(\)\s*\{[\s\S]*\}\)\(\);\s*$/.test(f.text)) continue;       // a scope of its own (10-pdf.js)
+    for (const [, name] of f.text.matchAll(/^\s{0,12}function\s+([\w$]+)\s*\(/gm)) {
+        if (homes.has(name)) fail(`function ${name} is in ${homes.get(name)} and in ${f.name}: the later one wins.`);
+        homes.set(name, f.name);
+    }
+}
+const others = ['TypoZen_Template.html', 'library.html', 'css/typozen.css', 'css/library.css', 'js/perf-mark.js', 'js/library.js', 'js/kokoro-worker.js', ...fs.readdirSync(path.join(appDir, 'tests')).filter(f => /\.mjs$/.test(f)).map(f => 'tests/' + f)];
+for (const f of [...page, ...shell, ...scripts, ...others.map(name => ({ name, text: read(name) }))]) {
+    const at = f.text.search(/(?!\x1b\[)[\x00-\x08\x0b-\x1f]/);         // but a colour code: 08b-compromise.js prints in colour
+    if (at >= 0) fail(`${f.name}:${f.text.slice(0, at).split('\n').length} has a character nobody can see (code ${f.text.charCodeAt(at)}).`);
+}
+
 // ---- Timers ------------------------------------------------------------------------------------
 // A wait by the clock hides a missing event, and goes wrong on a slow PC (docs/architecture.md, "Avoid new state in a fix"). Raise the number only for a reason Ed has agreed to.
 const TIMERS = 126;
@@ -141,6 +160,17 @@ function timersIn(text) {
 const timers = page.reduce((n, f) => n + timersIn(f.text), 0);
 if (timers > TIMERS) fail(`${timers} timers in the page (setTimeout, setInterval, Date.now, a performance.now() deadline, laterHere with a time), and ${TIMERS} allowed. Wait for the event, or take another timer out.`);
 else if (timers < TIMERS) fail(`${timers} timers in the page now: lower TIMERS from ${TIMERS}, so that they cannot come back`);
+
+// ---- Tests -------------------------------------------------------------------------------------
+// Quality over quantity (Ed, 2026-12-30): a test is added by widening one that exists, or by deleting one. The room up to the limit is
+// for redesigning the tests, not for filling. Only Ed changes TEST_LIMIT. It counts tests/ and tools/Test-*, whatever they are written in. TEST_LINES is what there was: lower it when tests go.
+const TEST_LIMIT = 5000, TEST_LINES = 4461;
+const listed = spawnSync('git', ['ls-files', '-c', '-o', '--exclude-standard', '--', 'tests', 'tools/Test-*'], { cwd: appDir, encoding: 'utf8' });
+if (listed.status !== 0) fail('git could not list the tests, so they were not counted: ' + (listed.stderr || listed.error));
+const testLines = [...new Set((listed.stdout || '').split('\n'))].filter(f => /\.(?:[mc]?[jt]s|ps1|py|cs|sh|bat)$/.test(f) && fs.existsSync(path.join(appDir, f)))
+    .reduce((n, f) => n + read(f).split('\n').length - 1, 0), more = testLines - TEST_LINES;
+if (testLines > TEST_LIMIT) fail(`${testLines} lines of test code, and ${TEST_LIMIT} allowed. Delete a test that finds little, or widen one instead of adding.`);
+const testCode = `test code ${testLines} of ${TEST_LIMIT} lines` + (more > 0 ? `. WARNING: ${more} more than before. Was a test widened, or only added?` : more ? `: lower TEST_LINES to ${testLines}` : '');
 
 // ---- Copies ------------------------------------------------------------------------------------
 // Every page is watched: only the editor's was, and a PDF whose page had died never opened again (2026-12-29).
@@ -235,4 +265,4 @@ for (const f of [...page, library, worker, ...shell]) {
     for (const line of hiddenErrors(f.text)) fail(`${f.name}:${line} hides an error. Let it go up, report it (tzLogException), or if failing is normal there say so (tzMayFail).`);
 }
 if (failed) { console.error('ONE PATH: FAILED'); process.exit(1); }
-console.log(`ONE PATH: ${OWNERS.length + SET_ONCE.length} jobs with one owner, no code twice, no error hidden, ${timers} timers`);
+console.log(`ONE PATH: ${OWNERS.length + SET_ONCE.length} jobs with one owner, no code twice, no error hidden, no name twice, ${timers} timers, ${testCode}`);

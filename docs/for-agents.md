@@ -194,8 +194,7 @@ that all ran on ten-line documents. After an edit, re-find the line by its model
 - **Code fences: `tzFenceOpen`, `tzFenceClose`, `tzFenceRaw`, `tzFenceRawClosed`,
   `tzFenceLineStates`, `tzFenceAt` in `01-core.js`.** Never write a fence regex in a module.
   The rule was once in some twenty places with five regexes, and they disagreed ("~~~", the
-  indent, which line closes). A selftest that sandboxes extracted functions imports
-  `tests/shared-rules.mjs` to get them.
+  indent, which line closes).
 - **Text to blocks: `splitMarkdownToBlockRaws`** (`05-model.js`). Paste uses it too; a copy
   of it drifted once (it reordered a table before a code block).
 - **In Source, the Preview blocks are stale.** Nothing copies them back into the document.

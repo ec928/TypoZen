@@ -26,7 +26,11 @@ No more than 5 small ones wait, and none is left at a public release.
 
 **The timer limit** (`one-path-selftest`, `run-gate`; no app code): independent review 2026-12-30 by a fresh read-only agent (Sonnet), 6 findings and a wording slip, all accepted and fixed; its second look found nothing wrong.
 
+**The warning when test code grows, and about 1,500 lines of tests deleted** (`tests/`, `run-gate`; no app code): independent review 2026-12-30 by a fresh read-only agent, 3 small findings, 2 fixed and the app leftovers listed below; its second look found nothing. The 5,000-line limit (`TEST_LIMIT`), same day and reviewer: 2 small findings, both fixed.
+
 **Waiting:** nothing.
+
+**Next time those files change:** `js/typozen.js` (nothing loads it) and `window.__lastChunkUrl` in `09f-narrator.js` (nothing reads it) can be deleted.
 
 **Found by the review of 2026-12-29 and left, small and rare** (its other five are fixed in 0.41.4): deleting from the line above into a cell that ends in a picture takes the picture (`cellPart`, 05c-tables.js); a ``` line pasted into a code block that was never
    closed can get a closing fence that is too short (`insertInCode`, 05b-keys.js); a book on a drive that is off says "Waiting for the drive" and then nothing (`PlayLibraryBook`).
@@ -42,7 +46,7 @@ Fixed from it: Shift+Up beside a picture selected hundreds of lines, so Backspac
 - **Ctrl+B on a double-clicked word did nothing** (`edit-fuzz-mixed.mjs pages 3160977`). Not looked at.
 - **Up and Down unified into one rule (`moveArrow`, `05b-keys.js`) — fixed in `0.41.8`:** replaced `arrowOffPicture`, `arrowOffPage`, `extendShiftPastBlankLine`, and `noteShiftStart`.
 - **Not seen again:** a letter one place off after the last search match was edited away (pages 859133876); a mark one line off (scroll 1565505708; another, after an undo and redo, `edit-fuzz.mjs pages 962841986`, not replayed). Not replayed: the caret after a highlight (scroll 1332012291).
-- **`****` after pasting `src/**` into bold, or Ctrl+B there:** the pasted asterisks are kept as they are, so this may be the test being too strict.
+- **`****` after pasting `src/**` into bold, or Ctrl+B there:** the pasted asterisks are kept as they are, so this may be the test being too strict. The same after pasting `5 ** 2 and __init__` inside a bold word: `**init****ld text**` (2026-12-30, `edit-fuzz-mixed.mjs scroll 504`, on 0.42.1).
 
 ## The causes behind the 0.41 defects (Ed, 2026-12-29) -- **1 to 4 changed in the code**; what the hunt found is below
 

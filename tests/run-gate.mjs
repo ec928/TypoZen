@@ -8,11 +8,12 @@
  *                                       #   desktop. Nothing random. 3 minutes at most: over that, something comes out
  *   node tests/run-gate.mjs --hunt      # only when Ed asks: every random test, about half an hour. It never stops at a fault:
  *                                       #   all are listed at the end, to be fixed in one go
- *   node tests/run-gate.mjs --only "controls|docx"
+ *   node tests/run-gate.mjs --only "key|docx"
  *   node tests/run-gate.mjs --passed    # exit 0 when this exact code and exe have passed --quick or --release: the same code is
  *                                       #   not checked twice. The commit hook asks it
  *
  * Every active suite is listed below. A new bug becomes a move in random editing or a step in app-chaos-fuzz, never a new file.
+ * There are 5,000 lines of test code at most (one-path-selftest).
  */
 import { spawn, spawnSync } from 'child_process';
 import fs from 'fs';
@@ -34,25 +35,23 @@ const QUICK_MS = 25000, SUITE_MS = 300000, AT_ONCE = 4;
 const APP = { RUN_APP_E2E: '1' };
 
 // [suite, its environment]. Longest first, so that the lanes finish together.
-const CORE = ['controls-browser.mjs', 'real-files-properties-browser.mjs', 'real-files-roundtrip-browser.mjs', 'key-smoke-browser.mjs',
-    'docx-reader-selftest.mjs', 'one-path-selftest.mjs', 'modules-selftest.mjs', 'parse-check.mjs'].map(s => [s, {}]);
+const CORE = ['real-files-properties-browser.mjs', 'real-files-roundtrip-browser.mjs', 'key-smoke-browser.mjs', 'docx-reader-selftest.mjs',
+    'one-path-selftest.mjs'].map(s => [s, {}]);
 // All at once. The real app opens a book, then edits a large document in 2 pages and saves it.
 const QUICK = [['one-path-selftest.mjs', {}], ['real-files-roundtrip-browser.mjs', {}], ['real-files-properties-browser.mjs', { PROPERTIES_QUICK: '1' }],
     ['key-smoke-browser.mjs', {}], ['core-smoke-app.mjs', { ...APP, SMOKE_QUICK: '1' }]];
 // [suite, arguments, limit in minutes, environment]. The real app five times: it gives up after four faults.
-const HUNT = [['edit-fuzz-all.mjs', ['15'], 19, {}], ['selection-attack.mjs', [], 5, {}],
-    ...Array.from({ length: 5 }, () => ['app-chaos-fuzz.mjs', ['--random'], 6, { ...APP, RANDOM_SECONDS: '120' }])];
+const HUNT = [['edit-fuzz-all.mjs', ['15'], 19, {}], ...Array.from({ length: 5 }, () => ['app-chaos-fuzz.mjs', ['--random'], 6, { ...APP, RANDOM_SECONDS: '120' }])];
 
 const secs = (ms) => (ms / 1000).toFixed(1) + ' s';
 const powershell = (...a) => spawnSync('powershell', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', ...a], { encoding: 'utf8' });
 
 // ---- What has passed ---------------------------------------------------------------------------
 const RECORD = path.join(here, 'checked.json');
-/** The code, the exe built from it and the tests: everything here but the documents. New files count too. */
+/** The code, the exe built from it and the tests: everything here but the documents. */
 function fingerprint() {
     const list = spawnSync('git', ['ls-files', '-z', '-c', '-o', '--exclude-standard', '--', '.', ':!docs', ':!*.md'], { cwd: root, encoding: 'utf8', maxBuffer: 1 << 26 });
-    if (list.status !== 0) return null;
-    return hashOf([...new Set(list.stdout.split('\0').filter(Boolean))]);
+    return list.status !== 0 ? null : hashOf([...new Set(list.stdout.split('\0').filter(Boolean))]);
 }
 if (args.includes('--passed')) {
     const last = fs.existsSync(RECORD) ? JSON.parse(fs.readFileSync(RECORD, 'utf8')) : null;
@@ -85,10 +84,6 @@ if (quick || release || hunt) {
         if (!quick) failed.push('the real app was not tested (a TypoZen is open)');
     }
     if (failed.length && !hunt) { console.log('FAILED: ' + failed.join('; ')); process.exit(1); }
-}
-if (!quick) {
-    const regen = spawnSync('node', [path.join(here, 'build-test-template.mjs')], { cwd: root, encoding: 'utf8' });
-    if (regen.status !== 0) { console.log('Could not make TypoZen_Template_Test.html:\n' + regen.stdout + regen.stderr); process.exit(1); }
 }
 
 // ---- One suite ---------------------------------------------------------------------------------
@@ -141,8 +136,8 @@ async function runSuite(name, suiteArgs, env, limitMs) {
 let ran = 0;
 function report(r) {
     ran++;
-    const timers = /\d+ timers$/m.exec(r.out);            // shown at every build and release: it may only go down (one-path-selftest)
-    console.log('  ' + (r.ok ? 'OK  ' : 'FAIL') + ' ' + r.name + '  (' + secs(r.ms) + ')' + (r.ok && timers ? '  ' + timers[0] : ''));
+    const sizes = /\d+ timers.*$/m.exec(r.out);           // shown at every build and release: the timers, and how much test code (one-path-selftest)
+    console.log('  ' + (r.ok ? 'OK  ' : 'FAIL') + ' ' + r.name + '  (' + secs(r.ms) + ')' + (r.ok && sizes ? '  ' + sizes[0] : ''));
     if (r.ok) return;
     failed.push(r.name + (r.late ? ' did not finish in time' : ''));
     const lines = quick && r.said.length ? r.said.slice(0, 8) : r.out.split(/\r?\n/).filter(l => l.trim());

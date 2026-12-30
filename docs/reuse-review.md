@@ -3,7 +3,7 @@
 **Not kept since 0.41.1.** The list is given to the independent reviewer now.
 
 What each release added, looked at one by one before it is built: is there already a function for this job? `docs/releasing.md`,
-"What to test". The newest is first. `node tests/reuse-review.mjs` lists what is new and prints the heading.
+"What to test". The newest is first. `node tests/reuse-review.mjs` lists what is new.
 
 ## 0.41.1 since v0.41.0: 1 new, code bf828d30
 - `unbold` inside `blockDomRebuild` (`js/modules/05-blocks.js`): single inner helper moving synthetic `data-md-bold-pre`/`data-md-bold-post` removal earlier (replacing the post-pass in `blockDomToMarkdown`) so list/heading/quote prefix checks never see synthetic `**` markers.
