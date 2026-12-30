@@ -4,16 +4,27 @@ Work agreed but not built, and open defects, newest decisions first. Product lim
 defects live in `known-issues.md`; completed pre-`0.41.0` plans and releases are archived in
 [`archive/backlog-completed-2026-12.md`](archive/backlog-completed-2026-12.md). This file is what is still to do.
 
-Open: resuming Read Aloud, two checks on the main PC (Fast Start, below), and one day deleting `ux-tour`. Everything else is built or decided,
+Open: resuming Read Aloud, two checks on the main PC (Fast Start, below), one day deleting `ux-tour`, and the rare defects listed below. The rest is built or decided,
 kept so it is not redone.
+
+## Faults Ed has hit
+
+One line for each, added when Ed reports it: date, version, what Ed was doing, what happened, the cause once known, and whether that cause has been seen before. This, not a count of what tests or agents
+find, says how stable the app is, and whether editing in Preview needs its redesign (`design-editing.md`).
+
+None yet: started 2026-12-30.
 
 ## Reviews -- code changes since v0.41.0, the last public release
 
-The rule is in `testing-strategy.md`, rule 5: no more than 5 small ones wait, and none of these is left at a public release.
+No more than 5 small ones wait, and none is left at a public release.
 
 **Reviewed:** everything up to `0.41.11` (all commits `v0.41.0..HEAD` reviewed; ready for `v0.42.0` with no unreviewed code changes — `0.41.11` reviewed by a fresh, unsteered read-only subagent using the same model family: 3 findings reported, 2 accepted + 1 partial [first-press test assertion accepted / Scroll-mode `rowsLeft` special-case rejected to avoid branching]; second look on fix lines reported nothing found; could not check runtime Chromium timings, `LoadContentInlineMaxChars`, `pointForOffset`, or a short row between two tall inline-image rows).
 
+**`0.41.7` to `0.41.10` had no independent review before they were installed:** the agent that passed them was directing the work. Audits afterwards found nine faults and two slowdowns; all are fixed, the last in `0.41.11`.
+
 **The build and release scripts and the test runner** (after `v0.42.0`; no app code): reviewed 2026-12-30, 4 findings fixed.
+
+**The timer limit** (`one-path-selftest`, `run-gate`; no app code): independent review 2026-12-30 by a fresh read-only agent (Sonnet), 6 findings and a wording slip, all accepted and fixed; its second look found nothing wrong.
 
 **Waiting:** nothing.
 
@@ -46,15 +57,15 @@ Each is a class of defect: fixed everywhere, the old way deleted, and refused by
 4. **Marks drawn only for the screen got into the text.** Bold that runs on over lines says so on the bold words, and no ** is added and taken off.
    Deleting one bold phrase on such a line took another word's mark in 0.41.1.
 
-**The plan to a stable app was changed (Ed, 2026-12-29):** no more hunts of the whole app, and no rewrite. What Ed runs into is fixed, and anything
-that loses text or freezes the app; the random tests are run on what changed (`testing-strategy.md`, rule 4). The rewrite that was proposed is rejected, with the reasons, in
+**The plan to a stable app was changed (Ed, 2026-12-29):** no more hunts of the whole app, and no rewrite without Ed's yes. What Ed runs into is fixed, and anything
+that loses text or freezes the app; the random tests are run on what changed (`testing-strategy.md`). The rewrite that was proposed is rejected, with the reasons, in
 `proposal-root-cause-fixes.md`.
 
 ## The two full hunts (2026-12-29) -- **faults fixed** in 0.41.2; no more are planned
 
 Hunt 1 found 51 defects, hunt 2 about 54 (50 by seven agents reading, 4 by the random tests), nearly all old. Two agents then checked the fixes of hunt 2 and found
 20 more points, some of them made by the fixes; those are fixed too, and that last batch was tested and not read again. **The faults listed were fixed. The groups below
-are broad, so other faults of the same kind may still turn up; that is accepted.** The number found says little about how stable the app is.
+are broad, so other faults of the same kind may still turn up.** The number found says little about how stable the app is.
 
 What hunt 2 and its check added to the causes below:
 - **A place in a line is characters and pictures.** Characters cannot say which side of a picture it is, and pasting after one took it. `pointForOffset` takes both.
@@ -74,7 +85,7 @@ Left from it, none known to lose text:
 
 The random tests passed for 27 minutes. Seven agents reading the code reported 51 different defects, one of them not so, nearly all old ones. "Real" means tried out or
 traced again in the code; the others are still to be tried. The aim was to fix each cause as a class; that
-was not fully reached, and is not being taken further. Those that lose text or freeze the app come first.
+was not fully reached. When a fault of one of these classes turns up, its root cause analysis covers the whole class.
 
 1. **A position counted in one drawing of a line and used in another.** Replace changes a hidden link address and not the word marked (real). Bold lands on
    the wrong word after `________` (real). After the caret has left a table, cut, delete and bold hit another cell (real). Copy in bold that runs on

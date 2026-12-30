@@ -1,6 +1,6 @@
 # TypoZen architecture
 
-How TypoZen is built and the rules its code keeps. What is still to be put right is in `backlog.md`, "Code health plan". The
+How TypoZen is built and the rules its code keeps. What is still to be put right is in `backlog.md`. The
 refactoring plans of October 2026 that were here are finished or replaced; git has them (this file at `eec1b62`).
 
 ## Architecture
@@ -33,8 +33,8 @@ Because the XAML, HTML template and theme JSON are all loaded at runtime, the sh
 - **Each fact is stored once (Ed, 2026-12-26).** One place holds it and changes it; everything else asks, or works it out. A second copy is one more thing to forget to update. Where the window needs what the page knows, it keeps what the page last told it, in one field.
 - **An error is never hidden (Ed, 2026-12-26).** An error is caught where Windows or the browser calls TypoZen's code, and logged there. It is caught anywhere else only when the code has something better to do about it, or when failing is normal, and then the code says why: "Errors: one door", below.
 - **No silent guess (Ed, 2026-12-30).** A value that must be there is not replaced by an old copy, line 1 or a default when it is missing: that is a fault, and it is logged (`tzLogException`, `Fault.Report`), so every test fails on it. Never at the cost of typed text. A second copy "just in case" is deleted, in the same change that adds the one answer: the reading place had its one answer from 2026-12-27, but the copies from August stayed as its fallback, and lost people's place until 2026-12-30.
-- **Quality comes from the design (Ed, 2026-12-26).** When the same kind of fault comes twice, change the design so that it cannot come again, and have `one-path-selftest` refuse the old way. A test for each fault only finds the ones already known.
-- **Zero-New-State (2026-12-30).** Reject any bug fix that adds a new boolean flag, generation counter, `setTimeout`, or `Date.now()` expiry guard unless it deletes an older one. Prefer event-driven boundaries and single ownership over timing workarounds.
+- **Quality comes from the design (Ed, 2026-12-26).** Find the root cause of a fault, change the design so that the whole class cannot come again, and have `one-path-selftest` refuse the old way. A test for each fault only finds the ones already known.
+- **Avoid new state in a fix.** A new flag, counter, `setTimeout` or `Date.now()` wait usually hides the cause. Favour an event and a single owner. If one is really needed, give Ed the reason.
 - **The shared path is always the default, except where a separate one is genuinely faster (Ed, 2026-12-25).** Then build it, with as little logic as the job needs. Time both first, and record it in the table below: what it skips, why that is safe, and the time before and after. "Might be faster" is not a reason.
 
 Checked on 2026-12-26 against current published guidance, which says the same: [.NET, on catching every error](https://learn.microsoft.com/en-us/dotnet/fundamentals/code-analysis/quality-rules/ca1031); [React](https://react.dev/learn/choosing-the-state-structure.md) and [Flutter](https://docs.flutter.dev/app-architecture/concepts.html), on storing a fact once; [Google, on joining code too early](https://testing.googleblog.com/2024/05/dont-dry-your-code-prematurely.html).
@@ -97,7 +97,7 @@ Every voice (Windows, online, Kokoro, a narrator) and every kind of page (Markdo
 - **A new voice adds a case where speech is made** (`sendTTSPlay`, `PlayVoiceSample`), not a way to start, stop or choose.
 - **A new narrator is a new `NarratorEngine`.** Code that asks which narrator it has is a second path.
 - **The end of a play belongs to that play.** `TypoZen_TTS.PlayAsync` takes what to do when it ends or fails. As shared handlers, a sample's end was taken for the paragraph's, and starting to play wiped the failure handler just set.
-- `one-path-selftest` checks the owners; `voice-choice-app` and `read-aloud-browser` check what is heard.
+- `one-path-selftest` checks the owners. No test listens to what is said.
 
 ### Files and tabs: one path
 Every kind of document (text, Markdown, book, Word, PDF, picture, HTML) is opened, shown, left and closed by the same routines. What differs by kind is in two places: `LoadTabFromDisk`, which reads it, and `ShowTab`, which puts it on screen. Until 0.33.7 text, books, PDFs and pictures each had a routine that left the old tab, set up the new one and swapped the views its own way, and most of the tab faults of 0.33.x were one of the four missing a step.
@@ -125,7 +125,7 @@ Every kind of document (text, Markdown, book, Word, PDF, picture, HTML) is opene
 - **After an `await`, ask again which tab is in front.** A PDF or a picture takes a moment to start, and the reader may have moved on: a picture came up over another tab that way.
 - **An index into the tabs is used at once or not kept.** Hold the `DocTab`.
 - **Single atomic `open_tab:` contract (2026-12-30).** All editor-surface tab opens (`new`, `text`, `book`, and `reuse`) travel as one JSON `open_tab:` message carrying `{ gen, kind, ext, mode, layout, profile, content, url, plain, dirty, resumeAt, caret, marks }`, built by `SendOpenTab` (`TypoZen_Documents.cs`) sharing `BuildLookJson` (`TypoZen_Prefs.cs`). The page executes it as a single abortable session (aborting any prior in-flight `AbortController` fetch) in strict order: `documentLeaving()` → fetch (if staged/book) → apply profile/mode/layout → mount with `resumeAt` → apply `marks` → `setTabCaret`/`applyTabCaret` → post `load_done|gen=`. This replaces the interleaved `pending_resume_at:`, `resume_at:`, `caret_at:`, `new_document`, `fetch_and_load*`, `load_content*`, and tab-open `marks_load:` messages. PDF tabs keep their separate `load_pdf:` surface message; live user toggles on an already-open tab still use `cmd:view_set:*`, `cmd:view_profile:`, and `marks_load:`.
-- `one-path-selftest` checks the owners; `tabs-app`, `reopen-open-tab-app` and `session-restore-app` check what is seen.
+- `one-path-selftest` checks the owners; `core-smoke-app` and `app-chaos-fuzz` check what is seen.
 
 ### Settings: one list
 

@@ -141,7 +141,8 @@ async function runSuite(name, suiteArgs, env, limitMs) {
 let ran = 0;
 function report(r) {
     ran++;
-    console.log('  ' + (r.ok ? 'OK  ' : 'FAIL') + ' ' + r.name + '  (' + secs(r.ms) + ')');
+    const timers = /\d+ timers$/m.exec(r.out);            // shown at every build and release: it may only go down (one-path-selftest)
+    console.log('  ' + (r.ok ? 'OK  ' : 'FAIL') + ' ' + r.name + '  (' + secs(r.ms) + ')' + (r.ok && timers ? '  ' + timers[0] : ''));
     if (r.ok) return;
     failed.push(r.name + (r.late ? ' did not finish in time' : ''));
     const lines = quick && r.said.length ? r.said.slice(0, 8) : r.out.split(/\r?\n/).filter(l => l.trim());

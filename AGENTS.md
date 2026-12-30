@@ -1,8 +1,14 @@
 ---
-name: TypoZen UX Guidelines
-description: Strict guidelines for all UI/UX modifications to TypoZen
+name: TypoZen direction and UX guidelines
+description: Ed's direction for all work on TypoZen, and the guidelines for its UI/UX
 trigger: always_on
 ---
+
+# Direction
+
+**Read `../DIRECTION.md` before any work: it comes first.** If you cannot open it, tell Ed before you start.
+
+How the app is built: `docs/architecture.md`. What to know before changing it: `docs/for-agents.md`.
 
 # TypoZen UI/UX Philosophy
 

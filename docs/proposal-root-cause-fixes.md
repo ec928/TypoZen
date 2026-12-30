@@ -1,13 +1,13 @@
 # Proposal: how root causes get fixed (2026-12-29)
 
-**Status: REJECTED (Ed, 2026-12-29). Do not start any of it.** Kept only so that it is not proposed again. Why:
+**Status: REJECTED (Ed, 2026-12-29).** Part of it was built all the same in 0.41.9: see the top of `design-editing.md`. Why it was rejected:
 
 - **The app does not need it.** The same edits were run on 0.41.0 and 0.41.2 in Chrome: 179 in single lines at human speed gave 1 fault and none, and 171 random
   actions, with Enter, paste, lists and tables, gave none in either. Everyday editing was sound before the fixes and still is.
 - **"Seven of nine came back" is misleading.** The causes are so broad that almost any fault fits one. Most of the faults in hunt 2 were other faults, not the same ones again.
 - **It would repeat what has been tried.** 0.33.7 and 0.41.2 both changed much of the code for the sake of stability.
 
-What is done instead: `testing-strategy.md`, rule 4. The rest of this page is as it was proposed.
+What is done instead: `testing-strategy.md`. The rest of this page is as it was proposed.
 
 ## Why
 

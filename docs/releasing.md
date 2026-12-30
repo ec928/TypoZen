@@ -58,24 +58,7 @@ Node, the .NET SDK, Git and Chrome are installed as usual. The rest may be insta
 
 ### What to test
 
-Quality comes from the design (`architecture.md`, "Design principles"); these checks are for what the design cannot rule out. They are proportionate
-to the change, not everything every time (Ed, 2026-12-24). The full suite had passed 0.33.0 and 0.33.4 with their faults in them; looking at the
-app and random editing found those.
-
-**A release runs basic tests that prove it works, and nothing random** (Ed, 2026-12-29; `docs/testing-strategy.md`). The random tests of
-what changed, and the reuse review, are done before it, when the changes are finished. So is the review.
-
-**Reviews, by another agent** (Ed, 2026-12-29; how it is done is in `docs/testing-strategy.md`, rule 5). The list is "Reviews" in `docs/backlog.md`:
-
-- **Every code change is reviewed before it is released.** Only text in the docs is exempt.
-- **A small change is not reviewed at once.** It may be installed on Ed's PC first, and is added to the list in the same go.
-- **At a release,** whoever does it goes through every commit since the last one (`git log <last tag>..HEAD`) against the list. What was not reviewed, or is not on
-  the list, is reviewed together, once. What was reviewed is not reviewed again; if that is all of it, there is no review to do.
-- **Never more than 5 small changes wait.** With 5 on the list, they are reviewed together before a sixth is installed.
-- **A major change is reviewed before it is installed:** anything in editing, saving, opening or recovery, whatever its size, and anything else that is more than a few lines
-  or could do harm.
-
-**The legacy 155-suite / 41,066-line suite is archived at git tag `archive/legacy-tests-2026-12-27`** (Ed, 2026-12-27). New bugs become a new move in random editing or a step in `app-chaos-fuzz.mjs`, never a new file.
+Risk-based and proportional ([testing-strategy.md](testing-strategy.md)). The random tests of what changed and the independent review are done before a release; a full release itself runs only basic tests that prove the app works. A quick one runs the random tests of what changed.
 
 **`bin/` is staging, not disposable.** It exists so a build can be proven before it
 reaches the run location. `obj/` is the disposable one.
@@ -122,7 +105,7 @@ and the installed one. A bug was once reproduced twice against a build that did 
 
 ### A quick release
 
-**A major change is reviewed by another agent first; a small one is added to "Reviews" in `backlog.md`, where no more than 5 may wait** (`docs/testing-strategy.md`, rule 5). The script cannot check that.
+**What touches editing, saving, opening or recovery has its independent review first;** the script cannot check that.
 
 - **Only the last number goes up,** and a public release after it takes a higher number than the one installed.
 - **Random use of the app is left out** unless editing, Word files, or opening, saving and recovery changed (`COULD_LOSE_TEXT` in `app-chaos-fuzz.mjs`). That list goes by file, and some
@@ -154,11 +137,7 @@ must not be shipped; a zip containing it is shipping a stale artefact.
 
 ## 3. Tests
 
-The release check, and random tests of what changed — see [testing-strategy.md](testing-strategy.md). The legacy 155-suite / 41,066-line suite was archived at git tag `archive/legacy-tests-2026-12-27` (Ed, 2026-12-27).
-
-**Core checks (headless, no window)** — `tests/run-gate.mjs` runs the 8 core checks (`parse-check`, `modules-selftest`, `one-path-selftest`, `docx-reader-selftest`, `real-files-roundtrip-browser`, `real-files-properties-browser`, `key-smoke-browser`, `controls-browser`). `--release` adds the real-app session; `--hunt` is every random test, only when Ed asks for it.
-
-**The real-app session (hidden desktop)** — `core-smoke-app.mjs` (~65 s, PC unlocked) and `app-chaos-fuzz.mjs`, covering huge files, odd encodings, book/Word/PDF/image/HTML tabs + Read Aloud, Privacy Mode, and crash recovery. Every real-app run fails automatically on any `FAULT` line in `debug.log`.
+What there is, and how much to run: [testing-strategy.md](testing-strategy.md).
 
 ### Things that have made app-tier suites lie
 

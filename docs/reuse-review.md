@@ -1,5 +1,7 @@
 # Reuse review
 
+**Not kept since 0.41.1.** The list is given to the independent reviewer now.
+
 What each release added, looked at one by one before it is built: is there already a function for this job? `docs/releasing.md`,
 "What to test". The newest is first. `node tests/reuse-review.mjs` lists what is new and prints the heading.
 

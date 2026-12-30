@@ -1,5 +1,5 @@
 /**
- * One job, one path (docs/for-agents.md, "Reuse first"). Three checks, on the page, the shell and the build scripts:
+ * One job, one path (docs/for-agents.md, "Reuse first"). Four checks, on the page, the shell and the build scripts:
  *
  *  1. Owners: each job listed is done in one file. Code that needs it calls that file. A new name
  *     in a list is a second path, not a way round the check.
@@ -7,6 +7,7 @@
  *     tokens in a row that are the same except for the text and numbers in them.
  *  3. Errors: a catch does something with its error, so that none is hidden (docs/architecture.md,
  *     "Errors: one door").
+ *  4. Timers: the page has no more waits by the clock than TIMERS says. The number only goes down.
  *
  *   node tests/one-path-selftest.mjs           about a second; every build and every commit
  */
@@ -120,6 +121,27 @@ for (const f of page.filter(f => f.name !== '02-layout.js')) {
     }
 }
 
+// ---- Timers ------------------------------------------------------------------------------------
+// A wait by the clock hides a missing event, and goes wrong on a slow PC (docs/architecture.md, "Avoid new state in a fix"). Raise the number only for a reason Ed has agreed to.
+const TIMERS = 126;
+function timersIn(text) {
+    const t = tokens(text).map(([x]) => x);
+    const is = (i, ...words) => words.every((w, k) => t[i + k] === w);
+    return t.filter((_, i) => {
+        if (is(i, 'setTimeout', '(') || is(i, 'setInterval', '(') || is(i, 'Date', '.', 'now', '(') || is(i, 'performance', '.', 'now', '(', ')', '+')) return true;
+        if (!is(i, 'laterHere', '(') || t[i - 1] === 'function') return false;
+        // laterHere(fn, ms): a wait only when it is given a time, else the next frame.
+        for (let k = i + 2, depth = 1; k < t.length && depth; k++) {
+            if (/^[([{]$/.test(t[k])) depth++; else if (/^[)\]}]$/.test(t[k])) depth--;
+            else if (t[k] === ',' && depth === 1) return t[k + 1] !== 'null';
+        }
+        return false;
+    }).length;
+}
+const timers = page.reduce((n, f) => n + timersIn(f.text), 0);
+if (timers > TIMERS) fail(`${timers} timers in the page (setTimeout, setInterval, Date.now, a performance.now() deadline, laterHere with a time), and ${TIMERS} allowed. Wait for the event, or take another timer out.`);
+else if (timers < TIMERS) fail(`${timers} timers in the page now: lower TIMERS from ${TIMERS}, so that they cannot come back`);
+
 // ---- Copies ------------------------------------------------------------------------------------
 // Every page is watched: only the editor's was, and a PDF whose page had died never opened again (2026-12-29).
 const made = shell.flatMap(f => f.text.match(/\.EnsureCoreWebView2Async\(/g) || []).length, watched = shell.flatMap(f => f.text.match(/(?<!void )\bWatchPage\(|\+= EditorPageFailed/g) || []).length;
@@ -213,4 +235,4 @@ for (const f of [...page, library, worker, ...shell]) {
     for (const line of hiddenErrors(f.text)) fail(`${f.name}:${line} hides an error. Let it go up, report it (tzLogException), or if failing is normal there say so (tzMayFail).`);
 }
 if (failed) { console.error('ONE PATH: FAILED'); process.exit(1); }
-console.log(`ONE PATH: ${OWNERS.length + SET_ONCE.length} jobs with one owner, no code twice, no error hidden`);
+console.log(`ONE PATH: ${OWNERS.length + SET_ONCE.length} jobs with one owner, no code twice, no error hidden, ${timers} timers`);
