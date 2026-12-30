@@ -12,8 +12,8 @@
  *   node tests/run-gate.mjs --passed    # exit 0 when this exact code and exe have passed --quick or --release: the same code is
  *                                       #   not checked twice. The commit hook asks it
  *
- * Every active suite is listed below. A new bug becomes a move in random editing or a step in app-chaos-fuzz, never a new file.
- * There are 5,000 lines of test code at most (one-path-selftest).
+ * Every active suite is listed below. End a bug's cause in the design; most then need no test. If it could come back, widen a test
+ * that exists to cover its whole class, never a new file. There are 5,000 lines of test code at most (one-path-selftest).
  */
 import { spawn, spawnSync } from 'child_process';
 import fs from 'fs';

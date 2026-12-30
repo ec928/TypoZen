@@ -61,11 +61,11 @@ Each is a class of defect: fixed everywhere, the old way deleted, and refused by
 4. **Marks drawn only for the screen got into the text.** Bold that runs on over lines says so on the bold words, and no ** is added and taken off.
    Deleting one bold phrase on such a line took another word's mark in 0.41.1.
 
-**The plan to a stable app was changed (Ed, 2026-12-29):** no more hunts of the whole app, and no rewrite without Ed's yes. What Ed runs into is fixed, and anything
-that loses text or freezes the app; the random tests are run on what changed (`testing-strategy.md`). The rewrite that was proposed is rejected, with the reasons, in
+**The plan to a stable app (Ed, corrected 2026-12-30):** design first, then look for bugs in the code that stays (`testing-strategy.md`). Hunts are not banned, as this said until then: the two below
+found symptoms in code that should have been redesigned, at too high a price. A redesign is brought to Ed first. The rewrite that was proposed is rejected, with the reasons, in
 `proposal-root-cause-fixes.md`.
 
-## The two full hunts (2026-12-29) -- **faults fixed** in 0.41.2; no more are planned
+## The two full hunts (2026-12-29) -- **faults fixed** in 0.41.2
 
 Hunt 1 found 51 defects, hunt 2 about 54 (50 by seven agents reading, 4 by the random tests), nearly all old. Two agents then checked the fixes of hunt 2 and found
 20 more points, some of them made by the fixes; those are fixed too, and that last batch was tested and not read again. **The faults listed were fixed. The groups below
