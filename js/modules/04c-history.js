@@ -204,6 +204,7 @@
             /** The document as it was in `st`, in the view that is open now, with the edited line at the
              *  height it has on screen. */
             restore(st, caret) {
+                readerMayMove(true);
                 const inSource = state.mode === 'source', exact = !!caret.exact, was = getMarkdownContent();
                 const seen = !inSource && caret.mode === 'source' ? this._convertCaretForMode(caret, st.content, 'wysiwyg') : caret;
                 const line = seen.blockIndex | 0;

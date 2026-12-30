@@ -635,6 +635,7 @@
             setTimeout(() => { window._tzSuppressSelPop = false; }, 100);
             paintSourceHighlights();
             // CodeMirror knows where every line is laid out, wrapped or not.
+            readerMayMove(true);        // there with room above it: the screen says
             sourceEditor.scrollToOffset(start, Math.min(120, sourceEditor.clientHeight / 3));
             if (mainContainer) mainContainer.scrollTop = 0;
         }
@@ -672,7 +673,7 @@
          */
         function getFindHaystack() {
             // A PDF on screen is searched by its pages' text (10-pdf.js).
-            if (window.tzPdfActive && typeof window.tzPdfFindSurface === 'function') return window.tzPdfFindSurface();
+            if (window.tzPdfActive) return window.tzPdfFindSurface();
             if (isSourceSurfaceActive()) {
                 return { haystack: sourceEditor ? sourceEditor.value : '', map: null, kind: 'source' };
             }
@@ -915,16 +916,13 @@
         }
 
         function revealModelMatch(match, navigate, noFocus) {
-            window.__tzSearchMoved = true;   // the reader has been taken to a hit (commitSearchFocus)
             if (!match) return;
             const loc = markdownOffsetToBlock(match.start);
             const blockIdx = loc.blockIndex;
+            window.__tzSearchMoved = { to: blockIdx, raw: DocumentModel.blocks[blockIdx].raw, here: stillHere() };   // the reader has been taken to a hit (commitSearchFocus)
             // Same coordinate as the Search sidebar gutter and status "Ln N".
-            // Paginated jumps used to skip stats entirely, so the status bar kept the
-            // previous sticky line (e.g. 13612) while the list showed the match (13488+).
             let matchLine = 1;
             matchLine = documentLineForModelOffset(match.start);
-            rememberStickyLine(matchLine);
 
             // An image-only line: the match is in the picture's path, not in any text on screen.
             // Its text is not looked for, which took the view to the first match there is.
@@ -981,27 +979,17 @@
                 // a move: the caret stays, or goes back, where it was. It went to the start
                 // of the line, and the next letter was typed there (0.33.6).
                 const moved = window.__tzSearchMoved;
-                window.__tzSearchMoved = false;
+                window.__tzSearchMoved = null;
                 const a = document.activeElement;
                 if (a === editor && !caretIsLost()) return;
                 if (!moved && currentSelection()) {
                     returnFocusToText(document.getElementById('sidebar'));
                     return;
                 }
-                // Use _stickyLineCache to find the block to focus.
-                // It was updated by revealModelMatch during search navigation.
-                let handled = false;
-                if (_stickyLineCache >= 1 && editor) {
-                    const loc = modelLocationFromDocumentLine(_stickyLineCache);
-                    const el = lineOnPage(loc.blockIndex);
-                    if (el) {
-                        focusBlock(el, 0);
-                        handled = true;
-                    }
-                }
-                if (!handled) {
-                    keyboardToText();
-                }
+                // The hit's line, if it is the same line of the same document still.
+                const hit = moved && moved.here() && (DocumentModel.blocks[moved.to] || {}).raw === moved.raw;
+                const el = hit && lineOnPage(moved.to);
+                if (el) focusBlock(el, 0); else keyboardToText();
             }
         };
 
@@ -1009,13 +997,8 @@
         window.syncSearchIndexToLocation = function(line) {
             if (!findState.matches || findState.matches.length === 0) return;
 
-            // Prefer sticky / viewport reading line over a poisoned caret (Ln 1 while
-            // the page is mid-document). Only trust caret when it agrees with sticky.
-            let targetLine = (_stickyLineCache | 0) || 1;
-            if (state.mode !== 'source') {
-                const view = hardLineFromPreviewViewport() | 0;
-                if (view > 1) targetLine = Math.max(targetLine, view);
-            }
+            // The line being read; the cursor's where that is close by, and in Source.
+            let targetLine = state.mode === 'source' ? getCaretLineNumber() : lineOfFileBeingRead();
             if (state.mode === 'wysiwyg') {
                 const caretLine = getCaretLineNumber();
                 if (caretLine >= 1 && Math.abs(targetLine - caretLine) <= 100) {
@@ -1023,14 +1006,6 @@
                 }
             }
 
-            // Source: use sticky when selection is poisoned at line 1 after chrome steal.
-            if (state.mode === 'source' && sourceEditor) {
-                const pos = sourceEditor.selectionStart || 0;
-                const live = sourceEditor.value.substring(0, pos).split(/\r?\n/).length;
-                if (!(live <= 1 && targetLine > 1 && pos === 0)) {
-                    targetLine = live;
-                }
-            }
             // The page may not have turned yet, and the line of the old page is not where they are going.
             if (line) targetLine = line;
 
@@ -1221,7 +1196,7 @@
                 sourceEdit(0, sourceEditor.value.length, markdown, now);
                 sourceEditor.reveal(now);
             } else {
-                const top = modelLocationFromDocumentLine(hardLineFromPreviewViewport() || 1).blockIndex | 0;
+                const top = lineBeingRead();
                 applyEdit({ lines: splitMarkdownToBlockRaws(markdown), reload: true, at: top });
             }
             updateStatsNow();
@@ -1234,7 +1209,7 @@
         function findStartOffset() {
             if (findState.kind === 'source') {
                 const text = sourceEditor.value, pos = sourceEditor.selectionStart | 0;
-                const top = hardLineFromSourceScrollTop() | 0, line = text.slice(0, pos).split('\n').length;
+                const top = lineOfFileBeingRead(), line = text.slice(0, pos).split('\n').length;
                 if (line >= top && line < top + 60) return pos;
                 let at = 0;
                 for (let n = 1; n < top; n++) { const e = text.indexOf('\n', at); if (e < 0) break; at = e + 1; }
@@ -1247,7 +1222,7 @@
                 const r = el.getBoundingClientRect(), v = mainContainer.getBoundingClientRect();
                 if (r.bottom > v.top && r.top < v.bottom && r.right > v.left && r.left < v.right) idx = DocumentModel.modelIndexOfEl(el);
             }
-            if (idx < 0) idx = modelLocationFromDocumentLine(hardLineFromPreviewViewport()).blockIndex | 0;
+            if (idx < 0) idx = lineBeingRead();
             const book = DocumentModel.kind === 'epub';
             let at = 0;
             for (let i = 0; i < idx && i < DocumentModel.blocks.length; i++) {

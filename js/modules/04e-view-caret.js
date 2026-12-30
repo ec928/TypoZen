@@ -59,6 +59,7 @@
             holdViewCaret({ a: Math.min(t.a, md.length), f: Math.min(t.f, md.length) }, md, 0);
             _heldViewCaret.seen = false;
             _heldViewCaret.tab = t.tab;
+            settleHeldViewCaret();
             placeHeldViewCaret(_heldViewCaret);
         }
 
@@ -223,11 +224,12 @@
         /**
          * The caret a change of view is carrying: restoreStickyDocumentLine puts it back each
          * time it puts the view back, which a switch does over several frames. It stands for
-         * that switch only -- not after a click or key, another load, or a jump elsewhere.
+         * that switch only -- not after a click or key, another load, or a jump elsewhere (readerMoved).
+         * Never by the clock: a slow PC lost the caret (2026-12-30).
          */
         let _heldViewCaret = null;
         function holdViewCaret(caret, md, viewLine) {
-            _heldViewCaret = caret ? { a: caret.a, f: caret.f, md: md, line: viewLine | 0, at: Date.now(),
+            _heldViewCaret = caret ? { a: caret.a, f: caret.f, md: md, line: viewLine | 0,
                 seen: viewCaretIsShown(), gen: null, caretGen: window.__tzCaretGen || 0, pts: null } : null;
         }
         /** The same for a change of columns or Pages, where Preview stays and is laid out again. */
@@ -251,6 +253,7 @@
 
         /** Is the caret drawn inside the visible text area? */
         function viewCaretIsShown() {
+            if (state.mode === 'reader') return false;      // it draws none: a page there was turned back to a cursor nobody saw
             // In Pages, the page: the next one starts in its margin.
             const box = (state.mode !== 'source' && isPaginatedLayout() ? editor : mainContainer).getBoundingClientRect();
             let r = null;
@@ -266,18 +269,18 @@
         }
         /** A caret that was on screen before the switch stays on screen: two pages hold more than Source shows. */
         function keepViewCaretShown(h, index) {
-            if (!h.seen || viewCaretIsShown()) return;
+            if (!h.seen || state.mode === 'reader' || viewCaretIsShown()) return;
             if (state.mode === 'source') { sourceEditor.scrollToOffset(h.f, 40, 'nearest'); return; }
             const el = lineOnPage(index);
             // Its line can be the next range of a long document, which is not drawn.
             if (!el) { bringCaretBack(); return; }
-            if (isPaginatedLayout()) { turnToPageOf(el); return; }
+            if (isPaginatedLayout()) { turnToPageOf(el, true); return; }
             const box = mainContainer.getBoundingClientRect(), r = el.getBoundingClientRect();
             mainContainer.scrollTop += r.top < box.top ? r.top - box.top - 40 : Math.min(r.top - box.top - 40, r.bottom - box.bottom + 40);
         }
         /** The page was put back where reading was: the carried caret stays on screen all the same. */
         function keepCarriedCaretShown() {
-            const h = _heldViewCaret;       // by the page turn it belongs to, not the clock: a busy computer is slow
+            const h = _heldViewCaret;       // by the page turn it belongs to
             if (h && h.pts && h.landing === _gotoBlockGen && h.gen === (window.__tzPaintGen || 0)
                 && h.caretGen === (window.__tzCaretGen || 0)) keepViewCaretShown(h, h.pts.f.index);
         }
@@ -285,7 +288,7 @@
         function settleHeldViewCaret() { if (_heldViewCaret) _heldViewCaret.gen = window.__tzPaintGen || 0; }
         function heldViewCaretFor(line) {
             const h = _heldViewCaret;
-            return h && (h.line === (line | 0) || h.line === 0) && Date.now() - h.at < (h.line ? 1500 : 600)
+            return h && (h.line === (line | 0) || h.line === 0)
                 && (h.gen === null || h.gen === (window.__tzPaintGen || 0))
                 && h.caretGen === (window.__tzCaretGen || 0) ? h : null;
         }

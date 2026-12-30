@@ -296,7 +296,7 @@
                     return;
                 }
                 PageMap.step(dir);
-                rememberStickyFromPreviewScroll();
+                noteReadingPlace();
                 return;
             }
 
@@ -324,6 +324,6 @@
                 }
                 const amount = Math.max(120, (main.clientHeight || 400) - 48);
                 main.scrollBy(0, delta * amount);
-                rememberStickyFromPreviewScroll();
+                noteReadingPlace();
             }
         }, { capture: true });

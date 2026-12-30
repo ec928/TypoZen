@@ -45,7 +45,7 @@ namespace TypoZen
         /// with it when the template is prepared for navigation, so a bump here reaches
         /// the file properties and the UI together. Nothing else may hold a copy.
         /// </remarks>
-        internal const string AppVersion = "0.41.5";
+        internal const string AppVersion = "0.41.6";
 
         /// <summary>
         /// Where "Report a problem or suggest a feature" in About goes.
@@ -9895,28 +9895,13 @@ namespace TypoZen
             // Position: one integer (model block). book_position is debounced 1.2s, so a
             // quick tab switch never updated ResumeBlock — and clean leave skips the full
             // content pull. Cheap script; no document body.
-            // Prefer live viewport block, then anchor, then sticky line → block (status used
-            // to show Ln 1 while sticky held the real place).
             try
             {
                 string r = IsPdfTab(tab)
                     ? ExecuteScriptBlocking(PageScript(UnlessOnPage() + "return String(window.tzPdfUnreported ? tzPdfUnreported() : -1);", "'-1'"), LeaveTimeoutMs, PdfScriptCore())
                     : ExecuteScriptBlocking(
-                    "(function(){ " + UnlessOnPage() + "var at = (function(){ try {" +
-                    "  if (typeof lineBeingRead === 'function') {" +
-                    "    var b = lineBeingRead();" +
-                    "    if (b >= 0) return String(b);" +       // the top is a place too
-                    "  }" +
-                    "  if (typeof _stickyLineCache === 'number' && _stickyLineCache > 1" +
-                    "      && typeof modelLocationFromDocumentLine === 'function') {" +
-                    "    try {" +
-                    "      var loc = modelLocationFromDocumentLine(_stickyLineCache);" +
-                    "      if (loc && loc.blockIndex >= 0) return String(loc.blockIndex|0);" +
-                    "    } catch (eL) {}" +
-                    "  }" +
-                    "  return '-1';" +
-                    "} catch(e) { return '-1'; } })();" +
-                    " return at + '|' + (" + (IsBookTab(tab) ? "''" : "window.tzTabCaret ? tzTabCaret() : ''") + "); })()",
+                    PageScript(UnlessOnPage() + "var at = lineBeingRead();" +       // the top is a place too
+                    " return at + '|' + (" + (IsBookTab(tab) ? "''" : "window.tzTabCaret ? tzTabCaret() : ''") + ");", "'-1|'"),
                     LeaveTimeoutMs);
                 string[] place = (r ?? "").Split('|');
                 int bi;
@@ -10505,7 +10490,11 @@ namespace TypoZen
         /// <summary>Has the PDF on screen changes that are in no file? Asked of the page, which compares it with what was saved.</summary>
         private bool PdfPending()
         {
-            return ExecuteScriptBlocking(PageScript("return window.tzPdfPending ? window.tzPdfPending() : '0';", "'0'"), 1500, PdfScriptCore()) == "1";
+            var page = PdfScriptCore();
+            string said = ExecuteScriptBlocking(PageScript("return window.tzPdfPending ? window.tzPdfPending() : '0';", "'1'"), 1500, page);
+            // What was finished has been reported already (pdf_modified). A box still being typed in may not have been.
+            if (said == null && page != null) Fault.Report(new TimeoutException("the PDF did not say whether it has unsaved changes"));
+            return said == "1";
         }
 
         private void DiscardPdfEdits(DocTab tab)
@@ -11643,8 +11632,7 @@ namespace TypoZen
                     try
                     {
                         prep = ExecuteScriptBlocking(
-                            "(function(){ try { return window.tzPreparePrint ? window.tzPreparePrint() : ''; }" +
-                            " catch (e) { return ''; } })()", 15000);
+                            PageScript("return window.tzPreparePrint();", "''"), 15000);
                     }
                     catch (Exception fault) { Fault.Report(fault); prep = null; }
                     prep = (prep ?? "").Trim();
@@ -11702,15 +11690,15 @@ namespace TypoZen
 
         /// <summary>
         /// "" when the page holds the whole document and may be printed; otherwise
-        /// "mounted of total", for the message. Fails open: an unanswered page prints, so a
-        /// broken probe can never make Print silently stop working.
+        /// "mounted of total", for the message. No answer is not a whole document: a copy is made then too. It printed
+        /// what was in the page, and a PDF could lack most of its pages with nothing said (2026-12-30).
         /// </summary>
         private string EditorDomPartialForPrint()
         {
             try
             {
                 string r = ExecuteScriptBlocking(
-                    "(function(){ try {" +
+                    PageScript(
                     // Source draws only the lines near the screen: always print from a copy.
                     "  if (typeof state !== 'undefined' && state.mode === 'source') return 'source';" +
                     "  if (typeof DocumentModel === 'undefined' || !DocumentModel.blocks) return '';" +
@@ -11722,11 +11710,11 @@ namespace TypoZen
                     "    || (typeof pageWindowingActive === 'function' && pageWindowingActive());" +
                     "  if (!windowed || mounted >= total) return '';" +
                     "  return mounted + ' of ' + total;" +
-                    "} catch (e) { return ''; } })()",
+                    "", "'some'"),
                     900);
-                return string.IsNullOrWhiteSpace(r) ? "" : r.Trim();
+                return (r ?? "some").Trim();
             }
-            catch (Exception fault) { Fault.Report(fault); return ""; }
+            catch (Exception fault) { Fault.Report(fault); return "some"; }
         }
 
         private bool _maximizedBeforeFullscreen;

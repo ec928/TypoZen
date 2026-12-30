@@ -522,7 +522,7 @@
         // Its first letter is a letter typed: the caret comes back on screen, and what is selected goes, as the
         // document has it and not only the page (a long file has only part of itself on the page, 2026-12-27).
         editor.addEventListener('compositionstart', function () {
-            if (editor.isContentEditable && !window.isComposing) {
+            if (editor.isContentEditable) {
                 bringCaretBack();
                 leavePicture();
                 const edit = selectionEdit();

@@ -32,6 +32,7 @@ Because the XAML, HTML template and theme JSON are all loaded at runtime, the sh
 - **One job, not one look.** Two pieces of code that look alike but do different jobs, and will change for different reasons, stay apart. Joined, each change to one has to work round the other.
 - **Each fact is stored once (Ed, 2026-12-26).** One place holds it and changes it; everything else asks, or works it out. A second copy is one more thing to forget to update. Where the window needs what the page knows, it keeps what the page last told it, in one field.
 - **An error is never hidden (Ed, 2026-12-26).** An error is caught where Windows or the browser calls TypoZen's code, and logged there. It is caught anywhere else only when the code has something better to do about it, or when failing is normal, and then the code says why: "Errors: one door", below.
+- **No silent guess (Ed, 2026-12-30).** A value that must be there is not replaced by an old copy, line 1 or a default when it is missing: that is a fault, and it is logged (`tzLogException`, `Fault.Report`), so every test fails on it. Never at the cost of typed text. A second copy "just in case" is deleted, in the same change that adds the one answer: the reading place had its one answer from 2026-12-27, but the copies from August stayed as its fallback, and lost people's place until 2026-12-30.
 - **Quality comes from the design (Ed, 2026-12-26).** When the same kind of fault comes twice, change the design so that it cannot come again, and have `one-path-selftest` refuse the old way. A test for each fault only finds the ones already known.
 - **The shared path is always the default, except where a separate one is genuinely faster (Ed, 2026-12-25).** Then build it, with as little logic as the job needs. Time both first, and record it in the table below: what it skips, why that is safe, and the time before and after. "Might be faster" is not a reason.
 
@@ -112,7 +113,7 @@ Every kind of document (text, Markdown, book, Word, PDF, picture, HTML) is opene
 | `documentLeaving()`, `fetchDocument()` | `03-shell.js` | The page's side: the document before is cleared once, whatever comes next |
 | `mountBook(at)` | `06-render-epub.js` | A book on the page, on opening and after a change of layout |
 | `openDocument(what)` | `10-pdf.js` | A PDF read by PDF.js, for the page, the thumbnails and print |
-| `lineBeingRead()` | `02-layout.js` | Where the reader is, in every mode and layout. `topLineOnScreen()` is only for what is said about the screen: progress, chapter, marks |
+| `lineBeingRead()` | `02-layout.js` | Where the reader is, in every mode and layout: the one record, written by `readerIsAt()` only, held through a change of view (`holdReadingPlace`) until the reader moves. `topLineOnScreen()` is only for what is said about the screen: progress, chapter, marks |
 | `laterHere(fn, ms, how)`, `stillHere(how)` | `03-shell.js` | Anything put off that knows a place in this document: not done once another is on the page |
 | `selectRange(range)`, `selectPoint(node, offset)`, `drawSelection(a, f)` | `04d-selection.js` | Select something, and record it: one step |
 | `goToModelBlock(i, { line, noFocus, search })` | `06-render-epub.js` | The one way to go to a place: outline, search, marks, links, Return from Jump, ZenSeek |

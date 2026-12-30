@@ -40,6 +40,9 @@ import { setLayout } from './layouts.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 export const appDir = path.join(__dirname, '..');
+// On battery Windows runs what has no window on screen at a third of the speed: asked not to, for this run (the smoke test: over 90 s, then 59 s).
+spawn('powershell', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', path.join(appDir, 'tools', 'Full-Speed.ps1'),
+    '-RootPid', String(process.pid)], { stdio: 'ignore', windowsHide: true }).unref();
 const PORT = 9333;                 // must match Program.RemoteDebugPort
 // Which build gets driven. Defaults to the loose project-root build; set TYPOZEN_EXE to
 // point at a proven staging copy (bin\TypoZen.exe) or the deployed app, so a suite can

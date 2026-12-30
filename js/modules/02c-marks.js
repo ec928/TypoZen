@@ -211,12 +211,12 @@
         /* A PDF's marks are made on its paragraphs (10-pdf.js), which stand in for blocks:
            the same fingerprints and offsets, a different source of text. */
         function pdfMarks() {
-            return !!(window.tzPdfActive && typeof window.tzPdfBlockRaws === 'function');
+            return !!window.tzPdfActive;
         }
 
         function modelBlockCount() {
             // Zero until the PDF's text is all in, so marks resolve against the whole of it.
-            if (pdfMarks()) return (typeof window.tzPdfTextReady === 'function' && window.tzPdfTextReady())
+            if (pdfMarks()) return (window.tzPdfTextReady())
                 ? window.tzPdfBlocks().length : 0;
             return DocumentModel.blocks
                 ? DocumentModel.blocks.length : 0;
@@ -416,7 +416,7 @@
             clearTimeout(_marksReread);
             _marksReread = laterHere(function () {
                 if (state.mode !== 'source') return;
-                if (typeof syncModelFromSourceIfDirty === 'function') syncModelFromSourceIfDirty();
+                syncModelFromSourceIfDirty();
                 invalidateMarkCaches();
                 resolveMarksAfterDocumentLoad();
                 if (_marksDue) settleMarks();
@@ -656,11 +656,7 @@
                 const p = PageMap.pageOfBlock(bi);
                 if (p >= 0) return 'p ' + (p + 1);
             }
-            if (typeof documentLineForBlock === 'function') {
-                const ln = documentLineForBlock(bi);
-                if (ln >= 1) return 'ln ' + ln;
-            }
-            return '';
+            return 'ln ' + modelBlockStartLine(bi);
         }
 
         /**
@@ -812,13 +808,12 @@
         }
 
         /**
-         * Keep status "Ln N" and sticky aligned after a programmatic jump (search / mark).
+         * Keep status "Ln N" right after a programmatic jump (search / mark).
          * A following stats pass often re-reads caret as 1 and overwrites the status bar.
          */
         function pinStatusLineAfterJump(line1Based) {
             const line = Math.max(1, line1Based | 0);
             const pin = function () {
-                rememberStickyLine(line);
                 _lastCaretLine = line;
                 updateStatsNow({ forceCaretLine: line });
             };
@@ -840,7 +835,7 @@
          */
         function markTargetBlock(top) {
             if (pdfMarks()) return window.tzPdfReadStart();
-            if (typeof syncModelFromSourceIfDirty === 'function') syncModelFromSourceIfDirty();
+            syncModelFromSourceIfDirty();
             let here = -1;
             here = cursorBlock();
             if (!(here >= 0)) here = top >= 0 ? top : topLineOnScreen();
@@ -990,7 +985,7 @@
         function renderMarks() {
             paintMarkRibbons();
             paintAnnotations();
-            if (typeof paintCodeFences === 'function') paintCodeFences();
+            paintCodeFences();
             // Coalesced, same as the page indicator's: renderMarks runs on every resolve
             // and every list change, and the ticks only need to be right once per frame.
             schedulePaintScrubberTicks();
@@ -1148,7 +1143,7 @@
                     // Fenced code is painted from here too: blocks mount and unmount
                     // under virtualisation, and a Highlight range over a detached node
                     // paints nothing, so it has to be rebuilt on the same signal.
-                    if (typeof paintCodeFences === 'function') paintCodeFences();
+                    paintCodeFences();
                     checkWideTables();
                 }, 60);
             }).observe(editor, { childList: true, subtree: true });

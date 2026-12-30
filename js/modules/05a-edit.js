@@ -212,6 +212,7 @@
                 place();
                 return false;
             }
+            readerMayMove(true);
             return editStep(function () {
                 if (source) {
                     // Whole lines come and go with the line break beside them.

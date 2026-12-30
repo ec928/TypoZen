@@ -835,7 +835,7 @@
         S.textReady = true;
         refreshStats();
         // Marks resolve against the paragraphs now they are all known (02-layout.js).
-        if (typeof window.tzPdfMarksResolve === 'function') window.tzPdfMarksResolve();
+        window.tzPdfMarksResolve();
         // Pages that are pictures of text get their words read (Phase 3).
         if (seq === S.seq) startOcr();
         // A search typed while the text was still coming in is answered now it is all here.
@@ -960,7 +960,7 @@
     function onTextLayer() {
         paintBand('read');
         paintBand('arrive');
-        if (typeof window.tzPdfMarksRepaint === 'function') window.tzPdfMarksRepaint();
+        window.tzPdfMarksRepaint();
         if (!S.findMatches || !S.findMatches.length) return;
         const cur = paintFind();
         if (cur && S.pendingReveal) { S.pendingReveal = false; revealRange(cur); }
@@ -1598,7 +1598,7 @@
                 done++;
             }
             // Marks made on recognised text find their paragraphs now it is all here.
-            if (typeof window.tzPdfMarksResolve === 'function') window.tzPdfMarksResolve();
+            window.tzPdfMarksResolve();
             ocrStatus(failed ? failed + (failed === 1 ? ' scanned page' : ' scanned pages') + ' could not be read' : '');
         } finally {
             if (task) await dropTask(task);

@@ -623,13 +623,11 @@
                 const line = opts.line || modelBlockStartLine(bi);
                 if (isPaginatedLayout()) {
                     goToPageHoldingBlock(bi);
-                    rememberStickyLine(line);
                     // The paged path does not go through restoreStickyDocumentLine, so
                     // status Ln stayed at 1 after a resume or a tab's return.
                     updateStatsNow({ forceCaretLine: line });
                 } else {
                     restoreStickyDocumentLine(line, opts.noFocus, opts.resume ? 0 : undefined, opts.resume);
-                    _readingAnchor = bi;
                 }
                 // Search 1/N follows the reading place, without moving the view.
                 if (!opts.search && !window.__tzExternalSearchActive) syncSearchIndexToLocation(line);
@@ -2865,7 +2863,7 @@
             // Stage B: DocumentModel is save authority after flush / source read.
             if (state.mode === 'source') {
                 const v = sourceEditor ? sourceEditor.value : '';
-                if (opts && opts.flushActive === true && typeof syncModelFromSourceIfDirty === 'function') {
+                if (opts && opts.flushActive === true) {
                     syncModelFromSourceIfDirty();
                 }
                 return v;

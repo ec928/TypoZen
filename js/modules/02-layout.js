@@ -244,7 +244,7 @@
          * the display shows two leaf numbers per spread; the user enters a leaf.
          */
         function openGoToPageDialog() {
-            if (window.tzPdfActive && typeof window.tzPdfGotoPrompt === 'function') { window.tzPdfGotoPrompt(); return; }
+            if (window.tzPdfActive) { window.tzPdfGotoPrompt(); return; }
             // A book has no whole-book page numbers to go to; the outline and scrubber move
             // through it instead.
             if (bookPagePosition() || (window.tzPrintLayout && window.tzPrintLayout.active)) return;
@@ -266,7 +266,7 @@
                         for (let i = 0; i < 4 && PageMap.current() < PageMap.count() - 1; i++) PageMap.goto(PageMap.count() - 1);
                     }
                     const t = topLeftModelIndexTwoCol();
-                    if (t >= 0) _readingAnchor = t;
+                    if (t >= 0) readerIsAt(t);
                     updatePageIndicator();
                     postChapterLabel();
                     caretToTopOfPageInView();
@@ -400,7 +400,7 @@
             // cross the document at a glance (Ed, 2026-09-30).
             if (window.tzPdfActive) {
                 paintChapterMarks();   // hides the marks: a PDF has none
-                const p = (typeof window.tzPdfPaging === 'function') ? window.tzPdfPaging() : null;
+                const p = window.tzPdfPaging();
                 if (!p) { setScrubberShown(false); return; }
                 setScrubberShown(true);
                 if (_scrubDragging) return;
@@ -586,7 +586,7 @@
                 const v = parseInt(range.value, 10);
                 if (!isFinite(v)) return;
                 if (window.tzPdfActive) {
-                    if (typeof window.tzPdfGotoPage === 'function') window.tzPdfGotoPage(v + 1);
+                    window.tzPdfGotoPage(v + 1);
                     return;
                 }
                 const wantedEnd = v >= (parseInt(range.max, 10) || 0);
@@ -650,7 +650,7 @@
                 // step() describes. The distinction is not where the code sits, it is
                 // whether a person asked to move.
                 const t = topLeftModelIndexTwoCol();
-                if (t >= 0) _readingAnchor = t;
+                if (t >= 0) readerIsAt(t);
 
                 updatePageIndicator();
             }
@@ -723,7 +723,7 @@
                 }
                 const wasRestoring = HistoryManager.isRestoring;
                 HistoryManager.isRestoring = true;
-                const line = _stickyLineCache ? _stickyLineCache : 1;
+                const at = _readingAnchor;        // not measured: the page is another shape already
                 // Entering pagination on a large document lays out ONE range instead of
                 // remounting the whole thing.
                 //
@@ -743,17 +743,13 @@
                 // Books must never remount via loadMarkdownContent(toMarkdown()): that
                 // treats publisher HTML as Markdown and paints raw <div class="calibre…">.
                 if (DocumentModel.kind === 'epub') {
-                    const anchor = (typeof _readingAnchor === 'number' && _readingAnchor >= 0)
-                        ? _readingAnchor
-                        : modelLocationFromDocumentLine(Math.max(1, line | 0)).blockIndex;
-                    remountBookSurface(anchor);
+                    remountBookSurface(at);
                     if (on) updatePageIndicator();
                 } else if (windowing) {
                     DocumentModel.virtEnabled = false;
                     unbindVirtScroll();
                     PageChunks.ensure(DocumentModel.blocks.length);
-                    const anchor = modelLocationFromDocumentLine(Math.max(1, line | 0)).blockIndex;
-                    mountPageChunk(PageChunks.chunkOfBlock(anchor));
+                    mountPageChunk(PageChunks.chunkOfBlock(at));
                     if (on) updatePageIndicator();
                 } else {
                     PageChunks.mounted = -1;
@@ -763,7 +759,7 @@
                     loadMarkdownContent(null, {
                         deferPaint: true,
                         reuseModel: true,
-                        stickyLine: _applyingViewState ? 0 : line
+                        stickyLine: _applyingViewState ? 0 : modelBlockStartLine(at), stickyAtTop: true
                     });
                     if (on) updatePageIndicator();
                 }
@@ -1168,14 +1164,14 @@
             return r.width || r.height ? r : null;
         }
 
-        /** Turn to the page an element starts on, or anything with a rect (a match, a caret). False: it has none. */
-        function turnToPageOf(el) {
+        /** Turn to the page an element starts on, or anything with a rect (a match, a caret). False: it has none. `carried`: a caret kept in view, which is not the reader going there. */
+        function turnToPageOf(el, carried) {
             const lp = el ? twoColPageOfElement(el) : null, was = PageMap.localCurrent();
             if (lp != null && lp !== was && !_gotoPending) cancelPendingGoto();
             if (lp != null) PageMap.gotoLocal(lp);
             // Another page: that is what is being read now.
-            const top = lp != null && PageMap.localCurrent() !== was ? topLeftModelIndexTwoCol() : -1;
-            if (top >= 0) _readingAnchor = top;
+            const top = lp != null && !carried && PageMap.localCurrent() !== was ? topLeftModelIndexTwoCol() : -1;
+            if (top >= 0) readerIsAt(top);
             return lp != null;
         }
 
@@ -1251,14 +1247,61 @@
         }
 
         /**
-         * Where the reader is: the one answer, for keeping a place, a change of view, a jump and Return from it. In Pages, the one gone to on this page: its top line is another at every window size, so a
-         * tab left and shown at several sizes slid away from its place, a page at a time (2026-12-27). Else the top one.
-         * A document just opened and not yet back at its place: that place.
+         * THE READING PLACE: the one record of where the reader is, in every view, layout, window size and tab, and in
+         * what is saved. It changes when the reader goes somewhere, never because the text was drawn again: a change of
+         * view asked the half-drawn page where they were at each step, and a slow PC answered line 1 (2026-12-30).
+         *   readerIsAt(line)      put there: a page turned, a jump, a view drawn again. The only place it is written.
+         *   readerMayMove()       a key, the wheel, a press, an edit: from now on the screen says, once it has scrolled.
+         *   lineBeingRead()       the answer, a line of the model. lineOfFileBeingRead(), the same as a line of the file.
+         *   holdReadingPlace()    before the text is drawn again: read once, and it stands until the reader moves.
+         * There is always one: a document arrives at its top, or at the place it is opened at (documentArrived). There is
+         * no other copy, and nothing to fall back on: a place that is not in the document is a fault in the log.
          */
+        let _readingAnchor = 0, _readingRow = 0, _readerMoves = 0, _readingPutAt = -1, _readingViewAt = -1;
+        function readerIsAt(index, row) {
+            if (index !== _readingAnchor || row != null) _readingRow = row | 0;     // the row inside a line of several, from Source
+            _readingAnchor = index;
+            _readingPutAt = _readerMoves;
+            _readingViewAt = -1;
+        }
+        function scrolledTo() { return state.mode === 'source' ? sourceEditor.scrollTop : mainContainer.scrollTop; }
+        function readingPlaceStands() {
+            if (_readingPutAt === _readerMoves) return true;
+            // Pressed something, and nothing scrolled: near the end of a file the line put there is not the top one.
+            return _readingViewAt >= 0 && (state.mode === 'source' || !isPaginatedLayout()) && Math.abs(scrolledTo() - _readingViewAt) <= 2;
+        }
+        function readerMayMove(edited) {
+            if (edited) _readingViewAt = -1;            // lines come and go: the number may be another line's
+            else if (_readingPutAt === _readerMoves) _readingViewAt = scrolledTo();
+            _readerMoves++;
+        }
+        /** Scrolling: the screen says. Where it was put stands. */
+        function noteReadingPlace() {
+            if (readingPlaceStands()) return;
+            const at = lineBeingRead();
+            if (at !== _readingAnchor) { _readingAnchor = at; _readingRow = 0; _readingViewAt = -1; }
+        }
+        function holdReadingPlace() {
+            const line = lineOfFileBeingRead(), at = lineBeingRead(), lines = DocumentModel.blocks.length;
+            if (at < 0 || (lines && at >= lines)) window.tzLogException('reading place', new Error(at + ' of ' + lines + ', in ' + state.mode));
+            readerIsAt(at, line - modelBlockStartLine(at));
+            return at;
+        }
+        function lineOfFileBeingRead() {
+            const stands = readingPlaceStands();
+            if (state.mode === 'source' && !stands) return sourceEditor.topLine();
+            const at = lineBeingRead();
+            return modelBlockStartLine(at) + (stands && at === _readingAnchor ? _readingRow : 0);
+        }
+        /** The line of the model. In Pages, the one gone to while it is on this page: its top line is another at every window size. */
         function lineBeingRead() {
-            if ((_resumeAtTimer || _resumeAtRaf) && !_resumeOver && _resumeTo > 0) return _resumeTo;
-            const paged = isPaginatedLayout() && state.mode !== 'source' && !(window.tzPrintLayout && window.tzPrintLayout.active);
-            if (paged && _readingAnchor >= 0) {
+            if ((_resumeAtTimer || _resumeAtRaf) && !_resumeOver && _resumeTo > 0) return _resumeTo;       // just opened, and not yet back there
+            // A Word document's pages lie over the Reader and scroll on their own: what a jump or a search shows there is not at the top.
+            const page = window.tzPrintLayout && window.tzPrintLayout.active ? window.tzPrintLayout.readingBlock() : -1;
+            if (page >= 0) return page;
+            if (readingPlaceStands()) return _readingAnchor;
+            const paged = isPaginatedLayout() && state.mode !== 'source';
+            if (paged) {
                 if (_gotoPending || PageGeometry.outgrown()) return _readingAnchor;
                 const el = lineOnPage(_readingAnchor);
                 if (el) {
@@ -1418,7 +1461,7 @@
         function topLeftModelIndexTwoCol() {
             if (!editor) return -1;
             // On the way to a line, or not yet laid out for a new size: what is on screen is neither place.
-            if (_readingAnchor >= 0 && isPaginatedLayout() && (_gotoPending || PageGeometry.outgrown())) return _readingAnchor;
+            if (isPaginatedLayout() && (_gotoPending || PageGeometry.outgrown())) return _readingAnchor;
             const host = editor.getBoundingClientRect();
             const blocks = editor.querySelectorAll('.block');
             // Hoisted: both of these are constant for the whole scan, and PageMap.width()
@@ -1518,9 +1561,6 @@
          * The only question needing measurement is "which page is this block on", and that
          * is one rect, not a scan of the document.
          */
-        // The block the reader is on. Set when they turn a page or scroll; carried across
-        // column switches unchanged, because a switch moves the view, not the reader.
-        let _readingAnchor = -1;
 
         /**
          * Pagination in ranges, so the browser is not asked to fragment the whole document.
@@ -2013,8 +2053,7 @@
                 unbindVirtScroll();
                 PageChunks.ensure(DocumentModel.blocks.length);
                 // The line being read, not the caret's: a caret in another part brought that part up at its first line.
-                const at = lineBeingRead(), pending = _gotoPending;
-                const anchor = at >= 0 ? at : modelLocationFromDocumentLine(Math.max(1, _stickyLineCache | 0)).blockIndex;
+                const anchor = lineBeingRead(), pending = _gotoPending;
                 const ok = mountPageChunk(PageChunks.chunkOfBlock(anchor));
                 if (!pending) turnToPageOf(lineOnPage(anchor));
                 // The numbers on screen were counted over the whole document; recount.
@@ -2198,7 +2237,7 @@
                 if (ok) {
                     let t = topLeftModelIndexTwoCol();
                     if (t < 0) t = (firstVisibleTextPosition() || { block: -1 }).block;    // inside a paragraph longer than a page
-                    if (t >= 0) _readingAnchor = t;
+                    if (t >= 0) readerIsAt(t);
                     scheduleWarmAdjacentPageChunks();
                 }
                 return ok;
@@ -2399,10 +2438,11 @@
             }
         }
 
-        function forgetReadingAnchor() {
+        /** Another document: `at`, the line it is opened at. */
+        function forgetReadingAnchor(at) {
             cancelPendingGoto();
             _spacingSeekToken++; _columnSettleGen++;    // and the corrections still due to it
-            _readingAnchor = -1;
+            readerIsAt(at | 0, 0);
             _spacingText = null;
             _returnJumpBlock = -1;      // a place in the old document is nowhere in the new one
         }
@@ -2421,7 +2461,7 @@
             if (isTopLevel) {
                 _gotoBlockGen++;
                 _gotoPending = true;
-                _readingAnchor = anchorBlock;
+                readerIsAt(anchorBlock);
                 if (_gotoRecheckTimer) {
                     clearTimeout(_gotoRecheckTimer);
                     _gotoRecheckTimer = null;
@@ -2490,10 +2530,6 @@
                     PageMap.goto(want);
                 }
                 _gotoPending = false;
-                // This block is what the reader asked to see, so it is the reading
-                // position. Recording it here means a later width change re-derives from
-                // it rather than from whatever happens to be on screen afterwards.
-                _readingAnchor = anchorBlock;
 
                 // Ranges are over live DOM; remount/page turn/column switch invalidates them.
                 // mountPageChunk already repaints, but goToPage without a remount does not.

@@ -211,7 +211,7 @@ let _narrTraceTimer = null;
 function narrLog(msg) {
     (window.__narrTrace = window.__narrTrace || []).push(msg);
     if (window.__narrTrace.length > 500) window.__narrTrace.shift();
-    if (typeof window.showDebugTelemetry === 'function') window.showDebugTelemetry('narration: ' + msg);
+    window.showDebugTelemetry('narration: ' + msg);
     // Privacy Mode: nothing reaches narration.log -- kept in memory only, gone with the page.
     if (_narrPrivate) return;
     _narrTraceOut.push(msg);

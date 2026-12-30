@@ -172,7 +172,7 @@
                     enter: (node) => {
                         if (node.name !== 'FencedCode') return;
                         const info = node.node.getChild('CodeInfo');
-                        const lang = info && typeof window.codeLanguageForFence === 'function'
+                        const lang = info
                             ? window.codeLanguageForFence(doc.sliceString(info.from, info.to)) : null;
                         const open = doc.lineAt(node.from).number, close = doc.lineAt(node.to).number;
                         const closed = close > open && tzFenceClose(doc.line(close).text);
@@ -267,7 +267,7 @@
                     if (typeof window.spellCheckTexts !== 'function') return;
                     // Code is never checked (spellingEnabledHere, 02-layout.js); drop any
                     // underlines the last document left.
-                    if (typeof window.spellingEnabledHere === 'function' && !window.spellingEnabledHere()) {
+                    if (!window.spellingEnabledHere()) {
                         paintSpelling(v, []);
                         return;
                     }
@@ -330,7 +330,7 @@
             const blankLine = CM.Decoration.line({ class: 'tzsp-blank' });
             const buildLists = (v) => {
                 // A code file is one .block per line in Preview too, but never a list.
-                const isList = !codeLang && typeof window.parseListLine === 'function' ? window.parseListLine : () => null;
+                const isList = !codeLang ? window.parseListLine : () => null;
                 const d = v.state.doc, b = new CM.RangeSetBuilder();
                 const last = d.lineAt(v.viewport.to).number;
                 for (let n = d.lineAt(v.viewport.from).number; n <= last; n++) {
@@ -459,8 +459,7 @@
                             // document). Also after a load, so a tab left at its top comes
                             // back at its top instead of at an older report's line.
                             if ((u.viewportChanged || u.docChanged)
-                                && typeof state !== 'undefined' && state && state.mode === 'source'
-                                && typeof window.reportBookPosition === 'function') {
+                                && typeof state !== 'undefined' && state && state.mode === 'source') {
                                 window.reportBookPosition();
                             }
                         })

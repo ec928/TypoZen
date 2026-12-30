@@ -102,7 +102,7 @@ document.addEventListener('selectionchange', showReadAloudState);
 
 /** A PDF is on screen: its paragraphs (10-pdf.js) are elements of their own, not blocks. */
 function pdfReading() {
-    return !!(window.tzPdfActive && typeof window.tzPdfBlocks === 'function');
+    return !!window.tzPdfActive;
 }
 
 /** A drawn paragraph's words, as they are said: its lines, cells and list items stay apart. */
@@ -244,7 +244,7 @@ function whatToRead(onScreen) {
     if (first && first.block >= 0)
         return { list: list, at: first.block, why: 'first on screen', text: textFromWordAt(lineOnPage(first.block), first.node, first.offset) };
     let at = topLineOnScreen();
-    if (!(at >= 0)) at = Math.max(0, _readingAnchor);
+    if (!(at >= 0)) at = lineBeingRead();
     return { list: list, at: Math.min(at, list.length - 1), text: null, why: 'first on screen' };
 }
 
@@ -740,6 +740,7 @@ function showParagraph(chunk) {
     if (chunk.el) { window.tzPdfReadFocus(chunk.el); return; }
     const bi = blockBeingRead(chunk.para);
     if (bi < 0) return;
+    if (!isPaginatedLayout()) readerMayMove();      // it scrolls along
     const held = readerHoldingSelection(), paged = isPaginatedLayout();
     // A reading begun inside a paragraph stays on the page it was begun on, not the one the paragraph starts on.
     const here = lineOnPage(bi), begunHere = bi === _readingBegunIn && here && lineInView(here);
@@ -771,7 +772,7 @@ window.restoreTTSFocus = function () {
 };
 
 function clearTTSFocus() {
-    if (typeof window.tzPdfReadClear === 'function') window.tzPdfReadClear();
+    window.tzPdfReadClear();
     if (_currentTTSBlockEl) _currentTTSBlockEl.classList.remove('tts-active');
     _currentTTSBlockEl = null;
 }

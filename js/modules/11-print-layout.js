@@ -97,8 +97,7 @@
                 ensureRoot();
                 if (!root) return;
                 const key = bookKey(book);
-                const anchor = at >= 0 ? at
-                    : (typeof _readingAnchor === 'number' && _readingAnchor >= 0) ? _readingAnchor : 0;
+                const anchor = at >= 0 ? at : lineBeingRead();
                 root.classList.add('on');
                 document.body.classList.add('tz-print-active');
                 active = true;
@@ -230,9 +229,11 @@
                 if (!src) return null;
                 const url = String(b.assetsBase || '') + src;
                 const until = performance.now() + 20000;
+                let why = '';       // not there yet is normal; never there is a fault
                 for (;;) {
                     try {
                         const r = await fetch(url, { cache: 'no-store' });
+                        why = 'status ' + r.status;
                         if (r.ok) {
                             const j = await r.json();
                             const docs = (j.docs || []).map(function (h) { return { href: '', html: xhtmlSelfClosingToHtml(String(h || '')) }; });
@@ -243,8 +244,9 @@
                             b.plData = j.meta ? { meta: j.meta, blocks: blocks } : null;
                             return b.plData;
                         }
-                    } catch (e) { window.tzLogException('Print Layout data', e); }
-                    if (my !== seq || performance.now() > until) return null;
+                    } catch (e) { why = e; }
+                    if (my !== seq) return null;
+                    if (performance.now() > until) { window.tzLogException('Print Layout data, never came', why); return null; }
                     await new Promise(function (res) { setTimeout(res, 250); });
                     if (my !== seq) return null;
                 }
@@ -1006,7 +1008,8 @@
                 const rr = root.getBoundingClientRect();
                 const blocks = pagesEl.querySelectorAll('.pl-blk');
                 // Binary search: blocks are in document order, top to bottom.
-                let lo = 0, hi = blocks.length - 1, best = -1;
+                // Past the last line, on the empty foot of the last page: the last line. It said none, and the document came back at its top.
+                let lo = 0, hi = blocks.length - 1, best = hi;
                 while (lo <= hi) {
                     const m = (lo + hi) >> 1;
                     const b = blocks[m].getBoundingClientRect();

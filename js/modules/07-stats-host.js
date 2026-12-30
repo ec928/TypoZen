@@ -88,7 +88,7 @@
             _statsLastRun = Date.now();
 
             // A PDF on screen: count its text, and report the page where the line would go.
-            if (window.tzPdfActive && typeof window.tzPdfStats === 'function') {
+            if (window.tzPdfActive) {
                 const p = window.tzPdfStats();
                 if (p) {
                     const rt = !p.words ? 0 : Math.max(1, Math.ceil(p.words / 200));
@@ -160,37 +160,8 @@
                 caretLine = getCaretLineNumber(content, lines);
                 if (caretLine < 1) caretLine = 1;
                 if (caretLine > lines) caretLine = lines;
-                // After search/mark jump, focus often sits on the sidebar. getCaretLineNumber
-                // then returns 1 and the status bar lied (Ln 1 while sticky was mid-doc).
-                {
-                    const sticky = (_stickyLineCache | 0);
-                    if (caretLine <= 1 && sticky > 12) {
-                        const ae = document.activeElement;
-                        const inEd = !!(editor && ae
-                            && (ae === editor || editor.contains(ae)));
-                        const inSrc = !!(sourceEditor
-                            && isSourceNode(ae));
-                        if (!inEd && !inSrc) caretLine = Math.min(sticky, lines);
-                    }
-                }
             }
             _lastCaretLine = caretLine;
-            // Only refresh sticky cache while the user is still focused in the editor.
-            // After WPF steals focus, getCaretLineNumber may return 1 — must not overwrite cache.
-            // Also skip when forceCaretLine is set (restore already set cache).
-            if (forced >= 1) {
-                rememberStickyLine(caretLine);
-            } else if (state.mode === 'source' && isSourceFocused()) {
-                const pos = sourceEditor ? (sourceEditor.selectionStart | 0) : 0;
-                if (!isPoisonedSourceLineOne(caretLine, pos)) {
-                    rememberStickyLine(caretLine);
-                }
-            } else if (state.mode !== 'source' && editor
-                && (document.activeElement === editor || editor.contains(document.activeElement))) {
-                if (!((caretLine | 0) <= 1 && (_stickyLineCache | 0) > 1)) {
-                    rememberStickyLine(caretLine);
-                }
-            }
             const readTime = words === 0 ? 0 : Math.max(1, Math.ceil(words / 200));
             // A book is read-only, so it is never dirty. Without this every book opened
             // showing "Unsaved", inviting a save of something that cannot be edited.
@@ -534,7 +505,7 @@
                 }
             } else {
                 let targetBi = -1;
-                if (typeof _currentChapterBi === 'number') targetBi = _currentChapterBi;
+                targetBi = _currentChapterBi;
                 if (targetBi < 0) return;
                 moved = targetBi !== _outlineFollowedBi;
                 _outlineFollowedBi = targetBi;
@@ -704,7 +675,7 @@
         function buildOutline() {
             _outlineSig = outlineSignature();
             // A PDF on screen shows its own outline (10-pdf.js).
-            if (window.tzPdfActive && typeof window.tzPdfOutline === 'function') {
+            if (window.tzPdfActive) {
                 _chapterEntries = [];
                 window.tzPdfOutline(outlineList);
                 return;
@@ -742,7 +713,7 @@
                             captureReturnJump();
                             _lastCaretLine = line1Based;
                             goToModelBlock(0, { line: line1Based });
-                            if (typeof syncOutlineSelection === 'function') syncOutlineSelection(false);
+                            syncOutlineSelection(false);
                         };
                         frag.appendChild(item);
                     }
@@ -751,7 +722,7 @@
                     outlineList.innerHTML = '<div class="outline-item" style="opacity:0.5;">No headings yet</div>';
                 } else {
                     outlineList.appendChild(frag);
-                    if (typeof syncOutlineSelection === 'function') syncOutlineSelection(false);
+                    syncOutlineSelection(false);
                 }
                 return;
             }
@@ -844,20 +815,7 @@
             const useBookUnits = _bookUnits && _bookUnits.length > 0
                 && (_bookUnits.length > 1 || !(list && list.length > 1));
             let bi = -1;
-            // The page first, _readingAnchor only as a fallback -- which is the opposite
-            // of what this did, and the reason the status bar could sit on "Section 7 of
-            // 140" while the reader was in Section 14.
-            //
-            // applySpacing already wrote down why, one module over: the anchor "is a
-            // memory of where the reader was when the layout last changed under them; it
-            // is not refreshed by every page turn, so after a few turns it names a page
-            // they left long ago". Jumping to a bookmark sets it, and then scrolling away
-            // in a continuous layout never touches it again. Which chapter you are in is
-            // a question about this moment, and the DOM is the only thing that knows.
-            //
-            // The fallback still matters: topLeftModelIndexTwoCol returns -1 while a
-            // layout change has left scrollLeft stale, and the remembered anchor is the
-            // right answer for exactly that gap.
+            // The screen first: which chapter this is, is about this moment. Where nothing begins on it, the line being read.
             // A book names the chapter of the page carrying the label -- the right-hand
             // page in 2-Col -- so the status bar and the label never disagree (Ed,
             // 2026-10-01: Chapter One on the right, "Prologue" in the status bar). Ahead of
@@ -869,10 +827,7 @@
             }
             if (!(bi >= 0) && atBlock >= 0) bi = atBlock;
             if (!(bi >= 0)) bi = topLineOnScreen();
-            if (!(bi >= 0) && typeof _readingAnchor === 'number' && _readingAnchor >= 0) {
-                bi = _readingAnchor;
-            }
-            if (!(bi >= 0)) bi = 0;
+            if (!(bi >= 0)) bi = lineBeingRead();
             // A document (not a book): the heading jumped to, else the caret's part of the file
             // (see _jumpedHeadingBi above); the top of the view only when neither applies.
             if (!(DocumentModel.kind === 'epub')) {
@@ -900,8 +855,8 @@
                 }
             }
             _currentChapterBi = chapterBi;
-            if (typeof syncOutlineSelection === 'function') syncOutlineSelection();
-            const pageText = (typeof currentPageStatusText === 'function') ? currentPageStatusText() : '';
+            syncOutlineSelection();
+            const pageText = currentPageStatusText();
             const fullTitle = pageText ? (title ? title + ' · ' + pageText : pageText) : title;
             if (fullTitle === _lastChapterPosted && chapterBi === _lastChapterBiPosted) return;
             _lastChapterPosted = fullTitle;
@@ -955,7 +910,7 @@
             if (tab === 'outline') {
                 setTimeout(function() {
                     flushOutlineIfDirty();
-                    if (typeof syncOutlineSelection === 'function') syncOutlineSelection(true);
+                    syncOutlineSelection(true);
                 }, 10);
             }
             // Marks list: try to rescue anything still lost, and only then. A rescue pass
@@ -975,9 +930,7 @@
             // a query box with no listeners on it: typing did nothing, Enter did nothing,
             // and the pane sat on "No results..." while looking perfectly focused.
             if (tab === 'search') {
-                if (typeof syncSearchIndexToLocation === 'function') {
-                    syncSearchIndexToLocation();
-                }
+                syncSearchIndexToLocation();
                 const input = document.getElementById('sidebarSearchInput');
                 const list = document.getElementById('search-results-list');
                 if (input) {
@@ -991,7 +944,7 @@
                 wireSearchResultKeys();
                 updateSearchSidebar();
             } else {
-                if (typeof commitSearchFocus === 'function') commitSearchFocus();
+                commitSearchFocus();
             }
             document.querySelectorAll('.sidebar-tab').forEach(t => {
                 t.classList.toggle('active', t.getAttribute('data-tab') === tab);
@@ -1040,7 +993,7 @@
         }
 
         async function generateExportHtml() {
-            if (typeof syncModelFromSourceIfDirty === 'function') syncModelFromSourceIfDirty();
+            syncModelFromSourceIfDirty();
             // The model is the document. editor.innerHTML is a window under
             // virtualisation or page windowing — the same projection Print refuses
             // and Copy already answers from DocumentModel.

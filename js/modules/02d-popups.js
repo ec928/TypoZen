@@ -246,7 +246,7 @@
             if (!word) return 0;
             let n = 0;
             // A PDF's words are its text, not the (empty) document behind it.
-            const pdfText = (window.tzPdfActive && typeof window.tzPdfFindSurface === 'function')
+            const pdfText = window.tzPdfActive
                 ? window.tzPdfFindSurface().haystack : null;
             // A function replacement, deliberately, where the idiomatic escape would be
             // the string '\\$&'. Every tool that inlines this engine into an HTML fixture
@@ -768,6 +768,8 @@
             document.addEventListener('keydown', function (e) {
                 if (e.key === 'Escape' && !pop.hidden) hideSelPop();
             }, true);
+            // At once: the changed selection is only told of later, and until then the bar lay over what was being typed.
+            document.addEventListener('beforeinput', hideSelPop, true);
             document.addEventListener('mousedown', function (e) {
                 if (pop.hidden) return;
                 if (e.target && e.target.closest && e.target.closest('#selPop')) return;

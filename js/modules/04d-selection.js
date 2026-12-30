@@ -366,7 +366,6 @@
                     if (focusBlock) ensureCaretVisible(focusBlock);
                 }
             }
-            if (source) rememberStickyFromSourceIfFocused(); else rememberStickyFromPreviewIfFocused();
             updateStats(false);
         });
 
@@ -513,7 +512,7 @@
             const sameDocument = stillHere();
             if (paged) PageMap.step(dir);
             else if (main) main.scrollBy(0, dir * Math.max(120, (main.clientHeight || 400) - 48));
-            rememberStickyFromPreviewScroll();
+            noteReadingPlace();
             // The window remounts and the page settles over a few frames; then take the point.
             let frames = 0, still = 0, lastKey = '';
             const settle = function () {

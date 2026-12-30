@@ -25,6 +25,8 @@ const shell = fs.readdirSync(appDir).filter(f => /\.cs$/.test(f)).map(f => ({ na
 
 // ---- Owners ------------------------------------------------------------------------------------
 const OWNERS = [
+    // The reading place: ask lineBeingRead(), say readerIsAt() (2026-12-30: a second copy lost people's place)
+    [page, 'uses the reading place\'s own record', /_reading(?:Anchor|Row|PutAt|ViewAt)\b/, ['02-layout.js']],
     // Editing (docs/architecture.md, "Editing: one path")
     [page, 'opens or closes an undo step', /HistoryManager\.(?:beginEdit|commitEdit|setTopCarets)\(/, ['05a-edit.js']],
     [page, 'adds or removes lines', /DocumentModel\.(?:insertBlockAfterIndex|removeBlockRange|removeBlockAt)\(|\bspliceLines\(/, ['05a-edit.js']],
@@ -87,6 +89,7 @@ const SET_ONCE = [
     ['the tab bar\'s height', /\b(?:band|tabBand|tabBar)\.Height = |<Border x:Name="tabBar"[^>]*\sHeight="/g],
     ['the height of the strip that drags the window', /\bCaptionHeight = (?!\d)/g],
     ['the document number put on a message (postAboutDocument)', /'\|gen='/g],
+    ['where a new place goes into the reading place (readerIsAt)', /_readingAnchor = index/g],
     ['the document number read off a message (AboutShown)', /"\|gen="/g],
 ];
 for (const [what, re] of SET_ONCE) {
@@ -102,7 +105,7 @@ for (const f of page.filter(f => f.name !== '02-layout.js')) {
     for (const m of text.matchAll(/\b(?:setTimeout|requestAnimationFrame|requestIdleCallback)\(/g)) {
         let end = m.index + m[0].length;
         for (let depth = 1; depth && end < text.length; end++) depth += text[end] === '(' ? 1 : text[end] === ')' ? -1 : 0;
-        const place = /\b(restoreStickyDocumentLine|rememberStickyLine|goToModelBlock|goToPageHoldingBlock|ensureModelBlockVisible|lineOnPage|placeCaret|leaveTable)\(/.exec(text.slice(m.index, end));
+        const place = /\b(restoreStickyDocumentLine|readerIsAt|goToModelBlock|goToPageHoldingBlock|ensureModelBlockVisible|lineOnPage|placeCaret|leaveTable)\(/.exec(text.slice(m.index, end));
         if (place) fail(`${f.name}:${text.slice(0, m.index).split('\n').length} puts off ${place[1]}, which may reach the next document. Use laterHere.`);
     }
 }

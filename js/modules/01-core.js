@@ -305,11 +305,10 @@ function tzDecodeUrl(s, otherwise) {
                         && (next.columns !== state.columns
                             || wantAdvance !== state.pageAdvance);
                     if (relaid && state.mode !== 'source') holdViewCaretForLayout();
-                    // Where the reader is, before anything is drawn again. The switch to Reader turns
-                    // Pages on by itself, so asking afterwards whether it changed said no, and a long
-                    // scrolled document opened in Reader hundreds of lines back (2026-12-26).
-                    const readingAt = state.pageAdvance !== wantAdvance && state.mode !== 'source' && DocumentModel.kind !== 'epub'
-                        ? lineBeingRead() : -1;
+                    // Where the reader is, read once, before anything is drawn again: every step below goes back there.
+                    holdReadingPlace();
+                    // The switch to Reader turns Pages on by itself: asked afterwards whether it changed, it said no.
+                    const paging = state.pageAdvance !== wantAdvance && state.mode !== 'source' && DocumentModel.kind !== 'epub';
                     // Preview -> Source goes straight there; toggling would pass through Reader
                     // (see mode_to_source in 03-shell.js). Other changes still step the cycle.
                     if (targetInternal === 'source' && state.mode === 'wysiwyg') handleCommand('mode_to_source');
@@ -319,7 +318,7 @@ function tzDecodeUrl(s, otherwise) {
 
                     if (next.columns !== state.columns) handleCommand('set_column_mode:' + next.columns);
 
-                    if (readingAt >= 0 || state.pageAdvance !== wantAdvance) {
+                    if (paging || state.pageAdvance !== wantAdvance) {
                         let anchorBlockIndex = -1;
                         let anchorLineNumber = 1;
 
@@ -327,7 +326,7 @@ function tzDecodeUrl(s, otherwise) {
                         // above has put the view and the caret in place. Measuring here read line 1
                         // off the hidden Preview and sent both to the top (2026-12-23).
                         if (state.mode !== 'source' && DocumentModel.kind !== 'epub') {
-                            anchorBlockIndex = readingAt >= 0 ? readingAt : lineBeingRead();
+                            anchorBlockIndex = lineBeingRead();
 
                             if (anchorBlockIndex >= 0) {
                                 anchorLineNumber = modelBlockStartLine(anchorBlockIndex);
@@ -335,7 +334,6 @@ function tzDecodeUrl(s, otherwise) {
                         }
 
                         setLayout({ pages: wantAdvance });
-                        if (anchorBlockIndex >= 0) rememberStickyLine(anchorLineNumber);      // what a reload goes back to
                         syncPaginationClass();
 
                         if (anchorBlockIndex >= 0) {
@@ -598,26 +596,9 @@ function tzDecodeUrl(s, otherwise) {
             // keepCaret: scroll only. Typewriter mode used to come through here and put
             // the caret at the start of its line on every caret move.
             if (!keepCaret) sourceEditor.setSelectionRange(pos, pos);
-            // To the top of the view, which is where hardLineFromSourceScrollTop reads it.
             sourceEditor.scrollToOffset(pos, 0);
             if (mainContainer) mainContainer.scrollTop = 0;
             sourceEditor.topLine();         // it scrolls when next asked where things are
-            _sourcePut = { line: line, top: sourceEditor.scrollTop, length: text.length };
-        }
-        // The line Source was last put at, and where that left it. One near the end cannot go to the top.
-        let _sourcePut = null;
-
-        /**
-         * The hard line at the top of Source's view (the one scrollSourceToHardLine puts
-         * there). Used for mode-switch stickiness when the user scrolled without moving the
-         * caret (caret/status can lag far behind what's on screen).
-         */
-        function hardLineFromSourceScrollTop() {
-            if (!sourceEditor) return 1;
-            const text = sourceEditor.value || '';
-            // Not scrolled or changed since it was put there: that line, which a short file or its end cannot show at the top.
-            if (_sourcePut && _sourcePut.length === text.length && Math.abs((sourceEditor.scrollTop || 0) - _sourcePut.top) <= 2) return _sourcePut.line;
-            return Math.max(1, Math.min(countHardLines(text), sourceEditor.topLine()));
         }
 
 

@@ -137,7 +137,7 @@
                 // The cursor's line while it is on screen, wherever the keyboard is: it is the
                 // line shaded. Paged or scrolled away from, the line at the top of the view.
                 if (!active || !editor || !editor.contains(active) || !lineInView(active)) {
-                    return Math.min(Math.max(1, hardLineFromPreviewViewport() | 0), total);
+                    return Math.min(Math.max(1, lineOfFileBeingRead()), total);
                 } else {
                     let within = 0;
                     const rawAttr = active.hasAttribute('data-raw')
@@ -218,117 +218,6 @@
                 else hi = mid - 1;
             }
             return { blockIndex: lo, within: target - starts[lo] };
-        }
-
-        /**
-         * Last known document line while the user was actually editing.
-         * WPF Preview/Source button steals focus BEFORE cmd:toggle_mode runs; the textarea
-         * then often reports selectionStart=0 → capture would wrongly return line 1.
-         * We freeze the line on every real edit/selection while focused.
-         */
-        let _stickyLineCache = 1;
-
-        function rememberStickyLine(line) {
-            const n = line | 0;
-            if (n >= 1) {
-                _stickyLineCache = n;
-            }
-        }
-
-        /**
-         * Host Preview/Source buttons often zero selectionStart while focus still
-         * reports the textarea. Never let a poisoned "offset 0 → line 1" clobber a
-         * higher sticky line the user actually had.
-         */
-        function isPoisonedSourceLineOne(liveLine, pos) {
-            const live = liveLine | 0;
-            const cache = _stickyLineCache | 0;
-            if (live > 1) return false;
-            if (cache <= 1) return false;
-            // offset 0 with a higher cached line is the classic focus-steal poison
-            if ((pos | 0) === 0) return true;
-            return false;
-        }
-
-        /** Update cache only while the source textarea still has focus. */
-        function rememberStickyFromSourceIfFocused() {
-            if (state.mode !== 'source' || !sourceEditor) return;
-            if (!isSourceFocused()) return;
-            const pos = sourceEditor.selectionStart | 0;
-            const live = lineFromMarkdownOffset(sourceEditor.value || '', pos);
-            if (isPoisonedSourceLineOne(live, pos)) return; // keep cache
-            rememberStickyLine(live);
-        }
-
-        /** Update cache from preview selection/active block while focus is in the editor. */
-        function rememberStickyFromPreviewIfFocused() {
-            if (state.mode === 'source') return;
-            const sel = window.getSelection();
-            const inEd = sel && sel.anchorNode && editor && editor.contains(sel.anchorNode);
-            if (!inEd && !(currentActiveBlock && editor && editor.contains(currentActiveBlock))) return;
-            const line = captureStickyDocumentLineLive();
-            // Do not collapse sticky to 1 when selection was destroyed by chrome
-            if ((line | 0) <= 1 && (_stickyLineCache | 0) > 1 && !inEd) return;
-            if (line >= 1) rememberStickyLine(line);
-        }
-
-        /**
-         * Live read of sticky line (no focus-steal protection). Used while focused.
-         */
-        function captureStickyDocumentLineLive() {
-            if (state.mode === 'source' && sourceEditor) {
-                const pos = sourceEditor.selectionStart | 0;
-                return lineFromMarkdownOffset(sourceEditor.value || '', pos);
-            }
-            let mi = -1;
-            let within = 0;
-            const sel = window.getSelection();
-            if (sel && sel.anchorNode && editor && editor.contains(sel.anchorNode)) {
-                const b = getAncestorBlock(sel.anchorNode);
-                if (b) {
-                    mi = DocumentModel.modelIndexOfEl(b);
-                    if (mi >= 0 && sel.rangeCount) {
-                        const raw = b.getAttribute('data-raw') || '';
-                        const blockLines = linesInBlockRaw(raw);
-                        const r = document.createRange();
-                        r.selectNodeContents(b);
-                        r.setEnd(sel.anchorNode, sel.anchorOffset);
-                        within = r.toString().split(/\r?\n/).length - 1;
-                        if (within < 0) within = 0;
-                        if (within >= blockLines) within = blockLines - 1;
-                    }
-                }
-            }
-            if (mi < 0 && currentActiveBlock && editor && editor.contains(currentActiveBlock)) {
-                mi = DocumentModel.modelIndexOfEl(currentActiveBlock);
-            }
-            if (mi < 0) return Math.max(1, _stickyLineCache | 0);
-            return modelBlockStartLine(mi) + within;
-        }
-
-        /**
-         * Document line at the top of the Preview/Reader viewport (what the user is looking
-         * at). Source already has hardLineFromSourceScrollTop; without this, scrolling Preview
-         * without clicking left sticky at an old caret and mode switch jumped away.
-         */
-        function hardLineFromPreviewViewport() {
-            if (!DocumentModel.blocks
-                || !DocumentModel.blocks.length) return 1;
-            const mi = lineBeingRead();
-            if (!(mi >= 0)) return Math.max(1, _stickyLineCache | 0);
-            return modelBlockStartLine(mi);
-        }
-
-        /** Keep sticky cache aligned with the visible page while scrolling Preview. */
-        function rememberStickyFromPreviewScroll() {
-            if (state.mode === 'source') return;
-            // Do not steal sticky line on scroll if search is open
-            const searchPane = document.getElementById('tab-search');
-            const showingSearch = searchPane && searchPane.classList.contains('active');
-            if (showingSearch && !window.__tzExternalSearchActive) return;
-
-            const line = hardLineFromPreviewViewport();
-            if (line >= 1) rememberStickyLine(line);
         }
 
         /**
@@ -480,17 +369,17 @@
             const pad = topPad == null ? 48 : Math.max(0, topPad | 0);
             let line = Math.max(1, line1Based | 0);
             if (window.markProgrammaticScroll) window.markProgrammaticScroll(800);
-            rememberStickyLine(line);
             if (state.mode === 'source' && sourceEditor) {
                 const total = countHardLines(sourceEditor.value || '');
                 if (line > total) line = total;
-                rememberStickyLine(line);
                 _contentCache = sourceEditor.value || '';
                 resizeSourceEditor();
                 // A change of view carries the caret: the line goes to the top of the view,
                 // the caret to its own place (holdViewCaret).
                 const heldSrc = heldViewCaretFor(line1Based);
                 scrollSourceToHardLine(line, !noFocus, !!heldSrc);
+                const top = modelLocationFromDocumentLine(line).blockIndex;
+                readerIsAt(top, line - modelBlockStartLine(top));
                 const srcLine = heldSrc ? placeHeldViewCaret(heldSrc, noFocus) : 0;
                 updateStatsNow({ forceCaretLine: srcLine || line });
                 return;
@@ -508,9 +397,10 @@
                 return Math.max(1, t);
             })();
             if (line > totalLines) line = totalLines;
-            rememberStickyLine(line);
             const loc = modelLocationFromDocumentLine(line);
             const bi = loc.blockIndex;
+            // At the top, that is where the reader is. With room above it, or after an edit, the screen says.
+            if (pad === 0 && caretOffset == null) readerIsAt(bi, line - modelBlockStartLine(bi)); else readerMayMove(true);
             const el = ensureModelBlockVisible(bi, { topPad: pad });
             const held = caretOffset == null ? heldViewCaretFor(line1Based) : null;
             let caretLine = 0;

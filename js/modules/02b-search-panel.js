@@ -105,8 +105,7 @@
                     postSidebarState();
                 }
                 const pane = document.getElementById('tab-search');
-                if (!(pane && pane.classList.contains('active'))
-                    && typeof switchTab === 'function') {
+                if (!(pane && pane.classList.contains('active'))) {
                     switchTab('search', true);
                 }
             }
@@ -467,7 +466,7 @@
             runFind('', false, { navigate: false });
             updateSidebarSearchCount();
             updateSearchSidebar();
-            if (typeof commitSearchFocus === 'function') commitSearchFocus();
+            commitSearchFocus();
         }
 
         /**
@@ -489,8 +488,7 @@
                 runFind(q, true, { navigate: false });
                 // Point 1/N at the match nearest the reading position (sticky), not
                 // always match 0 at the top of the document.
-                if (typeof syncSearchIndexToLocation === 'function'
-                    && !window.__tzExternalSearchActive) {
+                if (!window.__tzExternalSearchActive) {
                     syncSearchIndexToLocation();
                 }
             } else {
@@ -617,8 +615,8 @@
                     captureReturnJump();
                     
                     runFind(input.value, false, { navigate: false });
-                    if (typeof syncSearchIndexToLocation === 'function') syncSearchIndexToLocation();
-                    if (findState.matches && findState.matches.length > 0 && typeof findJumpTo === 'function') {
+                    syncSearchIndexToLocation();
+                    if (findState.matches && findState.matches.length > 0) {
                         findJumpTo(findState.index);
                     } else {
                         updateSidebarSearchCount();
@@ -689,7 +687,7 @@
                     runFind('', false, { navigate: false });
                     updateSidebarSearchCount();
                     updateSearchSidebar();
-                    if (typeof commitSearchFocus === 'function') commitSearchFocus();
+                    commitSearchFocus();
                     e.preventDefault();
                     e.stopPropagation();
                     return;

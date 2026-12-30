@@ -3,7 +3,7 @@
 Work agreed but not built, and open defects, newest decisions first. Product limits and fixed
 defects live in `known-issues.md`; this file is what is still to do.
 
-Open: a place lost once in Source and back, resuming Read Aloud, two checks on the main PC (Fast Start, below), and one day deleting `ux-tour`. Everything else is built or decided,
+Open: resuming Read Aloud, two checks on the main PC (Fast Start, below), and one day deleting `ux-tour`. Everything else is built or decided,
 kept so it is not redone.
 
 ## Reviews -- code changes since v0.41.0, the last public release
@@ -12,20 +12,20 @@ The rule is in `testing-strategy.md`, rule 5: no more than 5 small ones wait, an
 
 **Reviewed:** everything up to 0.41.4, and the quick checks' limit of 25 seconds.
 
-**Waiting:** none of the big ones. After the review of 2026-12-30 (Shift+Up, input method, pages drawn ahead, spelling bar), its own findings were fixed, and Enter before spaces at a line's end no longer drops them: a few lines in `05b-keys.js`.
+**Waiting:** one, small: the last lines of 0.41.6 (a saved place past the end of a file that got shorter, an error in one early message from the window, a PDF that does not answer is logged). The rest of 0.41.6 was reviewed 2026-12-30.
 
 **Found by the review of 2026-12-29 and left, small and rare** (its other five are fixed in 0.41.4): deleting from the line above into a cell that ends in a picture takes the picture (`cellPart`, 05c-tables.js); a ``` line pasted into a code block that was never
    closed can get a closing fence that is too short (`insertInCode`, 05b-keys.js); a book on a drive that is off says "Waiting for the drive" and then nothing (`PlayLibraryBook`).
 
 ## What the soak test of 2026-12-29 left (3 hours on 0.41.4) -- **open, small and rare** (Ed: not critical)
 
-Fixed from it: Shift+Up beside a picture selected hundreds of lines, so Backspace deleted them; text put in by an input method over a selection, and what was typed next, was not kept; and **old text written over new in a long document in page view**: pages drawn ahead were taken as current when the number of lines was the same (seen as an undo a blank line short). Replay one with
+Fixed from it: Shift+Up beside a picture selected hundreds of lines, so Backspace deleted them; text put in by an input method over a selection, and what was typed next, was not kept; and **old text written over new in a long document in page view**: pages drawn ahead were taken as current when the number of lines was the same (seen as an undo a blank line short); and the caret moving lines up after Source and back on a slow PC: it was let go by a clock, now only by an event (`readerMoved`, another load). Replay one with
 `FUZZ_SECONDS=170 node tests/edit-fuzz.mjs scroll 1693880298`.
 
 - **An input method's text can land one character along** when it replaces a selection over several lines (seed above, and scroll 1439803222).
-- **The caret can move up a few lines after Source and back, or a change of layout, on a slow PC** (`edit-fuzz-mixed.mjs pages 719056526`, `pages 638390718`). `heldViewCaretFor` (04e-view-caret.js) lets go by the clock. Two tries at the clock, both taken out. The design to try: only events end it (a key or click, another load, a jump), never time.
+- **Ctrl+B on a double-clicked word did nothing** (`edit-fuzz-mixed.mjs pages 3160977`). Not looked at.
 - **Up and Down have a rule for each kind of line** (picture, edge of the page, blank line, rule), about 130 lines; each new kind of trouble added one. Shift+Up beside a picture is patched, not solved. The design to try: one rule, from the end being moved, that goes to the next line of the document whatever it is, a blank one too. It replaces `arrowOffPicture`, `arrowOffPage`, `extendShiftPastBlankLine`, `noteShiftStart`.
-- **Not seen again:** a letter one place off after the last search match was edited away (pages 859133876); a mark one line off (scroll 1565505708). Not replayed: the caret after a highlight (scroll 1332012291).
+- **Not seen again:** a letter one place off after the last search match was edited away (pages 859133876); a mark one line off (scroll 1565505708; another, after an undo and redo, `edit-fuzz.mjs pages 962841986`, not replayed). Not replayed: the caret after a highlight (scroll 1332012291).
 - **`****` after pasting `src/**` into bold, or Ctrl+B there:** the pasted asterisks are kept as they are, so this may be the test being too strict.
 
 ## The causes behind the 0.41 defects (Ed, 2026-12-29) -- **1 to 4 changed in the code**; what the hunt found is below
@@ -37,6 +37,7 @@ Each is a class of defect: fixed everywhere, the old way deleted, and refused by
 2. **Something left for later ran after another document had come.** `laterHere` is the one way to say "later, if this document is still here".
    The 120 ms wait before a page could turn is gone: a caret the page put there itself is known as such.
 3. **Two answers to "where is the reader?"** `lineBeingRead` is the answer. `topLineOnScreen` is only for what is said about the screen.
+   Ticked on 2026-12-29 with the older copies still in place as its fallback; they went on 2026-12-30.
 4. **Marks drawn only for the screen got into the text.** Bold that runs on over lines says so on the bold words, and no ** is added and taken off.
    Deleting one bold phrase on such a line took another word's mark in 0.41.1.
 
@@ -122,19 +123,22 @@ Three lines for Markdown and text, a size smaller, as that symbol fills its squa
 - **A bookmark made on a line already edited is lost if the edits are then thrown away.** Its words were never in the file, and
   guessing the line it came from could put it on the wrong one: left as it is, shown as not found.
 
-## The place lost in Source and back (2026-12-27) -- **open, seen once, no text lost**
+## The place lost in Source and back -- **fixed 2026-12-30** (0.41.6)
 
-Random use of the app: a 1,000-line note, typed in at line 31, then Find, a PDF, a book, back to the note, Source and back to Preview. It came
-back at line 31, and line 62, on screen before, was not. The layout and window size at the time were not noted. Seed 281889
-(`node tests/app-chaos-fuzz.mjs --random 281889`), but the moves depend on timing, so it need not come again.
-Tried by hand and not seen: 15 runs of typing at 31, Find or a jump, another tab, Source and back, in Scroll, Page and 2 Pages.
-Not looked at: full screen, which that run went in and out of. Line 31 is where the cursor was, so what puts the cursor back after a change of view
-(`placeHeldViewCaret`) is the first suspect. When looking, wait 2 seconds after a change of view: the window takes its size in two steps.
-Read since: a cursor at the start of the next page counted as on screen, and the view went to it (`viewCaretIsShown`, fixed 2026-12-27), which may
-have been this. If it comes again, the other suspect is that Source opens at the page's top line, so the line gone to lower on that page is forgotten
-(`_readingAnchor`, set again by `set_column_mode`) and a page that holds less by the time of coming back does not reach it.
-A reading of the code (2026-12-27) found the same: two pages showing lines 31 to 65 open Source at 31, and come back at 31; if the window then holds
-less, 62 is on the next page. That Source opens at the top line is meant, so this is left.
+Two things kept the place, a line and a block, each with its own idea of when to change, and each step of a change of view asked the
+half-drawn page again. Now there is one record, read once before the change (`architecture.md`, `lineBeingRead()`), and nothing to fall back on.
+Checked by round trips through every view and layout on a slowed-down PC, and random use of the app.
+
+## A code file that did not come up (2026-12-30) -- **seen once**
+
+Random use, on battery at a third of the speed: up to five tab switches with half a second or less between them, in and out of full screen, and the code file was not
+up 6 seconds later (`app-chaos-fuzz.mjs --random 663284`). Not seen in three replays or six other runs at full speed. The failure now says what the page was waiting for.
+
+## Waits that go by the clock (2026-12-30) -- **open**
+
+What is left of the "just in case" kind after 0.41.6. About 75 checks of whether TypoZen's own function exists are gone, and so are the copies of the reading
+place. Left: `_externalFindActiveUntil` (4 s, opening from ZenSeek) and `markProgrammaticScroll` (`getProgScrollUntil`: is this scroll ours or the reader's).
+Each is a guess at how long something takes, and a slow PC can prove it wrong. Not seen to fail. The change: end them by what happens, as the carried cursor now does.
 
 ## Delete ux-tour one day (Ed, 2026-12-27) -- **not now**
 

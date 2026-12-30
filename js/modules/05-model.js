@@ -30,13 +30,13 @@
          */
         function finishLoadContent(content, markDirty, forcePlain, resumeAt) {
             content = content == null ? '' : String(content);
-            const rawResume = (resumeAt > 0 ? resumeAt : (typeof _pendingResumeAt === 'number' ? _pendingResumeAt : 0)) | 0;
-            if (typeof _pendingResumeAt === 'number') _pendingResumeAt = 0;
+            const rawResume = (resumeAt > 0 ? resumeAt : _pendingResumeAt) | 0;
+            _pendingResumeAt = 0;
             const wantResume = (rawResume > 0 && Date.now() >= _externalFindActiveUntil) ? rawResume : 0;
             // This document's look, held for it (view_profile in 03-shell.js): in force
             // before it is laid out, so it paints once, in its final look.
             takePendingViewProfile();
-            documentArrived();
+            documentArrived(wantResume);
             // At its top unless we already know the block to land on.
             if (!wantResume && mainContainer) mainContainer.scrollTop = 0;
             // Source-vs-Preview is the HOST's decision, made by document type
@@ -89,7 +89,7 @@
                 if (wantResume > 0 && wantResume < DocumentModel.blocks.length) {
                     _bookPosLast = wantResume;
                     goToModelBlock(wantResume, { resume: true, noFocus: false });
-                }
+                } else readerIsAt(0, 0);        // or the file is shorter than it was
                 invalidateSearchForDocumentChange();
                 // Different document: bookmark fingerprints cached for the old one are not
                 // this one, and block count alone cannot always tell them apart.
@@ -122,6 +122,7 @@
                 } else {
                     sourceEditor.setSelectionRange(0, 0);
                     sourceEditor.scrollTop = 0;
+                    readerIsAt(0, 0);
                 }
                 updateOutline();
             }
@@ -973,7 +974,7 @@
 
                 repaintFindHighlights();
                 clampMainScroll();
-                if (typeof window.restoreTTSFocus === 'function') window.restoreTTSFocus();
+                window.restoreTTSFocus();
             } finally {
                 DocumentModel._virtMounting = false;
             }
@@ -1065,7 +1066,7 @@
             // without replaceBook stay on the book path.
             const wasBook = DocumentModel.kind === 'epub';
             if (wasBook && !opts.replaceBook) {
-                remountBookSurface(opts.anchorBlock != null ? opts.anchorBlock : _readingAnchor);
+                remountBookSurface(opts.anchorBlock != null ? opts.anchorBlock : lineBeingRead());
                 return;
             }
 
@@ -1104,6 +1105,7 @@
             const stickyWanted = (opts && opts.stickyLine >= 1) ? (opts.stickyLine | 0) : 0;
             const resumeTarget = (!stickyWanted && opts && opts.resumeAt > 0 && opts.resumeAt < DocumentModel.blocks.length)
                 ? (opts.resumeAt | 0) : 0;
+            if (opts && opts.resumeAt > 0 && !stickyWanted && !resumeTarget) readerIsAt(0, 0);        // the file is shorter than it was
             // A mode switch wants the line at the very top, where it was in Source.
             // An edit that reloads passes stickyPad: where the line was on screen before.
             const stickyPad = (opts && opts.stickyAtTop) ? 0
@@ -1134,7 +1136,6 @@
                 if (!stickyWanted && !reuseModel) {
                     if (!restoringAtStart) noteFreshDocumentForCaret();
                     _lastCaretLine = 1;
-                    rememberStickyLine(1);
                 }
                 if (!restoringAtStart
                     && !HistoryManager.isRestoring) {

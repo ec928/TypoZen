@@ -36,7 +36,7 @@ refuses unless `bin\` is the committed, tagged release.
 
 **Every build also runs `tests/version-smoke.mjs`:** `Build_TypoZen_NoTest.ps1` after compiling, and `tools/hooks/pre-commit` when `AppVersion` changes. The exe's version, no job done in a second place (`one-path-selftest`), the real-files checks, the worst keys pressed for real, and the real app on a hidden desktop, all at once. 25 seconds, and going over is a failure: make it faster rather than raise the number.
 On a laptop on battery Windows runs windowless programs at about a third of full speed, so
-`version-smoke` and `run-gate` start `tools/Full-Speed.ps1`, which asks for full speed for the
+`version-smoke`, `run-gate` and every real-app test (`app-harness.mjs`) start `tools/Full-Speed.ps1`, which asks for full speed for the
 run's own processes only and changes no setting.
 
 ### The tools a build needs

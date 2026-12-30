@@ -28,6 +28,8 @@
          */
         let _resumeShown = false, _resumeOver = false, _resumeTo = 0;
         function readerMoved(went) {
+            window.__tzCaretGen = (window.__tzCaretGen || 0) + 1;       // a change of view still settling is over too
+            readerMayMove();
             if (!went && !_resumeShown) return;
             _resumeOver = true;
             stopResuming();
@@ -51,7 +53,9 @@
                 if (Date.now() < _externalFindActiveUntil) return;
                 if (tabCaretOvertaken()) return;       // already typing: the view is at the caret
                 // Nor in the last document, which stays up until this one has come.
-                if ((window.__shownGen || 0) !== (window.__docGen || 0) || resumeAt >= DocumentModel.blocks.length) {
+                const here = (window.__shownGen || 0) === (window.__docGen || 0) && !window._isFetching && DocumentModel.blocks.length > 0;
+                if (here && resumeAt >= DocumentModel.blocks.length) { _resumeTo = 0; return; }      // the file is shorter than it was
+                if (!here) {
                     if (++tries < 12) { _resumeAtTimer = setTimeout(attempt, 400); }
                     return;
                 }
@@ -140,7 +144,7 @@
                     // ZenSeek / Phase 6: Run find, jump to match N.
                     // DO NOT open the sidebar or switch tabs. Let the user read.
                     window.__tzExternalSearchActive = true;
-                    if (typeof window.switchTab === 'function') window.switchTab('none');
+                    window.switchTab('none');
                     const sb = document.getElementById('sidebar');
                     if (sb) sb.classList.add('collapsed');
                     postMsg('sidebar_state:0');
@@ -149,7 +153,7 @@
                     if (side) side.value = query;
                     const fi = document.getElementById('findInput');
                     if (fi) fi.value = query;
-                    if (typeof window.rememberSearchQuery === 'function') window.rememberSearchQuery(query);
+                    window.rememberSearchQuery(query);
                     hideFindBarChrome();
 
                     runFind(query, false, { navigate: false });
@@ -244,7 +248,7 @@
                 // here, so the crash-recovery copy of the document went stale the moment
                 // you switched to Source.
                 window.__tzLastUserEditAt = Date.now();
-                rememberStickyFromSourceIfFocused();
+                readerMayMove(true);
                 resizeSourceEditor();
                 // Defer full Markdown block parsing until Preview / save / marks need it;
                 // parsing thousands of lines on every keypress made huge code files sluggish.
@@ -261,23 +265,10 @@
                 scheduleSpellCheck();
                 searchAgainSoon();
             });
-            sourceEditor.addEventListener('keyup', function () {
-                rememberStickyFromSourceIfFocused();
-            });
-            sourceEditor.addEventListener('click', function () {
-                rememberStickyFromSourceIfFocused();
-            });
-            sourceEditor.addEventListener('mouseup', function () {
-                rememberStickyFromSourceIfFocused();
-            });
-            // Scroll without caret move: freeze sticky to viewport so Source→Preview
-            // does not land on a stale caret line hundreds of rows away.
             let _srcOutlineScrollTimer = null;
             sourceEditor.addEventListener('scroll', function () {
                 if (state.mode !== 'source') return;
-                const viewLine = hardLineFromSourceScrollTop();
-                if (viewLine >= 1) rememberStickyLine(viewLine);
-                if (!_srcOutlineScrollTimer && typeof syncOutlineSelection === 'function') {
+                if (!_srcOutlineScrollTimer) {
                     _srcOutlineScrollTimer = setTimeout(function () {
                         _srcOutlineScrollTimer = null;
                         if (state.mode === 'source') syncOutlineSelection(false, true);
@@ -339,6 +330,7 @@
                 const dropView = function (e) {
                     _heldView = null; noteViewSoon();
                     if (!e.ctrlKey && !e.altKey && !e.metaKey) readerMoved();       // Ctrl+Tab is no move in this document
+                    else if (e.type !== 'wheel' && !/^(Control|Alt|Meta|Tab)$/.test(e.key)) readerMayMove();      // Ctrl+End is
                 };
                 ['wheel', 'keydown', 'pointerdown', 'touchstart'].forEach(function (ev) {
                     window.addEventListener(ev, dropView, { capture: true, passive: true });
@@ -389,7 +381,7 @@
                 // own answer.
                 if (e.target && e.target.closest && e.target.closest('#selPop')) return;
                 // A right-click that opens TypoZen's menu does not also raise the popup.
-                if (e.button === 2 && typeof window.tzFormatMenuOwnsRightClick === 'function'
+                if (e.button === 2
                     && window.tzFormatMenuOwnsRightClick(e.target)) return;
                 // The pointer is the anchor in Source, where the selection has no
                 // rectangle of its own. Preview ignores it and uses the range's box.
@@ -413,21 +405,17 @@
                 if (selPopHoldsResult()) return;
                 hideSelPop();
             });
-            // Preview scroll must update sticky from the viewport, or Preview→Source
-            // restores an old caret far from what was on screen.
             if (mainContainer) {
                 mainContainer.addEventListener('scroll', function () {
                     if (state.mode !== 'source') scheduleSpellCheck();
-                    if (window.getProgScrollUntil && Date.now() <= window.getProgScrollUntil()) return;
-                    rememberStickyFromPreviewScroll();
+                    if (state.mode !== 'source') noteReadingPlace();
                 }, { passive: true });
             }
             if (editor) {
                 editor.addEventListener('scroll', reportBookPosition, { passive: true });
                 editor.addEventListener('scroll', refreshMarkState, { passive: true });
                 editor.addEventListener('scroll', function () {
-                    if (window.getProgScrollUntil && Date.now() <= window.getProgScrollUntil()) return;
-                    rememberStickyFromPreviewScroll();
+                    if (state.mode !== 'source') noteReadingPlace();
                 }, { passive: true });
 
                 // Selecting text near a page edge must not turn the page.
@@ -740,12 +728,13 @@
          * Another document is on the page: from here what the page says is about this one. Not from doc_gen: the
          * host announces the next document's number while the last is still up.
          */
-        function documentArrived() {
+        function documentArrived(at) {
             window.__tzPaintGen = (window.__tzPaintGen || 0) + 1;
             window.__shownGen = window.__docGen || 0;
+            documentComingUp();
             window._isFetching = false;             // one still being read was given up for this: its keys were held for good
             // Its look is put on before it is, and starts corrections to the last document's place (applySpacing).
-            forgetReadingAnchor();
+            forgetReadingAnchor(at);
             tzForgetImages();
             // Asked about the last document: OK put its line, link or table into this one.
             if (!document.getElementById('linkModal').hidden) closeLinkModal();
@@ -778,11 +767,21 @@
          * reading), or the next is being fetched. What was typed here meanwhile was lost.
          */
         let _held = false;
+        /**
+         * When the document on the page was up: a key pressed before that was not meant for it. Pressed while the page
+         * was busy drawing it, a key waits and comes afterwards, and the letters went into the next file (2026-12-30).
+         */
+        let _upSince = 0;
+        function documentComingUp() {
+            const mine = window.__shownGen;
+            _upSince = Infinity;
+            setTimeout(function () { if (window.__shownGen === mine) _upSince = performance.now(); }, 0);      // once this load lets go of the page
+        }
         window.tzHoldTyping = function (on) { _held = on; };
         function documentOnItsWay() { return _held || !!window._isFetching; }
         ['keydown', 'beforeinput', 'paste', 'cut', 'drop', 'pointerdown', 'click'].forEach(function (type) { window.addEventListener(type, holdTyping, true); });
         function holdTyping(e) {
-            if (!documentOnItsWay()) return;
+            if (!documentOnItsWay() && e.timeStamp >= _upSince) return;
             if (/^(pointer|click)/.test(e.type) && !(e.target.closest && e.target.closest('#pdfView'))) return;      // a form's boxes
             if (e.type === 'keydown' && (e.ctrlKey || e.metaKey || e.altKey || /^F\d/.test(e.key))) return;     // the window's
             e.preventDefault();
@@ -910,32 +909,32 @@
                 if (window.tzPrintLayout) window.tzPrintLayout.setWanted(text === '1');
             },
             'pdf_theme_colours:': function (text) {
-                if (typeof window.tzPdfSetThemed === 'function') window.tzPdfSetThemed(text === '1');
+                window.tzPdfSetThemed(text === '1');
             },
             'pdf_edit_mode:': function (text) {
                 // Edit > Annotate PDF (10-pdf.js).
-                if (typeof window.tzPdfEditMode === 'function') window.tzPdfEditMode(text);
+                window.tzPdfEditMode(text);
             },
             'pdf_saved:': function (text) {
-                if (typeof window.tzPdfSaved === 'function') window.tzPdfSaved(text);
+                window.tzPdfSaved(text);
             },
             'pdf_ocr:': function (text) {
                 // Settings > Read text in scanned PDF pages (10-pdf.js).
-                if (typeof window.tzPdfSetOcr === 'function') window.tzPdfSetOcr(text === '1');
+                window.tzPdfSetOcr(text === '1');
             },
             'pdf_export_ask:': function (text) {
                 // File > Save Pages as Images / Save All Images in PDF (10-pdf.js).
-                if (typeof window.tzPdfExportAsk === 'function') window.tzPdfExportAsk(text);
+                window.tzPdfExportAsk(text);
             },
             'pdf_export_run:': function (text) {
-                if (typeof window.tzPdfExportRun === 'function') window.tzPdfExportRun(text);
+                window.tzPdfExportRun(text);
             },
             'pdf_export_cancel:': function (text) {
-                if (typeof window.tzPdfExportCancel === 'function') window.tzPdfExportCancel(text);
+                window.tzPdfExportCancel(text);
             },
             'pdf_zoom:': function (text) {
                 // Zoom on a PDF scales the PDF, not the page (host ZoomBy).
-                if (typeof window.tzPdfZoom === 'function') window.tzPdfZoom(text);
+                window.tzPdfZoom(text);
             },
             'load_pdf:': function (text) {
                 // A PDF, read here by PDF.js (10-pdf.js).
@@ -991,7 +990,7 @@
             },
             'spell_suggestions:': function (text) {
                 // Suggestions for the one underlined word the reader selected.
-                if (typeof window.applySpellSuggestions === 'function') window.applySpellSuggestions(text);
+                window.applySpellSuggestions(text);
             },
             'marks_load:': function (text) {
                 // This document's stored marks. Deferred a beat: the host sends it in the
@@ -1120,11 +1119,17 @@
         }
 
         if (window.chrome && window.chrome.webview) {
-            window.chrome.webview.addEventListener('message', (event) => {
-                const msg = event.data;
-                if (!msg) return;
+            const take = function (msg) {
                 const run = entryFor(HOST_MESSAGES, msg);
                 if (run) run(msg.slice(msg.indexOf(':') + 1));
+                else window.tzLogException('a message from the window', new Error('nothing takes ' + msg.slice(0, 40)));
+            };
+            // Said before the later parts of the page are in: they wait. The read bar's settings came then, and were dropped unseen.
+            let early = [];
+            const allIn = function () { const said = early; early = null; said.forEach(function (msg) { try { take(msg); } catch (e) { window.tzLogException('a message from the window', e); } }); };
+            if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', allIn); else allIn();
+            window.chrome.webview.addEventListener('message', (event) => {
+                if (event.data) { if (early) early.push(event.data); else take(event.data); }
             });
         }
 
@@ -1275,13 +1280,8 @@
          * things by hand: relayout for the new stride, retire the page count, and seek back
          * to the block that was on screen.
          *
-         * Reads the page rather than _readingAnchor, which is the opposite way round from
-         * the column-switch path, and deliberately. That variable is a memory of where the
-         * reader was when the layout last changed under them; it is not refreshed by every
-         * page turn, so after a few turns it names a page they left long ago. A spacing
-         * change is different -- the reader is looking at the text at this moment, and the
-         * DOM is the only thing that knows which text that is. Trusting the remembered
-         * value here threw the reader back to wherever the last relayout had put them.
+         * Reads the words on the page, not lineBeingRead(): a page can open in the middle of
+         * a long paragraph, and going by the paragraph went back to where it begins.
          *
          * The one exception is the text the previous spacing change anchored on, and only
          * while it is still on screen. A seek lands on the page holding that text, which
@@ -1665,7 +1665,7 @@
                 if (!editor) return '';
                 if (!DocumentModel.blocks) return '';
                 const n = DocumentModel.blocks.length;
-                if (editor.querySelectorAll('.block').length >= n) return '';   // already whole
+                if (editor.querySelectorAll('.block').length >= n) return 'ok:whole';
                 if (n > PRINT_MAX_BLOCKS) return 'too-large:' + n;
                 const copy = document.createElement('div');
                 for (const a of Array.from(editor.attributes)) {
@@ -1726,7 +1726,7 @@
                 toggleReading();
             },
             'read_bar:': function (cmd) {
-                if (typeof window.setReadBar === 'function') window.setReadBar(cmd.substring(9));
+                window.setReadBar(cmd.substring(9));
             },
             'read_aloud_stop': function () {
                 // The host cannot go on with this reading: another page is on screen, or the voice failed.
@@ -1744,41 +1744,41 @@
             },
             'narrate:': function (cmd) {
                 // The sidecar is up; the page that asked does the rest.
-                if (typeof window.startQwenNarration === 'function' && _narrStarting) {
+                if (_narrStarting) {
                     window.startQwenNarration(cmd.substring(8));
                 }
             },
             'narrator_settings:': function (cmd) {
                 // Voice, style, speed and this book's cast, from Narrator Manager.
-                if (typeof window.setNarratorSettings === 'function') window.setNarratorSettings(cmd.substring(18));
+                window.setNarratorSettings(cmd.substring(18));
             },
             'narrate_warm:': function (cmd) {
                 // The narrator was started ahead of use: render the passage on screen.
-                if (typeof window.warmNarration === 'function') window.warmNarration(cmd.substring(13));
+                window.warmNarration(cmd.substring(13));
             },
             'narration_stop': function () {
                 // Clear Stored Data is about to delete the audio and stop the narrator.
-                if (typeof window.stopNarration === 'function') window.stopNarration();
+                window.stopNarration();
             },
             'narrator_cast_scan': function () {
                 // Narrator Manager asks who speaks in this book; the answer goes back as
                 // host_narrator_cast.
-                if (typeof window.narrationCastScan === 'function') window.narrationCastScan();
+                window.narrationCastScan();
             },
             'narrator_cast_gemini': function () {
                 // Narrator Manager asks for dialogue excerpts for Gemini Script Director.
-                if (typeof window.narrationGeminiPayload === 'function') window.narrationGeminiPayload();
+                window.narrationGeminiPayload();
             },
             'narrator_chapter_info': function () {
                 // Narrator Manager asks for the current chapter's block range and dialogue count.
-                if (typeof window.narrationChapterInfo === 'function') window.narrationChapterInfo();
+                window.narrationChapterInfo();
             },
             'narrator_script_done': function () {
-                if (typeof window.narratorScriptDone === 'function') window.narratorScriptDone();
+                window.narratorScriptDone();
             },
             'narrator_script_merge:': function (cmd) {
                 // Background chapter script arrived; merge into _narrCastScript without interrupting playback.
-                if (typeof window.mergeNarratorScript === 'function') window.mergeNarratorScript(cmd.substring(22));
+                window.mergeNarratorScript(cmd.substring(22));
             },
             'narrator_trial:': function (cmd) {
                 // Narrator Manager' Try it; answers come back as host_narrator_trial.
@@ -1809,16 +1809,14 @@
             'kokoro_extension:': function (cmd) {
                 // Where the installed speech engine lives, or "none". The page loads
                 // nothing until this says there is something to load.
-                if (typeof window.setKokoroExtension === 'function') {
-                    window.setKokoroExtension(cmd.substring(17));
-                }
+                window.setKokoroExtension(cmd.substring(17));
             },
             'kokoro_voice:': function (cmd) {
                 const voicePayload = cmd.substring(13);
                 const parts = voicePayload.split(":");
                 const voice = parts[0];
                 const friendly = parts.length > 1 ? parts.slice(1).join(":") : "";
-                if (typeof window.setKokoroVoice === 'function') window.setKokoroVoice(voice, friendly);
+                window.setKokoroVoice(voice, friendly);
             },
             'kokoro_sample:': function (cmd) {
                 const payload = cmd.substring(14);
@@ -1830,12 +1828,12 @@
                         const voiceId = payload.substring(idx1 + 1, idx2);
                         const text = payload.substring(idx2 + 1);
                         const speed = parseFloat(speedStr) || 1.0;
-                        if (typeof window.playKokoroSample === 'function') window.playKokoroSample(text, voiceId, speed);
+                        window.playKokoroSample(text, voiceId, speed);
                     }
                 }
             },
             'stop_at_chapter:': function (cmd) {
-                if (typeof window.setStopAtChapter === 'function') window.setStopAtChapter(cmd.endsWith("on"));
+                window.setStopAtChapter(cmd.endsWith("on"));
             },
             'wordwrap_on': function () { document.body.classList.remove("nowrap"); },
             'wordwrap_off': function () { document.body.classList.add("nowrap"); },
@@ -1916,7 +1914,7 @@
                 }
                 const change = {};
                 if (which === 'mode') {
-                    if (window.tzPdfActive && typeof window.tzClosePdf === 'function') {
+                    if (window.tzPdfActive) {
                         window.tzClosePdf();
                     }
                     if (DocumentModel.kind === 'epub' && value !== 'reader') {
@@ -1958,8 +1956,7 @@
             'set_column_mode:': function (cmd) {
                 const twoCol = cmd.substring(16) === "2";
                 
-                const _anchorBlock = Math.max(0, lineBeingRead()), stickyLine = modelBlockStartLine(_anchorBlock);
-                _readingAnchor = _anchorBlock;
+                const _anchorBlock = holdReadingPlace(), stickyLine = modelBlockStartLine(_anchorBlock);
 
                 // Remember where the layout being left was sitting, and decide whether the
                 // one being entered can simply be put back exactly as it was.
@@ -2003,10 +2000,10 @@
                             const md = DocumentModel.toMarkdown();
                             loadMarkdownContent(md, _pagedTarget
                                 ? { deferPaint: true }
-                                : { deferPaint: true, stickyLine: stickyLine });
+                                : { deferPaint: true, stickyLine: stickyLine, stickyAtTop: true });
                             HistoryManager.isRestoring = restoreHistory;
                         } else if (!_pagedTarget) {
-                            laterHere(function () { restoreStickyDocumentLine(stickyLine); }, null, 'drawn');
+                            laterHere(function () { restoreStickyDocumentLine(stickyLine, false, 0); }, null, 'caret');
                         }
                     }
                 }
@@ -2053,11 +2050,8 @@
                 // ahead of the view won: Source showing line 1 with the caret on line 4000
                 // opened Preview at line 4000 (2026-09-27). The caret goes across separately, to
                 // the character it was at (holdViewCaret, 04e-view-caret.js).
-                let stickyLine = 1;
-                stickyLine = state.mode === 'source'
-                    ? hardLineFromSourceScrollTop() : hardLineFromPreviewViewport();
-                stickyLine = Math.max(1, stickyLine | 0);
-                rememberStickyLine(stickyLine);
+                holdReadingPlace();
+                let stickyLine = Math.max(1, lineOfFileBeingRead());
 
                 if (state.mode === 'wysiwyg' && !directToSource) {
                     setLayout({ mode: 'reader' });
@@ -2078,7 +2072,6 @@
                     const md = getMarkdownContent();
                     const total = countHardLines(md);
                     if (stickyLine > total) stickyLine = Math.max(1, total);
-                    rememberStickyLine(stickyLine);
                     holdViewCaret(takeViewCaret(md, caretPts), md, stickyLine);
                     sourceEditor.value = md;
                     // Keep undo stack: mode switch must not wipe history. Align stack top
@@ -2170,8 +2163,7 @@
                 if (liveQ) {
                     runFind(liveQ, true, { navigate: false });
                     // Keep 1/N near the reading position (do not leave match 0 after mode switch).
-                    if (typeof syncSearchIndexToLocation === 'function'
-                        && !window.__tzExternalSearchActive) {
+                    if (!window.__tzExternalSearchActive) {
                         syncSearchIndexToLocation();
                     }
                     if (isFindBarOpen()) focusFindInput();
@@ -2251,7 +2243,7 @@
                 openGoToPageDialog();
             },
             'goto_chapter': function () {
-                if (typeof _currentChapterBi === 'number' && _currentChapterBi >= 0) {
+                if (_currentChapterBi >= 0) {
                     captureReturnJump();
                     goToReadingBlock(_currentChapterBi);
                 }
@@ -2274,32 +2266,22 @@
                 const searchPane = document.getElementById('tab-search');
                 const showingSearch = searchPane && searchPane.classList.contains('active');
                 if (sidebar.classList.contains('collapsed') || !showingSearch) {
-                    let savedSticky = (_stickyLineCache | 0);
-                    if (state.mode === 'wysiwyg') {
-                        const liveCaret = getCaretLineNumber();
-                        if (liveCaret >= 1) savedSticky = liveCaret;
-                    }
                     if (window.markProgrammaticScroll) window.markProgrammaticScroll(800);
                     setSidebarCollapsed(false);
                     postSidebarState();
-                    if (savedSticky !== null && savedSticky >= 1) {
-                        rememberStickyLine(savedSticky);
-                    }
-                    if (typeof switchTab === 'function') switchTab('search');
+                    switchTab('search');
                     wireSidebarSearch();
                     // Seed from the selection, else restore the last Search query.
                     const input = document.getElementById('sidebarSearchInput');
                     if (input) {
                         input.value = selectionAsQuery() || input.value;
                         if (!String(input.value || '').trim()
-                            && typeof _lastSearchQuery === 'string' && _lastSearchQuery) {
+                            && _lastSearchQuery) {
                             input.value = _lastSearchQuery;
                         }
                         if (input.value) {
                             runFind(input.value, true, { navigate: false });
-                            if (typeof syncSearchIndexToLocation === 'function') {
-                                if (!window.__tzExternalSearchActive) syncSearchIndexToLocation();
-                            }
+                            if (!window.__tzExternalSearchActive) syncSearchIndexToLocation();
                         }
                         updateSidebarSearchCount();
                         updateSearchSidebar();
@@ -2311,20 +2293,16 @@
                         armSidebarSearchIdle();
                     }
                 } else {
-                    const savedStickyClose = (_stickyLineCache | 0);
                     if (window.markProgrammaticScroll) window.markProgrammaticScroll(800);
                     setSidebarCollapsed(true);
                     postSidebarState();
-                    if (savedStickyClose !== null && savedStickyClose >= 1) {
-                        rememberStickyLine(savedStickyClose);
-                    }
                     cancelSidebarSearchIdle();
                     const input = document.getElementById('sidebarSearchInput');
                     if (input) input.value = '';
                     runFind('', false, { navigate: false });
                     updateSidebarSearchCount();
                     updateSearchSidebar();
-                    if (typeof commitSearchFocus === 'function') commitSearchFocus();
+                    commitSearchFocus();
                 }
                 scheduleSavePreferences();
                 viewFlagsChanged();
@@ -2347,7 +2325,7 @@
                 if (state.typewriterMode) handleCommand('toggle_typewriter');
                 if (sidebar && !sidebar.classList.contains('collapsed') && !_sidebarEdgeOnly) handleCommand('toggle_sidebar');
                 handleCommand('set_font_family:');
-                if (typeof window.tzPdfViewDefaults === 'function') window.tzPdfViewDefaults();
+                window.tzPdfViewDefaults();
             },
             'toggle_focus': function () {
                 state.focusMode = !state.focusMode;
@@ -2374,7 +2352,7 @@
                 // key filter for the same key; toggling made a working F1 look dead.
                 closeTzOverlay('aboutModal');
                 closeTzOverlay('narrHelpModal');
-                if (typeof window.tzResetHelpFilter === 'function') window.tzResetHelpFilter();
+                window.tzResetHelpFilter();
                 if (!isTzOverlayOpen('helpModal'))
                     openTzOverlay('helpModal', 'helpClose', 'helpOk');
                 keyboardTo(document.getElementById('helpFilter'));
@@ -2492,6 +2470,7 @@
         function handleCommand(cmd) {
             const run = entryFor(PAGE_COMMANDS, cmd);
             if (run) run(cmd);
+            else window.tzLogException('a command', new Error('nothing does ' + String(cmd).slice(0, 40)));
         }
 
         // Table size picker: 10 columns × 8 data-rows (Notepad-style hover grid)

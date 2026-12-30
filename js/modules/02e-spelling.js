@@ -71,7 +71,7 @@
             return true;
         }
         function isCodeDocument() {
-            return !!(state.docExt && typeof window.codeLanguageForPath === 'function'
+            return !!(state.docExt
                 && window.codeLanguageForPath('x.' + state.docExt));
         }
         window.spellingEnabledHere = spellingEnabledHere;
