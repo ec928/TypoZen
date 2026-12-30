@@ -192,22 +192,9 @@
             const p2r = scanned.plainToRaw;
             const len = plain.length;
             const marks = new Array(len);
-            for (let i = 0; i < len; i++) marks[i] = { bold: false, italic: false, strike: false };
-            for (let sIdx = 0; sIdx < scanned.spans.length; sIdx++) {
-                const s = scanned.spans[sIdx];
-                const isBold = s.kind === 'bold' || s.kind === 'bolditalic';
-                const isItalic = s.kind === 'italic' || s.kind === 'bolditalic';
-                const isStrike = s.kind === 'strike';
-                if (!isBold && !isItalic && !isStrike) continue;
-                for (let i = 0; i < len; i++) {
-                    const r = p2r[i];
-                    if (r >= s.openEnd && r < s.closeStart) {
-                        if (isBold) marks[i].bold = true;
-                        if (isItalic) marks[i].italic = true;
-                        if (isStrike) marks[i].strike = true;
-                    }
-                }
-            }
+            const on = new Uint8Array(body.length), bits = { bold: 1, italic: 2, bolditalic: 3, strike: 4 };
+            scanned.spans.forEach(function (s) { if (bits[s.kind]) for (let k = s.openEnd; k < s.closeStart; k++) on[k] |= bits[s.kind]; });
+            for (let i = 0; i < len; i++) { const b = on[p2r[i]]; marks[i] = { bold: !!(b & 1), italic: !!(b & 2), strike: !!(b & 4) }; }
             for (let i = 0; i < len; i++) {
                 if (TZ_NO_LETTER.test(plain.charAt(i))) {
                     marks[i] = { bold: false, italic: false, strike: false };

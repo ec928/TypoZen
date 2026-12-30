@@ -61,7 +61,6 @@
                 if (sourceEditor) {
                     sourceEditor.value = content;
                     sourceEditor.setSelectionRange(0, 0);
-                    sourceEditor.scrollTop = 0;
                 }
                 // Force Source mode so the user sees the full text immediately.
                 // Also apply view_set so host Mode chrome and state.mode stay aligned —

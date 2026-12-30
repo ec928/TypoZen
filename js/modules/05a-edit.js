@@ -340,13 +340,45 @@
             return box && box.height ? box : null;
         }
 
+        /** The rows of a line as drawn, in the order they are read: a line that runs on in the next column goes on there. */
+        function rowsOf(el) {
+            const rows = [], tw = document.createTreeWalker(el, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT), of = document.createRange();
+            for (let n = tw.nextNode(); n; n = tw.nextNode()) {
+                if (n.nodeType === 1 && !/^(IMG|BR)$/.test(n.nodeName)) continue;       // the words and pictures, not the boxes round them
+                of.selectNode(n);
+                for (const r of of.getClientRects()) {
+                    if (!r.height) continue;
+                    const last = rows[rows.length - 1];
+                    if (last && Math.min(last.bottom, r.bottom) - Math.max(last.top, r.top) > Math.min(last.bottom - last.top, r.height) / 2 && r.left >= last.left - 1) {
+                        last.top = Math.min(last.top, r.top); last.bottom = Math.max(last.bottom, r.bottom); last.right = Math.max(last.right, r.right);
+                    } else rows.push({ top: r.top, bottom: r.bottom, left: r.left, right: r.right });
+                }
+            }
+            return rows;
+        }
+        /** Which of `rows` a place is in; -1: none. */
+        function rowAt(rows, node, offset) {
+            const at = caretBox(node, offset), mid = at && (at.top + at.bottom) / 2;
+            return at ? rows.findIndex(function (r) { return mid >= r.top && mid <= r.bottom && at.left >= r.left - 2 && at.left <= r.right + 2; }) : -1;
+        }
         /** Is a place on the last (or first) row of what an element shows: a line, a cell? */
         function onEdgeRow(el, node, offset, down) {
-            const all = document.createRange();
-            all.selectNodeContents(el);
-            const rows = Array.prototype.filter.call(all.getClientRects(), function (r) { return r.height > 0; });
-            const at = caretBox(node, offset), mid = at && (at.top + at.bottom) / 2;
-            return !rows.length || !at || rows.every(function (r) { return down ? mid >= r.top : mid <= r.bottom; });
+            const rows = rowsOf(el), i = rowAt(rows, node, offset);
+            return i < 0 || i === (down ? rows.length - 1 : 0);
+        }
+        /** The place in a row of `el` nearest to `x`: first (`false`), last (`true`), or row index `n`. By halves, and wherever it is: a page not on screen has rows too. */
+        function pointInRow(el, last, x) {
+            const rows = rowsOf(el), want = typeof last === 'number' ? last : (last ? rows.length - 1 : 0), len = (el.textContent || '').length;
+            if (!rows.length) return pointForOffset(el, last ? len : 0);
+            const before = function (o) {
+                const p = pointForOffset(el, o), i = rowAt(rows, p.node, p.offset), at = caretBox(p.node, p.offset);
+                if (!at) return i >= 0 && i < want;
+                return i !== want ? i >= 0 && i < want : at.left < x;
+            };
+            let lo = 0, hi = len;
+            while (lo < hi) { const m = (lo + hi) >> 1; if (before(m)) lo = m + 1; else hi = m; }
+            const x0 = function (o) { const p = pointForOffset(el, o), b = caretBox(p.node, p.offset); return b && rowAt(rows, p.node, p.offset) === want ? Math.abs(b.left - x) : 1e9; };
+            return pointForOffset(el, lo > 0 && x0(lo - 1) < x0(lo) ? lo - 1 : lo);
         }
 
         // ---- A line taken apart, off the page ------------------------------------------
@@ -438,17 +470,28 @@
             const out = { text: text, html: '' };
             if (!text || !sel.rangeCount || sel.isCollapsed) return out;
             const range = sel.getRangeAt(0);
-            // The HTML can only carry what is mounted: none rather than a part of the file.
+            // Unmounted lines (long or paginated documents): render from the Markdown text, up to 10,000 blocks.
             const spec = multiLineSelection();
-            if (selectionIsWholeEditor(range) && (DocumentModel.virtEnabled || pageWindowingActive())) return out;
-            if (spec) for (let i = spec.fromIdx; i <= spec.toIdx; i++) if (!lineOnPage(i)) return out;
+            let unmounted = selectionIsWholeEditor(range) && (DocumentModel.virtEnabled || pageWindowingActive());
+            if (!unmounted && spec) {
+                for (let i = spec.fromIdx; i <= spec.toIdx; i++) if (!lineOnPage(i)) { unmounted = true; break; }
+            }
+            let raws = null;
+            if (unmounted) {
+                raws = splitMarkdownToBlockRaws(text);
+                if (raws.length > 10000) return out;
+            }
             const holder = document.createElement('div');
             // TypoZen's own: paste takes the text, which keeps the Markdown.
             holder.setAttribute('data-source', 'typozen');
-            // Part of a code block: without its <pre>, Word and mail run the lines together.
-            const within = range.commonAncestorContainer;
-            const pre = (within.nodeType === 1 ? within : within.parentElement).closest('#editor pre');
-            (pre ? holder.appendChild(document.createElement('pre')) : holder).appendChild(range.cloneContents());
+            if (raws) {
+                for (let i = 0; i < raws.length; i++) holder.appendChild(createPreviewBlockEl(raws[i]));
+            } else {
+                // Part of a code block: without its <pre>, Word and mail run the lines together.
+                const within = range.commonAncestorContainer;
+                const pre = (within.nodeType === 1 ? within : within.parentElement).closest('#editor pre');
+                (pre ? holder.appendChild(document.createElement('pre')) : holder).appendChild(range.cloneContents());
+            }
             showSpacesInHtml(holder);
             out.html = holder.outerHTML;
             return out;

@@ -45,7 +45,7 @@ namespace TypoZen
         /// with it when the template is prepared for navigation, so a bump here reaches
         /// the file properties and the UI together. Nothing else may hold a copy.
         /// </remarks>
-        internal const string AppVersion = "0.41.9";
+        internal const string AppVersion = "0.41.10";
 
         /// <summary>
         /// Where "Report a problem or suggest a feature" in About goes.
@@ -719,6 +719,11 @@ namespace TypoZen
         private string _loadedEnginePath = "";
         private int _loadedEngineContentLen = -1;
         private int _loadedEngineContentHash = 0;
+        // Engine document sent to the page, awaiting load_done confirmation.
+        private int _sentEngineTabId = -1;
+        private string _sentEnginePath = "";
+        private int _sentEngineContentLen = -1;
+        private int _sentEngineContentHash = 0;
         private string _initialFileToOpen = null;
         private LaunchRequest _pendingLaunch;
         private int _launchHintPasses = 0;
@@ -9210,18 +9215,34 @@ namespace TypoZen
             return true;
         }
 
-        private void RememberEnginePageLoad(DocTab tab, string content)
+        private void RememberEnginePageSent(DocTab tab, string content)
         {
             if (tab == null)
             {
-                _loadedEngineTabId = -1;
+                _sentEngineTabId = -1;
+                _sentEnginePath = "";
+                _sentEngineContentLen = -1;
+                _sentEngineContentHash = 0;
                 return;
             }
             content = content ?? "";
-            _loadedEngineTabId = tab.Id;
-            _loadedEnginePath = tab.FilePath ?? "";
-            _loadedEngineContentLen = content.Length;
-            _loadedEngineContentHash = ContentFingerprint(content);
+            _sentEngineTabId = tab.Id;
+            _sentEnginePath = tab.FilePath ?? "";
+            _sentEngineContentLen = content.Length;
+            _sentEngineContentHash = ContentFingerprint(content);
+        }
+
+        private void ConfirmEnginePageLoad()
+        {
+            if (_sentEngineTabId < 0) return;
+            _loadedEngineTabId = _sentEngineTabId;
+            _loadedEnginePath = _sentEnginePath;
+            _loadedEngineContentLen = _sentEngineContentLen;
+            _loadedEngineContentHash = _sentEngineContentHash;
+            _sentEngineTabId = -1;
+            _sentEnginePath = "";
+            _sentEngineContentLen = -1;
+            _sentEngineContentHash = 0;
         }
 
         private void InvalidateEnginePageLoad()
@@ -9230,6 +9251,10 @@ namespace TypoZen
             _loadedEnginePath = "";
             _loadedEngineContentLen = -1;
             _loadedEngineContentHash = 0;
+            _sentEngineTabId = -1;
+            _sentEnginePath = "";
+            _sentEngineContentLen = -1;
+            _sentEngineContentHash = 0;
         }
 
         /// <summary>
@@ -9404,7 +9429,7 @@ namespace TypoZen
         }
 
         /// <summary>Save a pasted picture beside the document (or pending, if untitled) and insert it.</summary>
-        private void PasteImageBytes(byte[] bytes, string ext)
+        private void PasteImageBytes(byte[] bytes, string ext, int reqNum = 0)
         {
             // An untitled document has nowhere to keep images yet. They wait in a
             // pending folder and move beside the document at its first save
@@ -9413,7 +9438,7 @@ namespace TypoZen
             string rel = string.IsNullOrEmpty(_currentFilePath)
                 ? SavePendingImage(bytes, ext)
                 : SaveImageBesideDocument(bytes, ext);
-            if (!string.IsNullOrEmpty(rel)) SendMsg("insert_image:" + rel);
+            SendMsg("insert_image:" + reqNum + ":" + (rel ?? ""));
         }
 
         // Host↔editor document pull. Keep timeouts SHORT — long PushFrame freezes Close.

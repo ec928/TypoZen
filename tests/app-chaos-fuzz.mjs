@@ -137,6 +137,7 @@ async function randomUse() {
     const word = { name: 'word', last: 'Commerce', part: 'word', path: path.join(appDir, 'tests', 'Ed Chan - CV (programme).docx'), find: 'the', layouts: [] };
     const book = { name: 'book', last: 'END OF THE PROJECT', part: 'window', path: path.join(appDir, 'tests', 'alices-adventures-in-wonderland3.epub'), find: 'rabbit', layouts: ['page', 'pages'] };
     const pdf = { name: 'pdf', part: 'pdf', path: path.join(appDir, 'tests', 'pdf-sample.pdf') };
+    const pic = { name: 'pic', part: 'window', path: path.join(appDir, 'tests', 'native-sample.png') };
     // Long enough to be fetched, and always unsaved: gone through at once, it must still be both.
     const draft = { name: 'draft', last: 'Draft 1999 ', part: 'type', path: profileFile('use-draft.md'), find: 'heron', layouts: ['scroll', 'page', 'pages'], text: lines(2000, i => 'Draft ' + i + ' ' + words[i % 8] + ' and some more words, for a file that is long.\n') };
     const tabs = [note, code, word, book, draft];
@@ -236,7 +237,7 @@ async function randomUse() {
             await leaving();
             for (let n = 2 + int(4); n > 0; n--) {
                 if (int(5) === 0) { log.push('at once full screen'); await ed.evaluate(() => postMsg('debug_menu:click:mFullscreen')); full = !full; }
-                const to = pick([...tabs, pdf].filter(t => t !== at && (n > 1 || t !== pdf)));
+                const to = pick([...tabs, pdf, pic].filter(t => t !== at && (n > 1 || (t !== pdf && t !== pic))));
                 // Typed as the next one comes: it stays in the note, or nothing takes it. Never the next one.
                 const typing = at === note && int(2) === 0;
                 if (typing) await ed.evaluate(() => { keyboardToText(); placeCaret({ line: isPaginatedLayout() ? lineBeingRead() : Math.max(0, topLineOnScreen()) + 3, offset: 0 }); });      // a line in view, also once the page has settled: nothing moves
@@ -507,6 +508,23 @@ try {
     await openFile(app, notePath);
     const noteBack = await until(() => app.eval(() => (document.getElementById('editor').innerText || sourceEditor.value || '').includes('Chaos Note')), 8000);
     ok(noteBack, 'switching back to document after Privacy Mode off succeeds');
+
+    // Fault 1: switching from a small file to a >96 KB file, then a picture tab, then back must show the >96 KB file's own text.
+    const bigPath = profileFile('fault1-big-' + seed + '.md');
+    const bigLines = Array.from({ length: 1800 }, (_, i) => 'BigLine ' + i + ' filler words to exceed 96 KB threshold easily in TypoZen.');
+    bigLines.push('BIG-SENTINEL-END-' + seed);
+    fs.writeFileSync(bigPath, bigLines.join('\n') + '\n', 'utf8');
+    const edF1 = await editorPage(app);
+    await edF1.evaluate((big, img) => {
+        postMsg('open_file_path:' + big);
+        setTimeout(() => postMsg('open_file_path:' + img), 15);
+        setTimeout(() => postMsg('open_file_path:' + big), 60);
+    }, bigPath, path.resolve(appDir, 'tests/native-sample.png'));
+    const f1Ok = await until(() => app.eval((s) => {
+        const md = getMarkdownContent();
+        return window.__shownGen === window.__docGen && !window._isFetching && md.includes('BIG-SENTINEL-END-' + s) && !md.includes('Chaos Note');
+    }, seed), 10000, 80);
+    ok(f1Ok, 'Fault 1: >96 KB file -> picture tab -> back shows big file text (not previous note)');
 
     // ------------------------------------------------------------------ 4b. EXTERNAL DISK CONFLICT
     console.log('\n=== 4b. External disk conflict ===');

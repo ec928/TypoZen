@@ -269,16 +269,13 @@
             if (!container) return;
 
             const cRect = container.getBoundingClientRect();
-            const bRect = block.getBoundingClientRect();
+            const s = window.getSelection();
+            // The caret, not its line: a line can be taller than the window.
+            const q = s && s.rangeCount && s.focusNode && block.contains(s.focusNode) && caretBox(s.focusNode, s.focusOffset) || block.getBoundingClientRect();
             // Pages (2-Col, two-page): the view does not scroll, it turns. A caret on a page
             // not on screen -- after a long paste it is pages on -- turns to that page
             // (Ed, 2026-11-26: the view stayed on the old page).
             if (isPaginatedLayout()) {
-                let q = bRect;
-                const s = window.getSelection();
-                if (s && s.rangeCount && s.focusNode && block.contains(s.focusNode)) {
-                    q = caretBox(s.focusNode, s.focusOffset) || bRect;
-                }
                 // The caret's own page: its paragraph may begin on the one before. Also snap
                 // when Chromium nudged scrollLeft off the page boundary to peek at the next column.
                 const caret = { getBoundingClientRect: function () { return q; } };
@@ -291,10 +288,10 @@
             }
             const margin = 28;   // a little breathing room, not flush against the edge
 
-            if (bRect.bottom > cRect.bottom - margin) {
-                container.scrollTop += bRect.bottom - (cRect.bottom - margin);
-            } else if (bRect.top < cRect.top + margin) {
-                container.scrollTop -= (cRect.top + margin) - bRect.top;
+            if (q.bottom > cRect.bottom - margin) {
+                container.scrollTop += q.bottom - (cRect.bottom - margin);
+            } else if (q.top < cRect.top + margin) {
+                container.scrollTop -= (cRect.top + margin) - q.top;
             }
         }
 

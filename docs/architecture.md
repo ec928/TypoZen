@@ -68,7 +68,7 @@ Every change to the text in Preview takes the same route, in every layout:
 | `editInPlace(block, change)` | `05a-edit.js` | A change made in the page inside one line (a table cell, one word), read back like typing |
 | `placeCaret(at)` | `05a-edit.js` | The caret from `{ line, offset }`, on the element that is on the page now |
 | `EDIT_KEYS` | `05b-keys.js` | The ordered list of key rules, run by one `keydown` and one `beforeinput` listener |
-| `scanInlineMarkdown(raw, opts)`, `parseInline(text)` | `05e-marks.js`, `06-render-epub.js` | Single inline Markdown scanner shared by Preview rendering, caret/offset mapping (`plainRangeToRawOffsets`, `rawIndexOfVisible`), and format toggles (`plainAndMarksFromMarkdown`); no-syntax fast path skips regexes on plain lines and `parseInline` skips offset-array allocation |
+| `scanInlineMarkdown(raw, opts)`, `parseInline(text)` | `05e-marks.js`, `06-render-epub.js` | Single inline Markdown scanner shared by Preview rendering, caret/offset mapping (`plainRangeToRawOffsets`, `rawIndexOfVisible`), and format toggles (`plainAndMarksFromMarkdown`, linear `Uint8Array` bitmask); no-syntax fast path skips regexes on plain lines and `parseInline` skips offset-array allocation |
 
 - **A rule decides text, nothing else.** It is given the caret and the lines and returns the new lines and where the caret goes. It does not write `data-raw`, set a selection, record undo or refresh the word count.
 - **A space on the page is a space** (`white-space: pre-wrap` on a document's lines, in `typozen.css`). Until 0.41.3 a run of spaces, or one at an edge, was drawn with no-break spaces, and about twenty places swapped them back. Each place that did not, or did it for a real no-break space, lost or changed spaces: a new report every month. Only HTML for or from another program has them now (`showSpacesInHtml`, the paste code), and books. `one-path-selftest` refuses them anywhere else, and `key-smoke` types and deletes at every place in lines full of spaces.
@@ -105,7 +105,7 @@ Every kind of document (text, Markdown, book, Word, PDF, picture, HTML) is opene
 | --- | --- | --- |
 | `LoadFileFromPath(path)` | `TypoZen_Documents.cs` | The one way to open, from every menu, link, drop, the Library and Explorer. A file already open is shown, not read again over its edits |
 | `LeaveTab()` | `TypoZen_Documents.cs` | Before anything replaces the document on screen: its text, caret and place are kept. False when the text could not be read, and then nothing moves |
-| `ShowTab(tab)` | `TypoZen_Documents.cs` | Puts a tab on screen: `ShowText`, `ShowBook`, `ShowPdf` or `ShowNative`, and what follows for all of them |
+| `ShowTab(tab)` | `TypoZen_Documents.cs` | Puts a tab on screen: `ShowText`, `ShowBook`, `ShowPdf` or `ShowNative`, and what follows for all of them. `RememberEnginePageSent` records the sent tab; `ConfirmEnginePageLoad` promotes it on `MsgLoadDone` |
 | `SwitchToTab`, `NewTab`, `CloseTabAt`, `RemoveTab` | `TypoZen_Documents.cs` | Leave, choose the next tab, show it. `MayCloseTab` is the one question about unsaved text |
 | `BeginTabOp()`, `EndTabOp()` | `TypoZen_Documents.cs` | Around all of those. A file asked for meanwhile waits, and opens as the last one ends |
 | `ActiveTab()` | `TypoZen_Documents.cs` | The tab in front, or null |

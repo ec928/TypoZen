@@ -892,9 +892,13 @@
             _activeOpenSession = session;
 
             if (p.kind === 'reuse') {
+                if ((window.__shownGen || 0) !== session.gen) {
+                    window.tzLogException('open_tab reuse', new Error('shown gen ' + (window.__shownGen || 0) + ' != ' + session.gen));
+                    postAboutDocument('load_failed:reuse mismatch', session.gen);
+                    return;
+                }
                 window._isFetching = false;
                 window.__docGen = session.gen;
-                window.__shownGen = session.gen;
                 setSourceDocExt(p.ext || '');
                 applyOpenView(p);
                 if ((p.resumeAt | 0) > 0 && p.resumeAt < DocumentModel.blocks.length)
@@ -1086,8 +1090,13 @@
                 tzImageMissing(text);
             },
             'insert_image:': function (text) {
-                // Host saved the image beside the document and gave us a relative path.
-                if (text) insertPicture(text);
+                // Host saved the image beside the document (or could not, with empty path): "<number>:<relative path>".
+                const sep = text.indexOf(':');
+                if (sep < 0) {
+                    window.tzLogException('insert_image', new Error('missing request number: ' + text.slice(0, 40)));
+                    return;
+                }
+                insertPicture(text.slice(sep + 1), parseInt(text.slice(0, sep), 10));
             },
             'paste_text:': function (text) {
                 // Paste as Plain Text (Edit menu, right-click, Ctrl+Shift+V): the words only.

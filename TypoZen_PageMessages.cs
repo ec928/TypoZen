@@ -124,7 +124,11 @@ namespace TypoZen
             if (DocumentMessages.TryGetValue(name, out run))
             {
                 int bar = msg.LastIndexOf("|gen=", StringComparison.Ordinal), gen;
-                if (bar < 0) return;
+                if (bar < 0)
+                {
+                    Fault.Report(new InvalidOperationException("Untagged document message dropped: " + name));
+                    return;
+                }
                 if (int.TryParse(msg.Substring(bar + 5), out gen) && gen == _docGen) run(msg.Substring(0, bar));
                 return;
             }
@@ -722,20 +726,29 @@ namespace TypoZen
 
         private void MsgImagePaste(string msg)
         {
-            // image_paste:<ext>:<base64>
+            // image_paste:<number>:<ext>:<base64>
             // After a save still being written: it takes away the pictures its text does not have.
             DocTab into = ActiveTab();
             if (WaitsItsTurn(new object(), () => { if (ActiveTab() == into) MsgImagePaste(msg); })) return;
+            int reqNum = 0;
             try
             {
                 string body = msg.Substring(12);
-                int sep = body.IndexOf(':');
-                string ext = sep > 0 ? body.Substring(0, sep) : "png";
-                string b64 = sep > 0 ? body.Substring(sep + 1) : "";
-                PasteImageBytes(Convert.FromBase64String(b64), ext);
+                int numSep = body.IndexOf(':');
+                if (numSep <= 0 || !int.TryParse(body.Substring(0, numSep), out reqNum) || reqNum < 0)
+                    throw new FormatException("Malformed image_paste request number.");
+                int extSep = body.IndexOf(':', numSep + 1);
+                if (extSep < 0)
+                    throw new FormatException("Malformed image_paste payload.");
+                string ext = extSep > numSep + 1 ? body.Substring(numSep + 1, extSep - numSep - 1) : "png";
+                string b64 = body.Substring(extSep + 1);
+                if (string.IsNullOrEmpty(b64))
+                    throw new FormatException("Empty image_paste payload.");
+                PasteImageBytes(Convert.FromBase64String(b64), ext, reqNum);
             }
             catch (Exception ex)
             {
+                try { SendMsg("insert_image:" + reqNum + ":"); } catch (Exception fault) { Fault.Report(fault); }
                 ThemedPrompt.Show("Could not save the image: " + ex.Message, "Paste image",
                     WinForms.MessageBoxButtons.OK, WinForms.MessageBoxIcon.Error);
             }
@@ -1070,6 +1083,7 @@ namespace TypoZen
 
         private void MsgLoadDone(string msg)
         {
+            ConfirmEnginePageLoad();
             _awaitingLoadDone = false;
             // Whatever failed before, this tab is loaded now: let it be retried again.
             _restagedBookTabId = -1;
@@ -1095,6 +1109,7 @@ namespace TypoZen
 
         private void MsgLoadFailed(string msg)
         {
+            InvalidateEnginePageLoad();
             _awaitingLoadDone = false;
             // A book's payload is a staged file, and staged files go away.
             //

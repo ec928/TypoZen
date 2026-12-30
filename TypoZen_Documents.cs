@@ -516,7 +516,7 @@ namespace TypoZen
             tab.Kind = DocKind.Engine;
             tab.NativeRole = NativeRole.None;
             StampTabDisk(tab, tab.FilePath, text);
-            if (tab.Id == _loadedEngineTabId) InvalidateEnginePageLoad();
+            if (tab.Id == _loadedEngineTabId || tab.Id == _sentEngineTabId) InvalidateEnginePageLoad();
         }
 
         /// <summary>The same, reading the file. Throws if it cannot be read; callers decide what that means.</summary>
@@ -590,7 +590,7 @@ namespace TypoZen
                 if (kind != DocKind.Engine) ClearStatusFigures();
                 UpdateStatusDisplay();
 
-                // Check BEFORE ShowText, because ShowText calls RememberEnginePageLoad right after
+                // Check BEFORE ShowText, because ShowText calls RememberEnginePageSent right after
                 // queueing the async load_content / fetch_and_load message. Checking after made
                 // every cross-window switch to Markdown reveal the old ePub/document immediately.
                 bool wasAlreadyOnPage = kind == DocKind.Engine && EngineTabAlreadyOnPage(tab, tab.Content ?? "");
@@ -689,7 +689,7 @@ namespace TypoZen
                 _awaitingLoadDone = false;
                 BumpDocGen();
                 SendOpenTab(tab, "new", mode, layout, profile, "", null, false, false, 0);
-                RememberEnginePageLoad(tab, content);
+                RememberEnginePageSent(tab, content);
                 return;
             }
 
@@ -730,7 +730,7 @@ namespace TypoZen
                         WinForms.MessageBoxIcon.Warning);
                 }
             }
-            RememberEnginePageLoad(tab, content);
+            RememberEnginePageSent(tab, content);
         }
 
         /// <summary>

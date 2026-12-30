@@ -459,9 +459,11 @@
             return true;
         }
 
+        /** Where the row a place is in begins. */
+        function rowsLeft(block, node, off) { const rows = rowsOf(block), r = rows[rowAt(rows, node, off)]; return r ? r.left : block.getBoundingClientRect().left; }
         /** One rule for Arrow keys leaving a line (vertical between lines, horizontal off the page edge):
-         *  skips rules (and blank lines when selecting), keeps the column on Up/Down, mounts unmounted
-         *  targets in long documents, and lands beside pictures, inside table cells, or at the file edge. */
+         *  skips rules, keeps the column on Up/Down, mounts unmounted targets in long documents,
+         *  and lands beside pictures, inside table cells, or at the file edge. */
         function moveArrow(k) {
             const m = /^Arrow(Up|Down|Left|Right)$/.exec(k.key);
             if (!m || k.e.altKey || k.e.metaKey || (!k.shift && !k.caret)) return false;
@@ -478,9 +480,7 @@
                 if (beside && beside.classList.contains('block')) return false;
                 if (!atLineEdge(block, down, node, off)) return false;
                 const i = DocumentModel.modelIndexOfEl(edge);
-                let to = i + step;
-                // A selection ends in text: an end in a blank line has nothing to show it.
-                while (k.shift && inFile(to + step) && !visibleTextOfModelLine(to).trim()) to += step;
+                const to = i + step;
                 if (i >= 0 && inFile(to)) {
                     if (!k.shift) placeCaret({ line: to, end: !down });
                     else if (DocumentModel.virtEnabled) return false;      // the browser extends, and the window follows
@@ -501,107 +501,50 @@
                 return true;
             }
 
-            if (block.querySelector('table')) {
-                let beside = next(block);
-                while (isRuleBlock(beside)) beside = next(beside);
-                if (beside && beside.classList.contains('block')) return false;
-                if (!k.e.ctrlKey && !onEdgeRow(block, node, off, down)) return false;
-            } else if (tzFenceRaw(block.getAttribute('data-raw') || '')) {
-                const r = document.createRange();
-                r.selectNodeContents(block);
-                if (down) r.setStart(node, off); else r.setEnd(node, off);
-                const txt = r.toString();
-                if ((down ? txt.replace(/\n$/, '') : txt).indexOf('\n') >= 0) return false;
-            } else if (!k.e.ctrlKey && !onEdgeRow(block, node, off, down)) {
-                return false;
-            }
-
-            if (_arrowGoalOffset == null) {
-                const bRect = block.getBoundingClientRect(), cBox = caretBox(node, off);
-                _arrowGoalOffset = cBox ? Math.max(0, cBox.left - bRect.left) : 0;
-            }
-
-            const curIdx = DocumentModel.modelIndexOfEl(block);
-            if (curIdx < 0) return false;
+            // Up and Down. The browser moves: it knows the rows, and the column. What it did stands while it stays in the line, or comes to
+            // the words of the next one. Else the caret goes to the next line of the document, whatever it is, blank or a picture too; only a
+            // rule holds none. The same lines with Shift, so out and back is the same way.
+            if (k.e.ctrlKey) return false;
+            const x0 = caretBox(node, off);
+            if (_arrowGoalOffset == null) _arrowGoalOffset = x0 ? Math.max(0, x0.left - rowsLeft(block, node, off)) : 0;
+            const curIdx = DocumentModel.modelIndexOfEl(block), from = currentSelection();
+            if (curIdx < 0 || !from) return false;
             let to = curIdx + step;
-            while (inFile(to) && (isRuleIndex(to) || (k.shift && !(DocumentModel.blocks[to].raw || '').trim()))) {
-                to += step;
-            }
-
-            if (!inFile(to)) {
-                if (k.shift) {
-                    const pt = lineEdgePoint(block, down);
-                    k.sel.extend(pt.node, pt.offset);
-                    rememberSelection(true);
-                } else {
-                    putCaretInLine(block, { end: down });
-                }
+            while (inFile(to) && isRuleIndex(to)) to += step;
+            const rows0 = rowsOf(block), r0 = rowAt(rows0, node, off);
+            k.sel.modify(k.shift ? 'extend' : 'move', down ? 'forward' : 'backward', 'line');
+            const now = getAncestorBlock(k.sel.focusNode), x1 = caretBox(k.sel.focusNode, k.sel.focusOffset);
+            const r1 = now === block ? rowAt(rows0, k.sel.focusNode, k.sel.focusOffset) : -1;
+            if (!from.drawn && now === block && !block.querySelector('table') && r0 >= 0 && r1 >= 0 && r1 !== r0 + step && r0 + step >= 0 && r0 + step < rows0.length) {
+                const spot = pointInRow(block, r0 + step, rows0[r0 + step].left + _arrowGoalOffset);
+                if (k.shift) drawSelection(from.a, pointInLine(spot.node, spot.offset) || lineEndPoint(curIdx, down));
+                else selectPoint(spot.node, spot.offset);
+                rememberSelection(true);
+                ensureCaretVisible(block);
                 return true;
             }
-
-            const fromSel = k.shift ? currentSelection() : null;
-            let remounted = false;
-            let targetEl = lineOnPage(to);
-            if (!targetEl) {
-                if (!k.shift) { placeCaret({ line: to, end: !down }); return true; }
-                if (!fromSel) return false;
-                remounted = true;
-                showLine(to);
-                targetEl = lineOnPage(to);
-                if (!targetEl) {
-                    if (DocumentModel.virtEnabled) {
-                        drawSelection(fromSel.a, { index: to, offset: !down ? -1 : fromSel.f.offset });
-                        return true;
-                    }
-                    return false;
-                }
+            const kept = now === block && x0 && x1 ? Math.abs(x1.top - x0.top) > 2 : now === block && (k.sel.focusNode !== node || k.sel.focusOffset !== off);
+            if (!from.drawn && (kept || (now && now === lineOnPage(to) && /\S/.test(now.textContent || '') && !now.querySelector('table')))) {
+                rememberSelection(true);
+                ensureCaretVisible(now);
+                return true;
             }
-
-            let hitNode, hitOff;
-            const tableCells = targetEl.querySelector('table') ? targetEl.querySelectorAll('td, th') : null;
-            if (tableCells && tableCells.length) {
-                const cell = tableCells[down ? 0 : tableCells.length - 1];
-                const cp = pointForOffset(cell, down ? 0 : -1);
-                hitNode = cp.node;
-                hitOff = cp.offset;
-            } else if (k.shift && Math.abs(to - curIdx) > 1 && atLineEdge(block, down, node, off)) {
-                const ep = lineEdgePoint(targetEl, down);
-                hitNode = ep.node;
-                hitOff = ep.offset;
-            } else {
-                const tBox = targetEl.getBoundingClientRect();
-                const tx = Math.min(Math.max(tBox.left + (_arrowGoalOffset || 0), tBox.left + 1), tBox.right - 1);
-                const ty = down ? Math.min(tBox.bottom - 2, tBox.top + Math.min(8, tBox.height / 2))
-                    : Math.max(tBox.top + 2, tBox.bottom - Math.min(8, tBox.height / 2));
-                const cr = tBox.width >= 1 && tBox.height >= 1 && document.caretRangeFromPoint
-                    ? document.caretRangeFromPoint(tx, ty) : null;
-                if (cr && targetEl.contains(cr.startContainer) && getAncestorBlock(cr.startContainer) === targetEl) {
-                    hitNode = cr.startContainer;
-                    hitOff = cr.startOffset;
-                } else {
-                    const ep = lineEdgePoint(targetEl, !down);
-                    hitNode = ep.node;
-                    hitOff = ep.offset;
-                }
+            if (!inFile(to)) {
+                if (k.shift) drawSelection(from.a, lineEndPoint(curIdx, down)); else putCaretInLine(block, { end: down });
+                return true;
             }
-
-            if (k.shift) {
-                if (remounted || (fromSel && fromSel.drawn)) {
-                    if (fromSel) drawSelection(fromSel.a, pointInLine(hitNode, hitOff) || lineEndPoint(to, !down));
-                } else {
-                    k.sel.extend(hitNode, hitOff);
-                    rememberSelection(true);
-                    if (!/\S/.test(k.sel.toString()) && !targetEl.querySelector('img')) {
-                        k.sel.modify('extend', down ? 'forward' : 'backward', 'character');
-                        rememberSelection(true);
-                    }
-                }
-            } else if (!(DocumentModel.blocks[to].raw || '').trim() || (targetEl.querySelector('img') && !/\S/.test(targetEl.textContent || ''))) {
-                putCaretInLine(targetEl, { end: !down });
-            } else {
-                selectPoint(hitNode, hitOff);
-            }
-            ensureCaretVisible(targetEl);
+            if (!lineOnPage(to)) showLine(to);
+            const line = lineOnPage(to);
+            if (!line) return false;
+            let into = line;
+            const trs = line.querySelectorAll('tr'), tr = trs.length && trs[down ? 0 : trs.length - 1];
+            if (tr) into = Array.prototype.filter.call(tr.cells, function (c) { return c.getBoundingClientRect().left <= line.getBoundingClientRect().left + _arrowGoalOffset; }).pop() || tr.cells[0];
+            const rows = rowsOf(into), row = rows[down ? 0 : rows.length - 1], words = /[^\u200B\uFEFF]/.test(into.textContent || '');
+            const spot = words && row ? pointInRow(into, !down, (tr ? line.getBoundingClientRect().left : row.left) + _arrowGoalOffset) : null;
+            if (k.shift) drawSelection(from.a, spot ? pointInLine(spot.node, spot.offset) : lineEndPoint(to, !down));
+            else if (spot) selectPoint(spot.node, spot.offset);
+            else putCaretInLine(into, { end: !down });
+            ensureCaretVisible(line);
             return true;
         }
 

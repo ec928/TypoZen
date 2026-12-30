@@ -230,6 +230,186 @@ group('The worst keys', { width: 1100, host: true }, async ({ page, ok, same }) 
         return getMarkdownContent(false);
     });
     same('paste over a selected picture replaces it', picPaste, 'A\n\nREPLACED\n\nZ');
+
+    // Fault 9: a year/number at the start of a paragraph is kept when pasted into a table cell.
+    const cellYearPaste = await page.evaluate(() => {
+        loadMarkdownContent('A\n\n| h1 | h2 |\n|---|---|\n| c1 | c2 |\n\nZ');
+        const cell = editor.querySelector('.block[data-model-index="2"] td');
+        keyboardToText(); selectPoint(cell, cell.childNodes.length);
+        pasteLikeCtrlV('<p>1984. The year it began</p><p>Second</p>', '1984. The year it began\nSecond');
+        return DocumentModel.blocks[2].raw;
+    });
+    ok(/1984\. The year it began/.test(cellYearPaste) && /Second/.test(cellYearPaste) && cellYearPaste.split('\n').length === 3,
+        'table-cell paste keeps leading year/number (1984.)', JSON.stringify(cellYearPaste));
+
+    // Fault 3: Pages 2-column ArrowDown through a paragraph spanning two columns visits every row.
+    await page.setViewport({ width: 900, height: 420 });
+    await page.evaluate(() => {
+        handleCommand('view_set:mode:preview');
+        handleCommand('view_set:layout:pages');
+        const longPara = Array.from({ length: 45 }, (_, i) => 'word' + i + ' alpha beta gamma').join(' ');
+        loadMarkdownContent('# Top\n\n' + longPara + '\n\nENDMARKER');
+        keyboardToText();
+        placeCaret({ line: 2, offset: 0 });
+    });
+    await sleep(60);
+    const totalRows = await page.evaluate(() => rowsOf(editor.querySelector('.block[data-model-index="2"]')).length);
+    let visitedRows = new Set();
+    let jumpedOutEarly = false;
+    const rowTrace = [];
+    for (let step = 0; step < Math.max(4, totalRows + 2); step++) {
+        const info = await page.evaluate(() => {
+            const s = window.getSelection();
+            const b = getAncestorBlock(s.focusNode);
+            const idx = b ? DocumentModel.modelIndexOfEl(b) : -1;
+            const rs = idx === 2 ? rowsOf(b) : [];
+            const r = idx === 2 ? rowAt(rs, s.focusNode, s.focusOffset) : -1;
+            return { idx, r, off: s.focusOffset, txt: (s.focusNode.textContent || '').slice(Math.max(0, s.focusOffset - 4), s.focusOffset + 8) };
+        });
+        rowTrace.push(step + ':' + info.idx + ':' + info.r + '(' + info.off + ')');
+        if (info.idx === 2 && info.r >= 0) visitedRows.add(info.r);
+        if (info.idx > 2) { if (visitedRows.size < totalRows) jumpedOutEarly = true; break; }
+        await page.keyboard.press('ArrowDown');
+    }
+    const missed = Array.from({ length: totalRows }, (_, i) => i).filter(i => !visitedRows.has(i));
+    const nearMissed = missed.length ? await page.evaluate((ms) => {
+        const rs = rowsOf(editor.querySelector('.block[data-model-index="2"]'));
+        return ms.flatMap(m => [m - 1, m, m + 1].filter(i => i >= 0 && i < rs.length).map(i => ({ i, t: Math.round(rs[i].top), b: Math.round(rs[i].bottom), l: Math.round(rs[i].left), r: Math.round(rs[i].right) })));
+    }, missed) : [];
+    ok(totalRows >= 6 && !jumpedOutEarly && visitedRows.size === totalRows,
+        'Pages 2-col ArrowDown visits every row across columns',
+        'visited ' + visitedRows.size + '/' + totalRows + ' missed=' + JSON.stringify(missed) + ' rows=' + JSON.stringify(nearMissed) + ' tail=' + rowTrace.slice(-8).join(','));
+
+    // Fault 4: ArrowDown through a wrapped last line of a fenced code block visits every visual row.
+    await page.setViewport({ width: 640, height: 480 });
+    await page.evaluate(() => {
+        handleCommand('view_set:mode:preview');
+        handleCommand('view_set:layout:scroll');
+        const longCode = 'const x = "' + Array.from({ length: 30 }, (_, i) => 'segment_' + i).join(' ') + '";';
+        loadMarkdownContent('```js\nfirst\n' + longCode + '\n```\n\nAFTER');
+        keyboardToText();
+        placeCaret({ line: 0, offset: 0 });
+    });
+    await sleep(50);
+    const codeRows = await page.evaluate(() => rowsOf(editor.querySelector('.block[data-model-index="0"]')).length);
+    const codeVisited = new Set();
+    let codeEarly = false;
+    for (let step = 0; step < Math.max(4, codeRows + 2); step++) {
+        const info = await page.evaluate(() => {
+            const s = window.getSelection();
+            const b = getAncestorBlock(s.focusNode);
+            const idx = b ? DocumentModel.modelIndexOfEl(b) : -1;
+            const r = idx === 0 ? rowAt(rowsOf(b), s.focusNode, s.focusOffset) : -1;
+            return { idx, r };
+        });
+        if (info.idx === 0 && info.r >= 0) codeVisited.add(info.r);
+        if (info.idx > 0) { if (codeVisited.size < codeRows) codeEarly = true; break; }
+        await page.keyboard.press('ArrowDown');
+    }
+    ok(codeRows >= 3 && !codeEarly && codeVisited.size === codeRows,
+        'ArrowDown visits every wrapped row of a fenced code block',
+        'visited ' + codeVisited.size + '/' + codeRows + (codeEarly ? ' (skipped wrapped tail)' : ''));
+
+    // Fault 5: Tall code block in Scroll mode keeps the caret inside the viewport.
+    await page.setViewport({ width: 900, height: 320 });
+    await page.evaluate(() => {
+        handleCommand('view_set:mode:preview');
+        handleCommand('view_set:layout:scroll');
+        const body = Array.from({ length: 45 }, (_, i) => 'line_' + i + ' = ' + i + ';').join('\n');
+        loadMarkdownContent('TOP\n\n```js\n' + body + '\n```\n\nBOTTOM');
+        keyboardToText();
+        placeCaret({ line: 0, offset: 0 });
+    });
+    await sleep(50);
+    let caretOffscreen = null;
+    for (let step = 0; step < 30; step++) {
+        await page.keyboard.press('ArrowDown');
+        const check = await page.evaluate(() => {
+            const s = window.getSelection();
+            const c = mainContainer.getBoundingClientRect();
+            const q = s.rangeCount ? caretBox(s.focusNode, s.focusOffset) : null;
+            return q ? { top: q.top, bottom: q.bottom, cTop: c.top, cBottom: c.bottom } : null;
+        });
+        if (check && (check.bottom > check.cBottom + 2 || check.top < check.cTop - 2)) {
+            caretOffscreen = { step, ...check };
+            break;
+        }
+    }
+    ok(!caretOffscreen, 'tall code block keeps caret inside Scroll viewport', caretOffscreen ? JSON.stringify(caretOffscreen) : '');
+
+    // Faults 7 & 8: numbered image paste requests, failed reply does not shift next,
+    // lines inserted above keep target block, and two pictures on a table stay in order.
+    await page.setViewport({ width: 1100, height: 700 });
+    const imgPasteRes = await page.evaluate(async () => {
+        const sent = [];
+        const origPost = window.postMsg;
+        window.postMsg = (m) => { if (typeof m === 'string' && m.startsWith('image_paste:')) sent.push(m); else origPost(m); };
+        const fakeFile = () => new File([new Uint8Array([137, 80, 78, 71])], 't.png', { type: 'image/png' });
+        const waitSent = async (want) => {
+            for (let i = 0; i < 60 && sent.length < want; i++) await new Promise(r => setTimeout(r, 15));
+        };
+        const reqNum = (m) => Number(m.split(':')[1]);
+        try {
+            // Fault 7a: failed picture on line 2, then good picture on line 4 lands on line 4.
+            handleCommand('view_set:mode:preview');
+            loadMarkdownContent('L0\n\nL2\n\nL4');
+            keyboardToText(); placeCaret({ line: 2, offset: 0 });
+            sendImageToHost(fakeFile());
+            await waitSent(1);
+            const n1 = reqNum(sent[0]);
+            placeCaret({ line: 4, offset: 0 });
+            sendImageToHost(fakeFile());
+            await waitSent(2);
+            const n2 = reqNum(sent[1]);
+            // Failed reply for n1, then success for n2 (also via HOST_MESSAGES with drive letter colon).
+            window.__host('insert_image:' + n1 + ':');
+            window.__host('insert_image:' + n2 + ':C:/imgs/good.png');
+            const afterFail = getMarkdownContent(false);
+
+            // Fault 7b: line inserted above while picture is in flight still lands on the target line.
+            loadMarkdownContent('TOP\n\nTARGET\n\nEND');
+            keyboardToText(); placeCaret({ line: 2, offset: 0 });
+            sendImageToHost(fakeFile());
+            await waitSent(3);
+            const n3 = reqNum(sent[2]);
+            applyEdit({ from: 0, to: 0, lines: ['INSERTED', 'TOP'] });
+            window.__host('insert_image:' + n3 + ':moved.png');
+            const afterShift = getMarkdownContent(false);
+
+            // Fault 8: two pictures pasted on a table stay in order below the table.
+            loadMarkdownContent('A\n\n| h1 | h2 |\n|---|---|\n| c1 | c2 |\n\nZ');
+            keyboardToText(); placeCaret({ line: 2, offset: 0 });
+            sendImageToHost(fakeFile());
+            sendImageToHost(fakeFile());
+            await waitSent(5);
+            const n4 = reqNum(sent[3]), n5 = reqNum(sent[4]);
+            window.__host('insert_image:' + n4 + ':first.png');
+            window.__host('insert_image:' + n5 + ':second.png');
+            const afterTable = getMarkdownContent(false);
+
+            return { n1, n2, n3, n4, n5, afterFail, afterShift, afterTable };
+        } finally {
+            window.postMsg = origPost;
+        }
+    });
+    ok(imgPasteRes.n1 > 0 && imgPasteRes.n2 > imgPasteRes.n1 && imgPasteRes.afterFail === 'L0\n\nL2\n\nL4![](C:/imgs/good.png)',
+        'failed image paste does not steal next picture target (and colon path intact)', JSON.stringify(imgPasteRes.afterFail));
+    ok(imgPasteRes.afterShift === 'INSERTED\nTOP\n\nTARGET![](moved.png)\n\nEND',
+        'in-flight image paste tracks its block when lines are inserted above', JSON.stringify(imgPasteRes.afterShift));
+    ok(imgPasteRes.afterTable === 'A\n\n| h1 | h2 |\n|---|---|\n| c1 | c2 |\n![](first.png)![](second.png)\n\nZ',
+        'two image pastes on a table land in order below the table', JSON.stringify(imgPasteRes.afterTable));
+
+    // Audit 0.41.9 speed regression: Ctrl+I on a ~123,000-char paragraph with 4,000 bold + 4,000 italic words stays linear.
+    const speedRes = await page.evaluate(() => {
+        const para = Array.from({ length: 4000 }, (_, i) => '**b' + i + '** *i' + i + '* plain').join(' ');
+        const t0 = performance.now();
+        const out = applyInlineFormatToRaw(para, 10, 200, 'italic');
+        const ms = performance.now() - t0;
+        return { len: para.length, ms: Math.round(ms * 10) / 10, hasOut: typeof out === 'string', hasEnd: !!(out && out.includes('b3999') && out.includes('i3999')) };
+    });
+    ok(speedRes.hasOut && speedRes.hasEnd && speedRes.ms < 250,
+        'inline format on ' + speedRes.len + '-char heavily formatted paragraph stays fast (' + speedRes.ms + ' ms)',
+        JSON.stringify(speedRes));
 });
 
 await finish();

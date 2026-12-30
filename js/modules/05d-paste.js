@@ -4,30 +4,26 @@
 // Paste and drop: what the clipboard holds as Markdown, the lines it makes with the line it goes
 // into, and one applyEdit. Ctrl+V and the menus' Paste are the same function.
 
-        const _pendingImageTargets = [];
+        /** Pictures the window is still saving, by number: the line each goes on, the line itself and not its place in the file. */
+        const _picturesOnTheirWay = new Map();
+        let _pictureNumber = 0;
 
         /** Hand a pasted/dropped image to the host, which stores it beside the document. */
         function sendImageToHost(file) {
             if (!file || !mayEdit()) return false;
             const tell = tellAboutThis();       // another document may be on the page once it is read
-            const place = commandPlace();
-            const target = { still: stillHere(), line: place ? place.hi.index : -1 };
-            _pendingImageTargets.push(target);
-            const dropTarget = function () {
-                const idx = _pendingImageTargets.indexOf(target);
-                if (idx >= 0) _pendingImageTargets.splice(idx, 1);
-            };
+            const n = ++_pictureNumber, place = commandPlace();
+            _picturesOnTheirWay.set(n, { still: stillHere(), line: state.mode === 'source' || !place ? null : DocumentModel.blocks[place.hi.index] });
             const reader = new FileReader();
-            reader.onerror = dropTarget;
+            reader.onerror = function () { _picturesOnTheirWay.delete(n); window.tzLogException('a pasted picture', reader.error); };
             reader.onload = function () {
                 const res = String(reader.result || '');
                 const comma = res.indexOf(',');
-                if (comma < 0) { dropTarget(); return; }
-                const b64 = res.slice(comma + 1);
+                if (comma < 0) { _picturesOnTheirWay.delete(n); return; }
                 let ext = (file.type || 'image/png').split('/')[1] || 'png';
                 ext = ext.replace(/[^a-z0-9]/gi, '').toLowerCase() || 'png';
                 if (ext === 'jpeg') ext = 'jpg';
-                tell('image_paste:' + ext + ':' + b64);
+                tell('image_paste:' + n + ':' + ext + ':' + res.slice(comma + 1));
             };
             reader.readAsDataURL(file);
             return true;
@@ -127,7 +123,7 @@
                     text = '';
                 } else {
                     text = text.split('\n').map(function (l) {
-                        return l.trim().replace(/^(?:#{1,6}\s+|>\s?|[-*+]\s+(?:\[[ xX]\]\s+)?|\d+\.\s+)/, '').trim();
+                        return l.trim().replace(/^(?:#{1,6}\s+|>\s?|[-*+]\s+(?:\[[ xX]\]\s+)?)/, '').trim();
                     }).filter(Boolean).join(' ');
                 }
             }
@@ -753,15 +749,15 @@
         }
 
 
-        /** The host saved a picture beside the document: it goes at the end of the caret's line. */
-        function insertPicture(path) {
-            let captured = -1;
-            while (_pendingImageTargets.length) {
-                const t = _pendingImageTargets.shift();
-                if (t.still()) { captured = t.line; break; }
-            }
-            const at = commandPlace(), lines = at ? at.lines : documentLines();
-            const i = (captured >= 0 && captured < lines.length) ? captured : (at ? at.hi.index : lines.length - 1);
+        /** The window has saved picture `n` as `path`, or could not (no path). It goes at the end of the line it was pasted on; with no
+         *  number (the menu's Paste), or that line gone, of the caret's. */
+        function insertPicture(path, n) {
+            const asked = _picturesOnTheirWay.get(n);
+            _picturesOnTheirWay.delete(n);
+            if (!path) return;
+            const at = commandPlace(), lines = at ? at.lines : documentLines(), its = asked && asked.still() && asked.line ? DocumentModel.blocks.indexOf(asked.line) : -1;
+            const i = its >= 0 && state.mode !== 'source' ? its : at ? at.hi.index : lines.length - 1;
             const own = isMultilineBlockRaw(lines[i]), line = own ? i + 1 : i;      // a table or code block: below it
             applyEdit({ from: line, to: i, lines: [(own ? '' : lines[i]) + '![](' + path + ')'], caret: { line: line, end: true } });
+            if (own && its >= 0 && state.mode !== 'source') _picturesOnTheirWay.forEach(function (p) { if (p.line === asked.line) p.line = DocumentModel.blocks[line]; });      // the next goes after this one
         }

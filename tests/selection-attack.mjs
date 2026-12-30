@@ -133,6 +133,40 @@ try {
     }, sel);
     const firstDiff =(a, b) => { a = a.split('\n'); b = b.split('\n'); for (let i = 0; i < Math.max(a.length, b.length); i++) if (a[i] !== b[i]) return [a[i], b[i]]; return []; };
 
+    // Deterministic regression checks for Fault 2 (Shift+arrow on blank line) and Fault 6 (1,200-line clipboard HTML).
+    for (const [label, fn] of [
+        ['Fault 2: Shift+ArrowDown/Up from blank line returns empty', async () => {
+            await page.evaluate(() => {
+                localStorage.clear(); handleCommand('view_set:mode:preview'); handleCommand('view_set:layout:scroll');
+                loadMarkdownContent('Before\n\n\nAfter\n\nEnd');
+                keyboardToText(); placeCaret({ line: 2, offset: 0 });
+            });
+            await sleep(40);
+            for (let i = 0; i < 3; i++) await chord(['Shift'], 'ArrowDown');
+            for (let i = 0; i < 3; i++) await chord(['Shift'], 'ArrowUp');
+            await sleep(40);
+            const s = await page.evaluate(() => ({ text: String(window.getSelection()), collapsed: window.getSelection().isCollapsed }));
+            if (!s.collapsed || s.text.includes('Before')) throw new Error('expected collapsed selection, got ' + JSON.stringify(s));
+        }],
+        ['Fault 6: Ctrl+A clipboard HTML on 1,200-line doc includes bold and last line', async () => {
+            const res = await page.evaluate(() => {
+                localStorage.clear(); handleCommand('view_set:mode:preview'); handleCommand('view_set:layout:scroll');
+                const lines = Array.from({ length: 1199 }, (_, i) => i === 5 ? '**BoldWord** line five' : 'Line ' + i + ' text');
+                lines.push('LAST_SENTINEL_1200');
+                loadMarkdownContent(lines.join('\n'));
+                handleCommand('select_all');
+                const clip = selectionForClipboard();
+                return { virt: DocumentModel.virtEnabled, htmlLen: (clip && clip.html || '').length,
+                    hasBold: /<strong>BoldWord<\/strong>/.test(clip && clip.html || ''),
+                    hasLast: /LAST_SENTINEL_1200/.test(clip && clip.html || '') };
+            });
+            if (!res.virt || !res.hasBold || !res.hasLast) throw new Error('clipboard HTML failed: ' + JSON.stringify(res));
+        }],
+    ]) {
+        cases++;
+        try { await fn(); } catch (err) { fails.push({ action: 'regression', kinds: label, A: '-', B: '-', gesture: 'key', issues: [err.message] }); }
+    }
+
     const sliceMs = Math.floor(budget / LAYOUT_LIST.length);
     for (let li = 0; li < LAYOUT_LIST.length; li++) {
         const LAYOUT = LAYOUT_LIST[li];
