@@ -13,6 +13,8 @@ The rule is in `testing-strategy.md`, rule 5: no more than 5 small ones wait, an
 
 **Reviewed:** everything up to `0.41.11` (all commits `v0.41.0..HEAD` reviewed; ready for `v0.42.0` with no unreviewed code changes — `0.41.11` reviewed by a fresh, unsteered read-only subagent using the same model family: 3 findings reported, 2 accepted + 1 partial [first-press test assertion accepted / Scroll-mode `rowsLeft` special-case rejected to avoid branching]; second look on fix lines reported nothing found; could not check runtime Chromium timings, `LoadContentInlineMaxChars`, `pointForOffset`, or a short row between two tall inline-image rows).
 
+**The build and release scripts and the test runner** (after `v0.42.0`; no app code): reviewed 2026-12-30, 4 findings fixed.
+
 **Waiting:** nothing.
 
 **Found by the review of 2026-12-29 and left, small and rare** (its other five are fixed in 0.41.4): deleting from the line above into a cell that ends in a picture takes the picture (`cellPart`, 05c-tables.js); a ``` line pasted into a code block that was never

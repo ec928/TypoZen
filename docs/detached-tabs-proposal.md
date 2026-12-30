@@ -209,7 +209,7 @@ These are inherent to the single-engine frozen-illusion model and should be acce
 
 ### Phase 1 — Core Detached Window Lifecycle (~250–350 lines of C#)
 
-**New files (also add to `TypoZen.csproj` and check `Build_TypoZen.ps1`, `Build_TypoZen_NoTest.ps1`, `tools\Build-Portable.ps1`):**
+**New files (also add to `TypoZen.csproj`):**
 - `DetachedTabWindow.cs` (~160 lines): Chrome-light themed WPF `Window` implementing `IDocSurfaceHost` (6 px `WindowChrome`, title + dirty dot + Dock/Min/Max/Close buttons, `Image` + `WindowsFormsHost`/`HostSlot` + transition `PictureBox`, `ForceClose()`, `ApplyTheme(...)`, `UpdateHeader(...)`).
 - `TypoZen_DetachedTabs.cs` (~180 lines): Partial class on `TypoZenWindow` containing:
   - `_mainHost` adapter (`IDocSurfaceHost` around existing `webViewContainer`), `_currentHost`, `_lastDockedTab`.

@@ -1,9 +1,10 @@
 # Test-Installer.ps1 -- prove the installer installs and uninstalls cleanly.
 #
-#   .\tools\Test-Installer.ps1        after .\tools\Build-Installer.ps1
+# Run by tools\Release.ps1 when TypoZen.iss changed, before the real install: the two share one entry in Windows' list of
+# apps, and this ends by removing it.
 #
 # Installs silently into a scratch folder, hash-compares every installed file against
-# dist\, checks that the optional tasks stayed off, then uninstalls and checks the
+# bin\, checks that the optional tasks stayed off, then uninstalls and checks the
 # machine is as it was. Takes about 15 seconds.
 #
 # THE START MENU SHORTCUT IS NOT OPTIONAL AND CANNOT BE REDIRECTED.
@@ -17,16 +18,9 @@
 #
 # ASCII only. Windows PowerShell 5.1 reads a BOM-less file as ANSI.
 
+param([Parameter(Mandatory = $true)][string]$Setup, [Parameter(Mandatory = $true)][string]$Version)
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
-
-$appCs = Join-Path $root 'TypoZen_App.cs'
-$m = [regex]::Match((Get-Content $appCs -Raw), 'AppVersion\s*=\s*"([0-9.]+)"')
-if (-not $m.Success) { throw "Could not read AppVersion from TypoZen_App.cs" }
-$version = $m.Groups[1].Value
-
-$setup = Join-Path $root "dist-installer\TypoZen-Setup-$version.exe"
-if (-not (Test-Path $setup)) { throw "$setup not found. Run .\tools\Build-Installer.ps1 first." }
 
 $scratch = Join-Path $env:TEMP ("TypoZenInstallerTest_" + [Guid]::NewGuid().ToString('N').Substring(0,8))
 $target  = Join-Path $scratch 'install'
@@ -38,6 +32,13 @@ $smLnk  = Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs\TypoZen.
 $smSave = Join-Path $scratch 'TypoZen.lnk.bak'
 $hadLnk = Test-Path $smLnk
 if ($hadLnk) { Copy-Item $smLnk $smSave -Force }
+# The same for what the uninstall takes away from the TypoZen in use: its entry in Windows' list of apps, and Fast Start.
+$appsKey = 'HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\{8E5C0A4C-3D8E-4C2B-9B1A-7F2D6E4A55C1}_is1'
+$appsSave = Join-Path $scratch 'apps-entry.reg'
+$hadApps = Test-Path "Registry::$appsKey"
+if ($hadApps) { & reg.exe export $appsKey $appsSave /y | Out-Null; if ($LASTEXITCODE) { throw 'Could not save the entry in the list of apps. Nothing was tried.' } }
+$runKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
+$fastStart = (Get-ItemProperty $runKey -ErrorAction SilentlyContinue).TypoZen
 
 # --- snapshot what the optional tasks would touch, BEFORE installing ------------------
 # Asking "does a desktop TypoZen.lnk exist" after the install proves nothing: the
@@ -70,18 +71,15 @@ try {
         "/DIR=`"$target`"", "/LOG=`"$log`"")
     Check 'setup exit code' ($p.ExitCode -eq 0) $p.ExitCode
 
-    # every installed file byte-identical to the payload that was proven in dist\
-    $dist = Join-Path $root 'dist'
-    $skip = @('debug.log','perf.log','TypoZen_Template.runtime.html','TypoZen_Template_Test.html','TypoZen.pdb')
-    $expected = Get-ChildItem $dist -Recurse -File |
-        Where-Object { $skip -notcontains $_.Name } |
-        ForEach-Object { $_.FullName.Substring($dist.Length + 1) }
+    # every installed file byte-identical to the payload that was proven in bin\
+    $bin = Join-Path $root 'bin'
+    $expected = Get-ChildItem $bin -Recurse -File | ForEach-Object { $_.FullName.Substring($bin.Length + 1) }
 
     $bad = @()
     foreach ($rel in $expected) {
         $there = Join-Path $target $rel
         if (-not (Test-Path $there)) { $bad += "$rel (missing)"; continue }
-        if ((Get-FileHash (Join-Path $dist $rel) -Algorithm SHA256).Hash -ne
+        if ((Get-FileHash (Join-Path $bin $rel) -Algorithm SHA256).Hash -ne
             (Get-FileHash $there -Algorithm SHA256).Hash) { $bad += "$rel (differs)" }
     }
     Check 'payload' ($bad.Count -eq 0) "$($expected.Count) files$(if ($bad.Count) { ' -- ' + ($bad -join ', ') })"
@@ -122,10 +120,12 @@ finally {
         Copy-Item $smSave $smLnk -Force
         Write-Host "  restored the Start Menu shortcut" -ForegroundColor DarkGray
     }
+    if ($hadApps) { cmd /c "reg import `"$appsSave`" >nul 2>&1" }
+    if ($fastStart) { Set-ItemProperty $runKey -Name TypoZen -Value $fastStart }
     Remove-Item $scratch -Recurse -Force -ErrorAction SilentlyContinue
 }
 
 Write-Host ""
-if ($fail) { Write-Host "$fail check(s) failed" -ForegroundColor Red; exit 1 }
+if ($fail) { throw "The installer is not right: $fail check(s) failed. See above." }
 Write-Host "Installer verified." -ForegroundColor Green
 Write-Host ""

@@ -7,7 +7,7 @@
  * cache and no second copy of the model is downloaded. A narrator already on 8765 is not
  * the test's to stop: it may be a TypoZen session in use. The suite refuses instead.
  *
- * Not a suite: listed with the other helpers in run-tests.ps1 and the build scripts.
+ * Not a suite: only imported by suites.
  */
 import { spawn, execSync } from 'child_process';
 import fs from 'fs';

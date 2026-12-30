@@ -10,11 +10,8 @@
  * into %LocalAppData%\Packages\<family>\LocalCache\Local, so the profile -- and the
  * extensions folder inside it -- is a different place from the loose build's.
  *
- * Needs Developer Mode. Register the built package, launch it with a book, then run this:
- *
- *   .\tools\Test-Packaged.ps1          (unpacks dist-msix\TypoZen.msix, registers, launches)
- *   node tests/packaged-smoke-app.mjs
- *   .\tools\Test-Packaged.ps1 -Remove  (after closing the app)
+ * tools\Test-Packaged.ps1 runs it: it registers the built package, starts it with a book, and takes it away afterwards.
+ * Needs Developer Mode.
  *
  * Build-Msix.ps1 -Register also works, but it registers a fresh stage of bin\, which can
  * carry later work than the package being submitted.

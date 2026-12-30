@@ -1,9 +1,9 @@
 /**
- * One job, one path (docs/for-agents.md, "Reuse first"). Three checks, on the page and the shell:
+ * One job, one path (docs/for-agents.md, "Reuse first"). Three checks, on the page, the shell and the build scripts:
  *
  *  1. Owners: each job listed is done in one file. Code that needs it calls that file. A new name
  *     in a list is a second path, not a way round the check.
- *  2. Copies: no piece of code appears twice, in the page or in the shell. A piece is WINDOW
+ *  2. Copies: no piece of code appears twice, in the page, in the shell or in the build scripts. A piece is WINDOW
  *     tokens in a row that are the same except for the text and numbers in them.
  *  3. Errors: a catch does something with its error, so that none is hidden (docs/architecture.md,
  *     "Errors: one door").
@@ -22,11 +22,20 @@ const fail = (msg) => { failed++; console.error('  FAIL ' + msg); };
 const read = (f) => fs.readFileSync(path.join(appDir, f), 'utf8').replace(/\r\n/g, '\n');
 const page = engineModuleNames().map(m => ({ name: m, text: read('js/modules/' + m) }));
 const shell = fs.readdirSync(appDir).filter(f => /\.cs$/.test(f)).map(f => ({ name: f, text: read(f) }));
+// The build and release: two copies of the build drifted apart, and every check ran up to three times (2026-12-30). Without their comments.
+const scripts = ['', 'tools/'].flatMap(d => fs.readdirSync(path.join(appDir, d)).filter(f => /\.ps1$/.test(f)).map(f => ({ name: d + f,
+    text: read(d + f).replace(/<#[\s\S]*?#>/g, c => c.replace(/[^\n]/g, '')).replace(/(^|\s)#.*$/gm, '$1') })));
 
 // ---- Owners ------------------------------------------------------------------------------------
 const OWNERS = [
     // The reading place: ask lineBeingRead(), say readerIsAt() (2026-12-30: a second copy lost people's place)
     [page, 'uses the reading place\'s own record', /_reading(?:Anchor|Row|PutAt|ViewAt)\b/, ['02-layout.js']],
+    // Building and releasing (docs/releasing.md)
+    [scripts, 'compiles TypoZen', /\bdotnet build\b|\bmsbuild\b|CompileAssemblyFrom/i, ['Build_TypoZen.ps1']],
+    [scripts, 'lists what ships', /TypoZen_Themes\.json|UglyToad\.PdfPig\.dll/, ['Build_TypoZen.ps1']],
+    [scripts, 'runs the checks', /run-gate\.mjs/, ['Build_TypoZen.ps1']],
+    [scripts, 'makes the installer, or installs TypoZen', /& \$iscc\b|VERYSILENT/, ['tools/Release.ps1', 'tools/Test-Installer.ps1' /* to an empty folder */]],
+    [scripts, 'raises the version, commits or publishes', /\bgit (?:commit -|push -|tag \$)|gh release create|AppVersion = `/, ['tools/Release.ps1']],
     // Editing (docs/architecture.md, "Editing: one path")
     [page, 'opens or closes an undo step', /HistoryManager\.(?:beginEdit|commitEdit|setTopCarets)\(/, ['05a-edit.js']],
     [page, 'adds or removes lines', /DocumentModel\.(?:insertBlockAfterIndex|removeBlockRange|removeBlockAt)\(|\bspliceLines\(/, ['05a-edit.js']],
@@ -173,7 +182,7 @@ function copiesIn(files) {
 }
 // The Library is a page of its own, so its script is not one of the modules.
 const library = { name: 'library.js', text: read('js/library.js') };
-const found = new Map([...copiesIn([...page, library]), ...copiesIn(shell)]);
+const found = new Map([...copiesIn([...page, library]), ...copiesIn(shell), ...copiesIn(scripts)]);
 for (const [pair, c] of found) fail(`the same code twice: ${c.at} (${pair}). Make it one function with parameters.`);
 // ---- Errors ------------------------------------------------------------------------------------
 /** Each catch that never mentions the error it caught: [line]. A promise's too, when it is empty. */

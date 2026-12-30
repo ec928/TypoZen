@@ -1,40 +1,19 @@
-# Test-Packaged.ps1 - register the BUILT dist-msix\TypoZen.msix (not a re-stage of bin\) as a
-# loose package and launch it by AUMID with --debug and a book, for packaged-smoke-app.mjs.
+# Test-Packaged.ps1 -- does the BUILT dist-msix\TypoZen.msix work as Windows runs a Store app? Unpacks and registers it, starts it
+# with a book, runs tests\packaged-smoke-app.mjs, closes it, and takes it all away again. About 20 seconds; a window appears.
+# tools\Release.ps1 -Publish runs it before anything is sent.
 #
-#   .\tools\Test-Packaged.ps1            # unpack, register, launch
-#   node tests/packaged-smoke-app.mjs
-#   .\tools\Test-Packaged.ps1 -Remove    # close the app first; removes the package and its profile
+# Needs Developer Mode. Build-Msix.ps1 -Register registers a fresh stage of bin\ instead, which can hold later work than the package
+# about to be submitted. It unpacks inside dist-msix rather than under %LocalAppData%.
 #
-# Needs Developer Mode. Build-Msix.ps1 -Register registers a fresh stage of bin\, which can
-# hold later work than the package about to be submitted; this registers the package itself.
-# It unpacks inside dist-msix rather than under %LocalAppData%.
-param([switch]$Remove)
+# ASCII only. Windows PowerShell 5.1 reads a BOM-less file as ANSI.
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 . (Join-Path $PSScriptRoot 'Use-Build-Tools.ps1')
 $dir  = Join-Path $root 'dist-msix\verify-unpacked'
 
-if ($Remove) {
-    Get-AppxPackage *TypoZen* | Remove-AppxPackage
-    if (Test-Path $dir) { Remove-Item $dir -Recurse -Force }
-    "removed; packages left: $(@(Get-AppxPackage *TypoZen*).Count)"
-    return
-}
-
-$makeappx = Get-ChildItem (@("C:\Program Files (x86)\Windows Kits\10\bin", $env:TYPOZEN_SDK_BIN) | Where-Object { $_ }) -Recurse -Filter makeappx.exe -ErrorAction SilentlyContinue |
-    Where-Object { $_.FullName -match '\\x64\\' } | Sort-Object FullName -Descending | Select-Object -First 1
-if (-not $makeappx) { throw "makeappx.exe not found. Install the Windows 10/11 SDK." }
-if (Test-Path $dir) { Remove-Item $dir -Recurse -Force }
-& $makeappx.FullName unpack /p (Join-Path $root 'dist-msix\TypoZen.msix') /d $dir /o | Out-Null
-if ($LASTEXITCODE -ne 0) { throw "unpack failed $LASTEXITCODE" }
-# Loose registration wants a plain folder layout, not the packed-only metadata.
-foreach ($f in 'AppxBlockMap.xml', 'AppxSignature.p7x', '[Content_Types].xml') {
-    $p = Join-Path $dir $f; if (Test-Path -LiteralPath $p) { Remove-Item -LiteralPath $p -Force }
-}
-Add-AppxPackage -Register (Join-Path $dir 'AppxManifest.xml') -ForceUpdateFromAnyVersion
-$pkg = Get-AppxPackage *TypoZen*
-"registered: $($pkg.Name) $($pkg.Version) $($pkg.PackageFamilyName)"
-"exe version: " + (Get-Item (Join-Path $dir 'TypoZen.exe')).VersionInfo.FileVersion
+# Someone's own TypoZen from the Store has the same name, and taking it away would take its settings too.
+$theirs = @(Get-AppxPackage *TypoZen* | Where-Object { $_.InstallLocation -ne $dir })
+if ($theirs.Count) { throw "A packaged TypoZen is installed already ($($theirs[0].InstallLocation)). It is not touched: the package was not tested." }
 
 Add-Type -TypeDefinition @'
 using System;
@@ -56,6 +35,29 @@ public static class TzActivator {
     }
 }
 '@
-$book = Join-Path $root 'tests\alices-adventures-in-wonderland3.epub'
-$appPid = [TzActivator]::Run("$($pkg.PackageFamilyName)!TypoZen", "--debug `"$book`"")
-"launched pid $appPid"
+
+$makeappx = Find-MakeAppx
+if (Test-Path $dir) { Remove-Item $dir -Recurse -Force }
+& $makeappx unpack /p (Join-Path $root 'dist-msix\TypoZen.msix') /d $dir /o | Out-Null
+if ($LASTEXITCODE -ne 0) { throw "unpack failed $LASTEXITCODE" }
+# Loose registration wants a plain folder layout, not the packed-only metadata.
+foreach ($f in 'AppxBlockMap.xml', 'AppxSignature.p7x', '[Content_Types].xml') {
+    $p = Join-Path $dir $f; if (Test-Path -LiteralPath $p) { Remove-Item -LiteralPath $p -Force }
+}
+$app = $null
+try {
+    Add-AppxPackage -Register (Join-Path $dir 'AppxManifest.xml') -ForceUpdateFromAnyVersion
+    $pkg = Get-AppxPackage *TypoZen*
+    "registered: $($pkg.Name) $($pkg.Version) $($pkg.PackageFamilyName)"
+    $app = Get-Process -Id ([TzActivator]::Run("$($pkg.PackageFamilyName)!TypoZen", "--debug `"$(Join-Path $root 'tests\alices-adventures-in-wonderland3.epub')`""))
+    & node (Join-Path $root 'tests\packaged-smoke-app.mjs')
+    if ($LASTEXITCODE) { throw 'The packaged TypoZen does not work. See above.' }
+}
+finally {
+    if ($app -and -not $app.HasExited) {
+        $null = $app.CloseMainWindow()
+        if (-not $app.WaitForExit(10000)) { $app.Kill() }      # ours, on a throwaway profile
+    }
+    Get-AppxPackage *TypoZen* | Where-Object { $_.InstallLocation -eq $dir } | Remove-AppxPackage
+    Remove-Item $dir -Recurse -Force -ErrorAction SilentlyContinue
+}

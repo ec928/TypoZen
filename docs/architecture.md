@@ -16,7 +16,7 @@ TypoZen is a **native shell around a browser engine**. The WPF side owns the win
 | Theming | Recursive logical/visual tree walk + `SystemColors` brush keys | CSS from the same `TypoZen_Themes.json` |
 | Typography | — | 4 families bundled in `fonts/`, `local()` first |
 | Engine | Tabs, session, file I/O, themes: `TypoZenWindow`, in `TypoZen_App.cs` and the `TypoZen_*.cs` files (see [Build](#build)) | `js/modules/*` — `DocumentModel`, `HistoryManager`, virtualization |
-| Build | MSBuild / `Build_TypoZen.ps1` (CodeDom over all `*.cs`) | Runtime assets — edit without recompiling |
+| Build | `Build_TypoZen.ps1` (`dotnet build` on `TypoZen.csproj`) | Runtime assets — edit without recompiling |
 
 Because the XAML, HTML template and theme JSON are all loaded at runtime, the shell chrome, editor engine and themes can be changed without touching C# or rebuilding. Only the `.cs` sources require a recompile — see [Build](#build) for what those are.
 
@@ -289,11 +289,10 @@ From the project folder:
 .\Build_TypoZen.ps1
 ```
 
-- Uses **MSBuild** when available; otherwise compiles with **`CSharpCodeProvider`** (CodeDom) against the WebView2 DLLs beside the sources. The provider is used rather than `Add-Type` because `Add-Type` collapses every failure into one opaque message with no file or line.
-- Output: `TypoZen.exe` in the project folder
-- The core test suites run first, and any asked for with `-Also`; one that fails, fails the build (`docs/releasing.md`, "What to test")
+- Compiles with `dotnet build` and the .NET Framework C# compiler, from `TypoZen.csproj`
+- Runs the quick checks on `TypoZen.exe` in the project folder, and fills `bin\` with what ships once they pass (`docs/releasing.md`)
 
-**Compiled sources.** Listed in `TypoZen.csproj`; the main ones are below. The CodeDom path finds them by globbing **`*.cs` in the project folder** — so anything with that extension dropped beside them is compiled too. A throwaway experiment goes somewhere else, or gets another extension.
+**Compiled sources.** Every one is listed in `TypoZen.csproj`; the main ones are below.
 
 | Source | Holds |
 | --- | --- |
@@ -306,9 +305,9 @@ From the project folder:
 | `EpubReader.cs` | `EpubReader` — unzip, `container.xml` → OPF → spine, and the cached JSON payload. No HTML processing (see [Books](#books)) |
 | `TypoZen_Launch.cs` | `LaunchRequest` — how a document was asked for: path plus ZenSeek's `--reader` / `--search` / `--line` / `--match-index` hints |
 
-**Referenced assemblies.** Three DLLs sit beside the sources — `Microsoft.Web.WebView2.Core`, `Microsoft.Web.WebView2.WinForms` and `WebView2Loader`. The **WinForms** flavour only: the control is hosted in a `WindowsFormsHost`, nothing imports `Microsoft.Web.WebView2.Wpf`, and neither of the other two assemblies references it, so it is not shipped. The build fails with a named list if any is missing, and falls back to a sibling `Text Search` folder for the ones it cannot find. `TypoZen.ico` is passed as `/win32icon`. `TypoZen.csproj` describes the same build for MSBuild and Visual Studio — **keep it and `Build_TypoZen.ps1` in step**, since each carries its own copy of the reference list.
+**Referenced assemblies.** Three DLLs sit beside the sources — `Microsoft.Web.WebView2.Core`, `Microsoft.Web.WebView2.WinForms` and `WebView2Loader`. The **WinForms** flavour only: the control is hosted in a `WindowsFormsHost`, nothing imports `Microsoft.Web.WebView2.Wpf`, and neither of the other two assemblies references it, so it is not shipped. `TypoZen.csproj` lists what the compiler needs; `$ships` in `Build_TypoZen.ps1` lists what ships, and a file missing from there stops the build.
 
-**PdfPig** (Save All Images in PDF, `PdfPictures.cs`) is ten more DLLs beside the sources, about 5.5 MB: PdfPig 0.1.16's .NET Framework 4.7.1 build (`UglyToad.PdfPig`, `.Core`, `.Fonts`, `.Tokenization`, `.Tokens`) and what it needs (`Microsoft.Bcl.HashCode`, `System.Memory`, `System.Buffers`, `System.Numerics.Vectors`, `System.Runtime.CompilerServices.Unsafe`), from nuget.org. Their versions match one another exactly, so no binding redirects are needed. The build compiles with the .NET Framework C# compiler, which cannot use `Span<T>`: use PdfPig's `RawMemory` and `TryGetBytesAsMemory`, never `RawBytes` or any `Span`-typed member. They are listed in `$pdfDlls` in both build scripts, in `tools/Build-Portable.ps1` and in `TypoZen.csproj`.
+**PdfPig** (Save All Images in PDF, `PdfPictures.cs`) is ten more DLLs beside the sources, about 5.5 MB: PdfPig 0.1.16's .NET Framework 4.7.1 build (`UglyToad.PdfPig`, `.Core`, `.Fonts`, `.Tokenization`, `.Tokens`) and what it needs (`Microsoft.Bcl.HashCode`, `System.Memory`, `System.Buffers`, `System.Numerics.Vectors`, `System.Runtime.CompilerServices.Unsafe`), from nuget.org. Their versions match one another exactly, so no binding redirects are needed. The build compiles with the .NET Framework C# compiler, which cannot use `Span<T>`: use PdfPig's `RawMemory` and `TryGetBytesAsMemory`, never `RawBytes` or any `Span`-typed member. They are references in `TypoZen.csproj` and are in `$ships` in `Build_TypoZen.ps1`.
 
 **Runtime assets** (edit without recompiling C#):
 
@@ -368,7 +367,7 @@ Edit a module and reload — no bundler step for the app. Tests concat the same 
 
 Rebuild after changing any `.cs` source. The build also parses `TypoZen.xaml` before compiling: it is loaded at runtime by `XamlReader`, so markup errors are invisible to the compiler and would otherwise surface as a crash on launch.
 
-**Other scripts in the folder:** `Build_TypoZen.bat` (double-click wrapper for the build) · `Generate_Icon.ps1`. The build leaves `TypoZen.exe` in the project folder, where packaging and the tests take it from; to try it, run the copy in `bin\`.
+**Other scripts in the folder:** `Build_TypoZen.bat` (double-click wrapper for the build) · `Generate_Icon.ps1`. The tests run the `TypoZen.exe` in the project folder; everything that ships, and the copy to try, is in `bin\`.
 
 **Not in source control, rebuilt on demand:** `TypoZen_Template.runtime.html` (stamped with `?v=` at launch so WebView2 cannot cache stale modules), `TypoZen_Template_Test.html` (the jsdom fixture, regenerated by `tests/build-test-template.mjs`), `obj/` (MSBuild intermediates), `TypoZen.pdb`, `%LocalAppData%\TypoZen_Cache\typozen_load\` (staged document and book payloads, swept after 5 minutes; under Privacy Mode an opaque TEMP folder instead), `%LocalAppData%\TypoZen_Cache\typozen_books\` (extracted book assets), `%LocalAppData%\TypoZen_Cache\debug.log`.
 
@@ -378,7 +377,7 @@ Rebuild after changing any `.cs` source. The build also parses `TypoZen.xaml` be
 profile of its own; everything else runs in headless Chrome or in Node.
 
 ```powershell
-node tests\version-smoke.mjs        # 25 s at most, run by every build
+node tests\run-gate.mjs --quick     # 25 s at most, run by every build
 node tests\run-gate.mjs             # the core checks, no window
 node tests\run-gate.mjs --release   # a release's basic tests, 3 minutes at most
 node tests\run-gate.mjs --hunt      # only when Ed asks: every random test, about 30 minutes

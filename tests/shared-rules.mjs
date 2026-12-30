@@ -5,7 +5,7 @@
  * a rule kept once in 01-core.js -- the code-fence rule, tzFence* -- is not in their sandbox
  * and the extracted functions fail with "tzFenceOpen is not defined". Importing this module
  * defines those rules on globalThis, read from 01-core.js itself so they cannot drift from
- * what the app runs. Not a suite: listed with the helpers in run-gate.mjs.
+ * what the app runs. Not a suite: only imported by suites.
  */
 import fs from 'fs';
 import path from 'path';

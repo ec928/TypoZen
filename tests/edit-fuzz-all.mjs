@@ -7,17 +7,17 @@
  *   node tests/edit-fuzz-all.mjs 15         that many minutes, whatever changed
  *
  * A pass that was long enough is written down with the editing code it was for (random-editing.json, not in
- * Git). Quick-Install.ps1 runs this, and installs nothing if it fails. --check says whether this code has passed.
+ * Git). Release.ps1 -Quick runs this, and installs nothing if it fails. --check says whether this code has passed.
  *
  * A failure prints the command that repeats it. How many keys fit in the time depends on the PC, so
  * run that one alone. Not part of the gate.
  */
 import { spawn, spawnSync } from 'child_process';
-import crypto from 'crypto';
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { faultWatchEnv } from './fault-watch.mjs';
+import { hashOf } from './code-hash.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const RECORD = path.join(here, 'random-editing.json');
@@ -25,11 +25,10 @@ const RECORD = path.join(here, 'random-editing.json');
 const NOT_EDITING = /^js\/modules\/(08b-|09|10-pdf|11-print-layout)/;
 /** The page's code that editing uses. Not its styles: every build presses the worst keys on those (key-smoke). */
 function pageCode() {
-    const root = path.join(here, '..'), hash = crypto.createHash('sha256');
+    const root = path.join(here, '..');
     const files = ['TypoZen_Template.html'];
     for (const dir of ['js', 'js/modules', 'js/vendor/codemirror']) for (const f of fs.readdirSync(path.join(root, dir), { withFileTypes: true })) if (f.isFile() && !NOT_EDITING.test(dir + '/' + f.name)) files.push(dir + '/' + f.name);
-    for (const f of files.sort()) hash.update(f + '\n' + fs.readFileSync(path.join(root, f), 'utf8').replace(/\r\n/g, '\n'));
-    return hash.digest('hex');
+    return hashOf(files);
 }
 const git = (...a) => { const r = spawnSync('git', a, { cwd: path.join(here, '..'), encoding: 'utf8' }); return r.status === 0 ? r.stdout : null; };
 const last = fs.existsSync(RECORD) ? JSON.parse(fs.readFileSync(RECORD, 'utf8')) : null;

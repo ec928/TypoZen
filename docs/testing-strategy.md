@@ -8,7 +8,7 @@ bugs, and could only end when a search found nothing.
 
 | | Command | Takes | What it does |
 | --- | --- | --- | --- |
-| **Release** | `node tests\run-gate.mjs --release`, run by `Build-Installer.ps1` | 3 min at most | Basic tests, the same every time, nothing random: the core checks; the real app opens a book, edits and saves a document; a huge file; odd encodings; Word, PDF, picture and web page; Privacy Mode; crash recovery |
+| **Release** | `node tests\run-gate.mjs --release`, run by `tools\Release.ps1 -Full` | 3 min at most (2 min 20 s) | Basic tests, the same every time, nothing random: the core checks; the real app opens a book, edits and saves a document; a huge file; odd encodings; Word, PDF, picture and web page; Privacy Mode; crash recovery |
 | **Soak test** | `node tests\edit-fuzz-all.mjs 180` | hours, unattended | Fuzz testing of the editor for as many minutes as given. No AI credits while it runs. **Preferred for looking for editing faults** (rule 4) |
 | **Hunt** | `node tests\run-gate.mjs --hunt` | about 30 min | Every random test. It never stops at a fault; all are listed at the end. **Only when Ed asks for it** (rule 4) |
 
@@ -27,7 +27,7 @@ says in a line what was run, what was left out and why. Ask Ed only for what nee
 | **Functional** | Does the feature do what it is meant to? | A feature is added or changed: its ordinary use, its edges, and what it must refuse | `key-smoke`, `controls`, `selection-attack` |
 | **System** | Does the whole app work? | The window, files, tabs, saving or recovery changed | `core-smoke-app`, `app-chaos-fuzz` |
 | **End-to-end** | Can a user finish a whole job? | A release, or a change that crosses several parts: open, edit, save, close, reopen, and find the same text and place | `core-smoke-app` opens, edits and saves; `app-chaos-fuzz --random` closes and reopens tabs |
-| **Regression** | Does what worked still work? | Every change: the smoke test, and the fuzz tests of what changed | `version-smoke`, `edit-fuzz-all` |
+| **Regression** | Does what worked still work? | Every change: the smoke test, and the fuzz tests of what changed | `run-gate --quick`, `edit-fuzz-all` |
 | **Recovery** | Is the text safe when something breaks? | Saving, recovery or start-up changed: a crash, a full or absent disk, a file changed by another program | Crash recovery in `app-chaos-fuzz` |
 | **Compatibility** | Does it cope with what others make? | Reading or writing a format, or pasting, changed | `real-files-*`, odd encodings in `app-chaos-fuzz` |
 | **Install** | Does it install, upgrade and uninstall cleanly? | The installer, packaging or version changed | `Test-Installer`, `Test-Packaged`, `Verify-Installed` |
@@ -58,7 +58,7 @@ A gap is closed by a step in a test that exists, not a new file (rule 1).
 
 ### Quick installs: random testing by risk (Ed, 2026-12-27)
 
-`tools/Quick-Install.ps1` (x.y.Z only, this PC only) runs random tests aimed at what changed, and installs nothing if they fail:
+`tools/Release.ps1 -Quick` (x.y.Z only, this PC only) runs random tests aimed at what changed, and installs nothing if they fail:
 
 | When | Runs | For |
 | --- | --- | --- |
@@ -73,16 +73,16 @@ on screen); a loop that only moves about is not a test. Prove a new one on a bui
 ## Active Test Inventory
 
 ### 1. Per-build & commit checks (~15–25 s, zero window)
-- **`node tests/version-smoke.mjs`** (≤ 25 s hard budget; runs from `Build_TypoZen_NoTest.ps1`, and `pre-commit` on `AppVersion` bump):
+- **`node tests/run-gate.mjs --quick`** (≤ 25 s hard budget; runs from `Build_TypoZen.ps1`, and from `pre-commit` on an `AppVersion` bump that has not passed yet):
   Verifies compiled `.exe` version, `one-path-selftest.mjs`, `real-files-roundtrip-browser.mjs`, `real-files-properties-browser.mjs` (`PROPERTIES_QUICK=1`), `key-smoke-browser.mjs`, and `core-smoke-app.mjs` on a hidden desktop.
-- **`node tests/run-gate.mjs`** (~25 s; runs from `Build_TypoZen.ps1`):
+- **`node tests/run-gate.mjs`** (~45 s, no window; the first part of `--release`):
   Explicit list — no directory-globbing of helpers:
   - `parse-check.mjs` & `modules-selftest.mjs`
   - `one-path-selftest.mjs` (single owners, zero code copies, zero hidden catches — including `js/kokoro-worker.js`)
   - `docx-reader-selftest.mjs`
   - `real-files-roundtrip-browser.mjs` & `real-files-properties-browser.mjs`
   - `key-smoke-browser.mjs` & `controls-browser.mjs` (`key-smoke-browser.mjs` includes compact `pasteLikeCtrlV` checks for Word, Google Docs, Excel `<table>`, multiline rich HTML pasted into a table cell, and pasting over a selected picture)
-- **`tools/hooks/pre-commit`** runs only quick checks: `one-path-selftest.mjs` on `.js`/`.cs`, plus `real-files-roundtrip-browser.mjs` and `key-smoke-browser.mjs` on editor code.
+- **`tools/hooks/pre-commit`** runs nothing when this exact code has passed (`run-gate.mjs --passed`), and otherwise only quick checks: `one-path-selftest.mjs` on `.js`/`.cs`, plus `real-files-roundtrip-browser.mjs` and `key-smoke-browser.mjs` on editor code.
 
 ### 2. Random editing (when editing code changed)
 - **`node tests/edit-fuzz-all.mjs [minutes]`** (1 to 5 min by how much editing code changed, 4 parallel lanes, new seeds each run):
@@ -98,8 +98,8 @@ on screen); a loop that only moves about is not a test. Prove a new one on a bui
   - **Left out, because it cost more time than it proved** (Ed: efficiency and outcomes before full scope): Settings, Stored Data, Voice Sampler, Syntax & Shortcuts and About, opened only to see that they open; copying from Word (it is only shown); zoom, fonts and themes; Save As over a file, a file changed by another program, moving and detaching tabs, Read Aloud, Zen and full screen.
 - **`app-chaos-fuzz.mjs`**: huge-file responsiveness, UTF-8 BOM/CRLF & UTF-16 LE save, `.epub`/`.docx`/`.pdf`/`.png`/`.html` + Read Aloud, Privacy Mode toggle, external disk conflict (clean auto-reload vs. dirty buffer not silently overwritten), detached-tab lifecycle (detach → edit → wake main → wake detached → redock via `debug_detached:`), crash recovery: the same every time, for the release check. `--random` is random use alone (with `TypoZen_DetachedTabs.cs` tracked under `window`), for when code that could lose text changed: tabs, layouts, full screen, Find, typing and the Library in any order, checked after each move.
 - **Installer & MSIX packaging (release time only):**
-  - `.\tools\Test-Installer.ps1` (~15 s)
-  - `.\tools\Test-Packaged.ps1` + `node tests/packaged-smoke-app.mjs` (before Microsoft Store submission)
+  - `Test-Installer.ps1` (~15 s): run by `Release.ps1` when `TypoZen.iss` changed
+  - `Test-Packaged.ps1` with `packaged-smoke-app.mjs` (~20 s): run by `Release.ps1 -Publish`, before anything is sent
 
 **Every check fails on any logged fault:** `fault-watch.mjs` fails any browser suite on `TZ FAULT` / uncaught errors (and `page-suite.mjs` watches `TZ FAULT` directly for standalone runs); `app-harness.mjs` fails any real-app suite on any `FAULT` line in `debug.log`.
 
@@ -146,5 +146,6 @@ on screen); a loop that only moves about is not a test. Prove a new one on a bui
      in the code before acting on it. Fixes made because of the review get a short second look, at those lines only.
    - **Written down when done:** the change is taken off the waiting list and its version goes on the reviewed line. No need to ask Ed first: this is the yes to starting that agent.
 6. **A release is stopped only by a basic test that fails**, or by a known fault that loses text or freezes the app.
-7. **The commit hook runs only quick checks**, never minutes of tests per commit.
+7. **The commit hook runs only quick checks**, never minutes of tests per commit, and **the same code is never checked twice** (`docs/releasing.md`, section 1).
+   Real-app suites run one at a time, after the core checks: side by side was no faster (144 s against 139) and nearly used up a 16 GB laptop's memory.
 8. **What is intentionally not automated:** most menus and windows, themes, PDF export/OCR, Library covers, and individual voices are checked by using the app (the 60-second pre-submission check in `docs/releasing.md`).

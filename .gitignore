@@ -6,9 +6,6 @@ obj/
 bin/
 *.pdb
 
-# Portable build output, rebuilt from scratch by tools/Build-Portable.ps1.
-dist/
-
 # Staging for content handed to the page: document bodies and book payloads are written
 # here and fetched over the local origin, because a 40,000-block book is not something to
 # push through the message channel. Swept by PruneLoadStageDir.
@@ -17,10 +14,12 @@ typozen_load/
 # Runtime logs
 debug.log
 
-# What random editing last passed on (tests/edit-fuzz-all.mjs); Build-Installer.ps1 reads it.
+# What random editing last passed on (tests/edit-fuzz-all.mjs); tools/Release.ps1 -Quick asks.
 tests/random-editing.json
 # The same for random use of the app (tests/app-chaos-fuzz.mjs --random).
 tests/random-use.json
+# And for the quick and release checks (tests/run-gate.mjs --passed): the commit hook asks.
+tests/checked.json
 
 # What tools/measure writes: numbers for this PC only.
 tools/measure/*.log
@@ -75,7 +74,7 @@ dist-storeart/
 # these are not. See docs/releasing.md for everything that is safe to publish.
 docs/internal/
 
-# Installer output, rebuilt by tools/Build-Installer.ps1 (needs Inno Setup 6)
+# Installer output, rebuilt by tools/Release.ps1 (needs Inno Setup 6)
 dist-installer/
 # Written by the CodeDOM build (a binding redirect); not needed at run time and never shipped.
 TypoZen.exe.config

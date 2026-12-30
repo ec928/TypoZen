@@ -1,6 +1,6 @@
 /**
  * A suite fails when the page it drives reports a fault (js/modules/00-faults.js), whatever the
- * suite itself checks. Not a suite: run-gate, version-smoke and edit-fuzz-all load it into each one
+ * suite itself checks. Not a suite: run-gate and edit-fuzz-all load it into each one
  * they start (NODE_OPTIONS, faultWatchEnv), so no suite has to ask for it.
  */
 import fs from 'fs';
@@ -27,9 +27,9 @@ export function readFaultLog(file, expected) {
     log.split(/\r?\n/).filter(l => l.includes('] FAULT ') && !(expected && expected.test(l))).forEach(l => sawFault(l.replace(/^\[[^\]]*\] FAULT /, '')));
 }
 
-export function resolveChromePath(puppeteer) {
+export async function resolveChromePath(puppeteer) {
     if (process.env.PUPPETEER_EXECUTABLE_PATH) return process.env.PUPPETEER_EXECUTABLE_PATH;
-    const p = puppeteer.executablePath();
+    const p = await puppeteer.executablePath();
     if (fs.existsSync(p)) return undefined;
     return ['C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe', 'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe'].find(x => fs.existsSync(x));
 }
@@ -51,7 +51,7 @@ if (drivesChrome) {
     puppeteer.launch = async (...a) => {
         const opts = { ...(a[0] || {}) };
         if (!opts.executablePath) {
-            const sys = resolveChromePath(puppeteer);
+            const sys = await resolveChromePath(puppeteer);
             if (sys) opts.executablePath = sys;
         }
         const browser = await launch(opts, ...a.slice(1));

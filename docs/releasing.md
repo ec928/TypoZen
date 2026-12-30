@@ -14,30 +14,34 @@ build machinery in the README, it belongs here.
 
 ## 1. The loop
 
-One version number, one build, one deploy target. In order:
+**One build, one list of what ships, one script that installs and releases. Each check runs once for the same code** (Ed, 2026-12-30). Until 0.42.0 there were two
+builds that were mostly copies, two lists, and the same checks up to three times. `one-path-selftest` now refuses a second script that does any of these jobs.
 
-| Step | Command | Notes |
-| --- | --- | --- |
-| Bump | edit `AppVersion` in `TypoZen_App.cs` | the single authority; everything else derives from it |
-| Build | `.\Build_TypoZen.ps1` | runs the lean core checks (~25 s), compiles, stages assets to `bin/` |
-| Portable | `.\tools\Build-Portable.ps1` | assembles `dist/` |
-| Installer | `.\tools\Build-Installer.ps1` | runs the release check first (3 min at most, basic tests, nothing random), then writes `dist-installer\TypoZen-Setup-X.Y.Z.exe` |
-| Verify it | `.\tools\Test-Installer.ps1` | ~15s; installs, hash-checks, uninstalls |
-| Deploy | run the setup exe silently | see **Deploying a build** below |
-| Zip | `Compress-Archive -Path dist\* …` | archive it; shipped zips are never deleted |
-| Release | `gh release create vX.Y.Z <zip> <setup.exe> --notes-file …` | |
-| Package, **last** | `.\tools\Build-Msix.ps1`, then `.\tools\Test-Packaged.ps1` | writes `dist-msix\TypoZen.msix`, unsigned |
+| | Command | Takes | What it does |
+| --- | --- | --- | --- |
+| **Try it out** | `.\Build_TypoZen.ps1` | about 25 s | Compiles, runs the quick checks, fills `bin\`. Run TypoZen from there |
+| **Quick release** | `.\tools\Release.ps1 -Quick "What changed"` | about a minute | A small change onto this PC: 0.40.0 becomes 0.40.1. Longer when random tests are due |
+| **Full release** | `.\tools\Release.ps1 -Full 0.41.0` | about 3 minutes | The same steps with the release check, for the version given, and the zip |
+| **Publish it** | `.\tools\Release.ps1 -Publish <notes file>` | about a minute | **Only when Ed says so.** The Store package, made and tried out; then `master`, the tag and the GitHub release |
 
-**The MSIX is built last, once everything else has passed and nothing is left to fix.** Ed uploads it
-by hand, and 0.32.1's was obsolete the same day: the faults were found after it was built. Before
-it, look at the app itself in a narrow and a wide window, on a document, a book, a PDF and an image,
-switching between them -- that is where all of 0.33.0's faults were, behind a green gate. `Build-Msix.ps1`
-refuses unless `bin\` is the committed, tagged release.
+TypoZen has to be closed for all but the first. What each does, in order:
 
-**Every build also runs `tests/version-smoke.mjs`:** `Build_TypoZen_NoTest.ps1` after compiling, and `tools/hooks/pre-commit` when `AppVersion` changes. The exe's version, no job done in a second place (`one-path-selftest`), the real-files checks, the worst keys pressed for real, and the real app on a hidden desktop, all at once. 25 seconds, and going over is a failure: make it faster rather than raise the number.
-On a laptop on battery Windows runs windowless programs at about a third of full speed, so
-`version-smoke`, `run-gate` and every real-app test (`app-harness.mjs`) start `tools/Full-Speed.ps1`, which asks for full speed for the
-run's own processes only and changes no setting.
+1. **Quick and Full:** raise `AppVersion` in `TypoZen_App.cs`, the only place the version is written; run `Build_TypoZen.ps1`; make the installer from `bin\`; install it silently; compare
+   every installed file, the version and the Start menu shortcut (`Verify-Installed.ps1`); commit to the local `master`. If anything fails before the install, the version goes back.
+   - **Quick** also runs the random tests of what changed since they last passed (`testing-strategy.md`). It refuses when x.y in the source is not released yet.
+   - **Full** runs the release check in place of the quick checks, makes the zip, and commits as `Release vX.Y.Z`. Nothing random: that, and the review, are done before it.
+   - `Test-Installer.ps1` (installs to an empty folder, compares, uninstalls) runs by itself when `TypoZen.iss` changed, before the real install.
+2. **Look at the app** after a full release, before it is published: a narrow and a wide window, on a document, a book, a PDF and an image, switching between them. That is where all of
+   0.33.0's faults were, behind a green gate.
+3. **Publish:** `Build-Msix.ps1` refuses unless `bin\` is the committed, tagged release; `Test-Packaged.ps1` registers the package, opens a book in it and takes it away again. Nothing has
+   been sent if either fails. If GitHub fails after that, run it again: it carries on. The zip and the package are kept in `Release Executables` where that folder is beside the
+   project; they are never deleted. Ed uploads `dist-msix\TypoZen.msix` to the Store by hand. Keep the notes file outside the project, or in `docs/internal/`.
+
+**How a check runs only once:** a quick or release check that passes leaves the fingerprint of the code, the tests and the exe in `tests/checked.json`. The commit hook asks
+`node tests\run-gate.mjs --passed` and is done when nothing has changed since; otherwise it runs the checks itself. An exe older than its source is refused. Documents do not count.
+
+**The quick checks have 25 seconds, and going over is a failure:** make them faster rather than raise the number. On a laptop on battery Windows runs windowless programs at about a third
+of full speed, so the checks start `tools/Full-Speed.ps1`, which asks for full speed for the run's own processes only and changes no setting.
 
 ### The tools a build needs
 
@@ -47,10 +51,10 @@ Node, the .NET SDK, Git and Chrome are installed as usual. The rest may be insta
 
 | In the folder | Instead of installing | Needed by |
 | --- | --- | --- |
-| `.NETFramework\v4.7.2\` | the .NET Framework 4.7.2 targeting pack | both builds |
-| `inno\ISCC.exe` | Inno Setup 6 | `Build-Installer.ps1` |
+| `.NETFramework\v4.7.2\` | the .NET Framework 4.7.2 targeting pack | the build |
+| `inno\ISCC.exe` | Inno Setup 6 | `Release.ps1` |
 | `sdk-buildtools\bin\` | the Windows SDK (`makeappx`) | `Build-Msix.ps1`, `Test-Packaged.ps1` |
-| `gh\bin\gh.exe` | the GitHub command line | publishing a release; run `. .\tools\Use-Build-Tools.ps1` first |
+| `gh\bin\gh.exe` | the GitHub command line | `Release.ps1 -Publish` |
 
 ### What to test
 
@@ -71,21 +75,14 @@ what changed, and the reuse review, are done before it, when the changes are fin
 - **A major change is reviewed before it is installed:** anything in editing, saving, opening or recovery, whatever its size, and anything else that is more than a few lines
   or could do harm.
 
-Then the release itself:
-
-1. `.\Build_TypoZen.ps1`: compiles, stages `bin/`, and runs the core checks.
-2. `.\tools\Build-Installer.ps1`: runs `node tests\run-gate.mjs --release`, and builds nothing if it fails; then fills `dist/` from what was checked and packs that. If it fails, something basic is broken: fix it and run it again.
-   It says when random editing last passed and whether the code changed since, for information only.
-3. `Test-Installer.ps1` and `core-smoke-app` on the installed copy (~15 s and ~55 s); `Test-Packaged.ps1` + `packaged-smoke-app.mjs` before Microsoft Store submission.
-
-**The legacy 155-suite / 41,066-line suite is archived at git tag `archive/legacy-tests-2026-12-27`** and `-Full` has been removed from `Build_TypoZen.ps1` (Ed, 2026-12-27). New bugs become a new move in random editing or a step in `app-chaos-fuzz.mjs`, never a new file.
+**The legacy 155-suite / 41,066-line suite is archived at git tag `archive/legacy-tests-2026-12-27`** (Ed, 2026-12-27). New bugs become a new move in random editing or a step in `app-chaos-fuzz.mjs`, never a new file.
 
 **`bin/` is staging, not disposable.** It exists so a build can be proven before it
 reaches the run location. `obj/` is the disposable one.
 
 ### The installer
 
-`tools/TypoZen.iss` builds an ordinary Windows installer from the same `dist/` payload as
+`tools/TypoZen.iss` builds an ordinary Windows installer from the same `bin/` payload as
 the zip, for users who want a Start Menu entry and an uninstall entry. It is **per-user**
 (`PrivilegesRequired=lowest`), installs to `%LocalAppData%\Programs\TypoZen`, and
 raises no UAC prompt — which also means it works on a locked-down machine, where a
@@ -112,53 +109,26 @@ reading a desktop shortcut that had been there since July — the check could no
 failed. Assertions about shortcuts and file associations must compare against a snapshot
 taken *before* the install, and be control-verified with the tasks switched on.
 
-### Deploying a build
+### Installing on this PC
 
-**Deploy by running the real installer silently, not by copying files over the installed
-folder:**
+**By running the real installer silently, never by copying files over the installed folder.** `Release.ps1` does it. A locally built exe carries no Mark of the Web, so nothing prompts, and
+Windows' own record stays honest: files, registry, file associations, shortcuts and the Settings -> Apps entry all describe the build that is installed.
 
-```
-.\tools\Build-Installer.ps1
-dist-installer\TypoZen-Setup-<version>.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /TASKS="assocmd,assocepub"
-```
+- It passes `/TASKS` explicitly: what Inno does with remembered choices in silent mode is unverified here.
+- It starts the installer through WMI: started from the Claude app, its registry entries would go where only that app sees them.
 
-A locally built exe carries no Mark of the Web, so nothing prompts and no window appears.
-It costs about 25 seconds more than a file copy and keeps Windows' own record honest:
-files, registry, file associations, shortcuts and the Settings -> Apps entry all end up
-describing the build that is actually installed. Copying files over the top updates the
-app but leaves the installed version, so Settings reports a version nobody is running.
+**Check which executable the tester's shortcut actually launches before asking anyone to test anything.** Several copies can exist at once: the compile output in the project root, `bin\`,
+and the installed one. A bug was once reproduced twice against a build that did not contain the fix, because the shortcut had silently moved.
 
-Pass `/TASKS` explicitly. Inno remembers wizard selections for a repeat install, but what
-it does with them in silent mode is unverified here -- state the tasks rather than find
-out.
-
-**Check which executable the tester's shortcut actually launches before asking anyone to
-test anything.** Several copies of this app can exist at once -- the compile output in the
-project root, the staging copy, and the installed one -- and running the installer
-repoints the Start Menu and desktop shortcuts at the installed copy without saying so. A
-bug was once reproduced twice against a build that did not contain the fix under test,
-because the shortcut had silently moved. Neither party noticed.
-
-### A quick install
-
-```
-.\tools\Quick-Install.ps1 "What changed"
-```
+### A quick release
 
 **A major change is reviewed by another agent first; a small one is added to "Reviews" in `backlog.md`, where no more than 5 may wait** (`docs/testing-strategy.md`, rule 5). The script cannot check that.
 
-For a small change on this PC, not a release: 0.40.0 becomes 0.40.1, so the copy in use can be told apart. About a minute. It builds with the quick
-checks, makes the installer, runs it silently, and compares every installed file, the version and the Start menu shortcut
-(`Verify-Installed.ps1`). If anything fails before the install, the version number goes back.
-
-- **Only the last number goes up.** It refuses when x.y in the source is not released yet: a new x or y goes the whole way.
-- **What it leaves out:** the reuse review, and random use of the app unless editing, Word files, or opening, saving and recovery changed
-  (`COULD_LOSE_TEXT` in `app-chaos-fuzz.mjs`). That list goes by file, and some saving code is in `TypoZen_App.cs` with everything else: install a
-  change there the full way. Both are done before the next release.
-- **A public release after it takes a higher number** than the one installed.
-- **It always ends in a commit to the local `master`** (Ed, 2026-12-28), named with the version and what you say changed. It has to be run on
-  `master`, and refuses while there are new files git does not know: `git add` them first.
-- It tags and publishes nothing, and does not push. TypoZen has to be closed.
+- **Only the last number goes up,** and a public release after it takes a higher number than the one installed.
+- **Random use of the app is left out** unless editing, Word files, or opening, saving and recovery changed (`COULD_LOSE_TEXT` in `app-chaos-fuzz.mjs`). That list goes by file, and some
+  saving code is in `TypoZen_App.cs` with everything else: for a change there, run `RUN_APP_E2E=1 node tests/app-chaos-fuzz.mjs --random` first.
+- **It always ends in a commit to the local `master`** (Ed, 2026-12-28), named with the version and what you say changed. It refuses on another branch, and while there are new files git does not
+  know: `git add` them first. It tags and sends nothing.
 
 ### Version numbers
 
@@ -168,38 +138,14 @@ strictly higher version than the last one accepted.
 
 ---
 
-## 2. What the build actually stages
+## 2. What ships
 
-`Build_TypoZen.ps1` copies `css/`, `js/`, `fonts/` and the template, themes, XAML and icon
-into `bin/` alongside the exe. **All of these are read from disk at runtime**, so an exe
-without them is not a build.
+**`$ships` in `Build_TypoZen.ps1` is the only list.** The build empties `bin/` and fills it from that list once its checks have passed, and the installer, the zip and the Store package are
+all made from `bin/`. A new file the app reads at runtime goes in the list and nowhere else; one that is missing stops the build. Nothing is copied by hand.
 
-This list has been wrong twice, and both times the symptom was the same: a fix that
-appeared to do nothing because it never reached the running app.
-
-- `css/` was missing once, and a source-mode CSS fix was tested against a `bin/` that had
-  never received it.
-- `fonts/` was hand-populated, so `fonts/OFL.txt` — which the SIL Open Font Licence
-  requires to travel with the faces — shipped nowhere for months.
-
-- Root-level files that ship -- the licences, the dictionary and thesaurus, the WebView2
-  DLLs -- were not staged at all. `bin/` held hand-copied ones from an earlier publish and
-  kept them, so a corrected licence sat in source while staging served the stale copy.
-  That one mattered beyond tidiness: `Build-Msix.ps1` packs `bin/` while the zip is built
-  from the project root, so the Store package and the portable zip could ship different
-  bytes of the same file.
-
-- The opposite failure: staging only ever **added**. `css/`, `js/` and `fonts/` were copied
-  over the top of `bin/`, so a file removed from source stayed there for good, and
-  `Build-Msix.ps1` packs `bin/` whole. The 0.11.9 package was 32 MB where the zip was
-  17.5: the Merriweather TTFs the woff2 subsets had replaced, stale `fonts/fonts`,
-  `js/js` and `css/css` copies, and every build script in `tools/`. The app never read
-  them, so nothing failed. Staging now replaces each asset folder, and `Build-Msix.ps1`
-  refuses to pack a file that the portable build (`dist/`, assembled fresh) does not have.
-  0.11.10 is 0.11.9 rebuilt with a clean 17.8 MB package, for the Store.
-
-If you add a runtime asset directory add it to `$assetDirs`, and a root-level file that
-ships to `$assetFiles`. Do not copy either by hand.
+Each part of that rule is there because its absence shipped a fault: `css/` was not staged, and a fix was tested against a `bin/` that had never received it; `fonts/OFL.txt`, which has to
+travel with the fonts, shipped nowhere for months; a corrected licence sat in the source while the Store package carried the old one, because it had a list of its own; and staging only
+ever added, so the 0.11.9 package carried 14.5 MB of files long gone from the source.
 
 `TypoZen_Template.runtime.html` is **generated at startup** from the real template and
 must not be shipped; a zip containing it is shipping a stale artefact.
@@ -212,7 +158,7 @@ The release check, and random tests of what changed — see [testing-strategy.md
 
 **Core checks (headless, no window)** — `tests/run-gate.mjs` runs the 8 core checks (`parse-check`, `modules-selftest`, `one-path-selftest`, `docx-reader-selftest`, `real-files-roundtrip-browser`, `real-files-properties-browser`, `key-smoke-browser`, `controls-browser`). `--release` adds the real-app session; `--hunt` is every random test, only when Ed asks for it.
 
-**The real-app session (hidden desktop)** — `core-smoke-app.mjs` (~55 s, PC unlocked) and `app-chaos-fuzz.mjs`, covering huge files, odd encodings, book/Word/PDF/image/HTML tabs + Read Aloud, Privacy Mode, and crash recovery. Every real-app run fails automatically on any `FAULT` line in `debug.log`.
+**The real-app session (hidden desktop)** — `core-smoke-app.mjs` (~65 s, PC unlocked) and `app-chaos-fuzz.mjs`, covering huge files, odd encodings, book/Word/PDF/image/HTML tabs + Read Aloud, Privacy Mode, and crash recovery. Every real-app run fails automatically on any `FAULT` line in `debug.log`.
 
 ### Things that have made app-tier suites lie
 
@@ -280,8 +226,8 @@ The package is **unsigned**. It therefore cannot be installed by double-clicking
 must not be offered alongside the portable zip: a user who downloads it gets a
 certificate error and no app. Its only destination is the Store, which signs it on
 submission. To test locally you need Developer Mode. `tools\Test-Packaged.ps1` registers
-the built `dist-msix\TypoZen.msix` itself and launches it with a book for
-`tests/packaged-smoke-app.mjs`; `-Remove` takes it away again. (`Build-Msix.ps1 -Register`
+the built `dist-msix\TypoZen.msix` itself, runs `tests/packaged-smoke-app.mjs` on it and takes
+it away again; it refuses while a TypoZen from the Store is installed. (`Build-Msix.ps1 -Register`
 registers a fresh stage of `bin\` instead, which can hold later work than the package being
 submitted -- test the artefact that ships.)
 

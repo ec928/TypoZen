@@ -237,7 +237,7 @@ After the dispose, about 60 MB stayed above the open-1 reading (258 versus
 Find, Read Aloud, and annotations were not re-run on the second page. The
 probe opened the file, left it, and opened it again, and a gray image pixel
 painted. `core-smoke-app.mjs` passed on its own after the build (14 passed,
-8 s). The version smoke inside `Build_TypoZen_NoTest.ps1` failed that same
+8 s). The version smoke inside the build failed that same
 check once, in 2.1 s, while the other checks in that run passed; the solo
 rerun passed. `pdf-worker-app.mjs` opens seven PDFs and was not run. The
 compile warned CS4014 because `OpenPdf` is now `async void` and the existing

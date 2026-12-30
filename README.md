@@ -792,7 +792,7 @@ TypoZen is a hybrid native-web application: a **C# WPF host shell** wrapping a *
 ### Building, testing & diagnostics
 
 ```powershell
-# Validate TypoZen.xaml, run self-tests, and compile TypoZen.exe
+# Compile TypoZen.exe, run the quick checks (25 seconds), and put what ships in bin\
 .\Build_TypoZen.ps1
 
 # Run the core checks (no window)

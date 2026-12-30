@@ -218,15 +218,15 @@ Shell / host: `TypoZen_App.cs`, `TypoZen.xaml`, `EpubReader.cs`, `TypoZen_Launch
 The legacy 155-suite / 41,066-line suite was archived at git tag `archive/legacy-tests-2026-12-27` (Ed, 2026-12-27). A release runs basic tests only; random tests are run on what changed. **No hunts of the whole app and no rewrites for stability unless Ed asks** (`docs/testing-strategy.md`, rule 4):
 
 ```powershell
-node tests\version-smoke.mjs                   # 25s build smoke (exe version, one-path, roundtrip, key-smoke, core-smoke-app)
-node tests\run-gate.mjs                        # lean core checks (~25 s, no window)
-node tests\run-gate.mjs --release              # basic tests that prove it works, 3 min at most (Build-Installer.ps1 runs it)
+node tests\run-gate.mjs --quick                # 25s build smoke (exe version, one-path, roundtrip, key-smoke, core-smoke-app)
+node tests\run-gate.mjs                        # lean core checks (~45 s, no window)
+node tests\run-gate.mjs --release              # basic tests that prove it works, 3 min at most (tools\Release.ps1 -Full runs it)
 node tests\run-gate.mjs --hunt                 # only when Ed asks: every random test, ~30 min, never stopping at a fault
 ```
 
 - **A new bug becomes a new move in random editing (`edit-fuzz-mixed.mjs` / `selection-attack.mjs`) or a step in `app-chaos-fuzz.mjs`, never a new file.** Fix the design/owner first (and enforce in `one-path-selftest.mjs` when possible).
 - **If the release check goes over 3 minutes, something comes out.** Never put random testing back in a release.
-- **The commit hook runs only quick checks**, never minutes of tests per commit.
+- **The commit hook runs only quick checks**, and none on code that has just passed. Building and releasing: one script for each job (`docs/releasing.md`, section 1); never a second one beside it.
 - **Every check fails on any logged fault** (`fault-watch.mjs`, `page-suite.mjs`, and `app-harness.mjs` reading `debug.log`).
 - **Never `await sleep(n)` for synchronisation** — poll for the condition (`settle.mjs`) or wait for page rest (`page-rest.mjs`).
 - **`*-app.mjs` run on a hidden desktop against a throwaway profile** (`TYPOZEN_PROFILE_DIR` via `app-harness.mjs`), never touching `%LOCALAPPDATA%`.

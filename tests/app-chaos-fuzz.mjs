@@ -19,12 +19,12 @@
  *   RUN_APP_E2E=1 node tests/app-chaos-fuzz.mjs --random [seed]     a minute or more, most of it on what changed since it last passed
  *   node tests/app-chaos-fuzz.mjs --check                           exit 1 when something that could lose text changed since
  */
-import crypto from 'crypto';
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { launchApp, evalPatiently, profileFile } from './app-harness.mjs';
 import { settledApp, sleep } from './settle.mjs';
+import { hashOf } from './code-hash.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const appDir = path.join(here, '..');
@@ -97,18 +97,14 @@ const PARTS = {
     window: /^(TypoZen_(App|Prefs|Layout|Documents|DetachedTabs)\.cs|TypoZen\.xaml|js\/modules\/0[23]-)/, library: /^(TypoZen_Library\.cs|js\/library|css\/library)/,
     pdf: /^(TypoZen_Pdf|js\/modules\/10-)/, saving: /^(SafeFile|TypoZen_(Documents|Recovery))\.cs$/,
 };
-/** Where a fault could lose text: a quick install is tested too when one of these changed (tools/Quick-Install.ps1). */
+/** Where a fault could lose text: a quick install is tested too when one of these changed (tools/Release.ps1 -Quick). */
 const COULD_LOSE_TEXT = ['type', 'word', 'saving'];
 const RECORD = path.join(here, 'random-use.json');
 function partCodes() {
     const files = [];
     for (const dir of ['', 'js', 'js/modules', 'css']) for (const f of fs.readdirSync(path.join(appDir, dir))) if (/\.(cs|js|css|xaml)$/.test(f)) files.push(dir ? dir + '/' + f : f);
     const codes = {};
-    for (const [part, of] of Object.entries(PARTS)) {
-        const hash = crypto.createHash('sha256');
-        for (const f of files.filter(x => of.test(x)).sort()) hash.update(f + fs.readFileSync(path.join(appDir, f), 'utf8').replace(/\r\n/g, '\n'));
-        codes[part] = hash.digest('hex').slice(0, 16);
-    }
+    for (const [part, of] of Object.entries(PARTS)) codes[part] = hashOf(files.filter(x => of.test(x))).slice(0, 16);
     return codes;
 }
 

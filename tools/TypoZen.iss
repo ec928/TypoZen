@@ -1,8 +1,7 @@
 ; TypoZen installer (Inno Setup 6).
 ;
-; Built by tools\Build-Installer.ps1, which passes AppVersion and checks that dist\
-; actually holds that build. Source is dist\ -- the same portable payload the zip
-; ships, assembled by Build-Portable.ps1 from the project root.
+; Built by tools\Release.ps1, which passes AppVersion straight after Build_TypoZen.ps1 has
+; filled bin\ with exactly what ships. The zip and the Store package are made from bin\ too.
 ;
 ; PER-USER on purpose (PrivilegesRequired=lowest). It installs into
 ; %LocalAppData%\Programs\TypoZen, so there is no UAC prompt. The app is unsigned:
@@ -63,10 +62,8 @@ Name: "assocmd"; Description: "Open .md and .markdown files with TypoZen"; Group
 Name: "assocepub"; Description: "Open .epub books with TypoZen"; GroupDescription: "File associations:"
 
 [Files]
-; Everything the app reads at runtime: css\, js\, fonts\, the template, themes, the
-; dictionary and thesaurus. Excludes are per-run artefacts and debug symbols.
-Source: "..\dist\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs; \
-  Excludes: "debug.log,perf.log,TypoZen_Template.runtime.html,TypoZen_Template_Test.html,TypoZen.pdb"
+; What ships is listed in Build_TypoZen.ps1, and only there.
+Source: "..\bin\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 [Icons]
 Name: "{autoprograms}\{#AppName}"; Filename: "{app}\{#AppExe}"

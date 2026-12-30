@@ -1,15 +1,14 @@
-# Verify-Installed.ps1 -- is the installed TypoZen the one in dist\? Run by Quick-Install.ps1, in a process of its own
+# Verify-Installed.ps1 -- is the installed TypoZen the one in bin\? Run by Release.ps1, in a process of its own
 # started through WMI, so that it reads the registry Windows reads. Its last line is ALL RIGHT, or WRONG.
 #
 # ASCII only. Windows PowerShell 5.1 reads a BOM-less file as ANSI.
 param([string]$Out, [string]$Version)
-$dist = Join-Path (Split-Path -Parent $PSScriptRoot) 'dist'
+$bin = Join-Path (Split-Path -Parent $PSScriptRoot) 'bin'
 $app = Join-Path $env:LOCALAPPDATA 'Programs\TypoZen'
 $lines = @(); $wrong = 0
-$skip = 'debug.log', 'perf.log', 'TypoZen_Template.runtime.html', 'TypoZen_Template_Test.html', 'TypoZen.pdb'      # TypoZen.iss, Excludes
-$files = @(Get-ChildItem $dist -Recurse -File | Where-Object { $skip -notcontains $_.Name })
+$files = @(Get-ChildItem $bin -Recurse -File)
 foreach ($f in $files) {
-    $there = Join-Path $app $f.FullName.Substring($dist.Length + 1)
+    $there = Join-Path $app $f.FullName.Substring($bin.Length + 1)
     if (-not (Test-Path $there) -or (Get-FileHash $there).Hash -ne (Get-FileHash $f.FullName).Hash) { $wrong++; if ($wrong -le 5) { $lines += "differs: $($f.Name)" } }
 }
 $lines += "files: $($files.Count), different: $wrong"

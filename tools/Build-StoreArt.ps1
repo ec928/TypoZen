@@ -48,22 +48,26 @@ $cut = $iconSrc.IndexOf('# Generate 4 standard icon resolutions')
 if ($cut -lt 0) { throw "Generate_Icon.ps1 no longer has its generation marker; check before drawing art." }
 Invoke-Expression $iconSrc.Substring(0, $cut)
 
-function New-Art {
-    param([int]$W, [int]$H, [string]$Name)
-
+# The picture's ground: one colour, with a very soft lift so a large flat field does not read as dead space.
+function New-Ground {
+    param([int]$W, [int]$H, [System.Drawing.Color]$Top, [single]$Angle)
     $bmp = New-Object System.Drawing.Bitmap($W, $H)
     $g = [System.Drawing.Graphics]::FromImage($bmp)
     $g.SmoothingMode = [System.Drawing.Drawing2D.SmoothingMode]::AntiAlias
     $g.InterpolationMode = [System.Drawing.Drawing2D.InterpolationMode]::HighQualityBicubic
-    $g.TextRenderingHint = [System.Drawing.Text.TextRenderingHint]::AntiAlias
-    $g.Clear($bg)
-
-    # A very soft vertical lift, so a large flat field does not read as dead space.
+    $g.Clear($bg)       # the gradient leaves the outermost pixels partly clear
     $rect = New-Object System.Drawing.Rectangle(0, 0, $W, $H)
-    $top = [System.Drawing.Color]::FromArgb(255, 50, 48, 47)
-    $grad = New-Object System.Drawing.Drawing2D.LinearGradientBrush($rect, $top, $bg, 90.0)
+    $grad = New-Object System.Drawing.Drawing2D.LinearGradientBrush($rect, $Top, $bg, $Angle)
     $g.FillRectangle($grad, $rect)
     $grad.Dispose()
+    $bmp, $g
+}
+
+function New-Art {
+    param([int]$W, [int]$H, [string]$Name)
+
+    $bmp, $g = New-Ground $W $H ([System.Drawing.Color]::FromArgb(255, 50, 48, 47)) 90
+    $g.TextRenderingHint = [System.Drawing.Text.TextRenderingHint]::AntiAlias
 
     # Drawn at the exact size it is placed at, so nothing is ever resampled.
     $iconSize = [int]($W * 0.34)
@@ -122,16 +126,7 @@ function New-Hero {
     # the name. Centred and above the middle ("place the most important details in the
     # center"; "avoid placing key visual elements in the bottom third"), and the rings run
     # off the edges so the frame has no dead space.
-    $bmp = New-Object System.Drawing.Bitmap($W, $H)
-    $g = [System.Drawing.Graphics]::FromImage($bmp)
-    $g.SmoothingMode = [System.Drawing.Drawing2D.SmoothingMode]::AntiAlias
-    $g.Clear($bg)
-
-    $rect = New-Object System.Drawing.Rectangle(0, 0, $W, $H)
-    $top = [System.Drawing.Color]::FromArgb(255, 52, 50, 48)
-    $grad = New-Object System.Drawing.Drawing2D.LinearGradientBrush($rect, $top, $bg, 60.0)
-    $g.FillRectangle($grad, $rect)
-    $grad.Dispose()
+    $bmp, $g = New-Ground $W $H ([System.Drawing.Color]::FromArgb(255, 52, 50, 48)) 60
 
     $markSize = [int]($H * 0.34)
     $cx = [single]($W / 2)

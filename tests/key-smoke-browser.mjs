@@ -4,7 +4,7 @@
 import { group, finish, sleep, here } from './page-suite.mjs';
 
 // The keys that have done the most damage, pressed for real, as fast as they can be. Part of the
-// build's 25-second budget (version-smoke.mjs), so it waits for the page to answer rather than for
+// build's 25-second budget (run-gate.mjs --quick), so it waits for the page to answer rather than for
 // fixed times. edit-keeps-source-browser is the full set; this is the worst of it.
 group('The worst keys', { width: 1100, host: true }, async ({ page, ok, same }) => {
     const started = Date.now();

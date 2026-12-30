@@ -14,7 +14,8 @@ import { settled } from './settle.mjs';
 // in each state that shows it. Each press must not throw, and must visibly do something
 // -- change the document or the page -- unless it is listed below as one that changes
 // nothing the page can see.
-group('Every control does something', { width: 1400, before: () => {
+// Three parts side by side (page-suite.mjs): almost all of the time is waiting for the page to settle.
+for (const part of ['messages', 'document', 'other states']) group('Every control does something: ' + part, { width: 1400, before: () => {
     window.__sent = [];
     window.__hostListeners = [];
     window.chrome = { webview: {
@@ -88,6 +89,7 @@ group('Every control does something', { width: 1400, before: () => {
         check(did || allowNoEffect, label + ' did nothing');
     }
 
+    if (part === 'messages') {
     console.log('=== every toolbar button and menu item (host messages) ===');
     for (const m of FMT.map(f => 'fmt:' + f).concat(CMDS.map(c => 'cmd:' + c), [...NO_PAGE_EFFECT])) {
         await fresh();
@@ -112,13 +114,8 @@ group('Every control does something', { width: 1400, before: () => {
         judge(isCut ? 'menu:cut' : 'menu:copy', before, await snap(), !isCut);
     }
     console.log('  ' + (FMT.length + CMDS.length + NO_PAGE_EFFECT.size) + ' messages delivered');
-
-    // The messages above include toggles (focus, typewriter, columns) that fresh() does not
-    // undo. Start the buttons from a clean page, and with the saved preferences cleared:
-    // they carry the toggles across a reload.
-    await page.evaluate(() => { try { localStorage.clear(); } catch (e) {} });
-    await page.reload({ waitUntil: 'load' });
-    await page.waitForFunction(() => typeof handleCommand === 'function' && window.__hostListeners.length > 0, { timeout: 15000 });
+    return;
+    }
 
     console.log('\n=== every button the page shows, in each state that shows it ===');
     const states = {
@@ -186,7 +183,10 @@ group('Every control does something', { width: 1400, before: () => {
     }, sel);
     const seen = new Set();
     let pressed = 0;
-    for (const [state, enter] of Object.entries(states)) {
+    // What the plain document shows is pressed there, once.
+    if (part === 'other states') { await fresh(); for (const c of await visibleControls()) seen.add(c.key); }
+    const mine = Object.entries(states).filter(([state]) => (state === 'document') === (part === 'document'));
+    for (const [state, enter] of mine) {
         await fresh();
         pageErrors = [];
         await enter();
@@ -227,7 +227,7 @@ group('Every control does something', { width: 1400, before: () => {
             pressed++;
         }
     }
-    console.log('  ' + pressed + ' controls pressed across ' + Object.keys(states).length + ' states');
+    console.log('  ' + pressed + ' controls pressed across ' + mine.length + ' states');
 });
 
 await finish();

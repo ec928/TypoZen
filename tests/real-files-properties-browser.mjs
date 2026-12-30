@@ -49,7 +49,7 @@ group('What a real file keeps', { seconds: 150, width: 1100, height: 800, host: 
             else if (/\.(md|markdown)$/i.test(e.name)) { try { if (fs.statSync(p).size < 400000) files.push(p); } catch (x) {} }
         }
     })(process.env.PROPERTIES_QUICK !== '1' && fs.existsSync(path.join(repo, '..', 'MediaSuite.slnx')) ? path.join(repo, '..') : path.join(repo, 'tests'), 0);
-    if (process.env.PROPERTIES_QUICK === '1') { files.push(path.join(repo, 'README.md'), path.join(repo, 'CLAUDE.md')); }
+    if (process.env.PROPERTIES_QUICK === '1') { files.push(path.join(repo, 'README.md'), path.join(repo, 'docs', 'architecture.md')); }
 
     const failures = [];
     const fail = (check, where, detail) => failures.push({ check, where, detail });
@@ -69,7 +69,7 @@ group('What a real file keeps', { seconds: 150, width: 1100, height: 800, host: 
         if (trimEnd(loaded) !== text) { const i = firstDiff(trimEnd(loaded), text); fail('load then save', rel, JSON.stringify(text.slice(Math.max(0, i - 40), i + 40)) + ' became ' + JSON.stringify(trimEnd(loaded).slice(Math.max(0, i - 40), i + 40))); }
     }
     // Toggling is slow per file, so the ten largest, which have the most in them. In the
-    // version smoke (PROPERTIES_QUICK: this repo's test files and README) only the long file
+    // quick checks (PROPERTIES_QUICK: this repo's test files and README) only the long file
     // that builds in batches, which is where a toggle cut the file.
     const quick = process.env.PROPERTIES_QUICK === '1';
     const largest = quick ? files.filter(f => path.basename(f) === 'band-1600.md').slice(0, 1)

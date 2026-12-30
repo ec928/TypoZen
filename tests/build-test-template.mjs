@@ -8,7 +8,7 @@
  * must be rebuilt from the live sources or suites pin themselves to a frozen snapshot.
  *
  * Running this before the suites keeps the fixture equal to the shipped code. It is
- * invoked by both Build_TypoZen.ps1 and tests/run-tests.ps1; run it by hand with:
+ * invoked by tests/run-gate.mjs; run it by hand with:
  *
  *   node tests/build-test-template.mjs
  */
