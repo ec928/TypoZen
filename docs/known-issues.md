@@ -77,6 +77,11 @@ Books, PDFs and Reader are not checked.
 
 ## Fixed / mitigated (kept briefly so regressions are recognized)
 
+### ArrowDown speed & deterministic Fault 1 test (0.41.11) -- **fixed**
+
+- **Quadratic `rowsOf` & per-key `moveArrow` row walk (`05a-edit.js`, `05b-keys.js`, `tests/key-smoke-browser.mjs`):** replaced `range.selectNode(n)` with `selectNodeContents(n)` on text nodes and element `getClientRects()` on `IMG`/`BR` (fixing Blink's quadratic sibling-index walk from `audit-0.41.10`); deferred `rowsOf(block)` in `moveArrow` to suspicious vertical jumps/no-ops using signed `dy` and `Math.min(h0, h1) * 1.6`; passed `preRows` into `pointInRow` to avoid duplicate walks. On a ~30k-char heavily formatted paragraph (`1,000` bold, `1,000` italic, `1,000` code), `ArrowDown` dropped from `1,507.8 ms` first / `426.2 ms` median to **`85.7 ms` first / `10.6 ms` median** (`29k` unformatted: `8.4 ms` median; `4.4k` formatted: `7.1 ms` median).
+- **Deterministic Fault 1 test (`tests/app-chaos-fuzz.mjs`):** replaced fixed `15/60 ms` `setTimeout`s with a `fetch` hold on the first `localload` request while switching to a picture tab and back. Verified to **fail red on `0.41.9` (`e2be3a8`, `passed=27 failed=1`)** and pass on `0.41.11` (`passed=28 failed=0`).
+
 ### Audit regressions & inline-format speed (0.41.10) -- **fixed**
 
 - **Cross-file save race & untagged document messages (`TypoZen_App.cs`, `TypoZen_Documents.cs`, `TypoZen_PageMessages.cs`, `03-shell.js`):** split `_sentEngine*` (`RememberEnginePageSent`) from confirmed `_loadedEngine*` (`ConfirmEnginePageLoad` on `MsgLoadDone`), clear both on `InvalidateEnginePageLoad` / `MsgLoadFailed`, check both tab IDs in `SetTabText`, report untagged `DocumentMessages` via `Fault.Report`, and make `open_tab` `reuse` log + post `load_failed:reuse mismatch` instead of overwriting `__shownGen`.

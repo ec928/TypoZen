@@ -345,8 +345,8 @@
             const rows = [], tw = document.createTreeWalker(el, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT), of = document.createRange();
             for (let n = tw.nextNode(); n; n = tw.nextNode()) {
                 if (n.nodeType === 1 && !/^(IMG|BR)$/.test(n.nodeName)) continue;       // the words and pictures, not the boxes round them
-                of.selectNode(n);
-                for (const r of of.getClientRects()) {
+                if (n.nodeType === 3) of.selectNodeContents(n);       // not selectNode: that counts all the pieces before it, each time
+                for (const r of (n.nodeType === 3 ? of : n).getClientRects()) {
                     if (!r.height) continue;
                     const last = rows[rows.length - 1];
                     if (last && Math.min(last.bottom, r.bottom) - Math.max(last.top, r.top) > Math.min(last.bottom - last.top, r.height) / 2 && r.left >= last.left - 1) {
@@ -367,8 +367,8 @@
             return i < 0 || i === (down ? rows.length - 1 : 0);
         }
         /** The place in a row of `el` nearest to `x`: first (`false`), last (`true`), or row index `n`. By halves, and wherever it is: a page not on screen has rows too. */
-        function pointInRow(el, last, x) {
-            const rows = rowsOf(el), want = typeof last === 'number' ? last : (last ? rows.length - 1 : 0), len = (el.textContent || '').length;
+        function pointInRow(el, last, x, preRows) {
+            const rows = preRows || rowsOf(el), want = typeof last === 'number' ? last : (last ? rows.length - 1 : 0), len = (el.textContent || '').length;
             if (!rows.length) return pointForOffset(el, last ? len : 0);
             const before = function (o) {
                 const p = pointForOffset(el, o), i = rowAt(rows, p.node, p.offset), at = caretBox(p.node, p.offset);

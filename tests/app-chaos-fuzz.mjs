@@ -509,22 +509,43 @@ try {
     const noteBack = await until(() => app.eval(() => (document.getElementById('editor').innerText || sourceEditor.value || '').includes('Chaos Note')), 8000);
     ok(noteBack, 'switching back to document after Privacy Mode off succeeds');
 
-    // Fault 1: switching from a small file to a >96 KB file, then a picture tab, then back must show the >96 KB file's own text.
+    // Fault 1: switching from a small file to a >96 KB file whose fetch is still in flight, then to a picture tab,
+    // then back must show the >96 KB file's own text (not the previous note). Hold the first localload fetch so the race is deterministic.
     const bigPath = profileFile('fault1-big-' + seed + '.md');
     const bigLines = Array.from({ length: 1800 }, (_, i) => 'BigLine ' + i + ' filler words to exceed 96 KB threshold easily in TypoZen.');
     bigLines.push('BIG-SENTINEL-END-' + seed);
     fs.writeFileSync(bigPath, bigLines.join('\n') + '\n', 'utf8');
     const edF1 = await editorPage(app);
-    await edF1.evaluate((big, img) => {
-        postMsg('open_file_path:' + big);
-        setTimeout(() => postMsg('open_file_path:' + img), 15);
-        setTimeout(() => postMsg('open_file_path:' + big), 60);
-    }, bigPath, path.resolve(appDir, 'tests/native-sample.png'));
-    const f1Ok = await until(() => app.eval((s) => {
+    await edF1.evaluate(() => {
+        window.__f1FetchStarted = false;
+        window.__f1OrigFetch = window.fetch;
+        let held = false;
+        window.fetch = function (url, opts) {
+            if (!held && String(url || '').includes('localload')) {
+                held = true;
+                window.__f1FetchStarted = true;
+                return new Promise((resolve, reject) => {
+                    const sig = opts && opts.signal;
+                    if (sig) {
+                        if (sig.aborted) { const e = new Error('aborted'); e.name = 'AbortError'; reject(e); return; }
+                        sig.addEventListener('abort', () => { const e = new Error('aborted'); e.name = 'AbortError'; reject(e); }, { once: true });
+                    }
+                });
+            }
+            return window.__f1OrigFetch.apply(this, arguments);
+        };
+    });
+    await edF1.evaluate((big) => postMsg('open_file_path:' + big), bigPath);
+    const f1Held = await until(() => edF1.evaluate(() => !!window.__f1FetchStarted), 6000, 30);
+    await edF1.evaluate((img) => postMsg('open_file_path:' + img), path.resolve(appDir, 'tests/native-sample.png'));
+    await sleep(500);
+    await edF1.evaluate(() => { if (window.__f1OrigFetch) { window.fetch = window.__f1OrigFetch; delete window.__f1OrigFetch; } });
+    await edF1.evaluate((big) => postMsg('open_file_path:' + big), bigPath);
+    const f1Ok = f1Held && await until(() => app.eval((s) => {
         const md = getMarkdownContent();
         return window.__shownGen === window.__docGen && !window._isFetching && md.includes('BIG-SENTINEL-END-' + s) && !md.includes('Chaos Note');
-    }, seed), 10000, 80);
-    ok(f1Ok, 'Fault 1: >96 KB file -> picture tab -> back shows big file text (not previous note)');
+    }, seed), 8000, 80);
+    ok(f1Ok, 'Fault 1: >96 KB file (held fetch) -> picture tab -> back shows big file text (not previous note)', 'held=' + f1Held);
 
     // ------------------------------------------------------------------ 4b. EXTERNAL DISK CONFLICT
     console.log('\n=== 4b. External disk conflict ===');

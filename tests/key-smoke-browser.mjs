@@ -410,6 +410,33 @@ group('The worst keys', { width: 1100, host: true }, async ({ page, ok, same }) 
     ok(speedRes.hasOut && speedRes.hasEnd && speedRes.ms < 250,
         'inline format on ' + speedRes.len + '-char heavily formatted paragraph stays fast (' + speedRes.ms + ' ms)',
         JSON.stringify(speedRes));
+
+    // Audit 0.41.10 speed regression: ArrowDown in a ~30,000-char heavily formatted paragraph stays fast.
+    await page.setViewport({ width: 900, height: 600 });
+    await page.evaluate(() => {
+        const para = Array.from({ length: 1000 }, (_, i) => '**b' + i + '** *i' + i + '* `c' + i + '` plain').join(' ');
+        handleCommand('view_set:mode:preview');
+        handleCommand('view_set:layout:scroll');
+        loadMarkdownContent(para);
+        keyboardToText();
+        placeCaret({ line: 0, offset: 0 });
+    });
+    await sleep(50);
+    const downTimes = [];
+    let downMoved = false;
+    for (let i = 0; i < 9; i++) {
+        const before = await page.evaluate(() => { const s = window.getSelection(); return s.focusOffset + ':' + (s.focusNode && s.focusNode.textContent || '').slice(0, 12); });
+        const t0 = performance.now();
+        await page.keyboard.press('ArrowDown');
+        const dt = performance.now() - t0;
+        const after = await page.evaluate(() => { const s = window.getSelection(); return s.focusOffset + ':' + (s.focusNode && s.focusNode.textContent || '').slice(0, 12); });
+        if (after !== before) downMoved = true;
+        downTimes.push(Math.round(dt * 10) / 10);
+    }
+    const downMedian = downTimes.slice().sort((a, b) => a - b)[4];
+    ok(downMoved && downMedian < 120 && downTimes[0] < 350,
+        'ArrowDown in ~30k-char heavily formatted paragraph stays fast (first ' + downTimes[0] + ' ms, median ' + downMedian + ' ms)',
+        'times=' + JSON.stringify(downTimes) + ' moved=' + downMoved);
 });
 
 await finish();

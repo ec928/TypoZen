@@ -11,7 +11,7 @@ kept so it is not redone.
 
 The rule is in `testing-strategy.md`, rule 5: no more than 5 small ones wait, and none of these is left at a public release.
 
-**Reviewed:** everything up to 0.41.6 (including the last lines of 0.41.6 and the quick checks' limit of 25 seconds), the 2026-12-30 core stabilization batch (`0.41.7`), the `0.41.8` design cleanups (central `|gen=` dispatch + `tzHoldTyping` gen guard, unified `moveArrow` vertical navigation, event-driven scroll & external-find guards), `0.41.9` (`scanInlineMarkdown` single inline Markdown parser unifying `parseInline`, `plainRangeToRawOffsets`, and `plainAndMarksFromMarkdown`), and `0.41.10` (all 9 `audit-0.41.8` regressions + `audit-0.41.9` `plainAndMarksFromMarkdown` linear `Uint8Array` bitmask fix + small cleanups, reviewed by Neon with 0 defects).
+**Reviewed:** everything up to `0.41.10`, and `0.41.11` (`rowsOf` `selectNodeContents` / element `getClientRects()`, deferred signed-`dy` `moveArrow` row-skip check with `preRows` reuse, 30k-char `ArrowDown` speed check, deterministic Fault 1 fetch-hold test — reviewed by a fresh, unsteered read-only subagent using the same model family: 3 findings reported, 3 accepted in whole or part [Finding 1 signed `dy` & `Math.min` height, Finding 2 first-press test assertion accepted / Scroll-mode `rowsLeft` special-case rejected to avoid branching, Finding 3 `preRows` reuse]; second look on fix lines reported nothing found; could not check runtime Chromium timings, `LoadContentInlineMaxChars`, `pointForOffset`, or a short row between two tall inline-image rows).
 
 **Waiting:** nothing.
 
@@ -24,6 +24,7 @@ Fixed from it: Shift+Up beside a picture selected hundreds of lines, so Backspac
 `FUZZ_SECONDS=170 node tests/edit-fuzz.mjs scroll 1693880298`.
 
 - **Search counter can step back to an earlier match after you jump and change view** — minor (2026-12-30).
+- **1-line Scroll-mode reading-place diff after `at once full screen` + `type` + tab switch** — minor (2026-12-30, `app-chaos-fuzz --random 800057`: `note` returned to line `51`, `kept()` had recorded `52` — `lineBeingRead()` vs `topLineOnScreen()`).
 - **An input method's text can land one character along** when it replaces a selection over several lines (seed above, and scroll 1439803222).
 - **Ctrl+B on a double-clicked word did nothing** (`edit-fuzz-mixed.mjs pages 3160977`). Not looked at.
 - **Up and Down unified into one rule (`moveArrow`, `05b-keys.js`) — fixed in `0.41.8`:** replaced `arrowOffPicture`, `arrowOffPage`, `extendShiftPastBlankLine`, and `noteShiftStart`.

@@ -511,17 +511,20 @@
             if (curIdx < 0 || !from) return false;
             let to = curIdx + step;
             while (inFile(to) && isRuleIndex(to)) to += step;
-            const rows0 = rowsOf(block), r0 = rowAt(rows0, node, off);
             k.sel.modify(k.shift ? 'extend' : 'move', down ? 'forward' : 'backward', 'line');
             const now = getAncestorBlock(k.sel.focusNode), x1 = caretBox(k.sel.focusNode, k.sel.focusOffset);
-            const r1 = now === block ? rowAt(rows0, k.sel.focusNode, k.sel.focusOffset) : -1;
-            if (!from.drawn && now === block && !block.querySelector('table') && r0 >= 0 && r1 >= 0 && r1 !== r0 + step && r0 + step >= 0 && r0 + step < rows0.length) {
-                const spot = pointInRow(block, r0 + step, rows0[r0 + step].left + _arrowGoalOffset);
-                if (k.shift) drawSelection(from.a, pointInLine(spot.node, spot.offset) || lineEndPoint(curIdx, down));
-                else selectPoint(spot.node, spot.offset);
-                rememberSelection(true);
-                ensureCaretVisible(block);
-                return true;
+            const dy = x0 && x1 ? (x1.top - x0.top) * step : -1;
+            const lh = x0 && x1 ? Math.max(1, Math.min(x0.bottom - x0.top, x1.bottom - x1.top)) : 0;
+            if (!from.drawn && now === block && !block.querySelector('table') && x0 && x1 && (dy > lh * 1.6 || dy <= 2)) {
+                const rows0 = rowsOf(block), r0 = rowAt(rows0, node, off), r1 = rowAt(rows0, k.sel.focusNode, k.sel.focusOffset);
+                if (r0 >= 0 && r1 >= 0 && r1 !== r0 + step && r0 + step >= 0 && r0 + step < rows0.length) {
+                    const spot = pointInRow(block, r0 + step, rows0[r0 + step].left + _arrowGoalOffset, rows0);
+                    if (k.shift) drawSelection(from.a, pointInLine(spot.node, spot.offset) || lineEndPoint(curIdx, down));
+                    else selectPoint(spot.node, spot.offset);
+                    rememberSelection(true);
+                    ensureCaretVisible(block);
+                    return true;
+                }
             }
             const kept = now === block && x0 && x1 ? Math.abs(x1.top - x0.top) > 2 : now === block && (k.sel.focusNode !== node || k.sel.focusOffset !== off);
             if (!from.drawn && (kept || (now && now === lineOnPage(to) && /\S/.test(now.textContent || '') && !now.querySelector('table')))) {
@@ -540,7 +543,7 @@
             const trs = line.querySelectorAll('tr'), tr = trs.length && trs[down ? 0 : trs.length - 1];
             if (tr) into = Array.prototype.filter.call(tr.cells, function (c) { return c.getBoundingClientRect().left <= line.getBoundingClientRect().left + _arrowGoalOffset; }).pop() || tr.cells[0];
             const rows = rowsOf(into), row = rows[down ? 0 : rows.length - 1], words = /[^\u200B\uFEFF]/.test(into.textContent || '');
-            const spot = words && row ? pointInRow(into, !down, (tr ? line.getBoundingClientRect().left : row.left) + _arrowGoalOffset) : null;
+            const spot = words && row ? pointInRow(into, !down, (tr ? line.getBoundingClientRect().left : row.left) + _arrowGoalOffset, rows) : null;
             if (k.shift) drawSelection(from.a, spot ? pointInLine(spot.node, spot.offset) : lineEndPoint(to, !down));
             else if (spot) selectPoint(spot.node, spot.offset);
             else putCaretInLine(into, { end: !down });
