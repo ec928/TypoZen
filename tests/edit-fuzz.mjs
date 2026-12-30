@@ -68,7 +68,9 @@ try {
         };
         const s = getSelection();
         window.__spot = at;
-        return { lines: DocumentModel.blocks.map(b => b.raw), a: at(s.anchorNode, s.anchorOffset), f: at(s.focusNode, s.focusOffset), text: s.toString().length,
+        // Part of a long selection may not be on the page: the app's record has both ends (2026-12-30).
+        const far = (p) => (p && _sel.drawn ? [p.index, p.offset] : null);
+        return { lines: DocumentModel.blocks.map(b => b.raw), a: far(_sel && _sel.a) || at(s.anchorNode, s.anchorOffset), f: far(_sel && _sel.f) || at(s.focusNode, s.focusOffset), text: s.toString().length,
             typing: document.activeElement === editor };
     });
     // Compared as they are: a no-break space in the file, where none was, is a fault.
@@ -159,26 +161,20 @@ try {
         const k = int(100);
         // By design a letter typed over only a line break beside a blank line goes on the blank line.
         if (k < 31 && sel && s[0] !== e[0] && (!L[s[0]] || !L[e[0]]) && !L.slice(s[0], e[0] + 1).join('\n').slice(s[1]).slice(0, e[0] === s[0] ? undefined : L.slice(s[0], e[0]).join('\n').length + 1 - s[1] + e[1]).trim()) continue;
-        // Only spaces after the caret are not drawn, so a key there acts past them (known-issues.md, "Decided").
-        const unseen = /^\s+$/.test(L[e[0]].slice(e[1]));
         if (k < 8) {       // a burst, as fast as keys can be sent
-            if (unseen) continue;
             const c = pick(WORDS) + ' ' + pick(WORDS); name = 'burst "' + c + '" Enter Backspace';
             run = async () => { for (const ch of c) await kb.press(ch === ' ' ? 'Space' : ch); await kb.press('Enter'); await kb.press('Backspace'); }; want = cut([c]);
-            if (!L[e[0]].slice(e[1]).trim()) want = cut([c]), want.lines[want.caret[0]] = want.lines[want.caret[0]].slice(0, want.caret[1]);
         } else if (k < 11) {        // an input method: its text is on the page before it is chosen (2026-12-27)
-            if (unseen) continue;
             name = 'input method'; want = cut(['日本']);
             run = async () => { await slow.send('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: 'Process', windowsVirtualKeyCode: 229 }); await slow.send('Input.imeSetComposition', { text: 'に', selectionStart: 1, selectionEnd: 1 }); await slow.send('Input.insertText', { text: '日本' }); };
         } else if (k < 26) { const c = pick('abcdefghijklmnopqrstuvwxyz'.split('')); name = 'type ' + c; run = () => kb.press(c); want = cut([c]); }
-        else if (k < 31) { if (unseen) continue; name = 'space'; run = () => kb.press('Space'); want = cut([' ']); }
-        else if (k < 40) { if (unseen) continue; name = 'Enter'; run = () => kb.press('Enter'); want = cut(['', '']); if (!L[e[0]].slice(e[1]).trim()) want.lines[want.caret[0]] = ''; }
+        else if (k < 31) { name = 'space'; run = () => kb.press('Space'); want = cut([' ']); }
+        else if (k < 40) { name = 'Enter'; run = () => kb.press('Enter'); want = cut(['', '']); }
         else if (k < 52) {
             name = 'Backspace'; run = () => kb.press('Backspace');
             if (!sel) { if (s[1] > 0) s = [s[0], s[1] - 1]; else if (s[0] > 0) s = [s[0] - 1, L[s[0] - 1].length]; }
             want = cut(['']);
         } else if (k < 60) {
-            if (!sel && unseen) continue;
             name = 'Delete'; run = () => kb.press('Delete');
             if (!sel) { if (e[1] < L[e[0]].length) e = [e[0], e[1] + 1]; else if (e[0] < L.length - 1) e = [e[0] + 1, 0]; }
             want = cut(['']);
@@ -187,12 +183,11 @@ try {
             const key = pick(['ArrowLeft', 'ArrowRight', 'ArrowDown', 'ArrowUp', 'End', 'Home']), n = 1 + int(4);
             name = 'Shift+' + key + ' x' + n; run = async () => { for (let i = 0; i < n; i++) await chord(['Shift'], key); }; want = { lines: L, caret: null };
         } else if (k < 86) {
-            if (unseen) continue;
             const t = pick([['one'], ['one', 'two'], ['one', '', 'three'], ['one', 'two', 'three', 'four'],
                 ['Please reply before Friday afternoon.', '', 'Details below.', '', 'Please reply before Friday afternoon.']]);
             name = 'paste ' + t.length; run = async () => { await page.evaluate(x => navigator.clipboard.writeText(x), t.join('\n')); await chord(['Control'], 'v'); }; want = cut(t);
         } else if (k < 87) {        // the caret is left after the words, where the next letter goes (2026-12-27)
-            if (!sel || s[0] !== e[0] || unseen) continue;
+            if (!sel || s[0] !== e[0] ) continue;
             name = 'highlight'; run = () => page.evaluate(() => annotateSelection()); want = { lines: L, caret: e };
         } else if (k < 88) { if (!sel) continue; name = 'Ctrl+X'; run = () => chord(['Control'], 'x'); want = cut(['']); }
         else if (k < 93) { const n = 1 + int(3); name = 'undo then redo x' + n; run = async () => { for (let i = 0; i < n; i++) await chord(['Control'], 'z'); await settled(page); for (let i = 0; i < n; i++) await chord(['Control'], 'y'); }; want = { lines: L, caret: null }; if (!log.some(x => /type|Enter|paste/.test(x))) continue; }
@@ -210,7 +205,7 @@ try {
         else if (k < 97) { name = 'click'; run = clickSomewhere; want = { lines: L, caret: null }; }
         else if (k < 98) {
             // A search's only match is edited away and a key pressed at once, before it is searched again (2026-12-27).
-            if (sel || unseen || L.some(l => l.includes('zqj'))) continue;
+            if (sel || L.some(l => l.includes('zqj'))) continue;
             const key = pick(['F3', 'ArrowLeft', 'ArrowUp', 'ArrowDown']);
             name = 'last match edited away then ' + key;
             want = cut([key === 'ArrowLeft' ? 'zqQj' : key === 'F3' ? 'zqjQ' : 'zqj']);
@@ -254,7 +249,7 @@ try {
             problem('the document after ' + name, `line ${i} of ${got.length} (want ${want.lines.length}): got ${JSON.stringify(got.slice(i, i + 3)).slice(0, 260)}\n         want ${JSON.stringify(want.lines.slice(i, i + 3)).slice(0, 260)}`);
         } else if (want.near != null && (!v.f || Math.abs(v.f[0] - want.near) > 3)) {
             problem('the caret after ' + name, 'got ' + JSON.stringify(v.f) + ' want by line ' + want.near);
-        } else if (want.caret && got[want.caret[0]].trim() && !/^\s+$/.test(got[want.caret[0]].slice(0, want.caret[1])) && (!v.f || cmp(v.f, want.caret) !== 0 || cmp(v.a, v.f) !== 0)) {
+        } else if (want.caret && (!v.f || cmp(v.f, want.caret) !== 0 || cmp(v.a, v.f) !== 0)) {
             problem('the caret after ' + name, 'got ' + JSON.stringify([v.a, v.f]) + ' want ' + JSON.stringify(want.caret));
         }
     }

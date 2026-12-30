@@ -51,7 +51,7 @@ compatibility at once. Look first at whether a scenario can take the new check a
 - **It checks at every join** (after Source, after save, after reopening), so a failure says where. Everything not touched must be exactly as it was.
 - **The document and the order of the middle steps vary from run to run** outside the release gate, with a seed to repeat them. In the gate they are fixed.
 
-**Gap: parts of these are in `core-smoke-app` and `app-chaos-fuzz`, but none is there from beginning to end.** They say that something is broken, not always where, and take the usual path: unit tests find the place, and fuzz tests the unusual.
+**Where they are:** 1 is `core-smoke-app`, 3 is in `app-chaos-fuzz`, 2 and 4 are only partly in either. They say that something is broken, not always where, and take the usual path: unit tests find the place, and fuzz tests the unusual.
 
 These kinds overlap, and one test can serve several. It is a list to think with, not one to tick off: name the way the change could fail, and run what would show it.
 A gap is closed by a step in a test that exists, not a new file (rule 1).
@@ -91,7 +91,11 @@ on screen); a loop that only moves about is not a test. Prove a new one on a bui
   Randomized `Shift+click` / drag selections across block kinds in `scroll` and `pages`, testing Delete/Backspace/Enter/Cut/Copy/Paste/Bold/Italic/block formats and verifying exact undo and untouched-line preservation.
 
 ### 3. Real-app session & packaging (hidden desktop)
-- **`core-smoke-app.mjs`** (~15 s): opens a book, verifies painted text, seeks, verifies hyphenation & justification; opens a doc, edits, saves to disk, verifies clean state and bytes on disk.
+- **`core-smoke-app.mjs`** (rebuilt 2026-12-30): one working session in the real app, with real keys, mouse, clipboard and Windows' own dialogs. It keeps its own copy of the text and compares the app's text, what is painted and the file on disk with it after every step. A seed varies words and places: `RUN_APP_E2E=1 node tests/core-smoke-app.mjs 41`.
+  - **Whole, about 55 s** (release; up to 85 s on a busy PC): a new note and its first save; code, a web page, a PDF and a book copied into it; the note pasted into the middle of a 4,582-line document and edited in 2 pages, 1 page and scroll; undo and redo step by step; Reset, search, panels, Library; Privacy Mode; close, start again, same text and place.
+  - **Quick, 15 to 25 s** (`SMOKE_QUICK=1`, every small build): a book, then the round of editing in 2 pages, and the save.
+  - **It needs the clipboard:** it puts back what was there, and it cannot run while the PC is locked. It says so.
+  - **Left out, because it cost more time than it proved** (Ed: efficiency and outcomes before full scope): Settings, Stored Data, Voice Sampler, Syntax & Shortcuts and About, opened only to see that they open; copying from Word (it is only shown); zoom, fonts and themes; Save As over a file, a file changed by another program, moving and detaching tabs, Read Aloud, Zen and full screen.
 - **`app-chaos-fuzz.mjs`**: huge-file responsiveness, UTF-8 BOM/CRLF & UTF-16 LE save, `.epub`/`.docx`/`.pdf`/`.png`/`.html` + Read Aloud, Privacy Mode toggle, crash recovery: the same every time, for the release check. `--random` is random use alone, for when code that could lose text changed: tabs, layouts, full screen, Find, typing and the Library in any order, checked after each move.
 - **Installer & MSIX packaging (release time only):**
   - `.\tools\Test-Installer.ps1` (~15 s)
@@ -137,9 +141,10 @@ on screen); a loop that only moves about is not a test. Prove a new one on a bui
    - **Before a public release,** whoever does it goes through every commit since the last release (`git log <last tag>..HEAD`) against that list. What has no review, or is
      not on the list at all, is reviewed together, once. What has been reviewed is not reviewed again. If all of it has been, there is no review to do.
    - **How:** one read-only agent for the batch, Sonnet at medium thinking (Ed, 2026-12-29): no edits, builds, commits or agents of its own, and as much work as the change is worth. On Ed's PC `.claude/agents/reviewer.md` sets all of that. It gets the diff as a file, what each change is for,
+   - **Asked of every fix: does this fix the cause, or just this case?** (Ed, 2026-12-30.) Spaces needed care in about twenty places until they became ordinary characters. A fix that adds a condition for one kind of line, key or view is a warning: look for the design change that lets it, and others like it, be deleted.
      and the question in rule 4 (would a real user meet it, how often, how bad). No quota: "nothing found" is a good answer. Whoever made the changes checks each finding
      in the code before acting on it. Fixes made because of the review get a short second look, at those lines only.
    - **Written down when done:** the change is taken off the waiting list and its version goes on the reviewed line. No need to ask Ed first: this is the yes to starting that agent.
 6. **A release is stopped only by a basic test that fails**, or by a known fault that loses text or freezes the app.
 7. **The commit hook runs only quick checks**, never minutes of tests per commit.
-8. **What is intentionally not automated:** menus, themes, PDF export/OCR, Library covers, and individual voices are checked by using the app (the 60-second pre-submission check in `docs/releasing.md`).
+8. **What is intentionally not automated:** most menus and windows, themes, PDF export/OCR, Library covers, and individual voices are checked by using the app (the 60-second pre-submission check in `docs/releasing.md`).

@@ -607,7 +607,7 @@
             showSelPopKeepPosition();
         }
 
-        /** Re-clamp after the body grows, without moving it away from the selection. */
+        /** Re-clamp after the bar grows (an answer, or a row of corrections), without moving it away from the selection. */
         function showSelPopKeepPosition() {
             const pop = document.getElementById('selPop');
             if (!pop || pop.hidden) return;
@@ -617,6 +617,8 @@
                 hz = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--host-zoom')) || 1;
             }
             const h = (pop.offsetHeight || 40) / hz;
+            const x = parseFloat(pop.style.left) / hz || 0, most = Math.max(6, window.innerWidth - (pop.offsetWidth || 240) / hz - 6);
+            if (x > most) pop.style.left = Math.round(most * hz) + 'px';
             
             if (pop.style.bottom) {
                 let b = parseFloat(pop.style.bottom) / hz || 0;

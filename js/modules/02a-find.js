@@ -695,7 +695,6 @@
                 if (DocumentModel.kind === 'epub') {
                     return { haystack: DocumentModel.toPlainText(), map: null, kind: 'model' };
                 }
-                DocumentModel.syncMountedToModel();
                 flushActiveBlockToRaw();
                 let md = '';
                 md = DocumentModel.toMarkdown();

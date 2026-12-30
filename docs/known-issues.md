@@ -62,8 +62,6 @@ right-to-left or vertical text, EPUB 3 footnote markup, MathML, audio and video.
 
 - A file with mixed line endings is saved with whichever kind it has most of.
 - A picture whose name is only mentioned in the text, not shown, stays in the `-assets` folder.
-- Spaces at the end of a line are kept but not drawn, so Delete there joins the next line after them, and Enter leaves
-  them on the line above. No text is lost, and Undo puts it back.
 
 ## Product notes (not defects)
 

@@ -285,7 +285,8 @@
             blockHeights: null,
             /** Lazily built Int32Array(blocks.length + 1) of 1-based start lines (null = rebuild). */
             _lineStarts: null,
-            invalidateLineStarts: function () { this._lineStarts = null; },
+            /** Lines came, went or moved. Pages drawn ahead are of the lines as they were: put on screen, they wrote old text over new (2026-12-30). */
+            invalidateLineStarts: function () { this._lineStarts = null; clearWarmPageChunk(); },
             lineStarts: function () {
                 const n = this.blocks.length;
                 if (this._lineStarts && this._lineStarts.length === n + 1) return this._lineStarts;
@@ -439,11 +440,7 @@
                     if (this._lineStarts && linesInBlockRaw(next) !== linesInBlockRaw(prev)) this.invalidateLineStarts();
                 }
                 // Only discard a measured height when the text actually CHANGED.
-                // mountVirtWindow() calls syncMountedToModel() on every scroll frame,
-                // which lands here for every mounted block with identical text. Always
-                // re-estimating threw away the height that had just been measured from
-                // the DOM, so the next frame chose its mount window and spacer sizes
-                // from estimates instead of real heights — the scroll never settled.
+                // A line written as it was keeps the height measured on the page.
                 if (next !== prev && this.blockHeights && index < this.blockHeights.length) {
                     this.blockHeights[index] = this.estimateBlockHeight(next);
                 }
@@ -466,18 +463,6 @@
                 if (i < 0) return;
                 const raw = el.getAttribute('data-raw');
                 this.setBlockRaw(i, raw == null ? '' : raw);
-            },
-
-            syncMountedToModel: function () {
-                if (!editor) return;
-                // In Source the Preview blocks still in the page are the text as it was when
-                // Preview was left; the model follows the Source editor. Copying them back
-                // overwrote what had been typed in Source -- an HTML export from Source left
-                // it out (2026-11-22). The switch to Source reads Preview before the mode
-                // changes, so nothing of Preview's is lost by stopping here.
-                if (state.mode === 'source') return;
-                const nodes = editor.querySelectorAll('.block');
-                for (let i = 0; i < nodes.length; i++) this.syncElToModel(nodes[i]);
             },
 
             /** Full DOM is mounted: rebuild model from data-raw attributes. */
@@ -627,11 +612,9 @@
              * Splicing the model renumbers every row after the splice point, so the
              * data-model-index attributes on already-mounted elements must move with it.
              *
-             * They are not decoration: syncMountedToModel() writes each mounted element's
-             * data-raw back into the model slot its attribute names. Leave them stale and
-             * the next remount copies the DOM's content into the *wrong* rows -- silently
-             * overwriting real text. Pasting mid-document destroyed the line after the
-             * caret exactly this way, and the two cross-block delete paths shared it.
+             * They are not decoration: an edit in a line goes to the model line its element names.
+             * The document is never read back from the page as a whole (2026-12-30): a page one line
+             * out wrote every line over the one beside it.
              *
              * Elements not yet stamped (a freshly created block, stamped by the caller
              * after the model call) have no attribute and are skipped, which is correct.
@@ -801,7 +784,6 @@
             DocumentModel._virtMounting = true;
             try {
                 opts = opts || {};
-                DocumentModel.syncMountedToModel();
 
                 const n = DocumentModel.blocks.length;
                 DocumentModel.ensureHeights();

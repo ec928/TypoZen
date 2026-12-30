@@ -12,10 +12,21 @@ The rule is in `testing-strategy.md`, rule 5: no more than 5 small ones wait, an
 
 **Reviewed:** everything up to 0.41.4, and the quick checks' limit of 25 seconds.
 
-**Waiting:** none.
+**Waiting:** none of the big ones. After the review of 2026-12-30 (Shift+Up, input method, pages drawn ahead, spelling bar), its own findings were fixed, and Enter before spaces at a line's end no longer drops them: a few lines in `05b-keys.js`.
 
 **Found by the review of 2026-12-29 and left, small and rare** (its other five are fixed in 0.41.4): deleting from the line above into a cell that ends in a picture takes the picture (`cellPart`, 05c-tables.js); a ``` line pasted into a code block that was never
    closed can get a closing fence that is too short (`insertInCode`, 05b-keys.js); a book on a drive that is off says "Waiting for the drive" and then nothing (`PlayLibraryBook`).
+
+## What the soak test of 2026-12-29 left (3 hours on 0.41.4) -- **open, small and rare** (Ed: not critical)
+
+Fixed from it: Shift+Up beside a picture selected hundreds of lines, so Backspace deleted them; text put in by an input method over a selection, and what was typed next, was not kept; and **old text written over new in a long document in page view**: pages drawn ahead were taken as current when the number of lines was the same (seen as an undo a blank line short). Replay one with
+`FUZZ_SECONDS=170 node tests/edit-fuzz.mjs scroll 1693880298`.
+
+- **An input method's text can land one character along** when it replaces a selection over several lines (seed above, and scroll 1439803222).
+- **The caret can move up a few lines after Source and back, or a change of layout, on a slow PC** (`edit-fuzz-mixed.mjs pages 719056526`, `pages 638390718`). `heldViewCaretFor` (04e-view-caret.js) lets go by the clock. Two tries at the clock, both taken out. The design to try: only events end it (a key or click, another load, a jump), never time.
+- **Up and Down have a rule for each kind of line** (picture, edge of the page, blank line, rule), about 130 lines; each new kind of trouble added one. Shift+Up beside a picture is patched, not solved. The design to try: one rule, from the end being moved, that goes to the next line of the document whatever it is, a blank one too. It replaces `arrowOffPicture`, `arrowOffPage`, `extendShiftPastBlankLine`, `noteShiftStart`.
+- **Not seen again:** a letter one place off after the last search match was edited away (pages 859133876); a mark one line off (scroll 1565505708). Not replayed: the caret after a highlight (scroll 1332012291).
+- **`****` after pasting `src/**` into bold, or Ctrl+B there:** the pasted asterisks are kept as they are, so this may be the test being too strict.
 
 ## The causes behind the 0.41 defects (Ed, 2026-12-29) -- **1 to 4 changed in the code**; what the hunt found is below
 

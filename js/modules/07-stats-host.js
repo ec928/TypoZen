@@ -1051,8 +1051,6 @@
                 try { DocumentModel.fromMarkdown(sourceEditor.value); } catch (eSrc) {
                     window.tzLogException('export from source', eSrc);
                 }
-            } else {
-                DocumentModel.syncMountedToModel();
             }
             const holder = document.createElement('div');
             const blocks = DocumentModel.blocks

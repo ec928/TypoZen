@@ -59,6 +59,8 @@ try {
             return { from: n, to: n + DocumentModel.blocks[m].raw.split('\n').length, kind: (b.querySelector('table,pre,li,blockquote,h1,h2,h3,img,hr') || {}).tagName || 'P' };
         };
         // Without the file's last blank lines: the app keeps those apart and puts them back on save.
+        // Every line on the page is the document's line of that number.
+        for (const b of editor.querySelectorAll('.block[data-model-index]')) if ((b.getAttribute('data-raw') || '') !== (DocumentModel.blocks[+b.dataset.modelIndex] || {}).raw) throw new Error('line ' + b.dataset.modelIndex + ' on the page is not the document\'s: ' + b.getAttribute('data-raw'));
         return { text: DocumentModel.blocks.map(b => b.raw).join('\n').replace(/\n+$/, ''), a: line(s.anchorNode), f: line(s.focusNode), sel: !s.isCollapsed,
             typing: document.activeElement === editor };
     });

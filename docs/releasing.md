@@ -76,7 +76,7 @@ Then the release itself:
 1. `.\Build_TypoZen.ps1`: compiles, stages `bin/`, and runs the core checks.
 2. `.\tools\Build-Installer.ps1`: runs `node tests\run-gate.mjs --release`, and builds nothing if it fails; then fills `dist/` from what was checked and packs that. If it fails, something basic is broken: fix it and run it again.
    It says when random editing last passed and whether the code changed since, for information only.
-3. `Test-Installer.ps1` and `core-smoke-app` on the installed copy (~15 s each); `Test-Packaged.ps1` + `packaged-smoke-app.mjs` before Microsoft Store submission.
+3. `Test-Installer.ps1` and `core-smoke-app` on the installed copy (~15 s and ~55 s); `Test-Packaged.ps1` + `packaged-smoke-app.mjs` before Microsoft Store submission.
 
 **The legacy 155-suite / 41,066-line suite is archived at git tag `archive/legacy-tests-2026-12-27`** and `-Full` has been removed from `Build_TypoZen.ps1` (Ed, 2026-12-27). New bugs become a new move in random editing or a step in `app-chaos-fuzz.mjs`, never a new file.
 
@@ -212,7 +212,7 @@ The release check, and random tests of what changed — see [testing-strategy.md
 
 **Core checks (headless, no window)** — `tests/run-gate.mjs` runs the 8 core checks (`parse-check`, `modules-selftest`, `one-path-selftest`, `docx-reader-selftest`, `real-files-roundtrip-browser`, `real-files-properties-browser`, `key-smoke-browser`, `controls-browser`). `--release` adds the real-app session; `--hunt` is every random test, only when Ed asks for it.
 
-**The real-app session (hidden desktop)** — `core-smoke-app.mjs` (~15 s) and `app-chaos-fuzz.mjs`, covering huge files, odd encodings, book/Word/PDF/image/HTML tabs + Read Aloud, Privacy Mode, and crash recovery. Every real-app run fails automatically on any `FAULT` line in `debug.log`.
+**The real-app session (hidden desktop)** — `core-smoke-app.mjs` (~55 s, PC unlocked) and `app-chaos-fuzz.mjs`, covering huge files, odd encodings, book/Word/PDF/image/HTML tabs + Read Aloud, Privacy Mode, and crash recovery. Every real-app run fails automatically on any `FAULT` line in `debug.log`.
 
 ### Things that have made app-tier suites lie
 

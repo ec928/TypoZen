@@ -149,7 +149,7 @@ group('What a real file keeps', { seconds: 150, width: 1100, height: 800, host: 
         const load = async (text) => { loadMarkdownContent(text); await new Promise(r => setTimeout(r, 100)); editor.focus(); };
         const select = (i, a, j, b) => drawSelection({ index: i, offset: a }, { index: j, offset: b });
         const type = (text) => document.execCommand('insertText', false, text);
-        const doc = () => { DocumentModel.syncMountedToModel(); return DocumentModel.blocks.map(b => b.raw).join('|'); };
+        const doc = () => { return DocumentModel.blocks.map(b => b.raw).join('|'); };
         const copied = async (text, i, a, j, b) => { await load(text); select(i, a, j, b); return selectionToPlainText().replace(/\n/g, '|'); };
         const typed = async (text, i, a, b, erase) => { await load(text); select(i, a, i, b); if (erase) { document.execCommand('delete'); await new Promise(r => setTimeout(r, 50)); } type('word'); await new Promise(r => setTimeout(r, 100)); return doc(); };
         const joined = async (text, i, a, j, b) => { await load(text); select(i, a, j, b); return joinAcrossLines(documentLines(), multiLineSelection()).lines.join('|'); };

@@ -255,7 +255,7 @@ that all ran on ten-line documents. After an edit, re-find the line by its model
   `tests/shared-rules.mjs` to get them.
 - **Text to blocks: `splitMarkdownToBlockRaws`** (`05-model.js`). Paste uses it too; a copy
   of it drifted once (it reordered a table before a code block).
-- **In Source, the Preview blocks are stale.** `syncMountedToModel` does nothing in Source.
+- **In Source, the Preview blocks are stale.** Nothing copies them back into the document.
   Anything new that reads the document (an export, a reader, a scan) must work from Source
   without a switch.
 - **A line's block marker: `tzMarkerPrefix` / `TZ_MARKER_PREFIX_RE` (the marker in front of

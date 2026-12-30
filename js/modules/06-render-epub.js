@@ -2894,7 +2894,6 @@
                 // range of 400 blocks out of 3767. Saving would have written the window and
                 // discarded the rest of the file.
                 if (DocumentModel.virtEnabled || DocumentModel.partDrawn || pageWindowingActive()) {
-                    DocumentModel.syncMountedToModel();
                     return DocumentModel.toMarkdown();
                 }
                 // Full mount: push each block into model (handles inserts/deletes not dual-written).

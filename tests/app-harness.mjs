@@ -511,4 +511,35 @@ async function launchAppOnce(options) {
     };
 }
 
+/**
+ * What DevTools cannot reach: the app's own dialogs and the clipboard (app-hands.ps1, on the app's desktop).
+ * hand('press', 'Save') a button of a prompt; ('save', path) the Save As dialog; 
+ * ('keep') and ('restore') the clipboard. '' when it was not there within ms.
+ */
+export async function hands(appOf) {
+    const b64 = (o) => Buffer.from(JSON.stringify(o), 'utf8').toString('base64');
+    const args = ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', path.join(__dirname, 'app-hands.ps1'),
+        '-Dir', profileDir, '-Owner', String(process.pid)];
+    // Not spawnOnHiddenDesktop: it waits for the output to close, and this stays.
+    spawn(POWERSHELL, ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', path.join(appDir, 'tools', 'Start-OnHiddenDesktop.ps1'),
+        '-Exe', POWERSHELL, '-ArgsBase64', b64(args)], { stdio: 'ignore', windowsHide: true });
+    let n = 0;
+    return async (what, arg, ms = 4000) => {
+        for (const end = Date.now() + 20000; !fs.existsSync(profileFile('hands.ready'));) {
+            if (Date.now() > end) throw new Error('the dialog helper did not start');
+            await sleep(30);
+        }
+        const app = appOf(), i = n++, out = profileFile('hands.' + i + '.out'), cmd = profileFile('hands.' + i + '.cmd');
+        fs.writeFileSync(cmd + '~', JSON.stringify({ do: what, arg: arg || '', ms, pid: app ? app.pid : 0 }));
+        fs.renameSync(cmd + '~', cmd);
+        for (const end = Date.now() + ms + 8000; !fs.existsSync(out);) {
+            if (Date.now() > end) throw new Error('the dialog helper did not answer: ' + what);
+            await sleep(15);
+        }
+        const r = fs.readFileSync(out, 'utf8');
+        if (/^error: /.test(r)) throw new Error('the dialog helper: ' + r);
+        return r;
+    };
+}
+
 export { sleep };

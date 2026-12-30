@@ -8,7 +8,7 @@
  *     folder through the save logic
  *   - real-files-properties, quick: whole files, Read Aloud, nothing in a file can run
  *   - key-smoke: the keys that have done the most damage, pressed for real
- *   - core-smoke-app: the real app opens a book, then edits and saves a document to disk
+ *   - core-smoke-app, quick: the real app opens a book, then a large document is edited in 2 pages and saved
  *
  * Runs from Build_TypoZen_NoTest.ps1, from tools/hooks/pre-commit when AppVersion changes, and
  * from Build-Installer. It runs on a hidden desktop, so no window appears. The app
@@ -52,7 +52,7 @@ const jobs = [
     ['key-smoke-browser.mjs', {}],
 ];
 if (open) console.log('  SKIP core-smoke-app: a TypoZen is open. THE REAL APP WAS NOT TESTED.');
-else jobs.push(['core-smoke-app.mjs', { RUN_APP_E2E: '1' }]);
+else jobs.push(['core-smoke-app.mjs', { RUN_APP_E2E: '1', SMOKE_QUICK: '1' }]);
 
 // The app a check started is on a hidden desktop, outside the check's process tree, so killing
 // the check does not end it. The harness records its pid in the check's throwaway profile. Only

@@ -399,7 +399,7 @@
             const word = tab < 0 ? raw : raw.slice(0, tab);
             _spellSuggs.set(word, tab < 0 ? [] : raw.slice(tab + 1).split('|').filter(Boolean));
             const pop = document.getElementById('selPop');
-            if (pop && !pop.hidden && _selPopWord === word) fillSpellSuggestions(word);
+            if (pop && !pop.hidden && _selPopWord === word) { fillSpellSuggestions(word); showSelPopKeepPosition(); }
         };
 
         function applySpellFix(replacement) {

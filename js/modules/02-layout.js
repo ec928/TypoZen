@@ -1868,7 +1868,7 @@
          */
         // Off-DOM chunk built on idle so a boundary turn can attach instead of building 800
         // blocks on the critical path. Invalidated whenever the document is replaced.
-        let _warmPageChunk = null; // { index, nBlocks, frag }
+        let _warmPageChunk = null; // { index, frag, start, end }
 
         function clearWarmPageChunk() {
             _warmPageChunk = null;
@@ -1885,7 +1885,7 @@
             const start = PageChunks.firstBlockOfChunk(c);
             const end = Math.min(n, PageChunks.endBlockOfChunk(c, n));
             const frag = blocksFragment(start, end);
-            return { index: c, nBlocks: n, frag: frag, start: start, end: end };
+            return { index: c, frag: frag, start: start, end: end };
         }
 
         /** Build neighbour chunk off-DOM after a turn (idle). No dual live mount. */
@@ -1899,8 +1899,7 @@
             const prev = mounted - 1;
             const target = (next < nChunks) ? next : ((prev >= 0) ? prev : -1);
             if (target < 0) return;
-            if (_warmPageChunk && _warmPageChunk.index === target
-                && _warmPageChunk.nBlocks === DocumentModel.blocks.length) return;
+            if (_warmPageChunk && _warmPageChunk.index === target) return;
             const run = function () {
                 if (!pageWindowingActive()) return;
                 if (PageChunks.mounted !== mounted) return; // reader moved on
@@ -1945,9 +1944,8 @@
                 const frag = blocksFragment(start, end);
                 editor.innerHTML = '';
                 editor.appendChild(frag);
-            } else if (_warmPageChunk && _warmPageChunk.index === c
-                && _warmPageChunk.nBlocks === n && _warmPageChunk.frag) {
-                // Reuse idle-built fragment when it matches this chunk and document size.
+            } else if (_warmPageChunk && _warmPageChunk.index === c) {
+                // Built while idle, and no line has changed since (invalidateLineStarts, warmPageChunkChanged).
                 start = _warmPageChunk.start;
                 end = _warmPageChunk.end;
                 editor.innerHTML = '';

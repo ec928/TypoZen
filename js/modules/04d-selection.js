@@ -90,7 +90,6 @@
         function visibleTextOfModelLine(index) {
             const el = lineOnPage(index);
             if (el) return el.textContent || '';
-            DocumentModel.syncMountedToModel();
             const block = DocumentModel.blocks[index];
             return block ? drawnOffPage(block.raw, index).textContent || '' : '';
         }

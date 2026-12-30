@@ -49,6 +49,8 @@
             // Nor its own formatting (Ctrl+U) or native undo/redo on #editor behind HistoryManager
             // (which also fires if Ctrl+Z in an empty Find box falls through to contenteditable).
             if (/^(insertReplacementText|format|historyUndo|historyRedo)/.test(e.inputType)) { e.preventDefault(); return; }
+            // The browser knows: compositionend may never come, when what was selected went, and nothing typed after was kept (2026-12-30).
+            if (!e.isComposing && e.keyCode !== 229) window.isComposing = false;
             const k = keyPress(e);
             if (!k) return;
             _quietCaret = null;             // the user's now
@@ -307,7 +309,7 @@
             let head, tail;
             if (k.caret && !k.shift && ((item && !String(item.body || '').trim()) || /^(?:>[ \t]?)+$/.test(raw))) {
                 head = tail = '';
-            } else if (k.caret && raw.trim() && !isMultilineBlockRaw(raw) && atLineEdge(k.block, false, k.sel.anchorNode, k.sel.anchorOffset)) {
+            } else if (k.caret && !isMultilineBlockRaw(raw) && atLineEdge(k.block, false, k.sel.anchorNode, k.sel.anchorOffset)) {
                 // At its start the whole line moves down, marker and all. Inside a quote the line
                 // left behind is an empty quote line, so the box is not cut in two.
                 head = item ? listLineLike(raw, item.num, '')
@@ -320,7 +322,6 @@
                 const left = parseListLine(head), q = quoteContinuation(head), rest = tail.replace(/^[ \t]+/, '');
                 if (!k.shift && left && !parseListLine(tail)) tail = listLineLike(head, left.num + 1, rest);
                 else if (!k.shift && q && !/^>/.test(tail)) tail = q + rest;
-                else if (!k.shift && !rest) tail = '';
             }
             lines.splice(i, 1, head, tail);
             renumberFrom(lines, i + 1);
@@ -451,22 +452,22 @@
 
         /** Up beside a picture: the browser finds no line above it and goes to the top of the page. */
         function arrowOffPicture(k) {
-            if (k.key !== 'ArrowUp' || k.mod || !k.block || !k.block.querySelector('img') || k.block.querySelector('table')) return false;
-            const node = k.sel.focusNode, off = k.sel.focusOffset;
-            if (getAncestorBlock(node) !== k.block || !onEdgeRow(k.block, node, off, false)) return false;
-            let to = k.block.previousElementSibling;
+            // The line the selection goes to, not the one it began in: Shift+Up, twice, took 345 lines (2026-12-30).
+            const node = k.sel.focusNode, off = k.sel.focusOffset, block = node && editor.contains(node) ? getAncestorBlock(node) : null;
+            if (k.key !== 'ArrowUp' || k.mod || !block || !block.querySelector('img') || block.querySelector('table')) return false;
+            if (!onEdgeRow(block, node, off, false)) return false;
+            let to = block.previousElementSibling;
             while (to && isRuleBlock(to)) to = to.previousElementSibling;
             if (!to || !to.classList.contains('block')) return false;
             const at = document.createRange();
             at.setStart(node, off);
-            const x = (at.getClientRects()[0] || k.block.getBoundingClientRect()).left, box = to.getBoundingClientRect();
+            const x = (at.getClientRects()[0] || block.getBoundingClientRect()).left, box = to.getBoundingClientRect();
             const hit = document.caretRangeFromPoint(Math.min(Math.max(x, box.left + 1), box.right - 1), box.bottom - Math.min(8, box.height / 2));
             const there = hit && to.contains(hit.startContainer) ? hit : null;
             if (k.shift) k.sel.extend(there ? there.startContainer : to, there ? there.startOffset : 0);
-            else {
-                if (there) selectPoint(there.startContainer, there.startOffset); else putCaretInLine(to, { end: true });
-                ensureCaretVisible(to);
-            }
+            else if (there) selectPoint(there.startContainer, there.startOffset);
+            else putCaretInLine(to, { end: true });
+            ensureCaretVisible(to);
             return true;
         }
 
