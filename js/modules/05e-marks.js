@@ -27,8 +27,7 @@
             return {
                 kind: r[0], marker: r[1],
                 re: new RegExp((under ? '(^|[^\\w])' : '()') + mark + '(?=\\S)((?:(?!\\s' + mark + '[^\\s*_~]).)*?\\S)' + mark + (under ? '(?!\\w)' : ''), 'g'),
-                // "u", not "_": a literal underscore here fed the rules after it.
-                open: r[2].map(function (t) { return '<' + t + (under ? ' data-mark="u"' : '') + '>'; }).join(''),
+                open: r[2].map(function (t) { return '<' + t + '>'; }).join(''),
                 close: r[2].slice().reverse().map(function (t) { return '</' + t + '>'; }).join('')
             };
         });

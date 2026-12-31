@@ -67,12 +67,6 @@ group('Every line of every file', { host: true }, async ({ page, ok }) => {
         // The browser cannot hold these in a text node. Load keeps them in data-raw; check 2 covers it.
         const unholdable = /[\x00-\x08\x0b-\x1f]/;
         const MARK = '';
-        const textNodes = (el) => {
-            const tw = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
-            const out = []; let t;
-            while ((t = tw.nextNode())) { if (t.nodeValue.trim() && !t.parentElement.closest('.tz-tab')) out.push(t); }
-            return out;
-        };
         const raws = splitMarkdownToBlockRaws(text);
         const seen = window.__rtSeen || (window.__rtSeen = new Set());
         let lines = 0;
@@ -81,20 +75,17 @@ group('Every line of every file', { host: true }, async ({ page, ok }) => {
             lines++;
             if (seen.has(raw)) continue;
             seen.add(raw);
-            const fresh = createPreviewBlockEl(raw);
-            const shown = blockDomToMarkdown(fresh);
-            if (shown !== raw && !unholdable.test(raw)) bad.push({ check: 'roundtrip', raw, got: shown });
-            // A callout with no title of its own shows the type's name, which is not in the line:
-            // typing there gives it a title, correctly, and the title stays when the letter goes.
-            const nodes = /^>\s*\[!\w+\]\s*$/.test(raw) ? 0 : textNodes(fresh).length;
-            for (const where of nodes ? [0, nodes - 1] : []) {
-                const el = createPreviewBlockEl(raw);
-                const node = textNodes(el)[where];
-                const at = where === 0 ? 0 : node.nodeValue.length;
-                node.nodeValue = node.nodeValue.slice(0, at) + MARK + node.nodeValue.slice(at);
-                let got = blockHtmlToMarkdown(el);
-                if (got.indexOf(MARK) < 0) { bad.push({ check: 'edit vanished', raw, got }); continue; }
-                got = got.replace(MARK, '');
+            const line = lineOfText(raw, -1), text = textOfLine(line);
+            if (text !== raw) bad.push({ check: 'roundtrip', raw, got: text });
+            // Each letter on the screen is where the line says it is.
+            const letters = line.items.map(t => t.to - t.from === t.n ? line.text.slice(t.from, t.to) : t.n ? line.text[t.to - 1] : '').join('');
+            if (!line.cells && letters !== line.shown.slice(0, letters.length) && !unholdable.test(raw)) bad.push({ check: 'letters', raw, got: letters });
+            // A letter typed at either end and deleted again.
+            if (!line.shown.trim() || line.bare != null) continue;
+            for (const offset of [0, line.shown.length]) {
+                const at = placeAt(line, { offset, things: offset ? null : 0 }), typed = changedLine(line, at, at, MARK), end = placeAt(typed, { offset: offset + 1, things: offset ? null : 0 });
+                if (textOfLine(typed).indexOf(MARK) < 0) { bad.push({ check: 'edit vanished', raw, got: textOfLine(typed) }); continue; }
+                const got = textOfLine(changedLine(typed, placeAt(typed, { offset, things: offset ? null : 0 }), end, ''));
                 if (got !== raw) bad.push({ check: 'edit', raw, got });
             }
         }

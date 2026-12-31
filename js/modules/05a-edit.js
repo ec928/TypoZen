@@ -85,37 +85,6 @@
             if (el) writeBlockRaw(el, raw); else DocumentModel.setBlockRaw(i, raw);
         }
 
-        /**
-         * A line's text read back from the page, after the browser changed it (typing, a delete
-         * inside the line, an input method) or editInPlace did.
-         */
-        function readLineBack(block) {
-            const was = block.getAttribute('data-raw') || '', raw = serializeBlockDomToRaw(block);
-            block.setAttribute('data-raw', raw);
-            // The words of a bold that runs on, or its mark, may have gone with the edit: the other line's mark too, then.
-            if (boldRunsOn(block) && (!raw.trim() || loneBoldMarks(raw).length !== loneBoldMarks(was).length)) {
-                const i = DocumentModel.modelIndexOfEl(block), all = documentLines();
-                all[i] = was;
-                const m = mendBold(all, i, 1, [raw]);
-                m.lines.forEach(function (line, k) { if (m.from + k !== i && line !== all[m.from + k]) writeLine(m.from + k, line); });
-                block.removeAttribute('data-md-bold-pre');
-                block.removeAttribute('data-md-bold-post');
-            }
-            setBlockListIndentAttr(block, raw);
-            DocumentModel.syncElToModel(block);
-            _contentCache = null;
-            syncScratchEmpty();
-        }
-
-        /** A change made in the page itself, inside one line (a table cell, one word). */
-        function editInPlace(block, change) {
-            return editStep(function () {
-                change();
-                markBlockEdited(block);
-                readLineBack(block);
-            });
-        }
-
         /** `count` lines at `at` go, and `raws` come in their place. */
         function spliceLines(at, count, raws) {
             for (let i = at; i < at + count; i++) {
@@ -402,70 +371,28 @@
          * a line says, and a line it could not tell was saved as it looked (2026-12-31).
          */
         function splitLine(range) {
-            const a = pointInLine(range.startContainer, range.startOffset), b = pointInLine(range.endContainer, range.endOffset);
-            const raw = documentLines()[a.index], runs = visibleRunsOfRaw(raw, a.index), run = runs[Math.max(0, a.cell)];
-            // Until a line is drawn again it shows what was typed, marks and all, and spaces the file has not: then the place is read back.
-            const text = a.cell < 0 ? run.plain : a.text;
-            if (text !== a.text) {
-                run.at = run.plainAt;
-                run.len = text.length;
-                [[a, range.startContainer, range.startOffset], [b, range.endContainer, range.endOffset]].forEach(function (q) {
-                    const x = placeAsWritten(raw, q[1], q[2]), shows = function (n) { return n < x; };
-                    Object.assign(q[0], { offset: run.at.slice(0, text.length).filter(shows).length, pics: runs.pics.filter(function (m) { return shows(m.from); }).length, allPics: runs.pics.length });
-                });
+            const block = getAncestorBlock(range.startContainer), line = lineOnScreen(block), raw = textOfLine(line), i = DocumentModel.modelIndexOfEl(block);
+            let a = placeInLine(line, range.startContainer, range.startOffset), b = range.collapsed ? a : placeInLine(line, range.endContainer, range.endOffset), its = line;
+            if (line.bare === raw) return { head: raw, tail: '', end: '', whole: raw, at: { offset: 0, pics: 0 }, left: { tail: 0, tailPics: 0 } };
+            // The marks as the text has them, those typed since the line was drawn too. Between two letters is right after the first; a
+            // selection starts right before the next letter or picture.
+            if (raw === line.text && !line.cells) {
+                const read = lineOfText(raw, i);
+                // "---", a fence or a callout just typed is letters still: it goes with Enter as it stands.
+                if (!read.fence && read.bare == null) {
+                    its = read;
+                    a = placeInText(its, range.collapsed ? a.before : a.after);
+                    b = range.collapsed ? a : placeInText(its, b.before);
+                }
             }
-            const marks = run.spans.filter(function (s) { return s.kind !== 'image'; }).sort(function (s, t) { return s.from - t.from || t.to - s.to; });
-            const here = Object.assign([run], { pics: runs.pics });
-            // Between two letters is a caret right after the first; a selection starts right before the next letter or picture.
-            const next = function (p) {
-                const at = run.at[p.offset - run.shown], pic = runs.pics[p.pics];
-                return Math.min(at == null ? run.to : at, pic ? pic.from : run.to);
+            const pre = line.cells ? '' : its.text.slice(0, its.runs[0].from), end = line.cells ? '' : its.text.slice(its.runs[0].to);
+            const pics = function (from, to) { return its.items.slice(from, to).filter(function (t) { return t.picture; }).length; }, left = textOfLine(changedLine(its, a, b, ''));
+            const whole = left.slice(0, left.length - end.length);
+            return {
+                head: pre + textOfLine(partOfLine(its, null, a)), tail: textOfLine(partOfLine(its, b, null)), end: end,
+                whole: line.cells ? whole : headingClosed(whole, end),
+                at: { offset: a.o, pics: pics(0, a.k) }, left: { tail: its.shown.length - b.o, tailPics: pics(b.k) }
             };
-            // Never inside a mark, and past the marks that end there: they go with their words.
-            const place = function (x) {
-                let was;
-                do {
-                    was = x;
-                    marks.forEach(function (s) { if (x > s.from && x <= s.words) x = s.from; else if (x >= s.end && x < s.to) x = s.to; });
-                } while (x !== was);
-                return x;
-            };
-            const behind = function (p) { return rawOffsetOfVisible(here, p.offset, p.pics); };
-            const from = place(range.collapsed ? behind(a) : next(a)), to = range.collapsed ? from : Math.max(from, place(behind(b)));
-            const round = function (x) { return marks.filter(function (s) { return s.words < x && x < s.end; }); };
-            // A bold, italic or strike has no space just inside its marks; code and a link may.
-            const tight = function (s) { return /^[*_~]/.test(s.open); };
-            const closed = function (md, open) { return open.reduceRight(function (t, s) { return tight(s) ? markWords(t, '', s.close) : t + s.close; }, md); };
-            const opened = function (md, open) { return open.reduceRight(function (t, s) { return tight(s) ? markWords(t, s.open, '') : s.open + t; }, md); };
-            const outer = round(from), inner = round(to), but = function (these, those) { return these.filter(function (s) { return those.indexOf(s) < 0; }); };
-            const before = raw.slice(run.from, from), after = raw.slice(to, run.to), end = raw.slice(run.to);
-            // Marks that touch ("*a***b**") can read otherwise once they are parted. Then they are parted as they are written, at the
-            // first place between the same two letters where the half shows its own words.
-            const half = function (md, p, words, wrap, cut) {
-                const reads = function (t) { return readAsDrawn(t, 0, t.length, wrap).plain === words; };
-                if (a.cell >= 0 || reads(md)) return md;
-                for (let x = behind(p); x <= next(p); x++) if (reads(cut(x))) return cut(x);
-                return cut(behind(p));
-            };
-            const head = half(closed(before, outer), a, text.slice(0, a.offset), { pre: run.wrap.pre }, function (x) { return raw.slice(run.from, x); });
-            const tail = half(opened(after, inner), b, text.slice(b.offset), { post: run.wrap.post }, function (x) { return raw.slice(x, run.to); });
-            const pre = raw.slice(0, run.from), left = joinLineRaws(closed(before, but(outer, inner)), opened(after, but(inner, outer)));
-            return { head: pre + head, tail: tail, end: end, whole: a.cell < 0 ? headingClosed(pre + left, end) : pre + left + end,
-                at: { offset: a.offset, pics: a.pics }, left: { tail: text.length - b.offset, tailPics: b.allPics - b.pics } };
-        }
-
-        /** Where a place on the page stands in its line's Markdown: the line is read back with a sign there. */
-        function placeAsWritten(raw, node, offset) {
-            const block = getAncestorBlock(node), copy = block.cloneNode(true), sign = '\uE000', path = [];
-            for (let n = node; n !== block; n = n.parentNode) path.unshift(Array.prototype.indexOf.call(n.parentNode.childNodes, n));
-            const there = document.createRange();
-            there.setStart(path.reduce(function (n, k) { return n.childNodes[k]; }, copy), offset);
-            there.insertNode(document.createTextNode(sign));
-            copy._tzAsTyped = block._tzAsTyped;
-            const parts = blockDomToMarkdown(copy).split(sign), head = parts[0], rest = parts[1];
-            if (parts.length === 2 && raw.endsWith(rest)) return raw.length - rest.length;
-            if (parts.length !== 2 || !raw.startsWith(head)) window.tzLogException('splitting a line', new Error('the line drawn is not the one written'));
-            return Math.min(raw.length, head.length);
         }
 
         /** A heading with its closing #s back, if it has words: "##  ##" shows them. */
@@ -536,8 +463,7 @@
         function deleteSelection() {
             const edit = selectionEdit();
             if (edit) return applyEdit(edit);
-            const block = getAncestorBlock(window.getSelection().anchorNode);
-            return block && editInPlace(block, function () { document.execCommand('delete'); });
+            return emptyCells() || typeWords('');
         }
 
         // ---- Source --------------------------------------------------------------------

@@ -161,7 +161,7 @@
             return lineParts(text || '').body.trim();
         }
 
-        /** Pad string for list indent level (for blockHtmlToMarkdown). */
+        /** Pad string for list indent level. */
         function listIndentPad(level) {
             let n = level | 0;
             if (n < 0) n = 0;

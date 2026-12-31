@@ -16,7 +16,7 @@
 import path from 'path';
 import { fileURLToPath } from 'url';
 import puppeteer from 'puppeteer';
-import { settled } from './settle.mjs';
+import { settled, KEYBOARD } from './settle.mjs';
 import { setLayout } from './layouts.mjs';
 
 const appDir = process.env.TZ_ROOT || path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -167,7 +167,7 @@ try {
         } else if (k < 11) {        // an input method: its text is on the page before it is chosen (2026-12-27)
             name = 'input method'; want = cut(['日本']);
             run = async () => { await slow.send('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: 'Process', windowsVirtualKeyCode: 229 }); await slow.send('Input.imeSetComposition', { text: 'に', selectionStart: 1, selectionEnd: 1 }); await slow.send('Input.insertText', { text: '日本' }); };
-        } else if (k < 26) { const c = pick([...'abcdefghijklmnopqrstuvwxyz¬!"£$%^&()={};:\'@,?/€XYZ789']); name = 'type ' + c; run = () => kb.type(c); want = cut([c]); }
+        } else if (k < 26) { const c = pick(KEYBOARD.replace(/[*_`~[\]<>#+\-.|\\]/g, '')); name = 'type ' + c; run = () => kb.type(c); want = cut([c]); }
         else if (k < 31) { const tab = s[0] === e[0] && int(2); name = tab ? 'Tab' : 'space'; run = () => kb.press(tab ? 'Tab' : 'Space'); want = cut([tab ? '\t' : ' ']); }
         else if (k < 40) { name = 'Enter'; run = () => kb.press('Enter'); want = cut(['', '']); }
         else if (k < 52) {

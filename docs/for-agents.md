@@ -328,7 +328,7 @@ leaves a new process waiting, hidden, with the page loaded; the next launch show
 
 ## An edit changes what was edited
 
-Opening and saving changes nothing. An edit changes only what was edited: other text, markers, spacing and link addresses stay byte for byte. Every Preview edit is saved through `blockHtmlToMarkdown` in `05-model.js`, which applies only the change to the line as written (`applyEditToRaw`); `blockDomToMarkdown` underneath it rebuilds a line from the screen and should round-trip too.
+Opening and saving changes nothing. An edit changes only what was edited: other text, markers, spacing and link addresses stay byte for byte. A change inside a line is made in its text by `changedLine` (`05-blocks.js`), at the place the key was pressed; the page only shows it. Never work Markdown out from the page (`one-path-selftest` refuses it), and never call `execCommand` yourself: `typeWords`.
 
 - **One quote line is one block**, callouts included. Enter, Backspace, the quote toggle and Read Aloud all work line by line. 0.19.2 merged them and Backspace deleted a callout's body.
 - **Changing how lines become blocks, or how a block is saved, needs Ed's approval first**, as a table of what people write, what they see and what each key does. Then a test that presses the keys.

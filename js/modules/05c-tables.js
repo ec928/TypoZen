@@ -315,6 +315,37 @@
             return !!((a || b) && a !== b);
         }
 
+        /** A selection across a table's cells empties them. The browser took the table apart. False: it is not one. */
+        function emptyCells() {
+            const sel = window.getSelection(), range = sel.rangeCount && sel.getRangeAt(0), block = range && !range.collapsed && getAncestorBlock(range.startContainer);
+            if (!block || !rangeCrossesTableCells(range) || !block.contains(range.endContainer)) return false;
+            editStep(function () {
+                expectTyping(range, '');
+                const cells = Array.from(block.querySelectorAll('td, th')).filter(function (c) { return range.intersectsNode(c); }), parts = cells.map(function (c) {
+                    const part = document.createRange();
+                    part.selectNodeContents(c);
+                    if (c.contains(range.startContainer)) part.setStart(range.startContainer, range.startOffset);
+                    if (c.contains(range.endContainer)) part.setEnd(range.endContainer, range.endOffset);
+                    return part;
+                });
+                parts.forEach(function (part) { part.deleteContents(); });
+                if (parts.length) selectPoint(parts[0].startContainer, parts[0].startOffset);
+                takeTyping(block);
+            });
+            return true;
+        }
+
+        /** A line break in a cell, in place of a selection there. The page gets it here, not from the browser. */
+        function breakInCell(range) {
+            editStep(function () {
+                if (makeRoom(whereIs({ typed: true }))) range = window.getSelection().getRangeAt(0);
+                expectTyping(range, '<br>', true);
+                range.deleteContents();
+                insertCellBreak(range);
+                takeTyping(getAncestorBlock(range.startContainer));
+            });
+        }
+
         /** A line break at the caret in a cell, saved as "<br>". At the very end of a cell a break shows no
          *  new line until something follows it, so a placeholder <br> (the browser's own kind, saved as
          *  nothing) holds the empty line for the caret. */
@@ -486,10 +517,7 @@
                     const r = sel.getRangeAt(0);
                     const cellOf = function (n) { const el = n && (n.nodeType === 1 ? n : n.parentElement); return el && el.closest ? el.closest('td, th') : null; };
                     const cell = cellOf(r.startContainer);
-                    if (!cell || cellOf(r.endContainer) !== cell || !cell.closest('#editor')) return;
-                    const block = cell.closest('.block');
-                    if (!block) return;
-                    editInPlace(block, function () { r.deleteContents(); insertCellBreak(r); });
+                    if (cell && cellOf(r.endContainer) === cell && cell.closest('#editor .block')) breakInCell(r);
                 });
             }
         }, 1000);

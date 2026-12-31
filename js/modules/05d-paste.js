@@ -229,11 +229,11 @@
             // Markdown keeps its own marks rather than taking the caret's.
             const next = /[*_`~\[]/.test(text)
                 ? insertMarkdownIntoLine(raw, at.start, text, at.end, i, at.pics) : null;
-            if (next) { applyEdit({ from: i, to: i, lines: [next.raw], caret: caret }); return; }
+            if (next != null) { applyEdit({ from: i, to: i, lines: [next], caret: caret }); return; }
             // Plain words take the caret's marks, as typing does: the browser puts them in, and the line
             // is drawn again, so Markdown in them shows as what it is.
             if (marked && marked.closest('strong, b')) text = text.replace(/\*\*(.+?)\*\*|__(.+?)__/g, '$1$2');
-            editInPlace(k.block, function () { document.execCommand('insertText', false, text); });
+            typeWords(text);
             const line = lineOnPage(i);
             renderBlockPreview(line, line.getAttribute('data-raw'));
             placeCaret(caret);

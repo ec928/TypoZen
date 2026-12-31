@@ -25,8 +25,7 @@ One function does this for the three that split a line today: **Enter, pasting s
 - **Pasting over a selection** deletes it first and splits afterwards, and the first step can leave stray marks. The new function takes the selection itself, so that step goes, except in a code block or a table.
 - **Reading a line as it is drawn**, with the bold mark that is on another line, is `readAsDrawn`, used by `visibleRunsOfRaw`, which guessed there. Bold and changing views gain it too.
 - **The splitter says how much is left after the cut.** Pasting worked that out by drawing the second half by itself, and put the cursor in the wrong place.
-- **A line just typed is not drawn yet:** it shows its marks (`**bold**`) and spaces the file has not. Then the place is found by reading the line back with a sign at the cursor
-  (`placeAsWritten`). If that does not fit the file's text either, it is a logged fault.
+- **A line just typed is not drawn yet:** the line keeps its own list of pieces as it is typed (`lineOf`), so the place is known without reading the page (`design-editing.md`, step 3).
 - **A line's marker is found by the rule it is drawn by** (`lineParts`). `1.text` is an item, and was counted with its number.
 - **Pasting plain words into a line is left alone.** The browser knows whether the cursor is just inside or just outside a bold word; a count of letters does not. (Antigravity)
 

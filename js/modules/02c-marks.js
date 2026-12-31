@@ -1290,7 +1290,7 @@
         function drawnTextOfLine(raw, i) {
             const all = DocumentModel.blocks, across = all[i] ? boldAcrossAt(function (k) { return k === i ? raw : all[k].raw; }, all.length, i) : null;
             let out = '';
-            (function walk(n) { if (n.nodeType === 3) out += n.nodeValue; else if (n.nodeName === 'BR') out += '\n'; else n.childNodes.forEach(walk); })(drawnOffPage(raw, -1, null, across));
+            (function walk(n) { if (n.nodeType === 3) out += n.nodeValue; else if (n.nodeName === 'BR') out += '\n'; else n.childNodes.forEach(walk); })(drawnOffPage(raw, -1, across));
             return out;
         }
 

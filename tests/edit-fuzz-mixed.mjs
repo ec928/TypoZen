@@ -12,7 +12,7 @@ import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import puppeteer from 'puppeteer';
-import { settled } from './settle.mjs';
+import { settled, KEYBOARD } from './settle.mjs';
 import { setLayout } from './layouts.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -23,7 +23,7 @@ const rnd = () => { seed = (seed * 1103515245 + 12345) % 2147483648; return seed
 const int = (n) => Math.floor(rnd() * n);
 const pick = (a) => a[int(a.length)];
 const MD = fs.readFileSync(path.join(here, 'large-scroll-mixed.md'), 'utf8').replace(/\r\n/g, '\n');
-const log = [];
+const log = [], deck = [];
 const problems = [];
 function problem(what, detail) {
     problems.push(what);
@@ -107,10 +107,10 @@ try {
             if (k < 5) {
                 // Two lines typed as people type them, on an empty line, and the file must say just that: "name<Tab>value" was saved
                 // without "name" (2026-12-31). Then Enter and Backspace inside the second: every letter is still there.
-                const keys = () => Array.from({ length: 1 + int(5) }, () => pick([...'¬!"£$%^&*()_+`-=[]{}#~;\'@:/?.>,<|\\€0179AZ'])).join('').replace(/`{2,}/g, '`');      // the whole UK keyboard
+                const keys = () => Array.from({ length: 1 + int(9) }, () => { if (!deck.length) deck.push(...KEYBOARD); return deck.splice(int(deck.length), 1)[0]; }).join('').replace(/`{2,}/g, '`');      // each key once, then again
                 const [first, next] = pick([['', ''], ['', ''], ['## ', ''], ['> ', '> '], ['- ', '- '], ['1. ', '2. '], ['- [ ] ', '- [ ] ']]), w = () => pick(['tea', 'Fox', 'b2', 'dog,', "it's", '50%', '(so)', 'C:\\a', keys(), keys(), keys()]);
                 const bit = () => pick([w, w, w, () => '**' + w() + ' x**', () => '*' + w() + '*', () => '`' + w() + '`', () => '[' + w() + '](u.com)'])(), gap = () => /[-1]/.test(first) ? ' ' : pick([' ', '\t']);
-                const one = () => bit() + gap() + bit() + gap() + w(), A = one(), B = one(), back = int(B.length), bare = (l) => l.join('').replace(/\]\(u\.com\)|[-*_~`>[\]\s]/g, '');
+                const one = () => bit() + gap() + bit() + gap() + w(), A = (/[-1]/.test(first) ? '' : pick(['', '', ' ', '  '])) + one(), B = pick(['', '', ' ', '   ']) + one(), back = int(B.length), bare = (l) => l.join('').replace(/\]\(u\.com\)|[-*_~`>[\]\s]/g, '');
                 name = 'typing ' + JSON.stringify(first + A + '\n' + B) + ', ' + back + ' back'; anywhere = true;
                 run = async () => {
                     const m = await page.evaluate(n => { let i = 0; while (n > 0) n -= DocumentModel.blocks[i++].raw.split('\n').length; while (i < DocumentModel.blocks.length && DocumentModel.blocks[i].raw) i++; keyboardToText(); placeCaret({ line: i, offset: 0 }); return i; }, lo);

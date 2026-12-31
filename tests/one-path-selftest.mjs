@@ -55,7 +55,9 @@ const OWNERS = [
             '04-lists.js', '04b-reading-line.js', '04d-selection.js' /* these three only count */]],
     [page, 'asks what the first line on screen is (where the reader is: lineBeingRead)', /\btopLineOnScreen\(/,
         ['02-layout.js', '02c-marks.js', '07-stats-host.js', '09-speech.js']],
-    [page, 'draws bold that runs on over lines', /setAttribute\('data-md-(?:opened-before|closed-after)'/, ['06-render-epub.js']],
+    [page, 'has the browser type or delete (typeWords)', /execCommand\((?!'copy')/, ['05-blocks.js']],
+    // Typing changes the text, and the page shows it (2026-12-31). 2,000 lines of cases worked it out from the page, and lost what no case was for.
+    [page, 'makes Markdown out of what a line shows on the page', /\bblock(?:Dom|Html)\w*\(|function \w*(?:ToMarkdown|LineBack|DomToRaw)\b/, ['05d-paste.js' /* what other programs copied */]],
     [page, 'finds a line\'s element on the page', /querySelector\('[^']*\.block\[data-model-index="'/, ['02-layout.js']],
     [page, 'draws or takes out no-break spaces (a space on the page is a space: white-space: pre-wrap)', /\\u00a0|&nbsp;|\\xa0/i,
         ['05a-edit.js' /* HTML for other programs */, '05d-paste.js' /* HTML from them */, '05c-tables.js', '04d-selection.js' /* is it blank? */, '06-render-epub.js' /* books */]],

@@ -1,10 +1,10 @@
 # Design: stable editing (draft, 2026-12-29)
 
-**Status: OPEN.** Claude scrapped it on 2026-12-29 after Ed passed on Antigravity's review, and wrote here that Ed had rejected it. Ed had not (corrected 2026-12-30). Part of its first step was built all the same in 0.41.9: one shared scanner for inline Markdown (`scanInlineMarkdown`). The old functions step 1 was to delete are still there. The rest is for Ed to decide. The points against it are at the top of `proposal-root-cause-fixes.md`. One claim below is also wrong: an edit to one
-letter does **not** rewrite the whole line. `blockHtmlToMarkdown` works out what changed and applies only that to the line as written (`applyEditToRaw`). Only an edit
-inside text the screen does not show is saved as shown.
+**Status: step 3 and most of step 2 are built (2026-12-31); step 1 is open.** Built with today's readers of places, so nothing looks different. "Built", at the end, says
+what came out different from this page. Claude scrapped the design on 2026-12-29 after Ed passed on Antigravity's review, and wrote here that Ed had rejected it; Ed had not.
+The points against it are at the top of `proposal-root-cause-fixes.md`.
 
-No code was written. It was stream A (causes 1 to 3) of `proposal-root-cause-fixes.md`, in detail. Line counts are of 0.41.2.
+It was stream A (causes 1 to 3) of `proposal-root-cause-fixes.md`, in detail. Line counts are of 0.41.2.
 
 ## The promise
 
@@ -138,6 +138,41 @@ No new test files. The existing random tests get these checks.
 
 ## Still to find out
 
-1. Which kinds of input reach the page without saying what they will change? This decides step 3, and it can be tried now, without waiting for steps 1 and 2.
+1. Which kinds of input reach the page without saying what they will change? **Tried 2026-12-31, below: none of those tried.** The real Windows emoji panel, voice
+   typing and input methods are still to be tried by hand.
 2. Highlights are stored by letters on the screen. Can old ones be turned into places when a document opens, without writing to your files?
 3. How many lines does the reader itself take?
+
+## The trial of typing (2026-12-31)
+
+A throwaway copy, with today's readers of places (`visibleRunsOfRaw`, `pointInLine`). Each key changed the file's text at its place. Two ways to show it:
+**A**, the line is drawn again for every key; **B**, the browser draws the letter, and the file has it from the key, not from the page.
+
+| | Today | A | B |
+| --- | --- | --- | --- |
+| 1,020 single edits: files that differ from today's | - | 38 | 16 |
+| Input methods, emoji, dictation, corrections, sent by a program (104) | - | 16 differ | 1 differs |
+| Key to screen, median of two runs: ordinary line | 6 and 8 ms | 6 and 7 | 5 and 6 |
+| Line of 30,000 characters | 34 and 37 ms | 100 and 112 | 19 and 31 |
+
+- **B is the way.** Nearly all of its 16 differences keep spaces or marks that today's way changes. A also moved the caret, hid spaces just typed, and broke marks half way.
+- With B in the page, `key-smoke` passed 41 of 42 and three random runs were clean (131 edits, so little). Missing: the rule for a space left just inside a bold mark.
+- **Not fitted yet:** Tab and the spelling fix (`execCommand` sends no `beforeinput`, so they call `changeText` themselves), a selection across table cells, and text that
+  comes with a line break in it, which belongs to the paste of several lines.
+- **A fault today:** text that comes in one piece with a line break (`one`, new line, `two`) can lose a line: `- item one` was saved as `- itone`, and both words were on the screen.
+  Sent by a program; not known which Windows tools do it.
+- Steps 1 and 2 were not needed for it, so typing can go first.
+- **Correction:** B's figures were better than B was. `flushActiveBlockToRaw` still read the screen back behind it.
+
+## Built (2026-12-31)
+
+One change inside a line, `changedLine`, for a letter, a delete, Tab, a spelling, an input method's word and a cell's line break. A paragraph, a list, a cell and code are one
+kind of line to it, with different pieces. Enter, copy, paste and a delete across lines use the same pieces (`partOfLine`, `lineOfParts`).
+
+- **Gone:** the reader of the page (`blockDomToMarkdown` and what was round it), the four joiners that worked on a drawn copy, and the notes the page carried for them.
+- **Not as designed:** a piece is not kept on each element of the page; the line keeps the list, and a place is found by counting letters and pictures. The side of a mark that a
+  letter goes to is the browser's, read from where it put the letter. A callout with no title and an empty code block are saved as written until something is typed.
+- **One check is left on the screen:** that it shows what the text says. If it does not, that is logged and the screen's letters are kept.
+- **A line just typed is letters until it is drawn again.** Enter after `---`, a fence or `> [!NOTE]` moves on with those letters as they stand; it does not read them as a rule,
+  code or a callout first. The review found this one: the typed line was erased.
+- **Step 1 is open:** drawing a line and finding a place in it are still two readers of the same Markdown.

@@ -10,7 +10,7 @@
 
         const EDIT_KEYS = [
             typeOverPicture, editOverLines, erasePicture, eraseAtLineStart, eraseAtLineEnd,
-            enterInCode, enterInTable, enterCompletesBlock, enterInLine, moveInTable, tabKey, typeOnRule, overwriteNext,
+            enterInCode, enterInTable, enterCompletesBlock, enterInLine, moveInTable, tabKey, typeOnRule, overwriteNext, makeRoom,
             toFileEdge, toLineEdge, moveArrow
         ];
         /** What the browser calls a key when the edit does not come from one (a menu, an IME). */
@@ -61,9 +61,10 @@
                 if (done === 'type' && !k.input) return;
                 e.preventDefault();
                 e.stopImmediatePropagation();
-                if (done === 'type' && e.data) document.execCommand('insertText', false, e.data);
+                if (done === 'type' && e.data) typeWords(e.data);
                 return;
             }
+            if (k.input) browserTypes(k);
         }
         editor.addEventListener('keydown', onEditorKey, true);
         editor.addEventListener('beforeinput', onEditorKey, true);
@@ -123,7 +124,7 @@
             const gap = k.typed && onlyBlankLineSelected(k);
             if (gap) { placeCaret({ line: gap.line, end: true }); return 'type'; }
             const edit = selectionEdit();
-            if (!edit) return false;
+            if (!edit) return emptyCells() && (k.typed ? 'type' : true);
             if (k.typed) { edit.typing = true; applyEdit(edit); return 'type'; }
             editStep(function () {
                 applyEdit(edit);
@@ -288,12 +289,7 @@
             const breaks = k.shift || k.mod;
             if (!k.cell && k.caret) leaveTable(k.block, true);
             else if (k.caret && !breaks) tableStep('Enter');
-            else editInPlace(k.block, function () {
-                const across = rangeCrossesTableCells(k.range);
-                if (across) document.execCommand('delete');          // the cells are emptied, not removed
-                else k.range.deleteContents();
-                if (breaks && !across) insertCellBreak(k.sel.getRangeAt(0));
-            });
+            else if (breaks) breakInCell(k.range); else typeWords('');
             return true;
         }
 
@@ -334,17 +330,17 @@
         /** Up and Down go to the cell above and below, Tab along the row, and all of them off the edge
          *  leave the table. With the caret beside the cells, a letter goes on the line below. */
         function moveInTable(k) {
-            const arrow = /^Arrow/.test(k.key) && !k.shift && !k.mod;
-            if (!k.block || !(k.typed || arrow || (k.key === 'Tab' && !k.mod)) || !k.block.querySelector('table')) return false;
+            const arrow = /^Arrow/.test(k.key) && !k.shift && !k.mod, erases = /^(?:Backspace|Delete)$/.test(k.key) && !k.shift;
+            if (!k.block || !(k.typed || arrow || erases || (k.key === 'Tab' && !k.mod)) || !k.block.querySelector('table')) return false;
             if (k.key === 'Tab') return tableStep('Tab', k.shift);
             if (!k.caret) return false;
             const down = k.key === 'ArrowDown';
             if (!k.cell) {
-                leaveTable(k.block, k.typed || down || k.key === 'ArrowRight', { typing: k.typed });
+                if (!erases) leaveTable(k.block, k.typed || down || k.key === 'ArrowRight', { typing: k.typed });        // nothing there to erase
                 return k.typed ? 'type' : true;
             }
             // Inside a cell of several lines the browser moves line by line, which is right.
-            if (!(down || k.key === 'ArrowUp') || !onEdgeRow(k.cell, k.sel.anchorNode, k.sel.anchorOffset, down)) return false;
+            if (erases || !(down || k.key === 'ArrowUp') || !onEdgeRow(k.cell, k.sel.anchorNode, k.sel.anchorOffset, down)) return false;
             const rows = k.block.querySelectorAll('tr');
             const to = rows[Array.prototype.indexOf.call(rows, k.cell.parentElement) + (down ? 1 : -1)];
             if (to) tableCaretToRow(k.cell, to, down); else leaveTable(k.block, down);
@@ -376,27 +372,32 @@
             const sel = window.getSelection(), n = sel.anchorNode, o = sel.anchorOffset;
             const block = n && editor.contains(n) ? getAncestorBlock(n) : null;
             if (!block || block !== getAncestorBlock(sel.focusNode) || selectionHoldsPicture()) return false;
-            if (!back) {
-                let done = false;
-                editStep(function () { done = editInPlace(block, function () { return document.execCommand('insertText', false, '\t'); }); });
-                return done;
-            }
+            if (!back) return typeWords('\t');
             if (!sel.isCollapsed || n.nodeType !== 3 || n.nodeValue.charAt(o - 1) !== '\t') return false;
-            let done = false;
-            editStep(function () {
-                const range = document.createRange();
-                range.setStart(n, o - 1);
-                range.setEnd(n, o);
-                selectRange(range);
-                done = editInPlace(block, function () { return document.execCommand('delete'); });
-            });
-            return done;
+            const tab = document.createRange();
+            tab.setStart(n, o - 1);
+            tab.setEnd(n, o);
+            selectRange(tab);
+            return typeWords('');
         }
 
         /** A letter on a rule ("---") goes on the next line: beside the rule it would not be saved. */
         function typeOnRule(k) {
             if (!k.typed || !k.caret || !isRuleBlock(k.block)) return false;
             return stepOffRule(k.block, true) ? 'type' : true;
+        }
+
+        /** A cell the row is too short for, or with no room in it ("||"), gets its place in the text first. */
+        function makeRoom(k) {
+            if (!k.typed || !k.cell || k.cell.textContent) return false;
+            const at = tableCellMap(k.block).findIndex(function (c) { return c.el === k.cell; }), c = tableCellMap(k.block)[at], rows = documentLines()[k.line].split('\n');
+            const row = c.row ? c.row + 1 : 0, cells = rows[row].trim().replace(/^\|/, '').replace(/(^|[^\\])\|$/, '$1').split(/(?<!\\)\|/);
+            if (cells.length > c.col && cells[c.col].length > 1) return false;
+            while (cells.length <= c.col) cells.push('  ');
+            cells[c.col] = '  ';
+            rows[row] = /^\s*/.exec(rows[row])[0] + '|' + cells.join('|') + '|';
+            applyEdit({ from: k.line, to: k.line, lines: [rows.join('\n')], caret: { line: k.line, cell: at }, typing: true });
+            return 'type';
         }
 
         /** Overwriting (Insert): the next letter is selected, for the one typed to replace. */
@@ -561,6 +562,7 @@
         // ---- What the browser typed --------------------------------------------------------------
 
         // An input method shows half-formed text while its window is open: nothing is read until it is done.
+        // What it makes is put in the text when it is done (expectTyping, with no words yet).
         // Its first letter is a letter typed: the caret comes back on screen, and what is selected goes, as the
         // document has it and not only the page (a long file has only part of itself on the page, 2026-12-27).
         editor.addEventListener('compositionstart', function () {
@@ -568,25 +570,33 @@
                 bringCaretBack();
                 leavePicture();
                 const edit = selectionEdit();
-                if (edit) { edit.typing = true; applyEdit(edit); }
+                if (edit) { edit.typing = true; applyEdit(edit); } else emptyCells();
+                makeRoom(whereIs({ typed: true }));
+                const sel = window.getSelection();
+                if (sel.rangeCount) expectTyping(sel.getRangeAt(0), null);
             }
             window.isComposing = true;
         });
         editor.addEventListener('compositionend', function () { window.isComposing = false; readTyping(); });
         editor.addEventListener('input', function (e) { if (!e.isComposing) readTyping(); });
 
-        /** Typing is the browser's. Its line is read back into the document here, and undo hears of it. */
+        /** No rule took the key: the browser draws it, and the line hears of it here first. */
+        function browserTypes(k) {
+            const e = k.e, erases = /^delete/.test(e.inputType), words = erases ? '' : e.data != null ? e.data : e.dataTransfer ? e.dataTransfer.getData('text/plain') : '';
+            if (/[\r\n]/.test(words)) { e.preventDefault(); typeWords(words); return; }
+            const range = e.getTargetRanges()[0] || k.range;
+            if (range && (words || erases)) expectTyping(range, words);
+        }
+
+        /** It has: the line's text changes with it, and undo hears of it. */
         function readTyping() {
             if (state.mode === 'source' || window.isComposing) return;
             window.__tzLastUserEditAt = Date.now();         // the host's "unsaved" goes by this
             const at = whereIs({});
             // Beside a table's cells no save would read it.
-            if (at.caret && at.block && !at.cell && at.block.querySelector('table')) { leaveTable(at.block, true); return; }
-            const block = at.block || currentActiveBlock;
-            if (block && editor.contains(block)) {
-                markBlockEdited(block);
-                readLineBack(block);
-            }
+            if (at.caret && at.block && !at.cell && at.block.querySelector('table')) { _due = null; leaveTable(at.block, true); return; }
+            const block = _due ? _due.block : at.block || currentActiveBlock;
+            if (block && editor.contains(block)) takeTyping(block);
             if (!_editDepth) HistoryManager.snapshot();
             updateStats();
             searchAgainSoon();

@@ -88,6 +88,9 @@ function one([name, layout], s) {
 }
 async function lane() { do { await one(JOBS[next++ % JOBS.length], Math.floor(Math.random() * 2e9) + 1); } while (Date.now() < end - 20000); }
 
+// On battery Windows runs a program with no window at a third of the speed, and runs were given up as stuck (run-gate.mjs does the same).
+spawn('powershell', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', path.join(here, '..', 'tools', 'Full-Speed.ps1'), '-RootPid', String(process.pid)],
+    { stdio: 'ignore', windowsHide: true }).unref();
 await Promise.all(Array.from({ length: AT_ONCE }, lane));
 console.log('\n' + runs + ' runs, ' + operations + ' operations, ' + failed.length + ' failed');
 failed.forEach(c => console.log('  repeat: ' + c));

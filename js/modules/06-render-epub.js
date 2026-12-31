@@ -2380,32 +2380,12 @@
             };
             const drawn = (!wrap.pre || atEdge(first, false)) && (!wrap.post || atEdge(last, true));
             if (!drawn) box.innerHTML = parseInline(text);                  // as it is written
-            else {
-                if (wrap.pre) first.setAttribute('data-md-opened-before', '');
-                if (wrap.post) last.setAttribute('data-md-closed-after', '');
-            }
-            box.querySelectorAll('strong').forEach(function (b) { b.setAttribute('data-md-drawn', ''); });      // noteNewBold
             return box.innerHTML;
         }
-        /**
-         * Typing over all of a bold that runs on, the browser puts the words in a bold element of its own. It is in the place of
-         * the one that was there, so its mark is on the other line too.
-         */
-        function noteNewBold(block) {
-            if (!block.isConnected || !boldRunsOn(block)) return;
-            const note = function (side, name) {
-                const fresh = block.hasAttribute(side) && !block.querySelector('[' + name + ']') && block.querySelector('strong:not([data-md-drawn]), b');
-                if (fresh) fresh.setAttribute(name, '');
-            };
-            note('data-md-bold-pre', 'data-md-opened-before');
-            note('data-md-bold-post', 'data-md-closed-after');
-        }
-
         function renderBlockPreview(block, rawInput = null) {
             const raw = rawInput !== null ? rawInput : (block.getAttribute('data-raw') || '');
             clearListIndentClasses(block);
-            block._tzSaid = null;
-            block._tzAsTyped = false;       // blockHtmlToMarkdown: what is on screen is this drawing now
+            block._tzLine = null;           // lineOnScreen: what is on screen is this drawing now
 
             // A book's block renders its own markup. Everything below this is the Markdown
             // renderer, and none of it applies: there is no list indent to derive, no fence
@@ -2479,8 +2459,7 @@
                 block.removeAttribute('data-list-indent');
                 const level = html.match(/^#+/)[0].length;
                 const text = parseInline(html.replace(/^#+\s*/, '').replace(/\s+#+\s*$/, ''));
-                const close = html.match(/\s+#+\s*$/);     // "## closed ##": kept for the file, not shown
-                block.innerHTML = `<h${level} id="heading-${Math.random().toString(36).substr(2, 6)}"${close ? ` data-md-close="${close[0]}"` : ''}>${text}</h${level}>`;
+                block.innerHTML = `<h${level} id="heading-${Math.random().toString(36).substr(2, 6)}">${text}</h${level}>`;
                 return;
             }
 
@@ -2609,13 +2588,6 @@
             return html;
         }
 
-        /** Source text the DOM cannot otherwise hold, as an attribute the serializer reads back. */
-        function keptSourceAttr(name, rawText) {
-            if (!rawText) return '';
-            const text = String(rawText);
-            return tzMayFail('half of a character pair cannot be encoded', () => ' ' + name + '="' + encodeURIComponent(text) + '"', '');
-        }
-
         function escapeInlineText(s) {
             const e = escapeHtml(s);
             return e.indexOf('\t') >= 0 ? e.replace(/\t/g, '<span class="tz-tab">\t</span>') : e;
@@ -2625,31 +2597,30 @@
             const u = s.url;
             const escU = escapeHtml(u);
             const escAlt = escapeHtml(s.alt);
-            const titleAttr = keptSourceAttr('data-md-title', s.title);
             const isAbsolute = /^(https?:|data:)/i.test(u);
             if (!isAbsolute) {
                 const cached = _tzImageData[u];
                 if (cached) {
-                    return '<img src="' + cached + '" data-src="' + escU + '"' + titleAttr + ' alt="' + escAlt +
+                    return '<img src="' + cached + '" data-src="' + escU + '" alt="' + escAlt +
                         '" contenteditable="false" draggable="true" class="zen-img"' +
                         ' style="max-width:100%;border-radius:6px;margin:8px 0;" />';
                 }
                 // 1x1 transparent placeholder: no network request, no broken-image flash
                 return '<img src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7"' +
-                    ' data-src="' + escU + '"' + titleAttr + ' data-pending="1" alt="' + escAlt +
+                    ' data-src="' + escU + '" data-pending="1" alt="' + escAlt +
                     '" contenteditable="false" draggable="true" class="zen-img"' +
                     ' style="max-width:100%;border-radius:6px;margin:8px 0;" />';
             }
-            return '<img src="' + escU + '" data-src="' + escU + '"' + titleAttr + ' alt="' + escAlt +
+            return '<img src="' + escU + '" data-src="' + escU + '" alt="' + escAlt +
                 '" contenteditable="false" draggable="true" class="zen-img"' +
                 ' style="max-width:100%;border-radius:6px;margin:8px 0;" />';
         }
 
         function inlineSpanTags(s) {
-            if (s.kind === 'image-link') return { open: '<a' + keptSourceAttr('data-md-img', s.dest) + '>', close: '</a>' };
+            if (s.kind === 'image-link') return { open: '<a data-md-img>', close: '</a>' };
             if (s.kind === 'link') {
-                if (!s.url) return { open: '<a' + keptSourceAttr('data-md-dest', s.dest) + '>', close: '</a>' };
-                return { open: '<a href="' + escapeHtml(s.url) + '" target="_blank"' + keptSourceAttr('data-md-title', s.title) + '>', close: '</a>' };
+                if (!s.url) return { open: '<a>', close: '</a>' };
+                return { open: '<a href="' + escapeHtml(s.url) + '" target="_blank">', close: '</a>' };
             }
             return { open: s.rule.open, close: s.rule.close };
         }

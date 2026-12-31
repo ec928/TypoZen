@@ -415,7 +415,7 @@
             if (!parts || (parts[2] !== word && parts[2] + (parts[3] || '') !== word)) return;
             const put = parts[1] + replacement + (parts[2] === word ? parts[3] || '' : '') + parts[4];
             if (state.mode === 'source') sourceEdit(sourceEditor.selectionStart, sourceEditor.selectionEnd, put);
-            else editInPlace(getAncestorBlock(window.getSelection().anchorNode), function () { document.execCommand('insertText', false, put); });
+            else typeWords(put);
             scheduleSpellCheck();
         }
 

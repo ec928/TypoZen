@@ -107,13 +107,12 @@ group('What a real file keeps', { seconds: 150, width: 1100, height: 800, host: 
         const bs = [...document.querySelectorAll('#editor .block')];
         return {
             saved: getMarkdownContent(false),
-            lines: bs.map(b => [b.getAttribute('data-raw'), b.textContent, !!b.querySelector('strong'), blockHtmlToMarkdown(b), blockDomToMarkdown(b)]),
+            lines: bs.map(b => [b.getAttribute('data-raw'), b.textContent, !!b.querySelector('strong'), textOfLine(lineOnScreen(b))]),
         };
     }, WRAPPED);
     if (wrapped.saved !== WRAPPED) fail('hard-wrapped bold', 'save', JSON.stringify(wrapped.saved));
-    for (const [raw, shown, strong, viaSave, viaDom] of wrapped.lines) {
+    for (const [raw, shown, strong, viaSave] of wrapped.lines) {
         if (viaSave !== raw) fail('hard-wrapped bold', 'save logic', JSON.stringify(raw) + ' became ' + JSON.stringify(viaSave));
-        if (viaDom !== raw) fail('hard-wrapped bold', 'rebuild', JSON.stringify(raw) + ' became ' + JSON.stringify(viaDom));
         if (/very important|it goes on|continues here|a list item|that wraps/.test(raw)) {
             if (!strong) fail('hard-wrapped bold', 'shown', JSON.stringify(raw) + ' is not bold');
             if (shown.indexOf('**') >= 0) fail('hard-wrapped bold', 'shown', JSON.stringify(shown) + ' shows asterisks');
@@ -131,15 +130,15 @@ group('What a real file keeps', { seconds: 150, width: 1100, height: 800, host: 
             return edit(b, b.querySelector('strong'));
         };
         const cutAt = (n) => (b, bold) => { const r = document.createRange(); r.setStart(bold.firstChild, n); r.collapse(true); const c = splitLine(r); return c.head + '|' + c.tail; };
-        const without = (which) => (b) => { const all = b.querySelectorAll('strong'); all[which < 0 ? all.length - 1 : which].remove(); return blockHtmlToMarkdown(b); };
+        const without = (which) => (b) => { const all = b.querySelectorAll('strong'); const r = document.createRange(); r.selectNodeContents(all[which < 0 ? all.length - 1 : which]); selectRange(r); typeWords(''); return b.getAttribute('data-raw'); };
         const load = async (text) => { loadMarkdownContent(text); await new Promise(r => setTimeout(r, 20)); editor.focus(); };
         const select = (i, a, j, b) => drawSelection({ index: i, offset: a }, { index: j, offset: b });
-        const type = (text) => document.execCommand('insertText', false, text);
+        const type = (text) => typeWords(text);
         const doc = () => { return DocumentModel.blocks.map(b => b.raw).join('|'); };
         const copied = async (text, i, a, j, b) => { await load(text); select(i, a, j, b); return selectionToPlainText().replace(/\n/g, '|'); };
-        const typed = async (text, i, a, b, erase) => { await load(text); select(i, a, i, b); if (erase) { document.execCommand('delete'); await new Promise(r => setTimeout(r, 20)); } type('word'); await new Promise(r => setTimeout(r, 20)); return doc(); };
+        const typed = async (text, i, a, b, erase) => { await load(text); select(i, a, i, b); if (erase) { typeWords(''); await new Promise(r => setTimeout(r, 20)); } type('word'); await new Promise(r => setTimeout(r, 20)); return doc(); };
         const joined = async (text, i, a, j, b) => { await load(text); select(i, a, j, b); return joinAcrossLines(documentLines(), multiLineSelection()).lines.join('|'); };
-        const pasted = (raw, i, at) => load(raw).then(() => { const r = insertMarkdownIntoLine(documentLines()[i], at, '*x*', at, i); return r ? r.raw : 'refused'; });
+        const pasted = (raw, i, at) => load(raw).then(() => { const r = insertMarkdownIntoLine(documentLines()[i], at, '*x*', at, i); return r || 'refused'; });
         return [
             // Off the page the line was drawn without the bold it is in, two letters longer: Copy took the wrong ones.
             ['copied after it', await copied('A **bold\nruns on** and more', 1, 12, 1, 16), 'more'],

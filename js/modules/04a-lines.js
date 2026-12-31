@@ -65,52 +65,18 @@
         }
 
         /**
-         * A line drawn off the page, as the page draws it: line `index` of the document, or, with `like`, text with the bold
-         * running on that `like` has. Drawn as if it stood alone, "runs on** and more" had two characters more than on the page,
+         * A line drawn off the page, as the page draws it: line `index` of the document, or text with the bold running on that
+         * `across` says ({ pre, post }). Drawn as if it stood alone, "runs on** and more" had two characters more than on the page,
          * and Copy took the wrong letters (2026-12-29).
          */
-        function drawnOffPage(raw, index, like, across) {
+        function drawnOffPage(raw, index, across) {
             const el = document.createElement('div');
             el.className = 'block';
             el.setAttribute('data-raw', raw);
             if (index >= 0) el.setAttribute('data-model-index', String(index));
             if (across) el._tzAcross = across;
-            if (like) el._tzAcross = { pre: !!like.querySelector('[data-md-opened-before]'), post: !!like.querySelector('[data-md-closed-after]') };
             renderBlockPreview(el, raw);
             return el;
-        }
-        /** Bold that ran on from a line before (or to a later one) no longer does: this line has the mark now. */
-        function ownBoldMark(el, name) {
-            el.querySelectorAll('[' + name + ']').forEach(function (b) { b.removeAttribute(name); });
-        }
-
-        /** Merge neighbouring inline elements that mean the same (bold next to bold, a link
-         *  next to the same link), so a line put back together does not save as **a****b**. */
-        function mergeAdjacentInline(root, tags) {
-            const allow = tags || /^(STRONG|B|EM|I|CODE|DEL|S|STRIKE|MARK|U|A)$/;
-            const same = function (a, b) {
-                if (!a || !b || a.nodeType !== 1 || b.nodeType !== 1 || a.tagName !== b.tagName) return false;
-                if (!allow.test(a.tagName)) return false;
-                if ((a.getAttribute('data-mark') || '') !== (b.getAttribute('data-mark') || '')) return false;
-                if (a.tagName === 'A' && a.getAttribute('href') !== b.getAttribute('href')) return false;
-                return true;
-            };
-            const walk = function (el) {
-                let n = el.firstChild;
-                while (n) {
-                    const next = n.nextSibling;
-                    if (same(n, next)) {
-                        while (next.firstChild) n.appendChild(next.firstChild);
-                        n.toggleAttribute('data-md-closed-after', next.hasAttribute('data-md-closed-after'));
-                        next.remove();
-                        continue;   // compare n with its new neighbour
-                    }
-                    if (n.nodeType === 1 && n.tagName !== 'PRE') walk(n);
-                    n = n.nextSibling;
-                }
-            };
-            root.normalize();   // an empty text node between two halves of a word kept them apart
-            walk(root);
         }
 
         /**
@@ -128,8 +94,8 @@
             // b starting with a block marker ("- item", "## x"): rendered alone its marker is
             // not text and would be dropped; joined as text it stays, as it always did.
             if (/^[ \t]*(#{1,6}[ \t]|>|[-*+][ \t]|\d+[.)][ \t]|\|)/.test(b)) return a + b;
-            const r = insertMarkdownIntoLine(a, 1e9, b);   // the end of a (| 0 safe, unlike MAX_SAFE_INTEGER)
-            return r ? r.raw : a + b;
+            const joined = insertMarkdownIntoLine(a, Infinity, b);
+            return joined != null ? joined : a + b;
         }
 
         /**
@@ -145,159 +111,35 @@
         }
 
         /**
-         * Line `raw` with Markdown `pasted` inserted at visible offset `off` (or replacing
-         * `[off, endOff)` when `endOff > off`), each part keeping its own marks.
+         * Line `raw` with Markdown `pasted` in place of the letters off..endOff, each part keeping its own marks.
          * at: { from, to }, the line's pictures before the place, and before the end of what is replaced.
-         * Returns { raw, addedLength } or null (a table or fence line, or a result that
-         * does not read as the line with the paste in it).
+         * null: a table, a code block or a rule, nothing to see in what is pasted, or lineOfParts' null.
          */
         function insertMarkdownIntoLine(raw, off, pasted, endOff, index, at) {
-            raw = String(raw == null ? '' : raw);
-            pasted = String(pasted == null ? '' : pasted);
             if (raw.indexOf('\n') >= 0 || pasted.indexOf('\n') >= 0) return null;
-            const unwrap = function (nodes) {
-                while (nodes.length === 1 && nodes[0].nodeType === 1
-                       && (/^(P|H[1-6]|BLOCKQUOTE|LI|UL|OL|DIV)$/.test(nodes[0].tagName) || nodes[0].classList.contains('task-text'))) {
-                    nodes = Array.from(nodes[0].childNodes);
-                }
-                return nodes;
-            };
-            const el = drawnOffPage(raw, index);
-            const pics = at ? el.querySelectorAll('img').length - (at.to - at.from) : endOff > off ? -1 : el.querySelectorAll('img').length;
-            const vis = el.textContent || '';
-            const atEnd = off > vis.length;                   // past a picture there too
-            off = Math.max(0, Math.min(off | 0, vis.length));
-            endOff = endOff != null ? Math.max(off, Math.min(endOff | 0, vis.length)) : off;
-            const leadSp = (/^[ \t]+/.exec(pasted) || [''])[0];
-            const trailSp = (/[ \t]+$/.exec(pasted) || [''])[0];
-            // In the middle of a bold that runs through the whole line: put in as words, which take the bold as typing does.
-            if (el.querySelector('[data-md-opened-before][data-md-closed-after]')) return null;
-            const p = drawnOffPage(pasted);
-            const pastedPics = p.querySelectorAll('img').length;
-            const pNodes = unwrap(Array.from(p.childNodes));
-            const pVis = p.textContent || '';
-            if (leadSp && !pVis.startsWith(leadSp)) pNodes.unshift(document.createTextNode(leadSp));
-            if (trailSp && !pVis.endsWith(trailSp)) pNodes.push(document.createTextNode(trailSp));
-            const pastedVis = pNodes.map(function (n) { return n.textContent || ''; }).join('');
-            if (!pastedVis) return null;
-            if (endOff > off || (at && at.to > at.from)) {
-                const pcA = pointForOffset(el, off, at && at.from);
-                const pcB = pointForOffset(el, endOff, at && at.to);
-                if (!pcA || !pcB) return null;
-                const delRange = document.createRange();
-                delRange.setStart(pcA.node, pcA.offset);
-                delRange.setEnd(pcB.node, pcB.offset);
-                delRange.deleteContents();
-            }
-            const pc = atEnd ? { node: el, offset: el.childNodes.length } : pointForOffset(el, off, at && at.from);
-            if (!pc) return null;
-            const tailRange = document.createRange();
-            tailRange.setStart(pc.node, pc.offset);
-            tailRange.setEnd(el, el.childNodes.length);
-            const rest = tailRange.extractContents();
-            dropEmptyMarks(rest);
-            dropEmptyMarks(el);
-            // Bold cut in two by it: the first half ends here, and the second begins.
-            const inBoth = function (name) { return el.querySelector('[' + name + ']') && rest.querySelector('[' + name + ']'); };
-            if (inBoth('data-md-opened-before')) ownBoldMark(rest, 'data-md-opened-before');
-            if (inBoth('data-md-closed-after')) ownBoldMark(el, 'data-md-closed-after');
-            const tailNodes = unwrap(Array.from(rest.childNodes));
-            let host = el;
-            while (host.children.length === 1 && host.firstElementChild
-                   && /^(P|H[1-6]|BLOCKQUOTE|LI|UL|OL|DIV)$/.test(host.firstElementChild.tagName)) {
-                host = host.firstElementChild;
-            }
-            const textHost = host.querySelector('.task-text') || host;
-            pNodes.forEach(function (n) { textHost.appendChild(n); });
-            tailNodes.forEach(function (n) { textHost.appendChild(n); });
-            // A space at the edge of the paste, with bold on both sides, is bold too: one run, not two.
-            [pNodes[0], pNodes[pNodes.length - 1]].forEach(function (n) {
-                const before = n.previousSibling, after = n.nextSibling;
-                if (n.nodeType === 3 && !n.nodeValue.trim() && before && after && before.nodeType === 1
-                    && before.tagName === after.tagName && /^(STRONG|B|EM|I|DEL|S|STRIKE)$/.test(before.tagName)) before.appendChild(n);
-            });
-            dropEmptyMarks(el);
-            mergeAdjacentInline(el);
-            let md = null;
-            md = blockHtmlToMarkdown(el);
-            if (md == null) return null;
-            const check = drawnOffPage(String(md), -1, el);
-            if (check.textContent !== vis.slice(0, off) + pastedVis + vis.slice(endOff)) return null;
-            // A picture is not in that text: lines pasted after one deleted it.
-            if (pics >= 0 && check.querySelectorAll('img').length !== pics + pastedPics) return null;
-            return { raw: String(md), addedLength: pastedVis.length };
+            const line = lineOfText(raw, index), more = partOfLine(lineOfText(pasted, -1));
+            const a = placeAt(line, { offset: off, things: at && at.from }), b = placeAt(line, { offset: Math.max(off, endOff || 0), things: at && at.to });
+            return more.shown && (line.shown || line.bare == null) ? lineOfParts([partOfLine(line, null, a), more, partOfLine(line, b)], line) : null;
         }
 
         /**
-         * Takes out bold, links and so on with nothing left in them. Cutting the words after a caret at the
-         * start of "**The Focus:** text" leaves an empty <strong>, which saved as "****" and hid a heading's
-         * or list's marker from structuralMarkerOnly.
-         */
-        function dropEmptyMarks(el) {
-            const marks = el.querySelectorAll('strong, b, em, i, del, s, strike, code, mark, u, a:not([id]):not([name])');
-            for (let i = marks.length - 1; i >= 0; i--) {
-                if (!marks[i].textContent && !marks[i].querySelector('img, br, input') && !marks[i].closest('pre')) marks[i].remove();
-            }
-        }
-
-        /** Takes out what a drawn line shows before a point, its first word or picture on. False when it shows nothing. */
-        function deleteBefore(el, point) {
-            const text = document.createTreeWalker(el, NodeFilter.SHOW_TEXT).nextNode(), img = el.querySelector('img'), head = document.createRange();
-            if (!text && !img) return false;
-            if (img && (!text || (img.compareDocumentPosition(text) & 4))) head.setStartBefore(img); else head.setStart(text, 0);
-            head.setEnd(point.node, point.offset);
-            head.deleteContents();
-            return true;
-        }
-
-        /**
-         * The Markdown of the part of one line shown between visible offsets start..end.
-         *
-         * The line is rendered, everything outside the part is removed, and the rest is
-         * serialised against the line's own Markdown, so a part that starts inside **bold**
-         * comes out as **...** and a link keeps its address. A part that does not start at
-         * the line's start leaves the heading / list / quote marker behind (it was not
-         * selected). Null for a table or a fence, or when the result does not read exactly
-         * as the part -- the caller then copies the words shown.
+         * The Markdown of the part of one line shown between visible offsets start..end: a part that starts inside **bold**
+         * comes out as **...** and a link keeps its address. A part that does not start at the line's start leaves the
+         * heading / list / quote marker behind (it was not selected). null: a table, a fence, or lineOfParts' null;
+         * the caller then copies the words shown.
          *
          * pics: {from, to}, the pictures before the part and up to its end. A picture has no
-         * characters, so offsets alone cannot say whether it was selected; without pics it is
-         * left out or in by chance ("b![](p)" copied from "ab![](p)cd" lost the picture).
+         * characters, so offsets alone cannot say whether it was selected ("b![](p)" copied from "ab![](p)cd" lost the picture).
          *
          * across: { index, opened, closed }, the line's number, and whether what comes before (after) it comes too, with the
          * mark of a bold that runs on. Without it the part has marks of its own.
          */
         function partialLineMarkdown(raw, start, end, pics, across) {
-            raw = String(raw == null ? '' : raw);
             if (raw.indexOf('\n') >= 0) return pics ? null : partialCellMarkdown(raw, start, end);
-            const el = drawnOffPage(raw, across ? across.index : -1);
-            const vis = el.textContent || '';
-            start = Math.max(0, Math.min(start | 0, vis.length));
-            end = Math.max(start, Math.min(end | 0, vis.length));
-            const want = vis.slice(start, end);
-            const kept = pics ? pics.to - pics.from : 0;
-            if (!want && !kept) return '';
-            const pe = pointForOffset(el, end, pics && pics.to);
-            const tail = document.createRange();
-            tail.setStart(pe.node, pe.offset);
-            tail.setEnd(el, el.childNodes.length);
-            tail.deleteContents();
-            if ((start > 0 || (pics && pics.from > 0)) && !deleteBefore(el, pointForOffset(el, start, pics && pics.from))) return null;
-            dropEmptyMarks(el);
-            if (!across || !across.opened) ownBoldMark(el, 'data-md-opened-before');
-            if (!across || !across.closed) ownBoldMark(el, 'data-md-closed-after');
-            let md = null;
-            md = blockHtmlToMarkdown(el);
-            if (md == null) return null;
-            md = String(md);
-            if (start > 0) md = md.replace(/^[ \t]*(#{1,6}[ \t]+|>[ \t]?|[-*+][ \t]+(?:\[[ xX]?\][ \t]+)?|\d+[.)][ \t]+)/, '');
-            // Leading spaces after a marker are not saved. Here they are part of what was selected, unless they are inside a mark (` run`).
-            const lead = start > 0 ? /^[ \t]*/.exec(want)[0] : '';
-            if (lead) md = md.replace(/^[ \t]+/, '');
-            const check = drawnOffPage(md, -1, el);
-            if (pics && check.querySelectorAll('img').length !== kept) return null;
-            if (check.textContent === want) return md;
-            return lead && check.textContent === want.slice(lead.length) ? lead + md : null;
+            const line = lineOfText(raw, across ? across.index : -1);
+            const part = partOfLine(line, placeAt(line, { offset: start, things: pics ? pics.from : start ? null : 0 }), placeAt(line, { offset: end, things: pics && pics.to }),
+                { open: !across || !across.opened, close: !across || !across.closed });
+            return part.shown || part.pics ? lineOfParts([part], start || (pics && pics.from) ? null : line) : '';
         }
 
         /** The same for a part of one table cell; null when it is not in one, or the cell does not read the same as a line (<br>). */
@@ -372,98 +214,22 @@
         }
 
         /**
-         * The Markdown of line A up to the cut joined to line F from the cut, marks kept.
-         *
-         * prefix / suffix are what the reader sees (visible text). Joining them as text
-         * stripped the formatting of both partial lines: a delete from inside **bold** to
-         * inside a [link](url) left plain words and lost the link's address. Here A and F
-         * are rendered, A is cut at the caret and F's tail -- with its bold, italic, code
-         * and links -- is appended, and the edit is serialised against A's own Markdown
-         * (blockHtmlToMarkdown changes only what was edited). A keeps its structure (a
-         * heading stays a heading), as a delete across lines does in Source.
-         *
-         * aPics, fPics: the pictures of A before the cut, which stay, and of F before its end, which go.
-         *
-         * Returns null when the result's visible text and pictures are not exactly those, or for
-         * a table or a fence; the caller then joins the visible text as before.
+         * The Markdown of line A up to the cut joined to line F from the cut, marks kept. A keeps its marker (a heading stays a
+         * heading), as a delete across lines does in Source; with nothing of A kept, F keeps its own.
+         * prefix, suffix: the letters kept of each. aPics, fPics: the pictures of A before the cut, which stay, and of F before its end, which go.
+         * null: a table or a fence, or lineOfParts' null; the caller then joins what is shown.
          */
         function joinLinesKeepingMarks(rawA, prefix, rawF, suffix, from, to, aPics, fPics) {
-            rawA = String(rawA == null ? '' : rawA);
-            rawF = String(rawF == null ? '' : rawF);
-            prefix = String(prefix || '');
-            suffix = String(suffix || '');
             if (rawA.indexOf('\n') >= 0 || rawF.indexOf('\n') >= 0) return null;
-            const a = drawnOffPage(rawA, from), f = drawnOffPage(rawF, to);
+            const a = lineOfText(rawA, from), f = lineOfText(rawF, to), at = f.shown.length - suffix.length;
             // Bold that runs through the whole of the first (last) line has its mark before (after) what goes.
-            const THROUGH = '[data-md-opened-before][data-md-closed-after]', from1 = !!a.querySelector(THROUGH), past = !!f.querySelector(THROUGH);
-            const visA = a.textContent || '', visF = f.textContent || '';
-            if (visA.slice(0, prefix.length) !== prefix) return null;
-            if (suffix && visF.slice(visF.length - suffix.length) !== suffix) return null;
-            if (suffix.length > visF.length) return null;
-            const fOff = visF.length - suffix.length, after = f.querySelectorAll('img').length - fPics;
-
-            // Nothing of A is kept (the selection started at the start of its line): line F
-            // keeps its own structure and marks, as deleting whole lines does in Source.
-            if (!prefix.length && !aPics) {
-                const opened = !from1 && !!f.querySelector('[data-md-opened-before]');
-                if (opened) ownBoldMark(f, 'data-md-opened-before');
-                if (fOff === 0 && !fPics && !opened) return rawF;
-                if (!deleteBefore(f, pointForOffset(f, fOff, fPics))) return null;
-                // The bold (or code, or link) all of whose words went: "****" was left in the file.
-                dropEmptyMarks(f);
-                let md0 = null;
-                md0 = blockHtmlToMarkdown(f);
-                if (md0 == null) return null;
-                const check0 = drawnOffPage(String(md0), -1, f);
-                return check0.textContent === suffix && check0.querySelectorAll('img').length === after ? String(md0) : null;
-            }
-
-            // A: keep what is before the caret.
-            const pa = pointForOffset(a, prefix.length, aPics);
-            const ra = document.createRange();
-            ra.setStart(pa.node, pa.offset);
-            ra.setEnd(a, a.childNodes.length);
-            ra.deleteContents();
-
-            // F: what is after the caret, marks and all; F's own structure stays behind.
-            let nodes = [];
-            if (suffix.length || after) {
-                const pf = pointForOffset(f, fOff, fPics);
-                const rf = document.createRange();
-                rf.setStart(pf.node, pf.offset);
-                rf.setEnd(f, f.childNodes.length);
-                const frag = rf.extractContents();
-                ownBoldMark(frag, 'data-md-opened-before');
-                dropEmptyMarks(frag);
-                nodes = Array.from(frag.childNodes);
-                while (nodes.length === 1 && nodes[0].nodeType === 1
-                       && /^(P|H[1-6]|BLOCKQUOTE|LI|UL|OL|DIV|LABEL|SPAN)$/.test(nodes[0].tagName)
-                       && !nodes[0].getAttribute('href')
-                       && (nodes[0].tagName !== 'SPAN' || /task|list|quote|body/i.test(nodes[0].className || ''))) {
-                    nodes = Array.from(nodes[0].childNodes);
-                }
-                nodes = nodes.filter(function (nd) {
-                    return !(nd.nodeType === 1 && (nd.tagName === 'INPUT' || (nd.querySelector && nd.querySelector('input'))));
-                });
-            }
-            if (!past || nodes.some(function (n) { return n.nodeType === 1 && (n.matches('strong') || n.querySelector('strong')); })) ownBoldMark(a, 'data-md-closed-after');
-            // Append inside A's line, after any inline mark the caret was in.
-            let host = a;
-            while (host.children.length === 1 && host.firstElementChild
-                   && /^(P|H[1-6]|BLOCKQUOTE|LI|DIV)$/.test(host.firstElementChild.tagName)) {
-                host = host.firstElementChild;
-            }
-            const textHost = host.querySelector('.task-text') || host;
-            nodes.forEach(function (nd) { textHost.appendChild(nd); });
-            dropEmptyMarks(a);
-            mergeAdjacentInline(a);
-            let md = null;
-            md = blockHtmlToMarkdown(a);
-            if (md == null) return null;
-            // The words must be exactly what the reader kept; otherwise do not trust the marks.
-            const check = drawnOffPage(String(md), -1, a);
-            if (check.textContent !== prefix + suffix || check.querySelectorAll('img').length !== aPics + after) return null;
-            return String(md);
+            const through = function (l) { return l.marks.some(function (m) { return m.from === m.words && m.end === m.to; }); };
+            if (a.shown.slice(0, prefix.length) !== prefix || f.shown.slice(Math.max(0, at)) !== suffix) return null;
+            const none = !prefix && !aPics, runs = none && through(a), rest = partOfLine(f, placeAt(f, { offset: at, things: fPics }), null, { open: !runs, close: false });
+            if (none && !at && !fPics && (runs || !f.marks.some(function (m) { return m.from === m.words; }))) return rawF;
+            if (none) return lineOfParts([rest], f);
+            const on = through(f) && !rest.marks.some(function (m) { return /^bold/.test(m.kind); });
+            return lineOfParts([partOfLine(a, null, placeAt(a, { offset: prefix.length, things: aPics }), { open: false, close: !on }), rest], a);
         }
 
         /**

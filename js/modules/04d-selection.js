@@ -24,10 +24,10 @@
             const before = document.createRange();
             before.selectNodeContents(block);
             before.setEnd(node, offset);
-            const imgs = block.querySelectorAll('img'), cell = (node.nodeType === 1 ? node : node.parentElement).closest('td, th');
-            let pics = 0;
-            while (pics < imgs.length && before.comparePoint(imgs[pics], 0) <= 0) pics++;
-            return { index: index, offset: before.toString().length, text: block.textContent || '', pics: pics, allPics: imgs.length,
+            // A cell's line break is a thing in the line as a picture is: neither is a letter.
+            const things = block.querySelectorAll('img, br[data-md-br]'), imgs = Array.prototype.filter.call(things, function (t) { return t.nodeName === 'IMG'; }), cell = (node.nodeType === 1 ? node : node.parentElement).closest('td, th');
+            const passed = function (list) { let n = 0; while (n < list.length && before.comparePoint(list[n], 0) <= 0) n++; return n; }, pics = passed(imgs);
+            return { index: index, offset: before.toString().length, text: block.textContent || '', pics: pics, allPics: imgs.length, things: passed(things),
                 cell: cell ? Array.prototype.indexOf.call(block.querySelectorAll('td, th'), cell) : -1 };
         }
 

@@ -2,6 +2,7 @@
  * The worst keys, in seconds: every build presses these.
  */
 import { group, finish, sleep, here } from './page-suite.mjs';
+import { KEYBOARD } from './settle.mjs';
 
 // The keys that have done the most damage, pressed for real, as fast as they can be. Part of the
 // build's 25-second budget (run-gate.mjs --quick), so it waits for the page to answer rather than for
@@ -19,6 +20,9 @@ group('The worst keys', { width: 1100, host: true }, async ({ page, ok, same }) 
         ['Enter keeps a link address', 'A\n\nalpha [t](https://e.com/p) omega', 'alpha', true, ['Enter'], 'A\n\nalpha\n [t](https://e.com/p) omega'],
         ['Enter keeps an image', 'A\n\nalpha ![p](a.png) omega', 'alpha', true, ['Enter'], 'A\n\nalpha\n ![p](a.png) omega'],
         ['Enter at line start keeps a heading', 'A\n\n# Head', 'Head', false, ['Enter'], 'A\n\n\n# Head'],
+        ['a rule just typed, Enter', 'Text', 'Text', true, ['Enter', '-', '-', '-', 'Enter', 'x'], 'Text\n---\nx'],
+        ['a callout just typed, Enter', 'Text', 'Text', true, ['Enter', '>', 'Space', '[', '!', 'N', 'O', 'T', 'E', ']', 'Enter', 'x'], 'Text\n> [!NOTE]\n> x'],
+        ['a code fence just typed, Enter', 'Text', 'Text', true, ['Enter', '`', '`', '`', 'j', 's', 'Enter', 'x'], 'Text\n```js\nx'],
         ['Enter at line start keeps a quote', 'A\n\n> Quote', 'Quote', false, ['Enter'], 'A\n\n\n> Quote'],
         // Since 0.21.0 the new line stays in the quote, as in a list (Ed, 2026-11-21).
         ['Enter in a quote keeps the next line', 'A\n\n> one\n> two', 'one', true, ['Enter', 'Y'], 'A\n\n> one\n> Y\n> two'],
@@ -38,7 +42,10 @@ group('The worst keys', { width: 1100, host: true }, async ({ page, ok, same }) 
         ['typing keeps a titled link', 'A\n\nalpha [t](https://e.com "T") omega', 'alpha', true, ['Q'], 'A\n\nalphaQ [t](https://e.com "T") omega'],
         ['typing keeps a titled image', 'A\n\nalpha ![p](a.png "T") omega', 'alpha', true, ['Q'], 'A\n\nalphaQ ![p](a.png "T") omega'],
         ['typing keeps a list marker', 'A\n\n   * item', 'item', true, ['x'], 'A\n\n   * itemx'],
-        ['a new line keeps what is typed before a tab', 'A', 'A', true, ['Enter', 'x', 'Tab', 'y'], 'A\nx\ty'],
+        ['every key on the keyboard, Tab and Space, on a new line', 'A', 'A', true, ['Enter', KEYBOARD, 'Tab', KEYBOARD + ' ' + KEYBOARD, 'Enter', 'x'], 'A\n' + KEYBOARD + '\t' + KEYBOARD + ' ' + KEYBOARD + '\nx'],
+        ['every key on the keyboard, in code', CODE, 'line1', true, [KEYBOARD, 'Tab', 'Space', 'x'], CODE.replace('line1', () => 'line1' + KEYBOARD + '\t x')],
+        ['every key on the keyboard, in a table', TABLE, 'c1', true, [KEYBOARD + ' x'], TABLE.replace('c1', () => 'c1' + KEYBOARD.replace('|', '\\|') + ' x')],
+        ['every key on the keyboard, in a list', 'A', 'A', true, ['Enter', '- ' + KEYBOARD + ' ' + KEYBOARD, 'Enter', 'x'], 'A\n- ' + KEYBOARD + ' ' + KEYBOARD + '\n- x'],
         ['typing keeps a decimal', 'A\n\n0.48s of spread', 'spread', true, ['x'], 'A\n\n0.48s of spreadx'],
         ['typing in wrapped bold saves as written', WRAP, 'important', true, ['x'], 'A\n\nThis is **very importantx\nand continues here** in it.\n\nZ'],
         ['Undo takes back Enter in code', CODE, 'line1', true, ['Enter', 'UNDO'], CODE],
@@ -98,7 +105,7 @@ group('The worst keys', { width: 1100, host: true }, async ({ page, ok, same }) 
         if (!inWord) { ok(false, name + ': could not put the caret in "' + word + '"'); continue; }
         for (const k of keys) {
             if (k === 'UNDO') { await page.keyboard.down('Control'); await page.keyboard.press('z'); await page.keyboard.up('Control'); }
-            else if (k.length > 1) await page.keyboard.press(k);
+            else if (/^[A-Z][a-z]\w+$/.test(k)) await page.keyboard.press(k);
             else await page.keyboard.type(k);
             await sleep(25);
         }
@@ -108,7 +115,7 @@ group('The worst keys', { width: 1100, host: true }, async ({ page, ok, same }) 
 
     // Spaces: a letter typed, and one deleted, at every place in lines full of them. The line changes by that one character, in the
     // file and on screen. They were lost some way or other every month, in a place that no case above was about (2026-12-29).
-    const SPACED = ['  a  b  ', '**a  b**  c', 'x `a  b` y', '[a  b](u.md)  c', '- [ ] a  b', '| a  b | `c  d` |\n| --- | --- |'];
+    const SPACED = ['  a  b  ', '**a  b**  c', 'x `a  b` y', '[a  b](u.md)  c', '- [ ] a  b', '- a  b', '1. a  b', '> a  b', '## a  b', '| a  b | `c  d` |\n| --- | --- |'];
     const wrong = []; let tried = 0;
     for (const line of SPACED) {
         const put = (at) => page.evaluate((l, o) => {
@@ -129,7 +136,9 @@ group('The worst keys', { width: 1100, host: true }, async ({ page, ok, same }) 
                 await page.keyboard.press(key);
                 const now = await page.evaluate(() => new Promise(r => requestAnimationFrame(() => r({
                     raw: DocumentModel.blocks[2].raw, shown: editor.querySelector('.block[data-model-index="2"]').textContent, saved: drawnOffPage(DocumentModel.blocks[2].raw).textContent }))));
-                if (now.shown !== want || now.saved !== want) wrong.push(JSON.stringify(line) + ' at ' + at + ', ' + key + ': ' + JSON.stringify(now.raw));
+                // Spaces after a marker are in the file as typed; Markdown draws a line without them.
+                const mark = (/^(?:- \[ \] |- |1\. |> |## )/.exec(line) || [''])[0];
+                if (now.shown !== want || (mark ? now.raw !== mark + want : now.saved !== want)) wrong.push(JSON.stringify(line) + ' at ' + at + ', ' + key + ': ' + JSON.stringify(now.raw));
             }
         }
     }

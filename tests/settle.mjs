@@ -19,6 +19,9 @@
  * after it has held still.
  */
 
+/** Every sign a UK keyboard types, by range so that none is left out: a list chosen by hand never had 3, 4, 6 or most capitals (Ed, 2026-12-31). */
+export const KEYBOARD = Array.from({ length: 94 }, (_, i) => String.fromCharCode(33 + i)).join('') + '£¬¦€éáíóúÉÁÍÓÚ';
+
 const sleep = (ms) => new Promise(r => setTimeout(r, ms));
 
 // Sample often, but decide on a DURATION of quiet, not a count of samples.
