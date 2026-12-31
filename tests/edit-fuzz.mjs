@@ -162,13 +162,13 @@ try {
         // By design a letter typed over only a line break beside a blank line goes on the blank line.
         if (k < 31 && sel && s[0] !== e[0] && (!L[s[0]] || !L[e[0]]) && !L.slice(s[0], e[0] + 1).join('\n').slice(s[1]).slice(0, e[0] === s[0] ? undefined : L.slice(s[0], e[0]).join('\n').length + 1 - s[1] + e[1]).trim()) continue;
         if (k < 8) {       // a burst, as fast as keys can be sent
-            const c = pick(WORDS) + ' ' + pick(WORDS); name = 'burst "' + c + '" Enter Backspace';
-            run = async () => { for (const ch of c) await kb.press(ch === ' ' ? 'Space' : ch); await kb.press('Enter'); await kb.press('Backspace'); }; want = cut([c]);
+            const c = pick(WORDS) + pick([' ', '\t']) + pick(WORDS); name = 'burst "' + c + '" Enter Backspace';
+            run = async () => { for (const ch of c) await kb.press(ch === ' ' ? 'Space' : ch === '\t' ? 'Tab' : ch); await kb.press('Enter'); await kb.press('Backspace'); }; want = cut([c]);
         } else if (k < 11) {        // an input method: its text is on the page before it is chosen (2026-12-27)
             name = 'input method'; want = cut(['日本']);
             run = async () => { await slow.send('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: 'Process', windowsVirtualKeyCode: 229 }); await slow.send('Input.imeSetComposition', { text: 'に', selectionStart: 1, selectionEnd: 1 }); await slow.send('Input.insertText', { text: '日本' }); };
-        } else if (k < 26) { const c = pick('abcdefghijklmnopqrstuvwxyz'.split('')); name = 'type ' + c; run = () => kb.press(c); want = cut([c]); }
-        else if (k < 31) { name = 'space'; run = () => kb.press('Space'); want = cut([' ']); }
+        } else if (k < 26) { const c = pick([...'abcdefghijklmnopqrstuvwxyz¬!"£$%^&()={};:\'@,?/€XYZ789']); name = 'type ' + c; run = () => kb.type(c); want = cut([c]); }
+        else if (k < 31) { const tab = s[0] === e[0] && int(2); name = tab ? 'Tab' : 'space'; run = () => kb.press(tab ? 'Tab' : 'Space'); want = cut([tab ? '\t' : ' ']); }
         else if (k < 40) { name = 'Enter'; run = () => kb.press('Enter'); want = cut(['', '']); }
         else if (k < 52) {
             name = 'Backspace'; run = () => kb.press('Backspace');

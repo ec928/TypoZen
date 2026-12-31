@@ -220,7 +220,12 @@
                     // Between two cells of a table nothing can be typed: the place is in the next one. After Undo at the start of a
                     // cell, the next letter was lost (2026-12-29).
                     if (currentOffset + len >= targetOffset && !/^(?:TABLE|THEAD|TBODY|TFOOT|TR)$/.test(node.parentNode.nodeName)) {
-                        hit = { node: node, offset: Math.max(0, targetOffset - currentOffset), before: false };
+                        let off = Math.max(0, targetOffset - currentOffset);
+                        if (off > 0 && off < len) {
+                            const lo = node.nodeValue.charCodeAt(off), hi = node.nodeValue.charCodeAt(off - 1);
+                            if (lo >= 0xDC00 && lo <= 0xDFFF && hi >= 0xD800 && hi <= 0xDBFF) off--;
+                        }
+                        hit = { node: node, offset: off, before: false };
                     } else {
                         currentOffset += len;
                     }
@@ -353,7 +358,7 @@
                 const shift = raw.length - before.length;
                 return raw.slice(0, from + shift) + typed + raw.slice(to + shift);
             }
-            console.warn('[TypoZen] edit inside text the screen does not show; saved as shown');
+            window.tzLogException('applyEditToRaw', new Error('edit inside text the screen does not show'));
             return after;
         }
 
@@ -384,6 +389,8 @@
             // the marker's own spacing read it back from the last save and added it again: two typed
             // spaces were four, then eight, and every letter after that added more (0.33.5).
             const afterMarker = (body) => String(body).replace(/^[ \t]+/, '');
+            // Unless the marker has none yet, drawn before it was typed: "1. dog" was saved "1.dog" (2026-12-31).
+            const withMarker = (marker, body) => marker + (/^\s/.test(body) && !/\s$/.test(marker) ? ' ' : '') + afterMarker(body);
             // Headings and quotes keep their own marker spacing, and "## closed ##" its close.
             const wasRaw = String(rawForList == null ? '' : rawForList);
             const headingAs = function (level, body) {
@@ -541,7 +548,9 @@
              * ONE .block → ONE markdown line (except table/pre above).
              * contenteditable injects extra <br>/<div>; never join those with \n
              * (that reintroduced blank Source lines / doubled Preview rows).
-             * Use the first meaningful child only; body newlines → spaces.
+             * A drawn line is one element with everything in it; body newlines → spaces. On a new line what is typed lies loose,
+             * beside a tab, a picture or bold: then the line is all of it. Only the tab was read, and "name<Tab>value" was
+             * saved without "name" (2026-12-31).
              */
             function childText(el) {
                 return onOneLine(el.innerText || el.textContent);
@@ -554,10 +563,10 @@
                     const tag = child.tagName.toLowerCase();
                     if (tag === 'br') continue;
                     // Image-only lines: <p><img></p> has empty innerText — still meaningful.
-                    if (tag === 'img' || child.querySelector && child.querySelector('img')) return child;
-                    const t = childText(child);
+                    const t = tag === 'img' || child.querySelector('img') || childText(child);
                     if (!t && tag !== 'hr' && tag !== 'ul' && tag !== 'ol') continue;
-                    return child;
+                    const loose = tag === 'p' && Array.from(root.childNodes).some(function (n) { return n !== child && n.textContent.trim(); });
+                    return /^(?:p|h[1-6]|blockquote|ul|ol|hr)$/.test(tag) && !loose ? child : null;
                 }
                 return null;
             }
@@ -572,7 +581,7 @@
                 if (/^h[1-6]$/.test(tag)) return headingAs(Number(tag.charAt(1)), plain);
                 if (tag === 'blockquote') {
                     const q = wasRaw.match(/^>\s*/);
-                    return coerceBlockRaw((q ? q[0] : '> ') + afterMarker(plain));
+                    return coerceBlockRaw(withMarker(q ? q[0] : '> ', plain));
                 }
                 if (tag === 'ul' && clone.querySelector('.task-list-item')) {
                     const cb = clone.querySelector('input[type="checkbox"]');
@@ -593,7 +602,7 @@
                     const start = first.getAttribute('start') || '1';
                     const li = first.querySelector('li') || first;
                     const olBody = childInlineMd(li) || childText(li);
-                    return coerceBlockRaw(pad + start + '.' + olGap + afterMarker(olBody));
+                    return coerceBlockRaw(withMarker(pad + start + '.' + olGap, olBody));
                 }
                 if (tag === 'hr') return isThematicBreakLine(wasRaw) ? wasRaw : '---';
             }

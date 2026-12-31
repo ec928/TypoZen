@@ -117,7 +117,7 @@ namespace TypoZen
         /// document there, it is about the last one and dropped. Untagged document messages are dropped too:
         /// taken as this tab's, "not edited" marked unsaved text as saved (2026-12-27).
         /// </summary>
-        private void DispatchPageMessage(string msg)
+        private void DispatchPageMessage(string msg, bool fromPdf)
         {
             string name = PageMessageName(msg);
             Action<string> run;
@@ -129,6 +129,9 @@ namespace TypoZen
                     Fault.Report(new InvalidOperationException("Untagged document message dropped: " + name));
                     return;
                 }
+                bool forPdf = ActiveIsPdf();
+                bool forNative = !forPdf && ActiveTab() != null && ActiveTab().Kind == DocKind.Native;
+                if (forNative || fromPdf != forPdf) return;
                 if (int.TryParse(msg.Substring(bar + 5), out gen) && gen == _docGen) run(msg.Substring(0, bar));
                 return;
             }
@@ -838,9 +841,8 @@ namespace TypoZen
 
         private void MsgMarksSet(string msg)
         {
-            // The page owns the format and sends the whole list; the host keys it by path and writes it. One about
-            // the document before is dropped (DispatchPageMessage); one sent as this one is being left counts.
-            if (ActiveTab().Kind == DocKind.Native && !ActiveIsPdf()) return;       // a picture or a web page has none: the tab before's
+            // The page owns the format and sends the whole list; the host keys it by path and writes it.
+            // DispatchPageMessage drops messages from hidden surfaces or older generations.
             string p = _currentFilePath, marks = msg.Substring(10);
             bool kept = !string.IsNullOrEmpty(p) && !SuppressDocumentTraces();
             ActiveTab().Marks = kept ? null : marks;

@@ -392,60 +392,84 @@
             return pointForOffset(el, lo > 0 && x0(lo - 1) < x0(lo) ? lo - 1 : lo);
         }
 
-        // ---- A line taken apart, off the page ------------------------------------------
+        // ---- A line taken apart --------------------------------------------------------
 
         /**
-         * A line cut at a range inside it. Works on a copy of the line as it is drawn, so marks,
-         * links and pictures come with their own half; the page is not touched.
-         * Returns { head, tail, at }: the Markdown before and after the range, and where the head ends
-         * (placeCaret's offset and pics).
+         * A line split at a selection inside it, or at the caret: { head, tail }, the Markdown before and after, each a line of its
+         * own; `end`, a heading's closing #s, for the line that stays the heading (headingClosed); `whole`, the line without what was selected; `at`, where that was (placeCaret's offset and pics), and `left`, the
+         * letters and pictures after it.
+         * The file's text is cut, and the page only says where. It was made from the page again, which does not show everything
+         * a line says, and a line it could not tell was saved as it looked (2026-12-31).
          */
-        function cutLine(block, range) {
-            // Bold that runs on from or to another line, and no other mark to cut: the Markdown is cut as it is.
-            const p = boldRunsOn(block) && !parseListLine(block.getAttribute('data-raw')) && pointInLine(range.startContainer, range.startOffset);
-            if (p) {
-                const raw = documentLines()[p.index], runs = visibleRunsOfRaw(raw, p.index), q = pointInLine(range.endContainer, range.endOffset);
-                let head = raw.slice(0, rawOffsetOfVisible(runs, p.offset, p.pics)), tail = raw.slice(rawOffsetOfVisible(runs, q.offset, q.pics));
-                // Cut right after the bold's last word: its mark stays with it.
-                if (head.trim() && block.hasAttribute('data-md-bold-pre') && tail.indexOf('**') === 0) { head += '**'; tail = tail.slice(2); }
-                const cut = raw.slice(head.length, raw.length - tail.length);
-                if (cut.indexOf('*') < 0 && (raw.match(/\*\*/g) || []).length < 2 && !/[`~_[\]\\]|(?:^|[^*])\*(?!\*)/.test(raw)) return { whole: head + tail, head: head, tail: tail, at: { offset: p.offset, pics: p.pics } };
+        function splitLine(range) {
+            const a = pointInLine(range.startContainer, range.startOffset), b = pointInLine(range.endContainer, range.endOffset);
+            const raw = documentLines()[a.index], runs = visibleRunsOfRaw(raw, a.index), run = runs[Math.max(0, a.cell)];
+            // Until a line is drawn again it shows what was typed, marks and all, and spaces the file has not: then the place is read back.
+            const text = a.cell < 0 ? run.plain : a.text;
+            if (text !== a.text) {
+                run.at = run.plainAt;
+                run.len = text.length;
+                [[a, range.startContainer, range.startOffset], [b, range.endContainer, range.endOffset]].forEach(function (q) {
+                    const x = placeAsWritten(raw, q[1], q[2]), shows = function (n) { return n < x; };
+                    Object.assign(q[0], { offset: run.at.slice(0, text.length).filter(shows).length, pics: runs.pics.filter(function (m) { return shows(m.from); }).length, allPics: runs.pics.length });
+                });
             }
-            const copy = block.cloneNode(true);
-            copy._tzSaid = block._tzSaid;
-            const twin = function (node) {
-                const path = [];
-                for (let n = node; n !== block; n = n.parentNode) path.unshift(Array.prototype.indexOf.call(n.parentNode.childNodes, n));
-                return path.reduce(function (n, i) { return n.childNodes[i]; }, copy);
+            const marks = run.spans.filter(function (s) { return s.kind !== 'image'; }).sort(function (s, t) { return s.from - t.from || t.to - s.to; });
+            const here = Object.assign([run], { pics: runs.pics });
+            // Between two letters is a caret right after the first; a selection starts right before the next letter or picture.
+            const next = function (p) {
+                const at = run.at[p.offset - run.shown], pic = runs.pics[p.pics];
+                return Math.min(at == null ? run.to : at, pic ? pic.from : run.to);
             };
-            const r = document.createRange();
-            r.setStart(twin(range.startContainer), range.startOffset);
-            r.setEnd(twin(range.endContainer), range.endOffset);
-            if (!r.collapsed) {
-                r.deleteContents();
-                dropEmptyMarks(copy);
-            }
-            const whole = coerceBlockRaw(blockHtmlToMarkdown(copy));
-            const rest = document.createRange();
-            rest.selectNodeContents(copy);
-            rest.setStart(r.startContainer, r.startOffset);
-            // Cut inside bold that runs on: each half has a mark of its own at the cut.
-            const at = r.startContainer, bold = (at.nodeType === 1 ? at : at.parentElement).closest('[data-md-opened-before], [data-md-closed-after]');
-            const inside = !!bold && !atLineEdge(bold, false, at, r.startOffset) && !atLineEdge(bold, true, at, r.startOffset);
-            const opened = inside && bold.hasAttribute('data-md-opened-before');
-            if (opened) bold.removeAttribute('data-md-opened-before');
-            const tail = tailRangeToMarkdown(rest);
-            if (opened) bold.setAttribute('data-md-opened-before', '');
-            if (inside) bold.removeAttribute('data-md-closed-after');
-            rest.deleteContents();
-            dropEmptyMarks(copy);
-            return { whole: whole, head: coerceBlockRaw(blockHtmlToMarkdown(copy)), tail: tail, at: endOfLinePoint(copy) };
+            // Never inside a mark, and past the marks that end there: they go with their words.
+            const place = function (x) {
+                let was;
+                do {
+                    was = x;
+                    marks.forEach(function (s) { if (x > s.from && x <= s.words) x = s.from; else if (x >= s.end && x < s.to) x = s.to; });
+                } while (x !== was);
+                return x;
+            };
+            const behind = function (p) { return rawOffsetOfVisible(here, p.offset, p.pics); };
+            const from = place(range.collapsed ? behind(a) : next(a)), to = range.collapsed ? from : Math.max(from, place(behind(b)));
+            const round = function (x) { return marks.filter(function (s) { return s.words < x && x < s.end; }); };
+            // A bold, italic or strike has no space just inside its marks; code and a link may.
+            const tight = function (s) { return /^[*_~]/.test(s.open); };
+            const closed = function (md, open) { return open.reduceRight(function (t, s) { return tight(s) ? markWords(t, '', s.close) : t + s.close; }, md); };
+            const opened = function (md, open) { return open.reduceRight(function (t, s) { return tight(s) ? markWords(t, s.open, '') : s.open + t; }, md); };
+            const outer = round(from), inner = round(to), but = function (these, those) { return these.filter(function (s) { return those.indexOf(s) < 0; }); };
+            const before = raw.slice(run.from, from), after = raw.slice(to, run.to), end = raw.slice(run.to);
+            // Marks that touch ("*a***b**") can read otherwise once they are parted. Then they are parted as they are written, at the
+            // first place between the same two letters where the half shows its own words.
+            const half = function (md, p, words, wrap, cut) {
+                const reads = function (t) { return readAsDrawn(t, 0, t.length, wrap).plain === words; };
+                if (a.cell >= 0 || reads(md)) return md;
+                for (let x = behind(p); x <= next(p); x++) if (reads(cut(x))) return cut(x);
+                return cut(behind(p));
+            };
+            const head = half(closed(before, outer), a, text.slice(0, a.offset), { pre: run.wrap.pre }, function (x) { return raw.slice(run.from, x); });
+            const tail = half(opened(after, inner), b, text.slice(b.offset), { post: run.wrap.post }, function (x) { return raw.slice(x, run.to); });
+            const pre = raw.slice(0, run.from), left = joinLineRaws(closed(before, but(outer, inner)), opened(after, but(inner, outer)));
+            return { head: pre + head, tail: tail, end: end, whole: a.cell < 0 ? headingClosed(pre + left, end) : pre + left + end,
+                at: { offset: a.offset, pics: a.pics }, left: { tail: text.length - b.offset, tailPics: b.allPics - b.pics } };
         }
 
-        /** Where a line of this Markdown ends as it is drawn. */
-        function drawnEnd(raw) {
-            return raw === '' ? { offset: 0, pics: 0 } : endOfLinePoint(createPreviewBlockEl(raw));
+        /** Where a place on the page stands in its line's Markdown: the line is read back with a sign there. */
+        function placeAsWritten(raw, node, offset) {
+            const block = getAncestorBlock(node), copy = block.cloneNode(true), sign = '\uE000', path = [];
+            for (let n = node; n !== block; n = n.parentNode) path.unshift(Array.prototype.indexOf.call(n.parentNode.childNodes, n));
+            const there = document.createRange();
+            there.setStart(path.reduce(function (n, k) { return n.childNodes[k]; }, copy), offset);
+            there.insertNode(document.createTextNode(sign));
+            copy._tzAsTyped = block._tzAsTyped;
+            const parts = blockDomToMarkdown(copy).split(sign), head = parts[0], rest = parts[1];
+            if (parts.length === 2 && raw.endsWith(rest)) return raw.length - rest.length;
+            if (parts.length !== 2 || !raw.startsWith(head)) window.tzLogException('splitting a line', new Error('the line drawn is not the one written'));
+            return Math.min(raw.length, head.length);
         }
+
+        /** A heading with its closing #s back, if it has words: "##  ##" shows them. */
+        function headingClosed(raw, end) { return structuralMarkerOnly(raw) ? raw : raw + end; }
 
         // ---- The selection -------------------------------------------------------------
 
@@ -528,37 +552,6 @@
                 resizeSourceEditor();
                 rememberSelection(true);
             });
-        }
-
-        /**
-         * What Enter carries down to the new line, as Markdown. It was the range's plain text,
-         * so everything after the caret lost its bold, italics and code, a link lost its
-         * address, and an image was deleted. Plain text stays exactly as it was: the
-         * serializer is only for a tail that has marks to keep.
-         */
-        function tailRangeToMarkdown(tailRange) {
-            const box = document.createElement('div');
-            box.appendChild(tailRange.cloneContents());
-            // At the end of bold the copy starts with an empty <strong>: "****" on the new line.
-            dropEmptyMarks(box);
-            if (!box.querySelector('strong,b,em,i,del,s,strike,code,a,img')) return tailRange.toString();
-            // The clone keeps the block's own wrappers (<h1>, <ul><li>, <blockquote>...), and
-            // the tail is a plain new line: take what is inside them.
-            let inner = box;
-            for (;;) {
-                const kids = Array.prototype.filter.call(inner.childNodes, function (k) {
-                    return !(k.nodeType === 3 && !k.nodeValue);
-                });
-                const only = kids.length === 1 && kids[0].nodeType === 1 ? kids[0] : null;
-                if (!only || !/^(P|H[1-6]|BLOCKQUOTE|UL|OL|LI|DIV)$/.test(only.tagName)
-                    && !(only.classList && only.classList.contains('task-text'))) break;
-                inner = only;
-            }
-            const holder = document.createElement('div');
-            const p = document.createElement('p');
-            p.innerHTML = inner.innerHTML;
-            holder.appendChild(p);
-            return String(blockHtmlToMarkdown(holder) || '');
         }
 
         /**

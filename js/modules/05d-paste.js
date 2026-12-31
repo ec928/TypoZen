@@ -159,8 +159,8 @@
         function pasteAtCaret(text, fromHtml) {
             const oneLine = text.indexOf('\n') < 0;
             let k = whereIs({});
-            // One line over words in one line takes their place, marks and all (pasteInLine).
-            if (k.block && !k.caret && (!oneLine || k.block !== getAncestorBlock(k.range.endContainer) || !k.block.contains(k.range.startContainer)
+            // Over words in one line it takes their place, marks and all. Several lines in a code block or a cell go in at a caret.
+            if (k.block && !k.caret && ((!oneLine && k.block.querySelector('pre, table')) || k.block !== getAncestorBlock(k.range.endContainer) || !k.block.contains(k.range.startContainer)
                 || rangeCrossesTableCells(k.range) || k.range.cloneContents().querySelector('img')) || (!k.block && !k.caret)) {
                 deleteSelection();
                 k = whereIs({});
@@ -241,27 +241,30 @@
 
         /** Several lines pasted into a line split it: what was after the caret ends the last of them. */
         function pasteLines(k, raws) {
-            const i = k.line, lines = documentLines(), cut = cutLine(k.block, k.range);
+            const i = k.line, lines = documentLines(), cut = splitLine(k.range);
             const ownLine = function (raw) { return tzFenceRaw(raw) || /^\s*\|/.test(raw); };
-            let head = cut.head, tail = cut.tail, whole = false;
-            if (raws.length === 1 && head.trim()) raws.unshift('');       // a code block or table is a line of its own
+            let head = cut.head, tail = cut.tail, end = cut.end, whole = false;
+            const bare = structuralMarkerOnly(head), own = ownLine(raws[0]);      // a code block or table is a line of its own
+            if (own && head.trim() && !bare) raws.unshift('');
             if (tail && ownLine(raws[raws.length - 1])) raws.push('');
             const last = raws.length - 1;
-            if (structuralMarkerOnly(head)) {
+            if (bare) {
                 // The caret is in front of a heading's, quote's or item's words. A line has one marker.
                 if (!tail) {
-                    if (tzStartsWithMarker(raws[0])) {
+                    if (own) head = '';
+                    else if (tzStartsWithMarker(raws[0])) {
                         if (!/^\s/.test(raws[0])) raws[0] = /^\s*/.exec(head)[0] + raws[0];
                         head = '';
                     }
                 } else if (tzStartsWithMarker(raws[last])) {
                     head = '';
                 } else if (!raws[last].trim()) {                          // whole lines go above, and the line stays whole
-                    tail = head + tail;
+                    tail = head + tail + end;
                     head = '';
                     whole = true;
-                } else if (!parseListLine(head) && !/^\s*>\s*$/.test(head)) {   // a heading's words keep it
+                } else if (own || (!parseListLine(head) && !/^\s*>\s*$/.test(head))) {   // a heading's words keep it
                     raws[last] = head + raws[last];
+                    tail += end;
                     head = '';
                 }
             }
@@ -277,12 +280,11 @@
                     body: '', checked: ticked && n === last, num: item.kind === 'ol' ? (item.num || 1) + n : item.num
                 }))) + raws[n];
             }
-            const rest = tail && !whole ? drawnEnd(tail) : null;
-            raws[0] = concatMarkdown(head, raws[0]);
+            if (head) raws[0] = headingClosed(concatMarkdown(head, raws[0]), end);
             lines.splice.apply(lines, [i, 1].concat(raws));
             if (item && item.kind === 'ol') renumberFrom(lines, i + last);
             applyEdit({ lines: lines, reload: raws.some(ownLine), caret: whole ? { line: i + last, offset: 0 }
-                : { line: i + last, tail: rest ? rest.offset : 0, tailPics: (tail.match(TZ_MD_IMAGE) || []).length } });
+                : Object.assign({ line: i + last }, cut.left) });
         }
 
         /**

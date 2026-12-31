@@ -38,6 +38,7 @@ group('The worst keys', { width: 1100, host: true }, async ({ page, ok, same }) 
         ['typing keeps a titled link', 'A\n\nalpha [t](https://e.com "T") omega', 'alpha', true, ['Q'], 'A\n\nalphaQ [t](https://e.com "T") omega'],
         ['typing keeps a titled image', 'A\n\nalpha ![p](a.png "T") omega', 'alpha', true, ['Q'], 'A\n\nalphaQ ![p](a.png "T") omega'],
         ['typing keeps a list marker', 'A\n\n   * item', 'item', true, ['x'], 'A\n\n   * itemx'],
+        ['a new line keeps what is typed before a tab', 'A', 'A', true, ['Enter', 'x', 'Tab', 'y'], 'A\nx\ty'],
         ['typing keeps a decimal', 'A\n\n0.48s of spread', 'spread', true, ['x'], 'A\n\n0.48s of spreadx'],
         ['typing in wrapped bold saves as written', WRAP, 'important', true, ['x'], 'A\n\nThis is **very importantx\nand continues here** in it.\n\nZ'],
         ['Undo takes back Enter in code', CODE, 'line1', true, ['Enter', 'UNDO'], CODE],

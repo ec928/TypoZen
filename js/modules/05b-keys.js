@@ -156,7 +156,7 @@
                 cut.setStart(k.range.startContainer, k.range.startOffset);
                 cut.setEnd(k.range.endContainer, k.range.endOffset);
             }
-            const left = cutLine(k.block, cut);
+            const left = splitLine(cut);
             applyEdit({ from: k.line, to: k.line, lines: [left.whole], caret: { line: k.line, offset: left.at.offset, pics: left.at.pics } });
             return true;
         }
@@ -316,8 +316,8 @@
                     : quote && /^>/.test(lines[i - 1] || '') ? quote : '';
                 tail = item && item.kind === 'ol' ? raw.replace(/^([ \t]*)\d+/, '$1' + (item.num + 1)) : raw;
             } else {
-                const cut = cutLine(k.block, k.range);
-                head = cut.head;
+                const cut = splitLine(k.range);
+                head = headingClosed(cut.head, cut.end);
                 tail = cut.tail;
                 const left = parseListLine(head), q = quoteContinuation(head), rest = tail.replace(/^[ \t]+/, '');
                 if (!k.shift && left && !parseListLine(tail)) tail = listLineLike(head, left.num + 1, rest);

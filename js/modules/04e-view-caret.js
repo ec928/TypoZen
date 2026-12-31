@@ -67,19 +67,37 @@
          * Where each visible character of a line stands in its Markdown. A list of runs, one for
          * a line, one per cell for a table: { from, to } in the raw text, { shown, len } in the
          * visible text, and `at`, the raw index of each visible character (null: one for one).
-         * `pics` of the list: where each picture of the line stands in the raw text, { from, to }.
+         * `spans`: its marks and pictures (readAsDrawn). A line has `plain` too, its words as written, and `plainAt`, where those stand: the
+         * page can have spaces typed at the start of an item that the file has not. `pics` of the list: where each picture of the line stands in the raw text, { from, to }.
          */
         function visibleRunsOfRaw(raw, index) {
             raw = String(raw == null ? '' : raw);
             const runs = textRunsOfRaw(raw, index);
             runs.pics = [];
             runs.forEach(function (run) {
-                if (run.at && raw.indexOf('![', run.from) >= 0) scanInlineMarkdown(raw.slice(run.from, run.to)).spans.forEach(function (s) {
-                    if (s.kind === 'image') runs.pics.push({ from: run.from + s.openStart, to: run.from + s.closeEnd });
-                });
+                run.spans.forEach(function (s) { if (s.kind === 'image') runs.pics.push({ from: s.from, to: s.to }); });
             });
             runs.pics.sort(function (p, q) { return p.from - q.from; });
             return runs;
+        }
+
+        /**
+         * raw[from..to] as it is drawn: `plain`, the letters shown, `at`, where each stands in raw, and `spans`, its marks: what is
+         * between them is words..end, and they are `open` and `close`. A bold that began on a line before (wrap.pre) or ends on
+         * a later one (wrap.post) has that mark at the line's edge, as inlineAcross draws it, taking no room in raw.
+         */
+        function readAsDrawn(raw, from, to, wrap) {
+            const body = raw.slice(from, to), lead = /^\s*/.exec(body)[0].length, end = Math.max(lead, body.trimEnd().length);
+            const pre = wrap && wrap.pre ? '**' : '', post = wrap && wrap.post ? '**' : '';
+            const read = scanInlineMarkdown(body.slice(0, lead) + pre + body.slice(lead, end) + post + body.slice(end), { offsets: true });
+            const place = function (i) {
+                i -= Math.max(0, Math.min(pre.length, i - lead));
+                return from + i - Math.max(0, Math.min(post.length, i - end));
+            };
+            return { wrap: wrap || {}, plain: read.plain, at: read.plainToRaw.map(place), spans: read.spans.map(function (s) {
+                return { kind: s.kind, from: place(s.openStart), words: place(s.openEnd), end: place(s.closeStart), to: place(s.closeEnd),
+                    open: read.raw.slice(s.openStart, s.openEnd), close: read.raw.slice(s.closeStart, s.closeEnd) };
+            }) };
         }
 
         function textRunsOfRaw(raw, index) {
@@ -87,24 +105,26 @@
             if (tzFenceOpen(lines[0])) {
                 const from = Math.min(raw.length, lines[0].length + 1);
                 const code = lines.slice(1, tzFenceRawClosed(raw) ? lines.length - 1 : lines.length).join('\n');
-                return [{ from: from, to: from + code.length, shown: 0, len: code.length, at: null }];
+                return [{ from: from, to: from + code.length, shown: 0, len: code.length, at: null, spans: [] }];
             }
             if (lines.length > 1 && lines[0].indexOf('|') >= 0) {
                 const cells = tableRunsOfRaw(raw, lines);
                 if (cells) return cells;
             }
-            let from = 0, to = raw.length, m;
-            if ((m = raw.match(/^#{1,6}\s+/))) {
-                from = m[0].length;
-                const close = raw.slice(from).match(/\s+#+\s*$/);
-                if (close) to -= close[0].length;
-            } else if ((m = raw.match(/^>\s*(?:\[![A-Za-z]+\]\s*)?/))) {
-                from = m[0].length;
-            } else if (!isThematicBreakLine(raw) && parseListLine(raw)) {
-                from = splitInlineFormatPrefix(raw).prefix.length;
+            // Its marker by the one rule it is drawn by: "1.text" is an item, and was counted with its number (2026-12-31).
+            const shown = visibleTextOfModelLine(index), all = DocumentModel.blocks, rule = isThematicBreakLine(raw), parts = lineParts(raw);
+            let from = rule ? 0 : parts.pre.length, to = raw.length - (rule ? 0 : parts.post.length);
+            if (rule || calloutTypeOfRaw(raw)) {
+                // A callout's title is drawn as it is typed, marks and all; one with no title shows its kind.
+                if (!rule) { from = /^>\s*\[![A-Za-z]+\]\s*/.exec(raw)[0].length; to = Math.max(from, raw.trimEnd().length); }
+                const each = Array.from({ length: Math.max(shown.length, to - from) }, function (c, n) { return Math.min(from + n, to - 1); });
+                return [{ from: from, to: to, shown: 0, len: shown.length, at: each, spans: [], wrap: {}, plain: rule ? '' : raw.slice(from, to) || shown, plainAt: each }];
             }
-            const shown = visibleTextOfModelLine(index);
-            return [{ from: from, to: to, shown: 0, len: shown.length, at: rawIndexOfVisible(raw.slice(from, to), from, shown) }];
+            const wrap = all[index] && all[index].raw === raw ? boldAcrossAt(function (i) { return all[i].raw; }, all.length, index) : null;
+            let read = readAsDrawn(raw, from, to, wrap);
+            if (read.plain !== shown) read = readAsDrawn(raw, from, to);           // drawn as it is written
+            const at = read.plain === shown ? read.at : rawIndexOfVisible(raw.slice(from, to), from, shown);
+            return [{ from: from, to: to, shown: 0, len: shown.length, at: at, spans: read.spans, wrap: read.wrap, plain: read.plain, plainAt: read.at }];
         }
 
         function tableRunsOfRaw(raw, lines) {
@@ -141,6 +161,7 @@
                 // A short row is drawn with empty cells it does not have: the end of the row.
                 const end = rows[m.row] ? rows[m.row].start + rows[m.row].text.length : raw.length;
                 const run = { from: c ? c.from : end, to: c ? c.to : end, shown: m.start, len: m.len, cell: k };
+                Object.assign(run, readAsDrawn(raw, run.from, run.to));
                 run.at = rawIndexOfVisible(raw.slice(run.from, run.to), run.from, m.el.textContent || '', true);
                 return run;
             });

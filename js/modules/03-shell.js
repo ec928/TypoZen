@@ -171,11 +171,11 @@
                     hideFindBarChrome();
                     if (findState.matches && findState.matches.length) {
                         _externalFindGen++; // cancel remaining retries once matches are found
+                        _externalFindPending = false;
+                        window.__tzExternalSearchActive = false;
                         const idx = Math.min(matchIndex, findState.matches.length - 1);
                         window.findJumpTo(idx);
                         hideFindBarChrome();
-                        _externalFindPending = false;
-                        window.__tzExternalSearchActive = false;
                     }
                     updateSearchSidebar();
                     updateSidebarSearchCount();

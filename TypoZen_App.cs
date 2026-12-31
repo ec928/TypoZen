@@ -45,7 +45,7 @@ namespace TypoZen
         /// with it when the template is prepared for navigation, so a bump here reaches
         /// the file properties and the UI together. Nothing else may hold a copy.
         /// </remarks>
-        internal const string AppVersion = "0.43.0";
+        internal const string AppVersion = "0.43.1";
 
         /// <summary>
         /// Where "Report a problem or suggest a feature" in About goes.
@@ -6445,14 +6445,6 @@ namespace TypoZen
                 || (_pdfCoreDying != null && ReferenceEquals(sender, _pdfCoreDying));
             if (fromPdf && !PdfSurfaceMessageAllowed(msg))
                 return;
-            // Counts and headings describe the tab on screen, and each page sends them in its own
-            // time: a long PDF is counted seconds after it opens. Late ones put the PDF's counts
-            // on the document switched to, and its "not edited" with them, so unsaved changes
-            // there were marked saved (2026-12-23).
-            if (fromPdf != ActiveIsPdf() && (msg.StartsWith("stats:", StringComparison.Ordinal)
-                    || msg.StartsWith("chapter:", StringComparison.Ordinal) || msg.StartsWith("progress:", StringComparison.Ordinal)
-                    || msg.StartsWith("view_state:", StringComparison.Ordinal)))
-                return;
             if (msg.StartsWith("sidebar_state:", StringComparison.Ordinal))
             {
                 bool open = msg.Substring(14) == "1";
@@ -6475,7 +6467,7 @@ namespace TypoZen
             if (msg == "host_open_dropped") { MsgHostOpenDropped(e); return; }
             if (msg.StartsWith("search_mode:", StringComparison.Ordinal)) { MsgSearchMode(msg, fromPdf, sender as CoreWebView2); return; }
             if (HandleReadAloudMessage(msg)) return;
-            DispatchPageMessage(msg);
+            DispatchPageMessage(msg, fromPdf);
         }
 
         /// <summary>

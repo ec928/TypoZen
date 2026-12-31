@@ -130,7 +130,7 @@ group('What a real file keeps', { seconds: 150, width: 1100, height: 800, host: 
             const b = [...document.querySelectorAll('#editor .block')][i];
             return edit(b, b.querySelector('strong'));
         };
-        const cutAt = (n) => (b, bold) => { const r = document.createRange(); r.setStart(bold.firstChild, n); r.collapse(true); const c = cutLine(b, r); return c.head + '|' + c.tail; };
+        const cutAt = (n) => (b, bold) => { const r = document.createRange(); r.setStart(bold.firstChild, n); r.collapse(true); const c = splitLine(r); return c.head + '|' + c.tail; };
         const without = (which) => (b) => { const all = b.querySelectorAll('strong'); all[which < 0 ? all.length - 1 : which].remove(); return blockHtmlToMarkdown(b); };
         const load = async (text) => { loadMarkdownContent(text); await new Promise(r => setTimeout(r, 20)); editor.focus(); };
         const select = (i, a, j, b) => drawSelection({ index: i, offset: a }, { index: j, offset: b });

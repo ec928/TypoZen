@@ -240,6 +240,46 @@
         }
 
         /**
+         * A deliberate user jump to a spread (Ctrl+G or the scrubber). Cancels any
+         * earlier pending jump settle so it cannot snap the view back, moves the
+         * reading anchor, and updates the indicator and chapter label.
+         */
+        function goToUserPage(spread0, opts) {
+            opts = opts || {};
+            cancelPendingGoto();
+            readerMoved(true);
+            if (opts.end && opts.toLastBlock) {
+                const lastBlock = (DocumentModel.blocks && DocumentModel.blocks.length)
+                    ? DocumentModel.blocks.length - 1 : -1;
+                if (lastBlock >= 0) {
+                    goToPageHoldingBlock(lastBlock);
+                    holdBlockEndForCurrentGoto();
+                } else {
+                    for (let i = 0; i < 3; i++) {
+                        const last = Math.max(0, PageMap.count() - 1);
+                        if (PageMap.current() >= last) break;
+                        PageMap.goto(last);
+                    }
+                }
+            } else {
+                PageMap.goto(spread0);
+                // The last page, or past it, means the end. The total shown is an estimate
+                // until the last range is laid out, and going there corrects it: go again
+                // until the end stops moving (it landed short of the end, 2026-12-06).
+                if (opts.end) {
+                    for (let i = 0; i < 4 && PageMap.current() < PageMap.count() - 1; i++) PageMap.goto(PageMap.count() - 1);
+                }
+            }
+            // A deliberate seek moves the reading anchor (unlike column switches, which
+            // also call PageMap.goto()).
+            const t = topLeftModelIndexTwoCol();
+            if (t >= 0) readerIsAt(t);
+            updatePageIndicator();
+            postChapterLabel();
+            if (opts.caret) caretToTopOfPageInView();
+        }
+
+        /**
          * Leaf page number → spread index (PageMap addresses spreads). In 2-column mode
          * the display shows two leaf numbers per spread; the user enters a leaf.
          */
@@ -258,18 +298,7 @@
                     const clamped = Math.min(leaf, d.totalLeaves);
                     const spread0 = twoCol ? Math.floor((clamped - 1) / 2) : (clamped - 1);
                     captureReturnJump();
-                    PageMap.goto(spread0);
-                    // The last page, or past it, means the end. The total shown is an estimate
-                    // until the last range is laid out, and going there corrects it: go again
-                    // until the end stops moving (it landed short of the end, 2026-12-06).
-                    if (leaf >= d.totalLeaves) {
-                        for (let i = 0; i < 4 && PageMap.current() < PageMap.count() - 1; i++) PageMap.goto(PageMap.count() - 1);
-                    }
-                    const t = topLeftModelIndexTwoCol();
-                    if (t >= 0) readerIsAt(t);
-                    updatePageIndicator();
-                    postChapterLabel();
-                    caretToTopOfPageInView();
+                    goToUserPage(spread0, { end: leaf >= d.totalLeaves, caret: true });
                 }
             });
         }
@@ -590,69 +619,14 @@
                     return;
                 }
                 const wantedEnd = v >= (parseInt(range.max, 10) || 0);
-                if (scrubberIsBookProgress()) {
-                    captureReturnJump();
-                    if (!wantedEnd) {
-                        goToPageHoldingBlock(bookBlockAtProgress(v / 1000));
-                        updatePageIndicator();
-                        return;
-                    }
-                } else {
-                    PageMap.goto(v);
+                const book = scrubberIsBookProgress();
+                if (book) captureReturnJump();
+                if (book && !wantedEnd) {
+                    goToPageHoldingBlock(bookBlockAtProgress(v / 1000));
+                    updatePageIndicator();
+                    return;
                 }
-                // Pages beyond the ranges that have been laid out are an estimate, so
-                // arriving somewhere re-measures it and the total moves: dragging to the end
-                // of a 2,907-page estimate landed on page 5,210 of a now 5,355-page book --
-                // the last range of the book, but visibly short of its end. Settle onto
-                // whatever the last page turns out to be once we are standing on it.
-                if (wantedEnd) {
-                    // Go to the last BLOCK, not the last estimated page.
-                    //
-                    // The end of a document is knowable exactly -- it is the final block --
-                    // whereas count() is part estimate until every range has been laid out.
-                    // Chasing count()-1 chased a number that moved underneath the chase:
-                    // each arrival measured another range, the total changed, and three
-                    // attempts still stopped 126 blocks short of the end of the 45,486-block
-                    // omnibus. Asking for the page holding the last block's last character
-                    // needs no estimate and cannot be short.
-                    let landed = false;
-                    const lastBlock = (DocumentModel.blocks && DocumentModel.blocks.length)
-                        ? DocumentModel.blocks.length - 1 : -1;
-                    if (lastBlock >= 0) {
-                        goToPageHoldingBlock(lastBlock);
-                        // Its last character, not its first line: a last block can
-                        // span pages (holdBlockEndForCurrentGoto).
-                        holdBlockEndForCurrentGoto();
-                        landed = true;
-                    }
-                    if (!landed) {
-                        for (let i = 0; i < 3; i++) {
-                            const last = Math.max(0, PageMap.count() - 1);
-                            if (PageMap.current() >= last) break;
-                            PageMap.goto(last);
-                        }
-                    }
-                }
-
-                // Dragging the scrubber is a reader saying where they are, so it moves the
-                // reading anchor -- the same as turning a page, and for the same reason.
-                //
-                // Only PageMap.step() used to set it, and the anchor is what a column switch
-                // restores. So: read to page 576, drag the thumb back to the title page,
-                // switch to 2-column, and the switch put you back at page 576 -- it had been
-                // told the reader was still there. Reported exactly that way.
-                //
-                // Set here rather than inside PageMap.goto(), which would look tidier and be
-                // wrong: goto() is also the tail of the column switch itself, and re-reading
-                // the anchor from the view a switch just produced replaces "what I was
-                // reading" with "the top of the page it landed on", so switching back and
-                // forth walks backwards a page at a time. That is the decay the comment on
-                // step() describes. The distinction is not where the code sits, it is
-                // whether a person asked to move.
-                const t = topLeftModelIndexTwoCol();
-                if (t >= 0) readerIsAt(t);
-
-                updatePageIndicator();
+                goToUserPage(v, { end: wantedEnd, toLastBlock: true });
             }
 
             // Seek on release rather than on every input event: a drag across a novel would

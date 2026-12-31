@@ -4,6 +4,8 @@
 
 Whoever makes a change asks what could go wrong, how likely it is and how bad it would be, and tests that much and no more. Lost text, a freeze or a crash is the worst that can happen; a label out of place is not. Ed is told in a line what was run, what was left out and why.
 
+- **Typing comes first, before even Undo** (Ed, 2026-12-31): every key on the keyboard, Tab and Enter included, on new lines and old ones, in lists and in marks, and the file says just what was typed.
+  Random editing never pressed Tab on a new line, and for three months the words before it were not saved.
 - **Finish the changes, then test once.** A failed run is a list of things to fix together, not a reason to run it all again after each.
 - **Root causes, not symptoms** (`../../DIRECTION.md`). When the design is the cause, bring Ed the redesign.
 - **A test earns its place by catching real faults, or it goes.** 155 suites were archived on 2026-12-27 (git tag `archive/legacy-tests-2026-12-27`): 15 full runs had found 4 faults, and random editing about 30 in a day.
@@ -32,7 +34,7 @@ The scripts choose how much to run from what changed, and never check the same c
 | `real-files-roundtrip-browser`, `real-files-properties-browser` | Text comes back exactly as it was written |
 | `key-smoke-browser` | Keys, paste, and no great slowdown in a long formatted paragraph |
 | `docx-reader-selftest` | Word files |
-| `edit-fuzz`, `edit-fuzz-mixed` | Random editing in every layout, Source, Find and Replace, a slow PC |
+| `edit-fuzz`, `edit-fuzz-mixed` | Random editing in every layout: ordinary typing with the whole keyboard, checked against the file, then Source, Find and Replace, a slow PC |
 | `core-smoke-app` | A whole job in the real app: write, edit, save, close, reopen, same text and place |
 | `app-chaos-fuzz` | Huge files, odd encodings, every kind of tab, detached tabs, a file changed on disk, Privacy Mode, crash recovery |
 | `Test-Installer.ps1`, `Test-Packaged.ps1` | The installer and the Store package |

@@ -101,9 +101,29 @@ try {
         await slow.send('Emulation.setCPUThrottlingRate', { rate }); if (rate > 1) log.push('(slow PC)');
         for (let n = 0; n < 9; n++) {
             if (!v.a || !v.f) { log.push('no caret, click'); await clickSomewhere(); await settled(page); v = await read(); if (!v.a || !v.f) break; }
-            const k = int(100), lo = Math.min(v.a.from, v.f.from), hi = Math.max(v.a.to, v.f.to);
+            const k = n ? int(100) : 0, lo =      // typing comes first (Ed, 2026-12-31)
+                Math.min(v.a.from, v.f.from), hi = Math.max(v.a.to, v.f.to);
             let name, run, moves = false, anywhere = false;
-            if (k < 18) { const c = pick('abcxyz*_`#->|1.[]'.split('')); name = 'type ' + c; run = () => kb.type(c); }
+            if (k < 5) {
+                // Two lines typed as people type them, on an empty line, and the file must say just that: "name<Tab>value" was saved
+                // without "name" (2026-12-31). Then Enter and Backspace inside the second: every letter is still there.
+                const keys = () => Array.from({ length: 1 + int(5) }, () => pick([...'¬!"£$%^&*()_+`-=[]{}#~;\'@:/?.>,<|\\€0179AZ'])).join('').replace(/`{2,}/g, '`');      // the whole UK keyboard
+                const [first, next] = pick([['', ''], ['', ''], ['## ', ''], ['> ', '> '], ['- ', '- '], ['1. ', '2. '], ['- [ ] ', '- [ ] ']]), w = () => pick(['tea', 'Fox', 'b2', 'dog,', "it's", '50%', '(so)', 'C:\\a', keys(), keys(), keys()]);
+                const bit = () => pick([w, w, w, () => '**' + w() + ' x**', () => '*' + w() + '*', () => '`' + w() + '`', () => '[' + w() + '](u.com)'])(), gap = () => /[-1]/.test(first) ? ' ' : pick([' ', '\t']);
+                const one = () => bit() + gap() + bit() + gap() + w(), A = one(), B = one(), back = int(B.length), bare = (l) => l.join('').replace(/\]\(u\.com\)|[-*_~`>[\]\s]/g, '');
+                name = 'typing ' + JSON.stringify(first + A + '\n' + B) + ', ' + back + ' back'; anywhere = true;
+                run = async () => {
+                    const m = await page.evaluate(n => { let i = 0; while (n > 0) n -= DocumentModel.blocks[i++].raw.split('\n').length; while (i < DocumentModel.blocks.length && DocumentModel.blocks[i].raw) i++; keyboardToText(); placeCaret({ line: i, offset: 0 }); return i; }, lo);
+                    const lines = (n) => page.evaluate((m, n) => DocumentModel.blocks.slice(m, m + n).map(b => b.raw), m, n), want = [first + A, next + B];
+                    for (const c of first + A + '\n' + B) await (c === '\t' ? kb.press('Tab') : c === '\n' ? kb.press('Enter') : kb.type(c));
+                    const got = await lines(2);
+                    if (got.join('\n') !== want.join('\n')) return problem('what was typed is not what the file says', JSON.stringify(got));
+                    for (let i = 0; i < back; i++) await kb.press('ArrowLeft');
+                    await kb.press('Enter'); const cut = await lines(3); await kb.press('Backspace');
+                    if (bare(cut.slice(0, 2)) + bare([/^\d/.test(next) ? cut[2].replace(/^3\. /, '') : cut[2].startsWith(next) ? cut[2].slice(next.length) : cut[2]]) !== bare(want)) problem('Enter in a line just typed', JSON.stringify(cut));
+                };
+            }
+            else if (k < 18) { const c = pick('abcxyz*_`#->|1.[]'.split('')); name = 'type ' + c; run = () => kb.type(c); }
             else if (k < 21) {
                 // A word double-clicked, wherever it is, and marked, or cut and put back: a table cell took no mark (2026-12-29).
                 const key = pick(['b', 'b', 'i', 'x']); name = 'double-click, Ctrl+' + key; anywhere = true;
@@ -251,7 +271,7 @@ try {
         if (saved.replace(/\n+$/, '') !== kept.replace(/\n+$/, '')) { const d = changed(kept.split('\n'), saved.split('\n')); problem('what would be saved is not the document', d && JSON.stringify(kept.split('\n').slice(d[0], d[0] + 3)).slice(0, 200) + ' saved ' + JSON.stringify(saved.split('\n').slice(d[0], d[0] + 3)).slice(0, 200)); }
         let steps = 0, near = null;      // the state on the way back that is most like the start
         const size = (d) => d ? d[1] - d[0] + d[2] - d[0] : 0;
-        for (; steps < 24 && v.text !== round; steps++) { await chord(['Control'], 'z'); await settled(page); v = await read(); const d = changed(round.split('\n'), v.text.split('\n')); if (!near || size(d) < size(near.d)) near = { d, text: v.text, step: steps + 1 }; }
+        for (; steps < 300 && v.text !== round; steps++) { await chord(['Control'], 'z'); await settled(page); v = await read(); const d = changed(round.split('\n'), v.text.split('\n')); if (!near || size(d) < size(near.d)) near = { d, text: v.text, step: steps + 1 }; }
         if (v.text !== round) {
             const d = near.d;
             problem('undo did not give back the document', 'nearest after ' + near.step + ', line ' + d[0] + ': ' + JSON.stringify(near.text.split('\n').slice(d[0], d[2])).slice(0, 200) + ' want ' + JSON.stringify(round.split('\n').slice(d[0], d[1])).slice(0, 200) + '\n         before: ' + earlier.join(' | '));
