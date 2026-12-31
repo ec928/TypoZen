@@ -1143,7 +1143,7 @@
             'save_success': function () {
                 state.lastSavedContent = _hostText;      // not what is here now: letters typed as it was written are not in it
                 marksSaved();
-                updateStatsNow();
+                recoveryAfterSave();
             },
             'save_noted:': function (text) {
                 handleSaveNoted('save_noted:' + text);

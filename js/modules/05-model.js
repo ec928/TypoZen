@@ -57,7 +57,6 @@
                 }
                 if (wasBookPlain) leaveBookViewForMarkdown(); else clearBookSession();
                 DocumentModel.virtEnabled = false; unbindVirtScroll();
-                releaseDocumentStateForHost();
                 if (sourceEditor) {
                     sourceEditor.value = content;
                     sourceEditor.setSelectionRange(0, 0);
@@ -375,7 +374,9 @@
                 while (lines.length > 1 && !String(lines[lines.length - 1]).trim()) {
                     lines.pop();
                 }
-                return lines.join('\n');
+                // Half an emoji (pasted, or Enter inside one) is \uFFFD in the text: the window cannot read half of one, and
+                // the document could not be saved (2026-12-31). The same length, so every place in it stands.
+                return lines.join('\n').toWellFormed();
             },
 
             setBlockRaw: function (index, raw) {
@@ -1001,7 +1002,6 @@
             if (!reuseModel) _contentCache = null;
             tzForgetMissingImages();
             clearWarmPageChunk();
-            releaseDocumentStateForHost();
             const text = reuseModel ? '' : (markdown == null ? '' : String(markdown));
             tablePopMoved();
 
@@ -1136,7 +1136,7 @@
             if (pageWindowingActive()) {
                 try {
                     // A new document's page counts describe nothing; an edit's reload of the
-                    // same document keeps them, as spliceBlocks would.
+                    // same document keeps them.
                     if (!restoringAtStart) PageChunks.invalidate();
                     clearWarmPageChunk();
                     PageChunks.ensure(DocumentModel.blocks.length);

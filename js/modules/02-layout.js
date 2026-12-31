@@ -1815,22 +1815,6 @@
             },
 
             /**
-             * A structural edit. The range that changed loses its measurement -- its page
-             * count really is unknown now -- and ranges after it shift if the block count
-             * crossed a boundary. Everything else keeps what it measured, which is the rule
-             * that stopped the viewport moving on every insert in the scrolling path.
-             */
-            spliceBlocks: function (atBlock, delta, nBlocksAfter) {
-                if (!this.counts) return;
-                const c = this.chunkOfBlock(atBlock);
-                if (c >= 0 && c < this.measured.length) {
-                    this.measured[c] = false;
-                    this.counts[c] = this.estimateChunkPages(c, nBlocksAfter);
-                }
-                this.ensure(nBlocksAfter);
-            },
-
-            /**
              * Forget every page count.
              *
              * This was an empty function, which is not the same as "nothing needs doing":
@@ -2188,6 +2172,7 @@
                 let loc = PageChunks.locatePage(n);
                 for (let tries = 0; tries < 4 && loc.chunk !== PageChunks.mounted; tries++) {
                     mountPageChunk(loc.chunk);
+                    _quietCaret = _sel;
                     loc = PageChunks.locatePage(n);
                 }
                 if (loc.chunk !== PageChunks.mounted) {
@@ -2260,10 +2245,15 @@
                     // geometry decides, paging forward cannot stand still.
                     if (this.gotoLocal(target) && this.localCurrent() !== from) return true;
                 }
-                const c = PageChunks.mounted + dir;
-                if (c < 0 || c >= PageChunks.counts.length) return false;
-                mountPageChunk(c);
-                return this.gotoLocal(dir < 0 ? this.localCount() - 1 : 0);
+                // On from the lines that are on the page: an edit made them more or fewer than the range was, and the next
+                // range began at its own first line. A line joined to the one above, and one was never shown (2026-12-31).
+                const drawn = editor.querySelectorAll('.block[data-model-index]'), at = DocumentModel.modelIndexOfEl(drawn[dir < 0 ? 0 : drawn.length - 1]);
+                const edge = at + dir;
+                if (at < 0 || edge < 0 || edge >= DocumentModel.blocks.length) return false;
+                mountPageChunk(PageChunks.chunkOfBlock(edge));
+                _quietCaret = _sel;             // drawn again with its lines: the page is not turned to it
+                if (dir < 0 && !lineOnPage(edge + 1)) return this.gotoLocal(this.localCount() - 1);     // the end of its last line
+                return this.gotoLocal(twoColPageOfElement(lineOnPage(edge)) || 0);
             },
 
             /** Scroll to a page within the mounted range. */

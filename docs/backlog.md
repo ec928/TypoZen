@@ -28,12 +28,28 @@ No more than 5 small ones wait, and none is left at a public release.
 
 **The warning when test code grows, and about 1,500 lines of tests deleted** (`tests/`, `run-gate`; no app code): independent review 2026-12-30 by a fresh read-only agent, 3 small findings, 2 fixed and the app leftovers listed below; its second look found nothing. The 5,000-line limit (`TEST_LIMIT`), same day and reviewer: 2 small findings, both fixed.
 
+**`0.43.0`** (the crash copy after a slow save, reading the text at once, half an emoji, page turns between the parts of a long document): reviewed 2026-12-31 by fresh read-only agents (Sonnet), in two parts. 3 findings, all fixed: the half emoji put right
+where the text is put together and not only at a paste, page turns that stopped at some books' own `class="block"`, and lines put in after the empty last column in 2-Col. Not run by the reviewer; each was run afterwards.
+
 **Waiting:** nothing.
 
 **Next time those files change:** `js/typozen.js` (nothing loads it) and `window.__lastChunkUrl` in `09f-narrator.js` (nothing reads it) can be deleted.
 
 **Found by the review of 2026-12-29 and left, small and rare** (its other five are fixed in 0.41.4): deleting from the line above into a cell that ends in a picture takes the picture (`cellPart`, 05c-tables.js); a ``` line pasted into a code block that was never
    closed can get a closing fence that is too short (`insertInCode`, 05b-keys.js); a book on a drive that is off says "Waiting for the drive" and then nothing (`PlayLibraryBook`).
+
+## Antigravity's audit and 20-minute soak test (2026-12-31) -- three findings **fixed in 0.43.0**, the rest **open, small**
+
+Nine findings, each checked against the code and most of them run. The soak test: 48 runs, 10,544 operations, no text lost and no fault logged; two runs stopped, one of them the `****` case below.
+
+Fixed: words typed and taken back during a slow save were missing from the crash copy; in Pages, the page after an edit skipped or repeated lines where one 400-line part meets the next; backticks inside a link's address or a picture's description drew a piece of code that was not there, and typing in it wrote it into the document. Found while fixing that: turning
+back into the part that has the caret jumped to the caret's page. Not faults: the cost of `prefixHeight` (26 ms at 22,900 lines), and the place lost after a reload in Pages (it is kept).
+
+- **A late message about the document before reaches a picture or video tab** (`book_position`, `stats`): `ShowNative` does not raise `_docGen`, and `MsgBookPosition` has no guard, as `MsgMarksSet` has. At worst a wrong remembered place. One guard for all of them, not one each. From reading; not reproduced.
+- **A line of 20,000 characters of marks that never close** (`___a ` over and over) takes a quarter of a second to read; ordinary text of 164,000 characters takes 4 ms.
+- **Ctrl+G or the scrubber within about a tenth of a second of an earlier jump** goes back to that jump: `cancelPendingGoto` is called by a page turn, not by these two.
+- **Two flags that could stay on:** `_externalFindPending` if `findJumpTo` throws, and the one `markProgrammaticScroll` sets, which waits for two quiet frames with no limit. From reading; not reproduced.
+- **Find, then text dropped elsewhere:** the text lands where it should, but the selection stays on the match found. `node tests/edit-fuzz.mjs pages 443722021`
 
 ## What the soak test of 2026-12-29 left (3 hours on 0.41.4) -- **open, small and rare** (Ed: not critical)
 
@@ -62,8 +78,8 @@ Each is a class of defect: fixed everywhere, the old way deleted, and refused by
    Deleting one bold phrase on such a line took another word's mark in 0.41.1.
 
 **The plan to a stable app (Ed, corrected 2026-12-30):** design first, then look for bugs in the code that stays (`testing-strategy.md`). Hunts are not banned, as this said until then: the two below
-found symptoms in code that should have been redesigned, at too high a price. A redesign is brought to Ed first. The rewrite that was proposed is rejected, with the reasons, in
-`proposal-root-cause-fixes.md`.
+found symptoms in code that should have been redesigned, at too high a price. A redesign is brought to Ed first. The one proposed for editing
+(`design-editing.md`) is still open: Claude scrapped it, not Ed. `design-one-text.md` (one message for the text between the page and the window) was measured on 2026-12-31 and is not worth building: today's way takes 40 ms for a million characters. Fixed from it on 2026-12-31, both reproduced first: a slow save deleted the crash copy of words typed while it was writing; and half an emoji in the text (pasted, dragged in, or Enter inside one) made the document impossible to save: it is now saved as �. When Preview is next touched: `applyEditToRaw` (`05-blocks.js`) logs a fault when it has to save a line as shown, where it now only writes to the console; and `pointInRow` (`05a-edit.js`) may not give a place inside an emoji. It can (43 of 260 places on a line of emoji), and Enter there splits the emoji, which is saved as two �. Typing, Backspace and Delete there are safe, and the browser's own Up and Down never landed there (31 tries).
 
 ## The two full hunts (2026-12-29) -- **faults fixed** in 0.41.2
 

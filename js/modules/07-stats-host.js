@@ -198,8 +198,7 @@
         // --- Crash recovery (host side: TypoZen_Recovery.cs) ---
         // The host keeps a copy of unsaved text in case the app dies. It costs typing nothing:
         // the text is the one updateStatsNow has just put together for the word count, handed
-        // over once typing pauses. Never pulled by the host -- a pull takes seconds per
-        // megabyte, a posted message does not.
+        // over once typing pauses. Never pulled by the host, which would have to wait for it.
         const RECOVERY_IDLE_MS = 2000;
         const RECOVERY_MAX_WAIT_MS = 30000;      // typing that never pauses is still copied
         const RECOVERY_LARGE_CHARS = 2000000;    // past this, wait longer between copies
@@ -241,11 +240,22 @@
             if (_recoveryPending == null) _recoverySince = now;
             _recoveryPending = content;
             const idle = content.length > RECOVERY_LARGE_CHARS ? RECOVERY_LARGE_IDLE_MS : RECOVERY_IDLE_MS;
-            arm(Math.max(0, Math.min(idle, _recoverySince + RECOVERY_MAX_WAIT_MS - now)), function () {
-                _recoverySent = _recoveryPending;
-                _recoveryPending = null;
-                postAboutDocument('recovery_text:' + _recoverySent);
-            });
+            arm(Math.max(0, Math.min(idle, _recoverySince + RECOVERY_MAX_WAIT_MS - now)), sendRecoveryCopy);
+        }
+
+        function sendRecoveryCopy() {
+            if (_recoveryPending == null) return;
+            if (_recoveryTimer) { clearTimeout(_recoveryTimer); _recoveryTimer = null; }
+            _recoverySent = _recoveryPending;
+            _recoveryPending = null;
+            postAboutDocument('recovery_text:' + _recoverySent);
+        }
+
+        /** A save deletes the window's copy. Words typed while it was being written are not in the file: sent again, at once. */
+        function recoveryAfterSave() {
+            _recoverySent = null;
+            updateStatsNow();
+            sendRecoveryCopy();
         }
 
         /**
@@ -294,38 +304,6 @@
                 return '0' + content;
             }
             return (content !== state.lastSavedContent ? '1' : '0') + content;
-        }
-
-        // --- Host sync for large documents ---
-        // Returning multi‑MB strings through one ExecuteScriptAsync often times out or
-        // fails (JSON-encode + COM). Serialize once into a JS cache; the host pulls
-        // fixed-size chunks, then releases the cache.
-        let _hostDocCache = null;
-        let _hostDocDirty = '0';
-
-        /** @returns {"0"|"1"}:length  dirty flag + character length of the cached body */
-        function prepareDocumentStateForHost() {
-            const content = getMarkdownContent({ flushActive: true });
-            _contentCache = _hostText = _hostDocCache = content;
-            if (DocumentModel.kind === 'epub') {
-                _hostDocDirty = '0';
-            } else {
-                _hostDocDirty = (content !== state.lastSavedContent) ? '1' : '0';
-            }
-            return _hostDocDirty + ':' + String(content.length);
-        }
-
-        function getDocumentStateChunk(offset, length) {
-            if (_hostDocCache == null) return '';
-            offset = offset | 0;
-            length = length | 0;
-            if (offset < 0) offset = 0;
-            if (length < 0) length = 0;
-            return _hostDocCache.substring(offset, offset + length);
-        }
-
-        function releaseDocumentStateForHost() {
-            _hostDocCache = null;
         }
 
         /**

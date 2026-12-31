@@ -205,7 +205,7 @@ try {
         else if (k < 97) { name = 'click'; run = clickSomewhere; want = { lines: L, caret: null }; }
         else if (k < 98) {
             // A search's only match is edited away and a key pressed at once, before it is searched again (2026-12-27).
-            if (sel || L.some(l => l.includes('zqj'))) continue;
+            if (sel || L.some(l => l.includes('zqj')) || L[e[0]][e[1]] === 'x') continue;     // an x that follows is the match again
             const key = pick(['F3', 'ArrowLeft', 'ArrowUp', 'ArrowDown']);
             name = 'last match edited away then ' + key;
             want = cut([key === 'ArrowLeft' ? 'zqQj' : key === 'F3' ? 'zqjQ' : 'zqj']);

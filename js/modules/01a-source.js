@@ -501,9 +501,9 @@
                 view.dispatch({ effects: wrapping.reconfigure(wrapExt()), annotations: programmatic.of(true) });
             }).observe(document.body, { attributes: true, attributeFilter: ['class'] });
 
-            const text = () => {
+            const text = () => {       // toWellFormed: half an emoji, as in toMarkdown (05-model.js)
                 const d = view.state.doc;
-                if (d !== cachedDoc) { cachedText = d.toString(); cachedDoc = d; }
+                if (d !== cachedDoc) { cachedText = d.toString().toWellFormed(); cachedDoc = d; }
                 return cachedText;
             };
             const clamp = (n) => Math.max(0, Math.min(view.state.doc.length, n | 0));

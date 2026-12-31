@@ -134,7 +134,18 @@
                     editor.insertBefore(all, above ? above.nextSibling : below);
                 }
             }
+            if (!DocumentModel.virtEnabled) endPartWhereItEnds(at + raws.length);
             _contentCache = null;
+        }
+
+        /** Pages: the part of a long document on the page still ends where the next begins, after an edit above line `below`. */
+        function endPartWhereItEnds(below) {
+            if (!pageWindowingActive() || PageChunks.mounted < 0) return;
+            const end = PageChunks.endBlockOfChunk(PageChunks.mounted, DocumentModel.blocks.length), drawn = editor.querySelectorAll('.block[data-model-index]');
+            let last = drawn.length ? DocumentModel.modelIndexOfEl(drawn[drawn.length - 1]) : -1;
+            if (last < 0 || DocumentModel.modelIndexOfEl(drawn[0]) >= end) return;
+            for (let i = drawn.length - 1; last >= end && last > below; i--, last--) drawn[i].remove();
+            if (last + 1 < end) drawn[drawn.length - 1].after(blocksFragment(last + 1, end));      // before the empty last column
         }
 
         /** An editor with no line at all gets one. */

@@ -1,6 +1,6 @@
 # Design: stable editing (draft, 2026-12-29)
 
-**Status: REJECTED (Ed, 2026-12-29).** Part of its first step was built all the same in 0.41.9: one shared scanner for inline Markdown (`scanInlineMarkdown`). The old functions step 1 was to delete are still there. The rest needs Ed's word. The reasons are at the top of `proposal-root-cause-fixes.md`. One claim below is also wrong: an edit to one
+**Status: OPEN.** Claude scrapped it on 2026-12-29 after Ed passed on Antigravity's review, and wrote here that Ed had rejected it. Ed had not (corrected 2026-12-30). Part of its first step was built all the same in 0.41.9: one shared scanner for inline Markdown (`scanInlineMarkdown`). The old functions step 1 was to delete are still there. The rest is for Ed to decide. The points against it are at the top of `proposal-root-cause-fixes.md`. One claim below is also wrong: an edit to one
 letter does **not** rewrite the whole line. `blockHtmlToMarkdown` works out what changed and applies only that to the line as written (`applyEditToRaw`). Only an edit
 inside text the screen does not show is saved as shown.
 

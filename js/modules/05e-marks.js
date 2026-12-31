@@ -91,6 +91,8 @@
                     for (let k = os; k < oe; k++) hidden[k] = 1;
                     for (let k = cs; k < ce; k++) hidden[k] = 1;
                 }
+                // Code in a link's address or in a picture is part of it: drawn as well, it was a word that is not in the text (2026-12-31).
+                if (dest !== undefined) for (let k = spans.length - 1, from = kind === 'image' ? os : cs; k >= 0; k--) if (spans[k].openStart >= from && spans[k].closeEnd <= ce) spans.splice(k, 1);
                 spans.push({ kind: kind, marker: marker, openStart: os, openEnd: oe, closeStart: cs, closeEnd: ce, dest: dest, url: url, title: title, alt: alt, rule: rule });
             }
 

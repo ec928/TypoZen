@@ -45,7 +45,7 @@ namespace TypoZen
         /// with it when the template is prepared for navigation, so a bump here reaches
         /// the file properties and the UI together. Nothing else may hold a copy.
         /// </remarks>
-        internal const string AppVersion = "0.42.1";
+        internal const string AppVersion = "0.43.0";
 
         /// <summary>
         /// Where "Report a problem or suggest a feature" in About goes.
@@ -3382,7 +3382,7 @@ namespace TypoZen
             if (keepFormat || IsRecovered(tab.SourceEncoding) || OtherEncoding(tab.SourceEncoding) != null)
                 tab.SourceEncoding = keepFormat ? PlainFormat(tab.SourceEncoding) : "UTF-8";
             StampTabDisk(tab, path, outText);
-            DropRecovery(tab);
+            DropRecovery(tab);              // words typed since: the page sends them again (recoveryAfterSave)
             try { SyncDiskWatchers(); } catch (Exception fault) { Fault.Report(fault); }
             // Images removed from the document are now unreferenced — recycle them. Not for
             // HTML or code: TypoZen put no pictures there, so they are not its to remove.
@@ -9442,9 +9442,7 @@ namespace TypoZen
         }
 
         // Host↔editor document pull. Keep timeouts SHORT — long PushFrame freezes Close.
-        private const int DocStateChunkChars = 256 * 1024;
         private const int DocStateFetchTimeoutMs = 8000;
-        private const int DocStateCloseTimeoutMs = 2000;
 
         /// <summary>
         /// Run a script that returns a JSON string value. Short timeout only.
@@ -9550,62 +9548,15 @@ namespace TypoZen
         }
 
         /// <summary>
-        /// Pull tagged document state. On large docs prefer a single tagged string when
-        /// the page is in source mode (textarea). Chunk path has a hard overall budget.
+        /// The text on the page, with "1" (edited) or "0" in front; null when the page does not answer. All of it at once:
+        /// 5 million characters take a fifth of a second (measured 2026-12-31). It came in pieces when that failed.
         /// </summary>
-        private string FetchDocumentStateBlocking(int timeoutMs = DocStateFetchTimeoutMs)
+        private string FetchDocumentStateBlocking(int timeoutMs)
         {
-            try
-            {
-                if (_webView == null || _webView.CoreWebView2 == null) return null;
-                if (timeoutMs > 15000) timeoutMs = 15000;
-
-                string hold = _typingHeld ? "tzHoldTyping(true, " + _docGen + "); " : "";
-                // Fast path: all of it in one shot.
-                string tagged = ExecuteScriptBlocking(
-                    PageScript(UnlessOnPage() + "var all = getDocumentStateTagged(); " + hold + "return all;", "null"), timeoutMs);
-                if (tagged != null) return tagged;
-
-                // Chunked fallback with tight budget (save path only typically).
-                string meta = ExecuteScriptBlocking(
-                    PageScript(UnlessOnPage() + "var all = prepareDocumentStateForHost(); " + hold + "return all;", "null"),
-                    Math.Min(timeoutMs, 5000));
-                if (meta == NotOnPage) return meta;
-                if (meta == null || meta.Length < 3
-                    || (meta[0] != '0' && meta[0] != '1') || meta[1] != ':')
-                    return null;
-
-                int len;
-                if (!int.TryParse(meta.Substring(2), out len) || len < 0) return null;
-                // Too large to pull within close budget — fail fast, use host buffer.
-                if (len > 2 * 1024 * 1024 && timeoutMs <= DocStateCloseTimeoutMs)
-                {
-                    ExecuteScriptBlocking(PageScript("releaseDocumentStateForHost(); return '';", "''"), 500);
-                    return null;
-                }
-
-                var sb = new StringBuilder(len + 1);
-                sb.Append(meta[0]);
-                int offset = 0;
-                var sw = Stopwatch.StartNew();
-                while (offset < len)
-                {
-                    int n = Math.Min(DocStateChunkChars, len - offset);
-                    int remaining = timeoutMs - (int)sw.ElapsedMilliseconds;
-                    if (remaining < 500) break;
-                    string chunk = ExecuteScriptBlocking(
-                        PageScript("return getDocumentStateChunk(" + offset + "," + n + ");", "null"),
-                        Math.Min(remaining, 5000));
-                    if (chunk == null || (n > 0 && chunk.Length == 0)) break;
-                    sb.Append(chunk);
-                    offset += chunk.Length;
-                    if (chunk.Length < n) break;
-                }
-                ExecuteScriptBlocking(PageScript("releaseDocumentStateForHost(); return '';", "''"), 500);
-                if (offset == len) return sb.ToString();
-                return null;
-            }
-            catch (Exception fault) { Fault.Report(fault); return null; }
+            string hold = _typingHeld ? "tzHoldTyping(true, " + _docGen + "); " : "";
+            // A page still busy after its time gets up to 5 seconds more, as it did with the second try: better than refusing to save.
+            return ExecuteScriptBlocking(PageScript(UnlessOnPage() + "var all = getDocumentStateTagged(); " + hold + "return all;", "null"),
+                timeoutMs + Math.Min(timeoutMs, 5000));
         }
 
         /// <summary>
